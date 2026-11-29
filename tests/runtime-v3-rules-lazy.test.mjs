@@ -201,6 +201,36 @@ test("awaiting-user 静止路径（意图确认卡）零成员规则 I/O，确�
   assert.match(d.waves[0].prompt, /不盲目接受派单提供的信息/, "确认后派发注入规则")
 })
 
+test("确认卡独立规则惰性：未到决定点零读取，实际卡各读一次且固定底线不依赖定制规则", async (t) => {
+  const root = await makeProject({ workflow: IMPL_WORKFLOW, policy: IMPL_POLICY })
+  const { rm } = await import("node:fs/promises")
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await corruptMemberRule(root)
+  await corruptLeadRule(root, "decision")
+  const warnings = []
+  t.mock.method(console, "warn", (...args) => warnings.push(args.join(" ")))
+  const counts = () => [warnings.filter((w) => w.includes("rules/common/index.md")).length, warnings.filter((w) => w.includes("lead/decision/index.md")).length]
+  const name = "confirmation-rules", call = caller(root)
+  await openTaskRaw(root, name, { entry: "implementation" })
+  await call(["run", "--task", name])
+  await call(["gate", "--task", name])
+  assert.deepEqual(counts(), [0, 0])
+  const first = await call(["dispatch-plan", "--task", name, "--writable", "src.mjs:source", "--json"])
+  assert.equal(first.card.factsVersion, 2)
+  assert.deepEqual(counts(), [0, 1], "签卡只读一次决定点规则，不读成员规则")
+  assert.match(first.card.presentation, /完整事实呈现.*原序号.*实际展示/)
+  assert.doesNotMatch(first.card.presentation, /关键阻碍和未验证项|推荐哪项/, "意图卡不附人工审阅短段")
+  const run = await call(["run", "--task", name])
+  assert.deepEqual(counts(), [0, 2], "重复读取只在实际决定卡再次读对应短段")
+  assert.deepEqual(run.facts, first.card.facts)
+  assert.deepEqual(run.choices, first.card.choices)
+  await call(["decide", "--task", name, "--decision-id", first.card.decisionId, "--choice", "1"])
+  assert.deepEqual(counts(), [0, 2], "决定回执不附新提示")
+  const wave = await call(["dispatch-plan", "--task", name, "--json"])
+  assert.equal(wave.stop, null)
+  assert.deepEqual(counts(), [1, 2], "成员规则仍只在真实派发读取")
+})
+
 test("blocked 卡路径（门失败且非人工阻塞）零成员规则 I/O", async () => {
   const projectRoot = await makeProject({ workflow: FLOW_WORKFLOW, policy: FLOW_POLICY })
   await corruptMemberRule(projectRoot)

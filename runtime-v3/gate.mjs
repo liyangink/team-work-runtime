@@ -8,7 +8,7 @@
 
 import { digestValue } from "./domain/digests.mjs"
 import { writableMatch } from "./domain/writable.mjs"
-import { deliverBaselines, reportOrderComparator } from "./waves.mjs"
+import { deliverBaselines, currentReviewEvidence, nextWave, scenePolicy } from "./waves.mjs"
 
 // B8/§6.2.1-4：人工门批准/签发必须晚于当前全部基线报告的 journal 提交序——刷新（reportId 变化
 // 而字节可能不变）或迟到重交形成新基线身份后，旧批准/旧卡即使指纹相同也失效，须重新确认。
@@ -77,25 +77,20 @@ export function artifactFingerprints(stageItems, packages = null) {
 // F6 评审链指纹：最新 Challenger 报告（reportId+ver+payload digest）与核心场景最新 Expert 报告的复合 digest。
 // 「最新」与波次机共用报告提交序比较器，按 (reportId, ver) 锚定新旧协议的 journal 事件；
 // 指纹选取加当前阶段过滤（reports 由调用方按阶段过滤）。
-export function reviewChainFingerprint({ reports = [], journal = [], core = false }) {
-  const compareReports = reportOrderComparator(journal)
-  const pick = (role) => {
-    let best = null
-    for (const r of reports) {
-      if (r.kind !== "review" || r.role !== role) continue
-      if (!best || compareReports(r, best) > 0) best = r
-    }
-    return best
-  }
+export function reviewChainFingerprint({ reports = [], journal = [], core = false, stage, stageEntrySeq, executionFloor }) {
+  const { challenger, expert } = currentReviewEvidence({ reports, journal, stage, stageEntrySeq, executionFloor })
   const part = (r) => (r ? { reportId: r.reportId, ver: r.ver ?? 1, payloadDigest: r.payloadDigest ?? digestValue(r.payload ?? {}) } : null)
-  return digestValue({ challenger: part(pick("challenger")), expert: core ? part(pick("expert")) : null })
+  return digestValue({ challenger: part(challenger), expert: core ? part(expert) : null })
 }
 
 // 人工门决定/签发快照新鲜度（F5/F6 统一比对；gate 判定与 cmdDecide 校验共用同一判定，判定链不双轨）：
 // - artifactFingerprint（每包映射）：包集与逐包指纹一致
 // - 旧单 fingerprint 字符串决定：降级全局制品指纹比对（artifactFp.null，旧语义）
 // - reviewFingerprint：与当前评审链指纹一致；缺失 → 降级仅制品指纹（R2）
-export function humanDecisionFresh({ decided, artifactFp, reviewFp }) {
+export function humanDecisionFresh({ decided, artifactFp, reviewFp, expertRequired, policyCore, executionFloor }) {
+  if (executionFloor !== undefined && (executionFloor === null || decided?.executionFloor !== executionFloor)) return false
+  // 旧卡只能在有效裁决要求与策略原值一致时沿用；即使评审摘要恰好相同也不能越过切换。
+  if (typeof expertRequired === "boolean" && (decided?.expertRequired === undefined ? expertRequired !== policyCore : decided.expertRequired !== expertRequired)) return false
   if (decided?.artifactFingerprint && typeof decided.artifactFingerprint === "object" && !Array.isArray(decided.artifactFingerprint)) {
     const keys = Object.keys(decided.artifactFingerprint).sort().join("\u0000")
     const currentKeys = Object.keys(artifactFp ?? {}).sort().join("\u0000")
@@ -118,12 +113,17 @@ function stageArtifacts(artifacts, stageId) {
   return artifacts.items.filter((item) => item.stage === stageId)
 }
 
-export function gateCheck({ workflow, policy, stageId, scope, artifacts, reports, decisions, journal, packages = null, artifactVerification = null }) {
+export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts, reports, decisions, journal, packages = null, artifactVerification = null, executionFloor, contractReady }) {
+  const modern = intent?.semanticsVersion === 1
+  if (modern && executionFloor === undefined) executionFloor = null
+  const stageEntrySeq = journal.findLast((e) => e.type === "stage-advanced" || e.type === "task-opened")?.seq ?? 0
+  const reviewInput = { reports, journal, stage: stageId, stageEntrySeq, executionFloor }
   const stageDef = workflow.stages.find((s) => s.id === stageId)
   if (!stageDef) {
     return { passed: false, blockers: [{ requirement: `workflow 没有阶段 ${stageId}`, evidence: [], recovery: "检查 scope.json 的 entry 与 workflow 定义" }] }
   }
   const blockers = []
+  if (modern && (!contractReady || executionFloor === null)) blockers.push({ requirement: "当前执行合同尚未获完整可核验授权", evidence: [], recovery: "经 tw dispatch-plan 核对意图、实际计划和批准事实后确认", awaitingUser: true })
   const current = stageArtifacts(artifacts, stageId)
 
   // 0. §6.2 实时字节核验（调用方稳定读取磁盘后传入结果；run/gate 只读、写入口在锁内重算）：
@@ -170,8 +170,7 @@ export function gateCheck({ workflow, policy, stageId, scope, artifacts, reports
 
   // 3. 非作者评审在场：最新 challenger review 为 accept（能走到门=波次机已判收敛，多包下
   // 轮次按包计，不再用 ownerReports 数当全局轮；rework/escalate 不会走到门，此处防御）
-  const compareReports = reportOrderComparator(journal)
-  const challenger = reports.filter((r) => r.role === "challenger" && r.kind === "review").sort(compareReports).at(-1)
+  const { challenger, expert } = currentReviewEvidence(reviewInput)
   if (!challenger || challenger.payload?.recommendation !== "accept") {
     blockers.push({
       requirement: "非作者评审未接受当前交付",
@@ -180,18 +179,20 @@ export function gateCheck({ workflow, policy, stageId, scope, artifacts, reports
     })
   }
 
-  // 4. 核心场景 Expert 裁决在场
-  const sp = { core: policy.scenes[stageDef.teamScene]?.core }
+  // 4. 按有效意图判定 Expert 裁决义务；独立评审与人工门不受覆盖开关影响。
+  const sp = scenePolicy(policy, stageDef.teamScene, { intent, stageId, stageDef })
   if (sp.core) {
-    const expert = reports.filter((r) => r.role === "expert" && r.kind === "review").sort(compareReports).at(-1)
     if (!expert || expert.payload?.verdict?.outcome !== "accept") {
       blockers.push({
-        requirement: "核心场景缺少非作者 Expert 接受裁决",
+        requirement: (sp.policyCore ? "核心场景" : "当前阶段") + "缺少非作者 Expert 接受裁决",
         evidence: expert ? [expert.reportId] : [],
         recovery: "派发 Expert 裁决波次（verdict）",
       })
     }
   }
+
+  // 新语义门禁与派单同用组合覆盖、依赖、blocked 与提交锚判定。
+  if (modern && nextWave({ scenePolicy: sp, ...reviewInput, decisions, packages }).kind !== "gate") blockers.push({ requirement: "当前阶段组合尚未按有效合同收敛", evidence: [], recovery: "按现行波次完成独立评审、必要裁决或按包恢复" })
 
   // 5. 路由门（I9/AGENTS 15）：阶段带 route 时显式判定；skip 需可定位证据
   if (stageDef.route === "e2e") {
@@ -241,14 +242,14 @@ export function gateCheck({ workflow, policy, stageId, scope, artifacts, reports
       .at(-1)
     // F5 每包制品指纹（统一公式，不兜底全量）+ F6 评审链指纹
     const artifactFp = artifactFingerprints(current, packages)
-    const reviewFp = reviewChainFingerprint({ reports, journal, core: Boolean(sp.core) })
+    const reviewFp = reviewChainFingerprint({ ...reviewInput, core: Boolean(sp.core) })
     if (!decided) {
       // F6-2 未决分支：签发指纹 vs 当前指纹，变化 → 卡片失效（runTransition 作废旧卡重签新卡）
       const issuedFp = issued?.detail?.fingerprints
       // B8：基线提交序条件——卡签发后出现新基线（刷新/迟到重交，字节可能未变）同样失效
       const baselineFloor = baselineCommitFloor({ journal, reports })
       const issuedLate = issued ? issuedSeqOf(journal, issued.detail.decisionId) >= baselineFloor : true
-      const stale = issuedFp ? (!humanDecisionFresh({ decided: issuedFp, artifactFp, reviewFp }) || !issuedLate) : false
+      const stale = issued ? (!humanDecisionFresh({ decided: issuedFp, artifactFp, reviewFp, expertRequired: sp.core, policyCore: sp.policyCore, executionFloor }) || !issuedLate) : false
       blockers.push({
         requirement: `人工门 ${humanRequired.gateId} 等待用户决定`,
         evidence: issued ? [issued.detail.decisionId] : [],
@@ -256,7 +257,7 @@ export function gateCheck({ workflow, policy, stageId, scope, artifacts, reports
         awaitingUser: true,
         ...(stale ? { staleFingerprint: true, note: "等待期评审链或制品已变化，旧卡已失效，将重新签发" } : {}),
       })
-    } else if (!humanDecisionFresh({ decided, artifactFp, reviewFp }) || decisionSeqOf(journal, decided.decisionId) < baselineCommitFloor({ journal, reports })) {
+    } else if (!humanDecisionFresh({ decided, artifactFp, reviewFp, expertRequired: sp.core, policyCore: sp.policyCore, executionFloor }) || decisionSeqOf(journal, decided.decisionId) < baselineCommitFloor({ journal, reports })) {
       blockers.push({
         requirement: `人工门 ${humanRequired.gateId} 的批准指纹已过期（制品或评审链在批准后发生变化，或基线报告身份已更新）`,
         evidence: [decided.decisionId],

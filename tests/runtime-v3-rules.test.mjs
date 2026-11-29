@@ -9,8 +9,8 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import test, { mock } from "node:test"
 
-import { resolveMemberRules, resolveLeadRules, composeMemberRules, lockedWorkflowContract, requiredClarityText, shortReviewClarityText, createClarityGuidanceReader } from "../runtime-v3/rules.mjs"
-import { autoCaller, makeProject, openTask, prepareIntake } from "./support/v3-fixtures.mjs"
+import { resolveMemberRules, resolveLeadRules, composeMemberRules, lockedWorkflowContract, requiredClarityText, shortReviewClarityText, createClarityGuidanceReader, splitDecisionRules } from "../runtime-v3/rules.mjs"
+import { autoCaller, caller, makeProject, openTask, prepareIntake } from "./support/v3-fixtures.mjs"
 
 async function makeRoot(t) {
   const root = await mkdtemp(path.join(tmpdir(), "tw-rules-"))
@@ -570,7 +570,7 @@ test("派单卡段序固定：卡头 → 验收基线 → 锁定契约 → 规�
     "上下文与派单已内嵌",
   ]), "段序按方案固定顺序排列")
 
-  const contract = lockedWorkflowContract("owner")
+  const contract = lockedWorkflowContract("owner", { modern: true })
   assert.equal(prompt.split(contract).length - 1, 1, "锁定契约整段恰好出现一次")
   assert.match(prompt, /不得自行开任务、拆包、派发正式波次或重建审查团队/)
   assert.match(prompt, /deliver --outcome blocked/)
@@ -622,7 +622,7 @@ test("用户公共层整份取代包内默认、项目层追加；锁定契约�
   assertAscending(positions(prompt, ["用户改写角色规范", "项目追加角色规范"]), "项目追加在用户基线之后")
   assert.doesNotMatch(prompt, /你是本派单的 Owner/, "用户公共层整份取代包内默认，不叠加")
   assert.ok(!prompt.includes("伪造的契约条目"), "规则目录不能覆盖锁定契约")
-  assert.equal(prompt.split(lockedWorkflowContract("owner")).length - 1, 1)
+  assert.equal(prompt.split(lockedWorkflowContract("owner", { modern: true })).length - 1, 1)
 })
 
 test("成员卡是单块业务正文：无明晰段、无 requiredGuidance；续派与在途重建同源", async () => {
@@ -672,7 +672,7 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   await resetUserRules()
   await openTask(projectRoot, "perspective-t", { objective, entry: "code-review" })
   const baseline = [objective, "保留示例接口合同", "不增加示例产品功能"]
-  await call(["intent", "--task", "perspective-t", "--add-constraint", baseline[1], "--add-exclusion", baseline[2]])
+  await call(["intent", "--task", "perspective-t", "--replace", JSON.stringify({ constraints: [baseline[1]], exclusions: [baseline[2]] })])
   const planned = await call(["plan", "--task", "perspective-t", "--packages", JSON.stringify(packages)])
   assert.equal(planned.ok, true)
   const dispatched = await call(["dispatch-plan", "--task", "perspective-t", "--json"])
@@ -691,7 +691,7 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
     assert.match(wave.prompt, /只读助手/, "仍允许限定范围的只读探索辅助")
     assert.match(wave.prompt, /不得继续委托/, "只读辅助不得继续递归派发")
     assert.doesNotMatch(wave.prompt, /组合评审\/裁决仍覆盖/, "单包 Owner 不接组合职责")
-    assert.equal(wave.prompt.split(lockedWorkflowContract("owner")).length - 1, 1)
+    assert.equal(wave.prompt.split(lockedWorkflowContract("owner", { modern: true })).length - 1, 1)
   }
   const current = dispatched.waves.find((wave) => wave.package === "perspective-1")
   await call(["agent-map", "--task", "perspective-t", "--key", current.dispatchKey, "--agent", "fixture-owner"])
@@ -740,7 +740,7 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   assert.match(expert.prompt, /Expert 裁决语义/)
   assert.match(expert.prompt, /review.*--verdict/)
   assert.match(expert.prompt, /escalate-to-user/, "范围争议的升级通道随裁决者契约送达")
-  assert.equal(expert.prompt.split(lockedWorkflowContract("expert")).length - 1, 1)
+  assert.equal(expert.prompt.split(lockedWorkflowContract("expert", { modern: true })).length - 1, 1)
 })
 
 test("审查类派单：角色×场景规则按场景区分，仍交付并经过 Challenger 与核心 Expert", async () => {
@@ -766,10 +766,42 @@ test("审查类派单：角色×场景规则按场景区分，仍交付并经过
     await openTask(projectRoot, "cross-t", { objective: "审查示例局部修改", entry: scene })
     const dispatched = await call(["dispatch-plan", "--task", "cross-t", "--writable", "REVIEW.md:" + scene, "--json"])
 
+
+    assert.equal(dispatched.waves.length, 1)
+    const owner = dispatched.waves[0]
+    assert.doesNotMatch(owner.prompt, /^本包完成标准：|^各包完成标准（|你仅承担本包|组合评审\/裁决仍覆盖/m, "无包派单不臆造包、视角或组合职责")
+    for (const pattern of expected.owner) assert.match(owner.prompt, pattern, scene + " Owner 规则到达")
+    assert.doesNotMatch(owner.prompt, /实施以原需求为基线/, "实施场景规则不串入审查派单")
+    assert.equal(owner.prompt.split(lockedWorkflowContract("owner", { modern: true })).length - 1, 1)
+    await writeFile(path.join(projectRoot, "REVIEW.md"), "# 审查\n范围与证据", "utf8")
+    const delivered = await call(["deliver", "--task", "cross-t", "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "审查完成", "--paths", "REVIEW.md"])
+    assert.equal(delivered.accepted, true)
+    const challenger = (await call(["dispatch-plan", "--task", "cross-t", "--json"])).waves[0]
+    assert.equal(challenger.role, "challenger")
+    assert.match(challenger.prompt, /非作者 Challenger/)
+    assert.match(challenger.prompt, /重建审查团队/)
+    for (const pattern of expected.challenger) assert.match(challenger.prompt, pattern, scene + " Challenger 规则到达")
+    await call(["review", "--task", "cross-t", "--key", challenger.dispatchKey, "--recommendation", "accept", "--summary", "独立核验通过"])
+    const expert = (await call(["dispatch-plan", "--task", "cross-t", "--json"])).waves[0]
+    assert.equal(expert.role, "expert")
+    assert.match(expert.prompt, /技术裁决者/)
+    assert.match(expert.prompt, /review.*--verdict/)
+    for (const pattern of expected.expert) assert.match(expert.prompt, pattern, scene + " Expert 规则到达")
+  }
+})
+
 test("包内时点短规则及同源审阅短节选满足字符预算，坏标记不给假规则", async () => {
   for (const [kind, max] of [["dispatch", 120], ["progress", 180], ["decision", 200]]) {
     const [rule] = await resolveLead({ kind })
-    assert.ok(rule.text && [...rule.text].length <= max, kind + " 默认正文超出约定长度")
+    const text = kind === "decision" ? splitDecisionRules(rule.text).review : rule.text
+    assert.ok(text && [...text].length <= max, kind + " 原审阅/普通时点正文超出约定长度")
+    if (kind === "decision") {
+      const { review, confirmation } = splitDecisionRules(rule.text)
+      assert.match(confirmation, /首|重点区/)
+      assert.match(confirmation, /原序号/)
+      assert.doesNotMatch(review, /planChanges|factsVersion|missing/, "原人工审阅段不混入确认卡排版指引")
+      assert.doesNotMatch(confirmation, /先说现在要决定什么、推荐哪项/, "新确认规则不套用代为推荐")
+    }
   }
   const source = await readFile(new URL("../skills/clarity-review/references/review-rules.md", import.meta.url), "utf8")
   const body = shortReviewClarityText(source)
@@ -786,27 +818,50 @@ test("包内时点短规则及同源审阅短节选满足字符预算，坏标�
     assert.deepEqual(reads.map((file) => path.basename(file)), ["review-rules.md"])
   }
 })
-    assert.equal(dispatched.waves.length, 1)
-    const owner = dispatched.waves[0]
-    assert.doesNotMatch(owner.prompt, /^本包完成标准：|^各包完成标准（|你仅承担本包|组合评审\/裁决仍覆盖/m, "无包派单不臆造包、视角或组合职责")
-    for (const pattern of expected.owner) assert.match(owner.prompt, pattern, scene + " Owner 规则到达")
-    assert.doesNotMatch(owner.prompt, /实施以原需求为基线/, "实施场景规则不串入审查派单")
-    assert.equal(owner.prompt.split(lockedWorkflowContract("owner")).length - 1, 1)
-    await writeFile(path.join(projectRoot, "REVIEW.md"), "# 审查\n范围与证据", "utf8")
-    const delivered = await call(["deliver", "--task", "cross-t", "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "审查完成", "--paths", "REVIEW.md"])
-    assert.equal(delivered.accepted, true)
-    const challenger = (await call(["dispatch-plan", "--task", "cross-t", "--json"])).waves[0]
-    assert.equal(challenger.role, "challenger")
-    assert.match(challenger.prompt, /非作者 Challenger/)
-    assert.match(challenger.prompt, /重建审查团队/)
-    for (const pattern of expected.challenger) assert.match(challenger.prompt, pattern, scene + " Challenger 规则到达")
-    await call(["review", "--task", "cross-t", "--key", challenger.dispatchKey, "--recommendation", "accept", "--summary", "独立核验通过"])
-    const expert = (await call(["dispatch-plan", "--task", "cross-t", "--json"])).waves[0]
-    assert.equal(expert.role, "expert")
-    assert.match(expert.prompt, /技术裁决者/)
-    assert.match(expert.prompt, /review.*--verdict/)
-    for (const pattern of expected.expert) assert.match(expert.prompt, pattern, scene + " Expert 规则到达")
+
+test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认段不改变签发事实或固定底线", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const home = await makeRoot(t)
+  const previousHome = process.env.HOME
+  process.env.HOME = home
+  t.after(() => { if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome })
+  const begin = "<!-- confirmation-facts:begin -->", end = "<!-- confirmation-facts:end -->"
+  const publicFile = await writeAt(home, ".team-work/rules/lead/decision/index.md", "公共人工审阅规则\n" + begin + "\n公共确认版式\n" + end)
+  await writeRule(root, "lead/decision/index.md", "项目人工审阅规则\n" + begin + "\n项目确认版式\n" + end)
+  const call = caller(root), name = "confirm-custom-rules"
+  const constraints = Array.from({ length: 12 }, (_, i) => "第 " + (i + 1) + " 项限制：" + "逐项完整核对原始约束与业务影响。".repeat(8))
+  await openTask(root, name, { extra: ["--replace", JSON.stringify({ constraints })] })
+  const card = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", "--json"])).card
+  assert.match(card.presentation, /公共确认版式[\s\S]*项目确认版式/)
+  assert.match(card.presentation, /原序号.*实际展示/)
+  assert.doesNotMatch(card.presentation, /公共人工审阅规则|项目人工审阅规则|关键阻碍和未验证项/)
+  assert.equal(card.facts.baselineNotice, undefined)
+  assert.equal(card.facts.diff, undefined, "普通首卡")
+  assert.deepEqual(card.facts.contract.constraints, constraints)
+  assert.deepEqual(card.facts.missing.filter(({ label }) => label.startsWith("约束")), constraints.map((value, i) => ({ label: "约束第 " + (i + 1) + " 项", value })), "紧凑展示不删减签发的逐项补全义务")
+  assert.deepEqual([card.facts.contract.scope.notes, card.facts.gaps, card.facts.answeredGaps], [[], [], []], "空数组保持事实结构，仅省略卡面空标题")
+  await writeFile(publicFile, "仅保留人工审阅规则，旧用户定制没有确认段")
+  const again = await call(["run", "--task", name])
+  assert.match(again.presentation, /项目确认版式/)
+  assert.doesNotMatch(again.presentation, /公共确认版式|仅保留人工审阅规则/)
+  assert.match(again.presentation, /完整事实呈现.*原序号.*实际展示/)
+  for (const { presentation } of [card, again]) {
+    for (const pattern of [
+      /自然语言句子.*纯文本.*禁止.*反引号/,
+      /行内代码仅用于路径、模型名、命令、短枚举或哈希/,
+      /多行原文用引用块或围栏代码块/,
+      /粗体小标题.*平铺单层.*列表/,
+      /禁止.*二级有序列表/,
+      /###.*####.*---/,
+      /普通首卡.*missing.*一行.*同卡上方.*不逐条重抄/,
+      /baselineNotice.*增量.*本次待核对项/,
+      /阶段、入口、结束方式、逐项产出.*单主责.*紧凑行/,
+      /空.*notes.*gaps.*answeredGaps.*不单列.*标题/,
+      /产物中文别名.*括注.*实际登记 kind，必须保留.*不以中文同名/,
+    ]) assert.match(presentation, pattern, "用户公共覆盖后仍必须送达紧凑卡面底线")
   }
+  for (const key of ["decisionId", "facts", "choices", "binding", "intakeFingerprint"]) assert.deepEqual(again[key], card[key], "规则热变不改变签发事实：" + key)
 })
 
 test("场景规则内容：设计、审查、实施与测试各自按约定交付分流范围外发现", async () => {

@@ -231,8 +231,10 @@ test("调用快照热变不再自动换模型：已有任务沿用 roles；tw ro
     assert.equal(staleRoles.effortState.challenger, "omitted")
     // 显式 tw roles --resolve 才更新基线（并重签确认卡，autoCaller 按用户确认继续）。
     const resolved = await call(["roles", "--task", "hot-config", "--resolve"])
-    assert.equal(resolved.roles.challenger.modelName, "updated-senior")
-    assert.equal(resolved.roles.challenger.effort, "high")
+    const role = resolved.facts.contract.roles.find((r) => r.role === "独立评审")
+    assert.equal(role.model, "updated-vendor/updated-senior")
+    assert.equal(role.effort, "高")
+    assert.equal((await call(["roles", "--task", "hot-config"])).roles.challenger.effort, "high")
     const updated = await call(["dispatch-plan", "--task", "hot-config", "--json"])
     assert.equal(updated.waves[0].modelRef.modelName, "updated-senior")
     assert.equal(updated.waves[0].modelRef.effort, "high")
@@ -320,7 +322,7 @@ test("open 期无调用快照模型配置 → 角色 unresolved；派发返回�
     // 模拟旧任务直接进入派发（无确认卡）：用 initTask 构造的角色缺失状态验证可恢复阻塞。
     const bare = await makeProject()
     const { initTask } = await import("../runtime-v3/store.mjs")
-    await initTask({ projectRoot: bare, name: "bare-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: ["code-review"] })
+    await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot: bare, name: "bare-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: ["code-review"] })
     const barePlan = await autoCaller(bare)(["dispatch-plan", "--task", "bare-t", "--writable", "R.md:code-review", "--json"])
     assert.equal(barePlan.stop, "blocked")
     assert.equal(barePlan.card.status, "blocked")
@@ -373,6 +375,10 @@ test("dispatch-plan：入口阶段过门且下一阶段范围获批后派发首�
   assert.equal(pending.stage, "code-review", JSON.stringify(pending))
   assert.equal(pending.stop, "awaiting-user", JSON.stringify(pending))
   assert.deepEqual(pending.waves, [])
+  const { facts } = pending.card
+  assert.equal(facts.stage, "审查", "当前阶段与入口阶段分开")
+  assert.deepEqual(facts.contract.scope, { entry: "调研", completion: "走完整研发流程", outputs: [], notes: [], stageOutputs: [{ stage: "调研", outputs: [] }, { stage: "审查", outputs: ["代码审查报告"] }] })
+  assert.deepEqual(facts.contract.singleOwner, { writable: [{ path: null, output: "不授权写入" }], stageWritables: [{ stage: "审查", writable: [{ path: "R.md", output: "代码审查报告" }] }] })
   const { decisionId, choices } = pending.card
   const accept = choices.find((choice) => choice.grant === "accept-intake")
   assert.ok(decisionId && accept, "下一阶段应签发可确认的范围卡")
@@ -619,11 +625,10 @@ test("dispatch-plan stop:blocked 的 blockers 保持对象数组", async () => {
   const owner = await call(["dispatch-plan", "--task", "blk-t", "--writable", "R.md:code-review", "--json"])
   await writeFile(path.join(root, "R.md"), "x", "utf8")
   await call(["deliver", "--task", "blk-t", "--key", owner.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md", "--checks", '[{"name":"lint","result":"fail"}]'])
-  const task = await loadTask(root, "blk-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const at = new Date().toISOString()
-  const base = { dispatchKey: owner.waves[0].dispatchKey, round: 1, stage: "code-review", taskSha: "x" }
-  await writeFile(path.join(task.root, "reports", "rc.json"), JSON.stringify({ reportId: "rc", role: "challenger", kind: "review", ...base, payload: { summary: "s", recommendation: "accept" }, at }))
-  await writeFile(path.join(task.root, "reports", "re.json"), JSON.stringify({ reportId: "re", role: "expert", kind: "review", ...base, payload: { summary: "s", recommendation: "accept", verdict: { outcome: "accept", rationale: "r", confidence: "high", recommendedAction: "a" } }, at }))
+  const challenger = (await call(["dispatch-plan", "--task", "blk-t", "--json"])).waves[0]
+  assert.equal((await call(["review", "--task", "blk-t", "--key", challenger.dispatchKey, "--recommendation", "accept", "--summary", "s"])).accepted, true)
+  const expert = (await call(["dispatch-plan", "--task", "blk-t", "--json"])).waves[0]
+  assert.equal((await call(["review", "--task", "blk-t", "--key", expert.dispatchKey, "--recommendation", "accept", "--summary", "s", "--verdict", JSON.stringify({ outcome: "accept", rationale: "r", confidence: "high", recommendedAction: "a" })])).accepted, true)
   await call(["route", "--task", "blk-t", "--route", "e2e", "--decision", "skip", "--basis", "测试"])
   const gate = await call(["dispatch-plan", "--task", "blk-t", "--json"])
   assert.equal(gate.stop, "awaiting-user")
@@ -695,6 +700,12 @@ test("help：调用快照模型来源与全部命令在场", async () => {
   assert.match(notes, /entryId.*profile/)
   assert.match(notes, /modelRef|ModelRef/, "帮助说明模型数据链")
   assert.match(notes, /意图确认卡/, "帮助说明 open 后的确认卡")
+  for (const command of ["open", "intent"]) {
+    assert.match(help.commands[command], /--expert-review policy\|require\|skip/)
+    assert.match(help.commands[command], /--expert-stage/)
+  }
+  assert.match(notes, /expertReview.*expertStages/)
+  assert.match(notes, /独立评审和人工门保持原要求/)
   assert.doesNotMatch(notes, /settingsFile|DSH_SETTINGS|settings\.yaml/)
   assert.doesNotMatch(notes, /升档审批|权重倍数/)
 })
@@ -725,6 +736,123 @@ test("policy.roles.expert 缺失 → expert unresolved（不再硬编码 expert 
   const d = await call(["dispatch-plan", "--task", "no-expert", "--writable", "R.md:code-review", "--json"])
   assert.equal(d.stop, null)
   assert.equal(d.waves[0].modelRef.modelName, "model-junior")
+})
+
+test("前向可达裁决角色要求：仅回退边不阻断，未来可达 require 必须补模型", async (t) => {
+  const workflow = { terminalStages: ["finish"], gates: [], stages: [
+    { id: "research", label: "调研", outputs: [], teamScene: "research" },
+    { id: "check", label: "核对", outputs: [], teamScene: "check" },
+    { id: "finish", label: "收尾", outputs: [], teamScene: "finish" },
+  ], edges: [
+    { from: "research", to: "finish", outcome: "pass" },
+    { from: "finish", to: "check", outcome: "return-design" },
+    { from: "research", to: "check", outcome: "rework" },
+    { from: "check", to: "finish", outcome: "pass" },
+  ] }
+  const policy = { ...FIX_POLICY, scenes: { research: { core: false }, check: { core: true }, finish: { core: false } } }
+  const missingExpert = { ...BASE_CONFIG, tiers: { junior: BASE_CONFIG.tiers.junior, senior: BASE_CONFIG.tiers.senior } }
+  const variants = [
+    ["through-stage", true, true, [], false],
+    ["return-only", false, false, [], false],
+    ["forward-required", false, true, [], true],
+    ["skip-forward", false, true, ["--expert-review", "skip"], false],
+    ["future-policy", false, true, ["--expert-review", "skip", "--expert-stage", "check=policy"], true],
+    ["future-require", false, false, ["--expert-stage", "finish=require"], true],
+  ]
+  await withEnvironment({ TW_DSH_CONFIG: JSON.stringify(missingExpert) }, async () => {
+    for (const [name, scoped, forward, flags, required] of variants) await t.test(name, async (t) => {
+      const wf = structuredClone(workflow)
+      if (forward) wf.edges.push({ from: "research", to: "check", outcome: "use-spec" })
+      const root = await makeProject({ workflow: wf, policy })
+      t.after(() => rm(root, { recursive: true, force: true }))
+      const call = caller(root)
+      const opened = await call(["open", "--name", name, "--objective", "核对范围", "--raw-requirement", "用户方向", ...(scoped ? ["--entry", "research"] : []), ...flags])
+      assert.equal(opened.ok, true)
+      assert.deepEqual(opened.unresolved ?? [], required ? ["expert"] : [], "角色义务仅来自可达阶段")
+      const roles = await call(["roles", "--task", name])
+      assert.deepEqual(roles.unresolved, required ? ["expert"] : [])
+      const first = await call(["dispatch-plan", "--task", name, "--writable", "none"])
+      if (required) {
+        assert.equal(first.stop, "blocked")
+        assert.equal(first.card.blockers[0].code, "ROLES_UNRESOLVED")
+        const state = await loadTask(root, name, { workflow: wf, policy })
+        assert.equal(state.journal.some((e) => e.type === "dispatched"), false)
+      } else {
+        assert.equal(first.stop, "awaiting-user")
+        const card = first.card
+        assert.equal(card.factsVersion, 2)
+        assert.deepEqual(card.facts.contract.roles.map(({ role }) => role), ["主责", "独立评审", "技术裁决"])
+        assert.equal(card.facts.contract.roles[2].model, null)
+        assert.equal(card.facts.contract.roles[2].state, "未启用")
+        assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
+        const plan = await call(["dispatch-plan", "--task", name])
+        assert.equal(plan.waves[0].role, "owner")
+      }
+    })
+  })
+})
+
+test("已跳过 Expert 的任务启用裁决并补缺模型：正常推进仅补 Expert，已固化角色与真实来源不变", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "fill-expert-only"
+  const missingExpert = { ...BASE_CONFIG, tiers: { junior: BASE_CONFIG.tiers.junior, senior: BASE_CONFIG.tiers.senior } }
+  const repaired = { ...BASE_CONFIG, profile: "updated-profile", tiers: {
+    junior: { provider: "updated-vendor", model: "updated-junior" },
+    senior: { provider: "updated-vendor", model: "updated-senior" },
+    expert: { provider: "updated-vendor", model: "updated-expert", effort: "max" },
+  } }
+  const choose = (card) => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])
+  await withEnvironment({ TW_DSH_CONFIG: JSON.stringify(missingExpert) }, async () => {
+    const opened = await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对报告", "--raw-requirement", "暂不执行技术裁决", "--expert-review", "skip"])
+    assert.equal(opened.ok, true)
+    assert.deepEqual(opened.unresolved ?? [], [], "跳过模式无需 Expert 模型")
+    assert.equal((await call(["roles", "--task", name, "--set", "owner=示例/指定主责@high", "--user-direction", JSON.stringify({ quote: "主责使用指定模型", fields: { "roles.owner": "示例/指定主责@high" } })])).ok, true)
+    assert.equal((await call(["roles", "--task", name, "--set", "challenger=示例/独立核对@low"])).ok, true)
+    const first = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", "--json"])).card
+    const originalRows = first.facts.contract.roles.slice(0, 2)
+    assert.deepEqual(originalRows, [
+      { role: "主责", model: "示例/指定主责", effort: "高", source: "用户指定", state: "启用" },
+      { role: "独立评审", model: "示例/独立核对", effort: "低", source: "单独指定，来源未核实", state: "启用" },
+    ])
+    assert.equal(first.facts.contract.roles[2].model, null)
+    assert.equal(first.facts.contract.roles[2].state, "未启用")
+    assert.equal((await choose(first)).ok, true)
+    const originalRefs = (await call(["roles", "--task", name])).roles
+    assert.equal(originalRefs.expert, undefined)
+    const enabled = await call(["intent", "--task", name, "--expert-review", "require"])
+    assert.equal(enabled.ok, true)
+    const blocked = await call(["dispatch-plan", "--task", name, "--json"])
+    assert.equal(blocked.stop, "blocked")
+    assert.equal(blocked.card.blockers[0].code, "ROLES_UNRESOLVED")
+    assert.deepEqual(blocked.waves, [])
+
+    // 配置同时改变主责/评审候选池，但补缺是正常派发初始化，不是显式重选 roles --resolve。
+    await withEnvironment({ TW_DSH_CONFIG: JSON.stringify(repaired) }, async () => {
+      const pending = await call(["dispatch-plan", "--task", name, "--json"])
+      assert.equal(pending.stop, "awaiting-user")
+      assert.deepEqual(pending.waves, [])
+      const card = pending.card
+      assert.equal(card.factsVersion, 2)
+      assert.notEqual(card.decisionId, first.decisionId)
+      assert.equal(card.binding.baseDecisionId, first.decisionId)
+      assert.deepEqual(card.facts.contract.roles.slice(0, 2), originalRows, "只补缺 Expert，不把已固化角色重写成策略默认来源")
+      assert.deepEqual(card.facts.contract.expertReview, { default: "要求裁决", stages: [] })
+      assert.equal(card.facts.contract.roles[2].model, "updated-vendor/updated-expert")
+      assert.equal(card.facts.contract.roles[2].effort, "最高")
+      assert.equal(card.facts.contract.roles[2].state, "启用")
+      const refs = (await call(["roles", "--task", name])).roles
+      assert.deepEqual(refs.owner, originalRefs.owner)
+      assert.deepEqual(refs.challenger, originalRefs.challenger)
+      assert.equal(refs.expert.modelName, "updated-expert")
+      assert.equal((await call(["gate", "--task", name])).intake.confirmed, false)
+      assert.equal((await choose(card)).ok, true)
+      const dispatched = await call(["dispatch-plan", "--task", name, "--json"])
+      assert.equal(dispatched.stop, null)
+      assert.equal(dispatched.waves[0].role, "owner")
+      assert.deepEqual(dispatched.waves[0].modelRef, originalRefs.owner, "实际派发也保持已固化模型")
+    })
+  })
 })
 
 test("派发零配置反查：open 后调用快照损坏/变化都不影响已固化 roles 的派发", async () => {
@@ -793,7 +921,7 @@ test("E3：场景档与 policy.roles 默认档都缺失 → 三角色 unresolved
   // 旧任务（无 intake 卡）直接派发：缺角色档位返回可恢复 blocked，不猜默认模型。
   const bare = await makeProject({ policy })
   const { initTask } = await import("../runtime-v3/store.mjs")
-  await initTask({ projectRoot: bare, name: "bare-no-tiers", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: ["code-review"] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot: bare, name: "bare-no-tiers", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: ["code-review"] })
   const blocked = await autoCaller(bare)(["dispatch-plan", "--task", "bare-no-tiers", "--writable", "R.md:code-review"])
   assert.equal(blocked.stop, "blocked", "缺角色档位时不派发")
   assert.equal(blocked.card.blockers[0].code, "ROLES_UNRESOLVED")

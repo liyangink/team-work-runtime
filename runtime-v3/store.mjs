@@ -7,6 +7,7 @@ import { atomicWrite, atomicJson, withOwnerLock } from "./persistence/transactio
 import { writableMatch } from "./domain/writable.mjs"
 import { deliverBaselines, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
 import { digestValue } from "./domain/digests.mjs"
+import { assertTaskSemantics, validIntentSemantics } from "./domain/intent-contract.mjs"
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 
@@ -75,8 +76,21 @@ export async function taskExists(projectRoot, name) {
 
 // intent 初始字段只扩内容、不新增文件（方案 §7.3 骨架断言）：rawRequirement 保留用户原文，
 // scope/acceptance/gaps 承载范围、验收与待对齐问题；缺省字段按空处理（旧文件缺字段同样按空）。
-export async function initTask({ projectRoot, name, objective, entry, completion, workflowDigest, stages, risk, intent = {}, intakeVersion }) {
+export async function initTask({ projectRoot, name, objective, entry, completion, workflowDigest, stages, risk, intent = {}, intakeVersion = 2, semanticsVersion = 1 }) {
   const root = taskRoot(projectRoot, name)
+  const initialIntent = {
+    rawRequirement: typeof intent.rawRequirement === "string" ? intent.rawRequirement : "", objective,
+    constraints: Array.isArray(intent.constraints) ? intent.constraints : [], exclusions: Array.isArray(intent.exclusions) ? intent.exclusions : [],
+    scope: intent.scope && typeof intent.scope === "object" && !Array.isArray(intent.scope) ? intent.scope : {},
+    acceptance: Array.isArray(intent.acceptance) ? intent.acceptance : [], gaps: Array.isArray(intent.gaps) ? intent.gaps : [], revisions: [], risk: risk ?? "normal",
+    ...(intent.expertReview ? { expertReview: intent.expertReview } : {}),
+  }
+  if (semanticsVersion === 1) {
+    initialIntent.semanticsVersion = 1
+    initialIntent.waivers = intent.waivers ?? []
+    initialIntent.scope = { ...initialIntent.scope, notes: initialIntent.scope.notes ?? [] }
+    if (intakeVersion !== 2 || !validIntentSemantics(initialIntent, 1)) throw Object.assign(new Error("新任务需要完整有效的语义列表与意图确认保护。"), { code: "USAGE" })
+  } else if (semanticsVersion !== null) throw Object.assign(new Error("未知意图语义版本。"), { code: "USAGE" })
   if (intakeVersion === 2) {
     await mkdir(path.dirname(root), { recursive: true })
     try {
@@ -108,20 +122,10 @@ export async function initTask({ projectRoot, name, objective, entry, completion
   await mkdir(path.join(root, "snapshots"), { recursive: true })
   await mkdir(path.join(root, "locks"), { recursive: true })
   await Promise.all([
-    atomicJson(path.join(root, "intent.json"), {
-      rawRequirement: typeof intent.rawRequirement === "string" ? intent.rawRequirement : "",
-      objective,
-      constraints: Array.isArray(intent.constraints) ? intent.constraints : [],
-      exclusions: Array.isArray(intent.exclusions) ? intent.exclusions : [],
-      scope: intent.scope && typeof intent.scope === "object" && !Array.isArray(intent.scope) ? intent.scope : {},
-      acceptance: Array.isArray(intent.acceptance) ? intent.acceptance : [],
-      gaps: Array.isArray(intent.gaps) ? intent.gaps : [],
-      revisions: [],
-      risk: risk ?? "normal",
-    }),
+    atomicJson(path.join(root, "intent.json"), initialIntent),
     atomicJson(path.join(root, "scope.json"), { entry, completion, stages, workflowDigest, createdAt: at, ...(intakeVersion === 2 ? { intakeVersion: 2 } : {}) }),
     atomicJson(path.join(root, "artifacts.json"), { items: [] }),
-    atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry } })}\n`),
+    atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry, ...(semanticsVersion === 1 ? { semanticsVersion } : {}) } })}\n`),
   ])
   return { root, at }
 }
@@ -269,7 +273,7 @@ export async function loadTask(projectRoot, name, { workflow, policy, repair = f
     error.code = "TASK_NOT_FOUND"
     throw error
   }
-  const scope = await readJson(path.join(root, "scope.json"))
+  let scope = await readJson(path.join(root, "scope.json"))
   if (!scope || typeof scope !== "object" || Array.isArray(scope)) throw Object.assign(new Error("任务范围文件损坏；请核对并恢复 scope.json。"), { code: "STATE_CORRUPT" })
   if (scope?.intakeVersion === 2) await checkInitialFacts(root, name)
   const [intent, artifacts, decisions, journalRaw, packages] = await Promise.all([
@@ -288,6 +292,14 @@ export async function loadTask(projectRoot, name, { workflow, policy, repair = f
     ignorePackages ? Promise.resolve(null) : readPackagePlan(root, scope?.intakeVersion === 2),
   ])
   const journal = parseJournal(journalRaw)
+  assertTaskSemantics(intent, journal)
+  if (intent.semanticsVersion === 1) {
+    if (scope.intakeVersion !== 2) throw Object.assign(new Error("新语义任务缺少意图确认保护；核对并恢复范围记录。"), { code: "STATE_CORRUPT" })
+    // 阶段范围准备与意图一样先提交日志，写视图中断时只读即可重建。
+    const committedScope = journal.findLast((e) => e.type === "intent-prepared" && e.detail?.scope)?.detail.scope
+    // 只恢复该入口负责的 writable 视图，不覆盖真实机械阶段事实。
+    if (committedScope) scope = { ...scope, ...(committedScope.firstWritable ? { firstWritable: committedScope.firstWritable } : {}), ...(committedScope.writableByStage ? { writableByStage: committedScope.writableByStage } : {}) }
+  }
   if (scope?.intakeVersion === 2 && journal[0]?.type !== "task-opened") throw incompleteTask(name)
   // 意图修订随 journal 原子提交；intent.json 的旧视图可在回执丢失或进程中断后复原。
   const committedIntent = journal.findLast((event) => event.type === "intent-prepared" && Array.isArray(event.detail?.intent?.revisions))?.detail.intent

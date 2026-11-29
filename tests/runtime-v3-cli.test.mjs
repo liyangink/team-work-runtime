@@ -81,6 +81,7 @@ test("首轮评审升级保持同 key 修订和原卡语义，方向文本不消
     const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-review-direction-"))
     const call = autoCaller(projectRoot)
     await call(["open", "--name", "direction-check", "--objective", "在现有机制内审阅虚构方案", "--entry", "code-review"])
+    await asLegacySemantics(projectRoot, "direction-check")
     const owner = (await call(["dispatch-plan", "--task", "direction-check", "--writable", "R.md:code-review"])).waves[0]
     await writeFile(path.join(projectRoot, "R.md"), "# 虚构方案\n保留既有机制")
     await call(["deliver", "--task", "direction-check", "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "原范围制品", "--paths", "R.md"])
@@ -476,7 +477,11 @@ test("run 只读：指纹失效待决卡出重签指引且不作废不重签（�
   const journalAfter = await readFile(path.join(projectRoot, ".team-work", "tasks", "stale-check", "journal.jsonl"), "utf8")
   assert.equal(journalAfter, journalBefore, "只读 run 不作废旧卡（无 decided:superseded 写入）")
 
-  // dispatch-plan 推进 = 重签通道：作废旧卡（decided:superseded 只增）签新卡；新卡 decide 恢复应答
+  // 作废旧卡后重新推导：交付字节已变，必须先独立复核新基线，再签新人工门。
+  const recheck = await call(["dispatch-plan", "--task", "stale-check"])
+  assert.equal(recheck.waves[0].role, "challenger")
+  assert.equal((await call(["decide", "--task", "stale-check", "--choice", "1", "--decision-id", oldDecisionId])).code, "DECISION_STALE")
+  assert.equal((await call(["review", "--task", "stale-check", "--key", recheck.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "复核修订"])).accepted, true)
   const resigned = await call(["dispatch-plan", "--task", "stale-check"])
   assert.equal(resigned.stop, "awaiting-user")
   assert.notEqual(resigned.card.decisionId, oldDecisionId, "重签出新卡")
@@ -531,7 +536,7 @@ test("dispatch-plan 人读模式：waves 与全部 stop 卡均带 human 指引�
 
 // ── 批 D：删除升档审批的反向断言与旧卡收口；批 B/C：意图确认门与换模型确认 ──
 
-import { makeProject, autoCaller, caller, openTask, asLegacyTask, prepareIntake, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
+import { makeProject, autoCaller, caller, openTask, asLegacyTask, asLegacySemantics, prepareIntake, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
 
 // 追加任意 journal 事件（旧协议迁移用例构造历史事实；seq 自现有事实推导）
 async function assertPathExists(target, message) {
@@ -556,7 +561,8 @@ test("删除升档审批反向断言：高于默认档的包直接按包级 Mode
   ])])
   assert.equal(planned.ok, true, "首卡前 plan 只登记准备回执")
   const card = (await raw(["dispatch-plan", "--task", "no-esc-t"])).card
-  assert.equal(card.intake.packages[0].modelRef.effort, "max")
+  assert.equal(card.facts.contract.packages[0].model, "vendor-strong/model-strong")
+  assert.equal(card.facts.contract.packages[0].effort, "最高")
   assert.equal((await raw(["decide", "--task", "no-esc-t", "--choice", "1", "--decision-id", card.decisionId])).ok, true)
   const d = await raw(["dispatch-plan", "--task", "no-esc-t", "--json"])
   assert.equal(d.stop, null)
@@ -680,6 +686,62 @@ async function openDirectFixture(root, name) {
   return { call, opts }
 }
 
+test("直接登记后首次签完整卡：只请示新增约束，损坏快照或来源链则完整重建基准", async (t) => {
+  for (const damage of ["none", "snapshot", "source"]) await t.test(damage, async (t) => {
+    const root = await makeProject()
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const name = "first-after-direct"
+    const { call, opts } = await openDirectFixture(root, name)
+    const dispatch = await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", ...opts({ writable: ["R.md:code-review"] })])
+    assert.equal(dispatch.stop, null)
+    // 新语义不能在 Owner 在途时改变实质标准；先完成这一波。
+    assert.equal((await call(["deliver", "--task", name, "--key", dispatch.waves[0].dispatchKey, "--outcome", "blocked", "--summary", "待补输入"])).accepted, true)
+    const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const before = await state()
+    const authorized = before.journal.findLast((e) => e.type === "intent-authorized")
+    assert.ok(authorized)
+    assert.equal(before.journal.some((e) => e.type === "decision-issued"), false, "直接登记未签首卡")
+    assert.equal((await call(["gate", "--task", name])).intake.confirmed, true)
+    if (damage !== "none") {
+      // 隔离夹具模拟旧授权损坏；不能把磁盘上当前值冒充原已授权值。
+      if (damage === "snapshot") authorized.detail.snapshot.intent.objective = "损坏原目标"
+      else before.journal.find((e) => e.seq === authorized.detail.sources[0].seq).detail.quote = ""
+      await writeFile(path.join(before.root, "journal.jsonl"), before.journal.map((e) => JSON.stringify(e)).join("\n") + "\n")
+    }
+    const constraint = "仅使用脱敏数据"
+    const card = await call(["intent", "--task", name, "--replace", JSON.stringify({ constraints: [constraint] })])
+    assertConfirmationFacts(card, "intent")
+    assert.equal(card.facts.diff, undefined)
+    assert.equal(card.binding.baseDecisionId, undefined)
+    assert.equal(card.facts.contract.objective, "核对报告")
+    assert.deepEqual(card.facts.contract.constraints, [constraint])
+    assert.deepEqual(card.facts.contract.singleOwner.writable, [{ path: "R.md", output: "代码审查报告" }])
+    assert.deepEqual(card.facts.contract.roles.map(({ model }) => model), ["示例/甲", "示例/乙", "示例/丙"])
+    assert.equal(card.facts.contract.rawRequirement, "核对报告本身的范围。")
+    const yes = card.choices.find((c) => c.grant === "accept-intake")
+    assert.ok(yes)
+    if (damage === "none") {
+      assert.equal(card.facts.baselineNotice.status, "此前已按明确方向登记")
+      assert.deepEqual(card.binding.effectiveBase, { seq: authorized.seq, fingerprint: authorized.detail.fingerprint })
+      assert.deepEqual(card.facts.missing, [{ label: "约束第 1 项", value: constraint }])
+      assert.match(yes.desc, /本次待核对项.*已登记内容不重复批准/)
+    } else {
+      assert.equal(card.facts.baselineNotice.status, "基准不可核验")
+      assert.match(card.facts.baselineNotice.message, /重新确认.*新基准/)
+      assert.equal(card.binding.effectiveBase, undefined)
+      assert.ok(card.facts.missing.some(({ label }) => label === "目标"), "旧基准失效不能免问旧目标")
+    }
+    const signed = await state()
+    const detail = signed.journal.find((e) => e.type === "decision-issued" && e.detail.decisionId === card.decisionId).detail
+    assert.equal(card.intakeFingerprint, digestValue(detail.intakeSnapshot))
+    assert.notEqual(card.intakeFingerprint, authorized.detail.fingerprint)
+    assert.equal((await call(["gate", "--task", name])).intake.confirmed, false)
+    assert.equal((await call(["decide", "--task", name, "--choice", String(yes.n)])).code, "DECISION_STALE")
+    assert.equal((await call(["decide", "--task", name, "--choice", String(yes.n), "--decision-id", card.decisionId])).ok, true)
+    assert.equal((await call(["gate", "--task", name])).intake.confirmed, true)
+  })
+})
+
 test("另一合法模型不会被同角色字段授权；完整新方向只作废旧意图卡", async () => {
   const root = await makeProject()
   const name = "exact-model"
@@ -689,7 +751,8 @@ test("另一合法模型不会被同角色字段授权；完整新方向只作�
   const next = () => call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", ...opts({ writable: ["R.md:code-review"] })])
   const signed = await next()
   assert.equal(signed.card.kind, "intent", JSON.stringify(signed))
-  assert.equal(signed.card.intake.roles.find(({ role }) => role === "owner").modelRef.modelName, "丁")
+  assert.equal(signed.card.facts.contract.roles.find(({ role }) => role === "主责").model, "示例/丁")
+  assert.ok(signed.card.facts.missing.some(({ label }) => label === "主责模型"), "另一合法模型仍是未授权项")
   assert.equal((await call(["roles", "--task", name, "--set", "owner=示例/丁", ...opts({ "roles.owner": "示例/丁" })])).authorization.mode, "caller-reported")
   assert.equal((await call(["decide", "--task", name, "--decision-id", signed.card.decisionId, "--choice", "1"])).code, "DECISION_STALE")
   assert.equal((await next()).waves[0].modelRef.modelName, "丁")
@@ -713,19 +776,19 @@ test("免卡开局后的刷新和包恢复各自审批，旧授权日志引用�
       await writeFile(path.join(root, file), "替换内容", "utf8")
       card = await call(["refresh-artifacts", "--task", name, "--reason", "录入修改后的字节"])
       assert.equal(card.kind, "artifact-refresh")
-      assert.equal(card.binding.intakeConfirmedAtIssue.seq, gateState.intake.authorizationSeq)
-      assert.equal(card.binding.intakeConfirmedAtIssue.decisionId, undefined)
+      assert.equal(card.binding.refresh.intakeConfirmedAtIssue.seq, gateState.intake.authorizationSeq)
+      assert.equal(card.binding.refresh.intakeConfirmedAtIssue.decisionId, undefined)
     } else {
       assert.equal((await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "blocked", "--summary", "缺少输入"])).accepted, true)
       const blocked = await call(["run", "--task", name])
       card = await call(["plan", "--task", name, "--resolve-blocked", JSON.stringify({ action: "retry", reason: "补齐后重试" }), "--blocked-ref", blocked.blockedPackages[0].ref])
       assert.equal(card.kind, "package-recovery")
-      assert.equal(card.recovery.intakeConfirmedAtIssue.seq, gateState.intake.authorizationSeq)
+      assert.equal(card.binding.intakeConfirmedAtIssue.seq, gateState.intake.authorizationSeq)
       assert.equal(card.intakeCard, undefined)
     }
     assert.equal((await advance()).stop, "awaiting-user", "授权不是刷新或恢复的决定")
     if (stale) {
-      const change = await call(["intent", "--task", name, "--add-constraint", "只保留必要结论", ...opts({ "intent.constraints": ["只保留必要结论"] })])
+      const change = await call(["intent", "--task", name, "--replace", JSON.stringify({ constraints: ["只保留必要结论"] }), ...opts({ "intent.constraints": ["只保留必要结论"] })])
       assert.equal(change.authorization.mode, "caller-reported")
     }
     const answer = await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])
@@ -733,6 +796,109 @@ test("免卡开局后的刷新和包恢复各自审批，旧授权日志引用�
     if (stale) assert.equal(answer.code, "DECISION_STALE")
     else assert.equal((await advance()).waves[0].role, kind === "refresh" ? "challenger" : "owner")
   }
+})
+
+test("Expert 四态 CLI 规范化、完整快照及逐字段认领：拟议不生效，policy 与 inherit 不相互冒认", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "expert-fields"
+  const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const choose = (card) => call(["decide", "--task", name, "--choice", "1", "--decision-id", card.decisionId])
+  const intent = (...args) => call(["intent", "--task", name, ...args])
+  const { authorizedExpertReview } = await import("../runtime-v3/derive.mjs")
+  const direction = (quote, fields) => ["--user-direction", JSON.stringify({ quote, fields })]
+  for (const bad of [["--expert-review", "inherit"], ["--expert-stage", "missing=skip"], ["--expert-stage", "code-review=unknown"], ["--expert-stage", "code-review=skip", "--expert-stage", "code-review=require"]]) {
+    assert.equal((await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对", "--raw-requirement", "原文", ...bad])).code, "USAGE")
+  }
+  await openTask(root, name, { extra: ["--expert-review", "policy", "--expert-stage", "code-review=policy"] })
+  const first = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])).card
+  assert.equal(first.facts.contract.expertReview, undefined)
+  assert.equal((await state()).intent.expertReview, undefined)
+  assert.equal((await choose(first)).ok, true)
+  const initial = (await state()).decisions.find((d) => d.decisionId === first.decisionId).intakeSnapshot
+  assert.equal(Object.hasOwn(initial.intent, "expertReview"), false, "无覆盖快照字节不新增键")
+  assert.equal(digestValue(initial), first.intakeFingerprint)
+  const mixed = await intent("--expert-review", "skip", "--expert-stage", "code-review=require", "--replace", JSON.stringify({ constraints: ["未授权限制"] }), ...direction("任务默认跳过裁决", { "intent.expertReview": { default: "skip" } }))
+  assertConfirmationFacts(mixed, "intent")
+  assert.deepEqual(mixed.facts.contract.expertReview, { default: "跳过裁决", stages: [{ stage: "代码审查", setting: "要求裁决" }] })
+  assert.equal(mixed.facts.contract.roles[2].state, "启用")
+  const row = (card, label) => card.facts.diff.changes.find((c) => c.label === label)
+  assert.equal(row(mixed, "任务默认技术裁决设置").coverage, "已有明确授权")
+  assert.equal(row(mixed, "代码审查 · 技术裁决设置").coverage, "待确认")
+  assert.deepEqual(mixed.facts.missing, [{ label: "约束第 1 项", value: "未授权限制" }, { label: "代码审查 · 技术裁决设置", value: "要求裁决" }])
+  assert.equal(authorizedExpertReview(await state()), null, "同批混合签卡不提前接受任何 Expert 配置")
+  assert.equal((await call(["dispatch-plan", "--task", name])).stop, "awaiting-user")
+  // 改阶段设置为 policy；claim inherit 不能认领实际仍显式保留的 policy 键。
+  const mismatch = await intent("--expert-stage", "code-review=policy", ...direction("阶段继承任务", { "intent.expertReview.stages.code-review": "inherit" }))
+  assert.deepEqual(mismatch.facts.contract.expertReview, { default: "跳过裁决", stages: [{ stage: "代码审查", setting: "从策略" }] })
+  assert.ok(mismatch.facts.missing.some((r) => r.label === "代码审查 · 技术裁决设置" && r.value === "从策略"))
+  assert.equal(mismatch.facts.contract.roles[2].state, "启用", "阶段回策略优先于任务 skip")
+  assert.equal((await choose(mixed)).code, "DECISION_STALE")
+  const auth = await intent("--expert-stage", "code-review=policy", "--replace", JSON.stringify({ constraints: ["未授权限制"] }), ...direction("代码审查回策略；确认限制", { "intent.expertReview.stages.code-review": "policy", "intent.constraints": ["未授权限制"] }))
+  assert.equal(auth.authorization.mode, "caller-reported")
+  assert.deepEqual(authorizedExpertReview(await state()), { default: "skip", stages: { "code-review": "policy" } })
+  assert.equal((await choose(mismatch)).code, "DECISION_STALE")
+  const inherited = await intent("--expert-stage", "code-review=inherit", ...direction("阶段回策略", { "intent.expertReview.stages.code-review": "policy" }))
+  assert.equal(inherited.facts.contract.roles[2].state, "未启用")
+  assert.deepEqual(inherited.facts.contract.expertReview, { default: "跳过裁决", stages: [] })
+  assert.ok(inherited.facts.missing.some((r) => r.value === "继承任务设置"))
+  assert.deepEqual(authorizedExpertReview(await state()), { default: "skip", stages: { "code-review": "policy" } })
+  const inherit = await intent("--expert-stage", "code-review=inherit", ...direction("阶段继承任务", { "intent.expertReview.stages.code-review": null }))
+  assert.equal(inherit.authorization.mode, "caller-reported", "删除义务可用明确 null 匹配")
+  assert.deepEqual(authorizedExpertReview(await state()), { default: "skip" })
+  const clear = await intent("--expert-review", "policy", ...direction("任务回策略", { "intent.expertReview.default": "policy" }))
+  assert.equal(clear.authorization.mode, "caller-reported")
+  assert.equal(authorizedExpertReview(await state()), null)
+  assert.equal(Object.hasOwn((await state()).intent, "expertReview"), false)
+  const latest = (await state()).journal.findLast((e) => e.type === "intent-authorized").detail.snapshot
+  assert.equal(Object.hasOwn(latest.intent, "expertReview"), false)
+  assert.deepEqual({ ...latest.intent, constraints: [] }, initial.intent, "恢复默认的快照与历史形状保持一致")
+})
+
+test("无任务默认时阶段 policy 的删除认领仅在该上下文有效，新增任务默认后不得转授权继承", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "expert-policy-context"
+  const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const { authorizedExpertReview } = await import("../runtime-v3/derive.mjs")
+  const intent = (...args) => call(["intent", "--task", name, ...args])
+  const direction = (quote, fields) => ["--user-direction", JSON.stringify({ quote, fields })]
+  const stageField = "intent.expertReview.stages.code-review"
+  const stageLabel = "代码审查 · 技术裁决设置"
+  const constraint = "只核对现有材料"
+  await openTask(root, name, { extra: ["--expert-stage", "code-review=require"] })
+  const first = await prepareIntake(root, name, ["R.md:code-review"])
+  const approved = { stages: { "code-review": "require" } }
+  assert.deepEqual(authorizedExpertReview(await state()), approved)
+  const clear = await intent("--expert-stage", "code-review=policy", "--replace", JSON.stringify({ constraints: [constraint] }), ...direction("技术裁决回到阶段策略", { [stageField]: "policy" }))
+  assertConfirmationFacts(clear, "intent")
+  assert.equal((await state()).intent.expertReview, undefined, "无任务默认时回策略规范化为删键")
+  assert.deepEqual(clear.facts.missing, [{ label: "约束第 1 项", value: constraint }])
+  assert.equal(clear.facts.diff.changes.find((c) => c.label === stageLabel).coverage, "已有明确授权", "仅在无任务默认时，该 policy 删除认领成立")
+  assert.deepEqual(authorizedExpertReview(await state()), approved, "夹带约束尚未确认，不提交任何拟议覆盖")
+
+  // 明确覆盖新增 default 及原来缺的约束，故此时只可能剩下阶段删除义务。
+  const changed = await intent("--expert-review", "skip", "--replace", JSON.stringify({ constraints: [constraint] }), ...direction("任务默认跳过裁决，并确认只核对现有材料", { "intent.expertReview.default": "skip", "intent.constraints": [constraint] }))
+  assertConfirmationFacts(changed, "intent")
+  assert.equal(changed.binding.baseDecisionId, first.decisionId)
+  assert.equal(changed.authorization, undefined)
+  assert.deepEqual(changed.facts.contract.expertReview, { default: "跳过裁决", stages: [] })
+  assert.deepEqual(changed.facts.missing, [{ label: stageLabel, value: "继承任务设置" }])
+  assert.deepEqual(changed.facts.diff.changes.find((c) => c.label === stageLabel), { label: stageLabel, operation: "移除", previous: "要求裁决", current: "继承任务设置", coverage: "待确认" })
+  assert.deepEqual(authorizedExpertReview(await state()), approved, "旧回策略原话不能授权新语境的继承 skip")
+  const pending = await call(["gate", "--task", name])
+  assert.equal(pending.intake.confirmed, false)
+  assert.ok(pending.blockers.some((b) => /Expert.*裁决/.test(b.requirement)), "运行期仍按已授权 require 判门禁")
+  const stopped = await call(["dispatch-plan", "--task", name])
+  assert.equal(stopped.stop, "awaiting-user")
+  assert.deepEqual(stopped.waves, [])
+  assert.equal(stopped.card.decisionId, changed.decisionId)
+
+  const accepted = await intent("--expert-stage", "code-review=inherit", ...direction("本阶段明确继承任务默认设置", { [stageField]: "inherit" }))
+  assert.equal(accepted.authorization.mode, "caller-reported", "相同删键在明确认领继承后才可登记")
+  assert.deepEqual(authorizedExpertReview(await state()), { default: "skip" })
+  assert.equal((await call(["gate", "--task", name])).intake.confirmed, true)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", changed.decisionId, "--choice", "1"])).code, "DECISION_STALE")
 })
 
 test("人工门答复同批修订：明确追加可立刻派发，夹带项必须先确认", async () => {
@@ -752,37 +918,127 @@ test("人工门答复同批修订：明确追加可立刻派发，夹带项必�
     const gate = (await advance()).card
     assert.equal(gate.kind, "human-gate")
     const authorized = "只保留可证明的结论"
-    const amend = { addConstraint: [authorized, ...(injected ? ["用户没有指定的限制"] : [])] }
-    const decide = () => call(["decide", "--task", name, "--decision-id", gate.decisionId, "--choice", "2", ...opts({ "intent.constraints": [authorized] }, amend)])
+    const amend = { replace: { constraints: [authorized, ...(injected ? ["用户没有指定的限制"] : [])] }, expertReview: "require", expertStages: ["code-review=skip"] }
+    const decide = () => call(["decide", "--task", name, "--decision-id", gate.decisionId, "--choice", "2", ...opts({ "intent.constraints": [authorized], "intent.expertReview": { default: "require", stages: { "code-review": "skip" } } }, amend)])
     assert.equal((await decide()).ok, true)
     assert.equal((await decide()).replay, true)
     const next = await advance()
-    if (injected) { assert.equal(next.card.kind, "intent"); assert.deepEqual(next.waves, []) }
-    else { assert.equal(next.waves[0].kind, "respond"); assert.ok(next.waves[0].promptFull.includes(authorized)) }
+    const { authorizedExpertReview } = await import("../runtime-v3/derive.mjs")
+    const state = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    if (injected) {
+      assert.equal(next.card.kind, "intent"); assert.deepEqual(next.waves, [])
+      assert.equal(authorizedExpertReview(state), null, "人工门 amend 的混合差异不能提前生效")
+      assert.equal(next.card.facts.contract.roles[2].state, "未启用")
+      assert.deepEqual(next.card.facts.missing, [{ label: "约束第 2 项", value: "用户没有指定的限制" }])
+    } else {
+      assert.equal(next.waves[0].kind, "respond"); assert.ok(next.waves[0].promptFull.includes(authorized))
+      assert.deepEqual(authorizedExpertReview(state), { default: "require", stages: { "code-review": "skip" } })
+    }
   }
 })
 
-test("固定意图卡隔离粘贴原文，并且正文和选项在人读数组中只出现一次", async () => {
+test("人工门 amend 删除阶段覆盖：有任务默认时只认实际 inherit，不误把 policy 认作继承", async (t) => {
+  const { authorizedExpertReview } = await import("../runtime-v3/derive.mjs")
+  for (const [defaultSetting, policyCore] of [["skip", true], ["require", false]]) for (const claimed of ["policy", "inherit"]) await t.test(defaultSetting + " / " + claimed, async (t) => {
+    const policy = { ...FIX_POLICY, scenes: { "code-review": { core: policyCore } } }
+    const root = await makeProject({ policy })
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const call = caller(root), name = "amend-stage-inherit"
+    const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy })
+    const advance = () => call(["dispatch-plan", "--task", name, "--json"])
+    // 阶段 policy 明确脱离任务默认；分别覆盖实际继承 skip 与 require 都会改变裁决要求的情形。
+    await openTask(root, name, { extra: ["--expert-review", defaultSetting, "--expert-stage", "code-review=policy"] })
+    const original = await prepareIntake(root, name, ["R.md:code-review"])
+    const approved = { default: defaultSetting, stages: { "code-review": "policy" } }
+    assert.deepEqual(authorizedExpertReview(await state()), approved)
+    const owner = (await advance()).waves[0]
+    await writeFile(path.join(root, "R.md"), "原报告", "utf8")
+    assert.equal((await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "原报告", "--paths", "R.md"])).accepted, true)
+    const reviewer = (await advance()).waves[0]
+    assert.equal(reviewer.role, "challenger")
+    assert.equal((await call(["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", "accept", "--summary", "评审通过"])).accepted, true)
+    if (policyCore) {
+      const expert = (await advance()).waves[0]
+      assert.equal(expert.role, "expert")
+      assert.equal((await call(["review", "--task", name, "--key", expert.dispatchKey, "--recommendation", "accept", "--summary", "裁决通过", "--verdict", JSON.stringify({ outcome: "accept", rationale: "证据充分", confidence: "high", recommendedAction: "用户验收" })])).accepted, true)
+    }
+    await call(["route", "--task", name, "--route", "e2e", "--decision", "skip", "--basis", "无联调路径"])
+    const human = (await advance()).card
+    assert.equal(human.kind, "human-gate")
+    const constraint = "只保留可核对结论"
+    const direction = { quote: (claimed === "policy" ? "本阶段回到策略" : "本阶段继承任务默认") + "；只保留可核对结论", fields: { "intent.expertReview.stages.code-review": claimed, "intent.constraints": [constraint] }, amend: { expertStages: ["code-review=inherit"], replace: { constraints: [constraint] } } }
+    const result = await call(["decide", "--task", name, "--decision-id", human.decisionId, "--choice", "2", "--user-direction", JSON.stringify(direction)])
+    assert.equal(result.ok, true, "返工决定仍有效，amend 须独立核实实际字段")
+    const next = await advance()
+    assert.deepEqual((await state()).intent.expertReview, { default: defaultSetting }, "实际拟议是继承任务默认")
+    if (claimed === "policy") {
+      assert.equal(next.stop, "awaiting-user")
+      assert.deepEqual(next.waves, [])
+      assertConfirmationFacts(next.card, "intent")
+      assert.equal(next.card.binding.baseDecisionId, original.decisionId)
+      assert.deepEqual(next.card.facts.missing, [{ label: "代码审查 · 技术裁决设置", value: "继承任务设置" }])
+      assert.equal(next.card.facts.contract.roles[2].state, defaultSetting === "skip" ? "未启用" : "启用", "意图卡显示拟议而非已授权效果")
+      assert.equal(next.card.facts.diff.changes.find((c) => c.label === "约束第 1 项").coverage, "已有明确授权", "错误阶段认领不没收独立已覆盖约束")
+      assert.deepEqual(authorizedExpertReview(await state()), approved, "错误 policy 认领不登记拟议继承")
+      assert.equal((await call(["gate", "--task", name])).intake.confirmed, false)
+    } else {
+      assert.equal(next.stop, null)
+      assert.deepEqual(authorizedExpertReview(await state()), { default: defaultSetting }, "正确认领继承可与返工同批登记")
+      assert.equal((await call(["gate", "--task", name])).intake.confirmed, true)
+      // 实质合同同批变更时 F5 先消费真实返工，再按现行组合重评与裁决。
+      const response = next.waves[0]
+      assert.equal(response.kind, "respond")
+      assert.ok(response.promptFull.includes(constraint))
+    }
+  })
+})
+
+// 核对签发事实与凭证，而不是 Runtime 曾生成的 Markdown 排版。动态 readiness/阻碍可以随重验改变。
+function assertConfirmationFacts(card, kind, version = kind === "intent" ? 2 : 1) {
+  assert.equal(card.kind, kind)
+  assert.equal(card.factsVersion, version)
+  assert.ok(card.decisionId)
+  assert.match(card.facts.title, /[\u4e00-\u9fff]/)
+  assert.match(card.facts.stage, /[\u4e00-\u9fff]/)
+  for (const field of ["question", "template", "intake", "intakeSnapshot", "refresh", "proposed", "recovery", "type"]) assert.equal(Object.hasOwn(card, field), false, "新卡不得返回旧正文或重复原快照：" + field)
+  assert.ok(card.binding)
+  assert.ok(card.choices.length)
+  assert.equal(new Set(card.choices.map(({ n }) => n)).size, card.choices.length)
+  assert.ok(card.choices.every(({ n, label, desc, grant }) => Number.isInteger(n) && n > 0 && label && desc && grant))
+}
+
+function assertSameConfirmation(signed, projected) {
+  for (const key of ["kind", "decisionId", "factsVersion", "facts", "choices", "binding", "intakeFingerprint"]) assert.deepEqual(projected[key], signed[key], "同一 ID 的签发字段必须原样投影：" + key)
+}
+
+test("结构化意图卡原文保持字面数据，重复读/推进及终端入口返回相同事实而不拼装正文", async () => {
   const root = await makeProject()
   const call = caller(root)
   const name = "frozen-intent"
   const raw = "# 原始标题\n~~~~\n1. 不是真的选项\n| 表格 |"
   await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对", "--raw-requirement", raw])
   const signed = await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])
-  assert.equal(signed.card.template.form, "full")
-  assert.equal(signed.card.presentation, undefined)
-  assert.equal(signed.presentation, undefined)
-  assert.equal(signed.human.filter((line) => line === signed.card.question).length, 1)
-  assert.equal(signed.human.join("\n").split("1. 确认开始").length - 1, 1)
-  assert.ok(signed.card.question.includes("~~~~~text\n" + raw + "\n~~~~~"))
-  assert.equal((await call(["run", "--task", name])).question, signed.card.question)
-  assert.equal((await call(["dispatch-plan", "--task", name, "--json"])).card.question, signed.card.question)
+  assertConfirmationFacts(signed.card, "intent")
+  assert.equal(signed.card.facts.contract.rawRequirement, raw)
+  assert.deepEqual(signed.card.choices.map(({ n, grant }) => [n, grant]), [[1, "accept-intake"], [2, "revise-intake"], [3, "stop-task"]])
+  assert.ok(signed.human.some((line) => /facts.*choices/.test(line)), "无 Lead 终端仍知道如何核验和答复")
+  const human = signed.human.join("\n")
+  for (const text of [raw, signed.card.decisionId, "1. 确认开始"]) assert.ok(!human.includes(text), "终端提示不复写结构化卡面：" + text)
+  const ledger = path.join(root, ".team-work", "tasks", name, "journal.jsonl")
+  const before = await readFile(ledger, "utf8")
+  const run = await call(["run", "--task", name])
+  assertSameConfirmation(signed.card, run)
+  assertSameConfirmation(signed.card, run.pendingDecisions[0])
+  const again = await call(["dispatch-plan", "--task", name, "--json"])
+  assertSameConfirmation(signed.card, again.card)
+  assert.equal(again.human, undefined)
+  assert.equal(await readFile(ledger, "utf8"), before, "读取和幂等推进不重签、不改日志")
 })
 
 test("新版首卡：先准备完整分包，首次推进签一张卡并绑定 ID 与 SHA", async () => {
   const root = await makeProject()
   const raw = caller(root)
-  const args = ["--objective", "审查示例模块", "--entry", "code-review", "--raw-requirement", "用户原始需求全文\n第二行", "--constraint", "约束一", "--exclusion", "排除一", "--acceptance", "验收一", "--scope-note", "范围一"]
+  const args = ["--objective", "审查示例模块", "--entry", "code-review", "--raw-requirement", "用户原始需求全文\n第二行", "--replace", JSON.stringify({ constraints: ["约束一"], exclusions: ["排除一"], acceptance: ["验收一"], scopeNotes: ["范围一"] })]
   const opened = await raw(["open", "--name", "intake-a", ...args])
   assert.equal(opened.status, "preparing")
   assert.equal(opened.decisionId, undefined)
@@ -798,21 +1054,30 @@ test("新版首卡：先准备完整分包，首次推进签一张卡并绑定 I
   const first = await raw(["dispatch-plan", "--task", "intake-a", "--json"])
   assert.equal(first.stop, "awaiting-user")
   assert.deepEqual(first.waves, [])
-  assert.match(first.card.question, /用户原始需求全文\n第二行/)
-  assert.match(first.card.question, new RegExp(first.card.decisionId))
-  assert.match(first.card.question, /完整分包计划/)
-  assert.deepEqual(first.card.intake.actualScope, { entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, outputs: ["code-review"] })
-  assert.deepEqual(first.card.intake.roles.map((entry) => entry.role), ["owner", "challenger", "expert"])
-  for (const [i, pkg] of first.card.intake.packages.entries()) {
-    assert.equal(pkg.id, packages[i].id)
-    assert.deepEqual(pkg.model, pkg.modelRef)
-    assert.deepEqual(pkg.writable, packages[i].writable)
-    assert.deepEqual(pkg.done, packages[i].done)
-    assert.deepEqual(pkg.dependsOn, packages[i].dependsOn)
-    for (const field of [pkg.id, pkg.writable[0], pkg.done[0]]) assert.ok(first.card.question.includes(field))
-  }
+  assertConfirmationFacts(first.card, "intent")
+  const { contract } = first.card.facts
+  assert.equal(contract.objective, "审查示例模块")
+  assert.deepEqual(contract.constraints, ["约束一"])
+  assert.deepEqual(contract.exclusions, ["排除一"])
+  assert.deepEqual(contract.acceptance, ["验收一"])
+  assert.equal(contract.rawRequirement, "用户原始需求全文\n第二行")
+  assert.deepEqual(contract.scope, { entry: "代码审查", completion: "完成代码审查后验收", outputs: ["代码审查报告"], notes: ["范围一"] })
+  assert.deepEqual(contract.roles.map((entry) => entry.role), ["主责", "独立评审", "技术裁决"])
+  assert.deepEqual(contract.roles.map(({ model }) => model), Object.values(opened.roles).map(({ provider, modelName }) => provider + "/" + modelName))
+  assert.ok(contract.roles.every(({ state, source }) => state === "启用" && source.includes("默认")))
+  assert.deepEqual(contract.packages, packages.map((pkg) => ({
+    id: pkg.id, model: contract.roles[0].model, effort: contract.roles[0].effort,
+    writable: pkg.writable.map((spec) => ({ path: spec.split(":")[0], output: "代码审查报告" })), done: pkg.done, dependsOn: pkg.dependsOn,
+  })))
+  assert.equal(contract.singleOwner, undefined)
+  assert.match(first.card.intakeFingerprint, /^[a-f0-9]{64}$/)
+  assert.deepEqual(first.card.facts.gaps, [])
+  const issued = (await fixLoadTask(root, "intake-a", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })).journal.find((event) => event.detail?.decisionId === first.card.decisionId).detail
+  assert.equal(digestValue(issued.intakeSnapshot), first.card.intakeFingerprint, "展示与完整原始快照的业务摘要独立")
+  assert.equal(Object.hasOwn(issued.intakeSnapshot.intent, "expertReview"), false, "默认态省略新键")
+  assert.deepEqual(issued.facts, first.card.facts)
   const again = await raw(["dispatch-plan", "--task", "intake-a", "--json"])
-  assert.equal(again.card.decisionId, first.card.decisionId)
+  assertSameConfirmation(first.card, again.card)
   assert.equal((await raw(["decide", "--task", "intake-a", "--choice", "1"])).code, "DECISION_STALE")
   assert.equal((await raw(["decide", "--task", "intake-a", "--choice", "1", "--decision-id", first.card.decisionId])).ok, true)
   const d = await raw(["dispatch-plan", "--task", "intake-a", "--json"])
@@ -821,6 +1086,47 @@ test("新版首卡：先准备完整分包，首次推进签一张卡并绑定 I
   const after = await fixLoadTask(root, "intake-a", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(after.journal.filter((event) => event.type === "decision-issued" && event.detail.gateId === "intake-approval").length, 1)
   assert.equal(after.decisions[0].intakeVersion, 2)
+})
+
+test("首卡中文逐项产出、真实角色来源和特殊字面值；已答与未答问题及补全义务分离", async (t) => {
+  const workflow = { ...FIX_WORKFLOW, stages: [{ id: "test", label: "测试", outputs: ["test-code", "test-result", "test-scope", "custom-a", "custom-b"], teamScene: "test" }, { id: "later", label: "后续核对", outputs: [], teamScene: "test" }] }
+  const policy = { ...FIX_POLICY, scenes: { test: { core: false, ownerTier: "junior", challengerTier: "senior" } } }
+  const root = await makeProject({ workflow, policy })
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "rich-facts"
+  const rawText = "原始需求\n# 字面标题\n|字段|值|\n1．字面数字\n<示例>\n" + "长说明".repeat(100)
+  const gap = { id: "g1", question: "是否含边界样例？", whyItMatters: "影响范围\n第二行", proposedDefault: "待确认" }
+  const answered = { id: "g2", question: "采用何种格式？", whyItMatters: "影响测试", proposedDefault: "表格", answer: "纯文本" }
+  await call(["open", "--name", name, "--entry", "test", "--objective", "检查结果｜逐项核对", "--raw-requirement", rawText, "--replace", JSON.stringify({ constraints: ["原限制", "多行\n|原值|"], exclusions: ["不改业务"], acceptance: ["核对完成"] }), "--gap", JSON.stringify(gap), "--gap", JSON.stringify(answered), "--expert-stage", "later=require", "--user-direction", JSON.stringify({ quote: rawText, fields: { "intent.objective": "检查结果｜逐项核对", "scope.entry": "test", "intent.constraints": ["原限制"] } })])
+  await call(["roles", "--task", name, "--set", "owner=示例/主模型@vendor-effort", "--set", "challenger=示例/核对模型", "--user-direction", JSON.stringify({ quote: "主责使用示例主模型", fields: { "roles.owner": "示例/主模型@vendor-effort" } })])
+  const p = [{ id: "check", model: { provider: "示例", modelName: "表格|模型", effort: "high" }, writable: ["tests/样例|目录/:test-code"], done: ["完整\n1．字面完成标准", "第二项"], dependsOn: [] }]
+  await call(["plan", "--task", name, "--packages", JSON.stringify(p)])
+  const card = (await call(["dispatch-plan", "--task", name])).card
+  assertConfirmationFacts(card, "intent")
+  const { contract, gaps, answeredGaps, missing } = card.facts
+  assert.equal(contract.rawRequirement, rawText)
+  assert.deepEqual(contract.constraints, ["原限制", "多行\n|原值|"])
+  assert.deepEqual(contract.scope.outputs, ["测试代码", "测试结果", "测试范围说明", "第 4 项产出暂未配置中文名称", "第 5 项产出暂未配置中文名称"])
+  assert.deepEqual(contract.expertReview, { default: "从策略", stages: [{ stage: "后续核对", setting: "要求裁决" }] })
+  assert.equal(contract.roles[2].state, "未启用", "本阶段未启用不是未来阶段跳过")
+  assert.deepEqual(contract.roles[0], { role: "主责", model: "示例/主模型", effort: "供应商设置：vendor-effort", source: "用户指定", state: "启用" })
+  assert.equal(contract.roles[1].source, "单独指定，来源未核实")
+  assert.deepEqual(contract.userNotes, ["主责使用示例主模型"])
+  assert.deepEqual(contract.packages, [{ id: "check", model: "示例/表格|模型", effort: "高", writable: [{ path: "tests/样例|目录/", output: "测试代码" }], done: p[0].done, dependsOn: [] }])
+  assert.deepEqual(gaps, [gap])
+  assert.deepEqual(answeredGaps, [answered])
+  assert.deepEqual(missing.filter((r) => r.label.startsWith("约束")), [{ label: "约束第 2 项", value: "多行\n|原值|" }])
+  assert.equal(missing.some((r) => r.label === "主责模型"), false, "有匹配来源的角色不冒称待核对")
+  assert.ok(missing.some((r) => r.label === "独立评审模型"))
+  // 用户提议不自动成为真实答复。人工确认旧卡仍允许保留待答问题；随后按实际答复修订。
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
+  const changed = await call(["intent", "--task", name, "--answer-gap", "g1", "--answer", "纳入边界", "--add-gap", JSON.stringify({ id: "g3", question: "新问题", whyItMatters: "影响结果", proposedDefault: "候选" })])
+  assert.deepEqual(changed.facts.gaps.map((g) => g.id), ["g3"])
+  assert.deepEqual(changed.facts.answeredGaps, [{ ...gap, answer: "纳入边界" }, answered])
+  const changedGap = changed.facts.diff.changes.find((r) => r.previous?.id === "g1")
+  assert.deepEqual(changedGap.previous, gap)
+  assert.deepEqual(changedGap.current, { ...gap, answer: "纳入边界" })
+  assert.ok(changed.facts.diff.changes.some((r) => r.current?.id === "g3"))
 })
 
 test("新版首卡：迟到 ID 拒绝，A→B→A 不复用旧确认或卡号，相同配置不重签", async () => {
@@ -837,8 +1143,8 @@ test("新版首卡：迟到 ID 拒绝，A→B→A 不复用旧确认或卡号，
   const b = await setPlan(planB)
   assert.notEqual(b.decisionId, a.decisionId)
   assert.notEqual(b.intakeFingerprint, a.intakeFingerprint)
-  assert.equal(b.intake.diff, undefined, "首卡尚未确认时重签仍展示完整卡")
-  assert.match(b.question, /用户原文/)
+  assert.equal(b.facts.diff, undefined, "首卡尚未确认时重签仍展示完整卡")
+  assert.equal(b.facts.contract.rawRequirement, "用户原文")
   for (const choice of ["1", "2", "3"]) assert.equal((await raw(["decide", "--task", "intake-change", "--choice", choice, "--decision-id", a.decisionId])).code, "DECISION_STALE")
   assert.equal((await raw(["run", "--task", "intake-change"])).decisionId, b.decisionId)
   assert.equal((await raw(["decide", "--task", "intake-change", "--choice", "1", "--decision-id", b.decisionId])).ok, true)
@@ -856,8 +1162,8 @@ test("新版首卡：单 Owner 首派范围变化重签，省略范围时沿用�
   const raw = caller(root)
   await raw(["open", "--name", "solo-intake", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "用户原文"])
   const a = (await raw(["dispatch-plan", "--task", "solo-intake", "--writable", "A.md:code-review"])).card
-  assert.deepEqual(a.intake.firstWritable, ["A.md:code-review"])
-  assert.match(a.question, /未拆包：单 Owner/)
+  assert.deepEqual(a.facts.contract.packages, [])
+  assert.deepEqual(a.facts.contract.singleOwner, { writable: [{ path: "A.md", output: "代码审查报告" }] })
   const b = (await raw(["dispatch-plan", "--task", "solo-intake", "--writable", "B.md:code-review"])).card
   assert.notEqual(a.decisionId, b.decisionId)
   assert.notEqual(a.intakeFingerprint, b.intakeFingerprint)
@@ -866,6 +1172,132 @@ test("新版首卡：单 Owner 首派范围变化重签，省略范围时沿用�
   const dispatch = await raw(["dispatch-plan", "--task", "solo-intake"])
   assert.equal(dispatch.stop, null)
   assert.match(dispatch.waves[0].prompt, /B\.md/)
+})
+
+test("确认卡常见产物别名提供中文名称，单主责与分包均保留原 kind 及未知项", async (t) => {
+  const workflow = { ...FIX_WORKFLOW, stages: [{ id: "implementation", label: "实施", outputs: ["source"], teamScene: "implementation" }] }
+  const policy = { ...FIX_POLICY, scenes: { implementation: { core: false } } }
+  const root = await makeProject({ workflow, policy })
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root)
+  const entries = [
+    ["src/", "source", "源码"],
+    ["assets/", "resource", "配置或资源（resource）"], ["resources/", "resources", "配置或资源（resources）"],
+    ["config/", "config", "配置或资源（config）"], ["settings/", "configs", "配置或资源（configs）"],
+    ["test/", "test", "测试代码（test）"], ["tests/", "tests", "测试代码（tests）"],
+    ["unit/", "unit-test", "测试代码（unit-test）"], ["unit-tests/", "unit-tests", "测试代码（unit-tests）"],
+    ["lib/", "src", "源码（src）"], ["app/", "code", "源码（code）"], ["docs/", "docs", "文档（docs）"],
+    ["custom/", "custom-kind", "第 13 项产出暂未配置中文名称"],
+  ]
+  const writable = entries.map(([file, kind]) => file + ":" + kind)
+  const expected = entries.map(([path, , output]) => ({ path, output }))
+  for (const mode of ["single", "packages"]) {
+    const name = "output-alias-" + mode
+    await openTask(root, name, { entry: "implementation" })
+    const args = ["dispatch-plan", "--task", name]
+    if (mode === "packages") {
+      const prepared = await call(["plan", "--task", name, "--packages", JSON.stringify([{ id: "impl", writable, done: ["完成样例改动"], dependsOn: [] }])])
+      assert.notEqual(prepared.ok, false, JSON.stringify(prepared))
+    } else {
+      args.push(...writable.flatMap((item) => ["--writable", item]))
+    }
+    const { card } = await call(args)
+    assertConfirmationFacts(card, "intent")
+    const { contract, missing } = card.facts
+    assert.deepEqual(contract.scope.outputs, ["源码"], "实际阶段产物合同不由目录名替换")
+    const range = mode === "packages" ? contract.packages[0].writable : contract.singleOwner.writable
+    assert.deepEqual(range, expected, mode + " 卡面中文逐项显示且保留目录尾斜杠")
+    const label = mode === "packages" ? "包 impl · 可写范围" : "首派可写范围"
+    assert.deepEqual(missing.filter((row) => row.label.startsWith(label)).map((row) => row.value), expected, "待核对义务使用同一中文投影，不删除原条目")
+    assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", card.decisionId])).ok, true)
+    const dispatched = await call(["dispatch-plan", "--task", name])
+    assert.equal(dispatched.stop, null)
+    assert.deepEqual(dispatched.waves[0].writable, entries.map(([path, artifactKind]) => ({ path, artifactKind })), "仅中文显示使用别名，不把它规范化为另一个授权或门禁 kind")
+  }
+})
+
+test("同一文件的标准产物改为中文同名别名，重签卡如实显示变化且门禁仍按原 kind 验收", async (t) => {
+  const scenarios = [
+    { id: "test", stageLabel: "测试", alias: "test", files: [["example.test.mjs", "test-code", "测试代码"], ["result.md", "test-result", "测试结果"], ["scope.md", "test-scope", "测试范围说明"]] },
+    { id: "implementation", stageLabel: "实施", alias: "code", files: [["example.mjs", "source", "源码"]] },
+  ]
+  for (const { id, stageLabel, alias, files } of scenarios) for (const mode of ["packages", "single"]) {
+    await t.test(id + " · " + mode, async (t) => {
+      const workflow = { ...FIX_WORKFLOW, stages: [{ id, label: stageLabel, outputs: files.map(([, kind]) => kind), teamScene: id }] }
+      const policy = { ...FIX_POLICY, scenes: { [id]: { core: false } } }
+      const root = await makeProject({ workflow, policy })
+      t.after(() => rm(root, { recursive: true, force: true }))
+      const call = caller(root), name = "alias-resign"
+      const original = files.map(([file, kind]) => file + ":" + kind)
+      const [file, canonicalKind, output] = files[0]
+      const changed = [file + ":" + alias, ...original.slice(1)]
+      const sign = async (writable, first = false) => {
+        if (mode === "single") return (await call(["dispatch-plan", "--task", name, ...writable.flatMap((item) => ["--writable", item])])).card
+        const plan = await call(["plan", "--task", name, "--packages", JSON.stringify([{ id: "check", writable, done: ["完成样例交付"], dependsOn: [] }])])
+        assert.notEqual(plan.ok, false, JSON.stringify(plan))
+        return first ? (await call(["dispatch-plan", "--task", name])).card : plan
+      }
+      const choose = (card) => call(["decide", "--task", name, "--choice", String(card.choices.find(({ grant }) => grant === "accept-intake").n), "--decision-id", card.decisionId])
+      await openTask(root, name, { entry: id })
+      const a = await sign(original, true)
+      assertConfirmationFacts(a, "intent")
+      assert.equal((await choose(a)).ok, true)
+      const b = await sign(changed)
+      assertConfirmationFacts(b, "intent")
+      assert.notEqual(b.decisionId, a.decisionId)
+      assert.notEqual(b.intakeFingerprint, a.intakeFingerprint, "实际登记类型变更须重新授权")
+      assert.equal((await choose(a)).replay, true, "已决旧卡只能幂等重显自身结果")
+      assert.equal((await call(["gate", "--task", name])).intake.confirmed, false, "旧卡重放不授权实际变化")
+      assertSameConfirmation(b, await call(["run", "--task", name]))
+      // 就算确认该变更并交付全部路径，别名仍不能代替阶段合同要求的真实种类。
+      assert.equal((await choose(b)).ok, true)
+      const dispatch = await call(["dispatch-plan", "--task", name])
+      assert.equal(dispatch.stop, null)
+      const wave = dispatch.waves[0]
+      assert.deepEqual(wave.writable, files.map(([path, kind], i) => ({ path, artifactKind: i === 0 ? alias : kind })))
+      for (const [pathName] of files) await writeFile(path.join(root, pathName), "样例产物", "utf8")
+      const delivered = await call(["deliver", "--task", name, "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "登记样例产物", ...files.flatMap(([pathName]) => ["--paths", pathName])])
+      assert.equal(delivered.accepted, true, JSON.stringify(delivered))
+      const gate = await call(["gate", "--task", name])
+      assert.equal(gate.passed, false)
+      assert.deepEqual(gate.blockers.filter(({ requirement }) => requirement.startsWith("阶段产出物 ")).map(({ requirement }) => requirement), ["阶段产出物 " + canonicalKind + " 尚未登记"], "仅被替换的标准种类未登记，不能借显示别名过门")
+      const label = mode === "packages" ? "包 check · 可写范围" : "首派可写范围"
+      const delta = b.facts.diff.changes.find((row) => row.label.startsWith(label))
+      assert.equal(delta.operation, "修改")
+      assert.equal(delta.coverage, "待确认")
+      assert.notDeepEqual(delta.previous, delta.current, "不同登记类型不能在重签事实中显示为同一个值")
+      const expected = [{ path: file, output: output + "（" + alias + "）" }, ...files.slice(1).map(([path, , output]) => ({ path, output }))]
+      assert.deepEqual(delta.previous, { path: file, output })
+      assert.deepEqual(delta.current, expected[0], "中文友好名称同时保留实际登记类型")
+      assert.deepEqual(b.facts.missing, [{ label, value: expected }], "仍待核对的完整范围可辨认别名，不冒充标准产物")
+      assert.deepEqual(mode === "packages" ? b.facts.contract.packages[0].writable : b.facts.contract.singleOwner.writable, expected)
+      assert.deepEqual(b.facts.contract.scope.outputs, files.map(([, , label]) => label), "入口标准产物不被别名改写")
+    })
+  }
+})
+
+test("不可可靠直译的业务字段不伪造确认项，保留实际选项序号和完整基准核对提示", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "unknown-business-fact"
+  await openTask(root, name)
+  const task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const file = path.join(task.root, "intent.json")
+  const intent = JSON.parse(await readFile(file, "utf8"))
+  intent.scope.additionalFact = { value: "当前版本未理解的业务义务" }
+  await writeFile(file, JSON.stringify(intent))
+  const card = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])).card
+  assertConfirmationFacts(card, "intent")
+  assert.match(card.facts.mappingNotice, /未能可靠表达.*暂不作肯定答复/)
+  assert.deepEqual(card.choices.map(({ n, grant }) => [n, grant]), [[1, "revise-intake"], [2, "stop-task"]])
+  const read = await call(["run", "--task", name])
+  assertSameConfirmation(card, read)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
+  assert.equal((await call(["gate", "--task", name])).intake.confirmed, false, "选项 1 是修订而不是批准")
+  assert.equal((await call(["dispatch-plan", "--task", name])).stop, "awaiting-user")
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "2"])).ok, true)
+  const after = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(after.journal.find((e) => e.type === "task-completed").detail.form, "partial")
 })
 
 test("新版首卡：缺原文或未解析模型不签发可确认卡", async () => {
@@ -949,7 +1381,8 @@ test("tw roles：只读/--set/--resolve/--clear；已有会话换模型出确认
   // 改 owner 模型（tier 语法糖）：确认卡重签由 autoCaller 确认；下一轮续派检测到模型差异 → 换模型卡
   const set = await call(["roles", "--task", "roles-t", "--set", "owner=tier:senior"])
   assert.equal(set.ok, true)
-  assert.equal(set.roles.owner.modelName, "cli-senior")
+  assert.equal(set.facts.contract.roles.find(({ role }) => role === "主责").model, "cli-senior/cli-senior")
+  assert.equal((await call(["roles", "--task", "roles-t"])).roles.owner.modelName, "cli-senior")
   const fresh = await call(["dispatch-plan", "--task", "roles-t", "--writable", "R.md:code-review"])
   assert.equal(fresh.stop, "awaiting-user", "已有会话换模型必须显式确认")
   assert.equal(fresh.card.requiresFreshSession.role, "owner")
@@ -1032,13 +1465,13 @@ test("dispatch-plan 导出 promptFull：续派与在途重建的两种正文各�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "pfull-t", { objective: "修复判定链并补全测试" })
-  await call(["intent", "--task", "pfull-t", "--add-constraint", "不改无关文件", "--add-exclusion", "不碰 v2"])
+  await call(["intent", "--task", "pfull-t", "--replace", JSON.stringify({ constraints: ["不改无关文件"], exclusions: ["不碰 v2"] })])
   const seeded = await call(["dispatch-plan", "--task", "pfull-t", "--writable", "R.md:doc"])
   await (await import("node:fs/promises")).writeFile(path.join(root, "R.md"), "# 初版", "utf8")
   await call(["deliver", "--task", "pfull-t", "--key", seeded.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const review1 = await call(["dispatch-plan", "--task", "pfull-t"])
   await call(["review", "--task", "pfull-t", "--key", review1.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  await call(["intent", "--task", "pfull-t", "--objective", "修复判定链并验证恢复", "--add-constraint", "保留恢复协议"])
+  await call(["intent", "--task", "pfull-t", "--objective", "修复判定链并验证恢复", "--replace", JSON.stringify({ constraints: ["不改无关文件", "保留恢复协议"] })])
   // respond 波 = 续派（continuation: true，成员有原上下文）
   const respond = await call(["dispatch-plan", "--task", "pfull-t", "--json", "--writable", "R.md:doc"])
   assert.equal(respond.stop, null)
@@ -1312,7 +1745,7 @@ test("旧 packages.json 的 tier 首次推进物化：按当前快照解析成 M
   ] }))
   const first = await raw(["dispatch-plan", "--task", "legacy-tier-t"])
   assert.equal(first.stop, "awaiting-user", "包模型出现 → 意图确认卡按逐包模型重签")
-  assert.equal(first.card.intake.packages[0].modelRef.modelName, "cli-senior", "旧 tier 在确认前已物化")
+  assert.equal(first.card.facts.contract.packages[0].model, "cli-senior/cli-senior", "旧 tier 在确认前已物化")
   await raw(["decide", "--task", "legacy-tier-t", "--choice", "1", "--decision-id", first.card.decisionId])
   const d = await raw(["dispatch-plan", "--task", "legacy-tier-t", "--json"])
   assert.equal(d.stop, null)
@@ -1344,7 +1777,7 @@ test("换模型原卡选回滚后恢复续派，不代答独立意图差异", as
     const fresh = (await advance()).card
     assert.equal(fresh.code, "REQUIRES_FRESH_SESSION")
     assert.deepEqual([fresh.requiresFreshSession.fromModelRef.modelName, fresh.requiresFreshSession.toModelRef.modelName], ["甲", "新模型"])
-    if (independent) await call(["intent", "--task", name, "--add-constraint", "尚未获准的新约束"])
+    if (independent) await call(["intent", "--task", name, "--replace", JSON.stringify({ constraints: ["尚未获准的新约束"] })])
     const chooseRollback = () => call(["decide", "--task", name, "--decision-id", fresh.decisionId, "--choice", "3"])
     assert.equal((await chooseRollback()).ok, true)
     assert.equal((await chooseRollback()).replay, true)
@@ -1353,8 +1786,7 @@ test("换模型原卡选回滚后恢复续派，不代答独立意图差异", as
     if (independent) {
       assert.equal(next.card.kind, "intent")
       assert.deepEqual(next.waves, [])
-      assert.match(next.card.question, /尚未获准的新约束/)
-      assert.doesNotMatch(next.card.question, /实际值没有完全匹配[^\n]*Owner/, "孤立的角色回滚值已得到授权")
+      assert.deepEqual(next.card.facts.missing, [{ label: "约束第 1 项", value: "尚未获准的新约束" }], "不重复请示已有授权的回滚模型")
     } else {
       assert.equal(next.stop, null, JSON.stringify({ stop: next.stop, code: next.card?.code }))
       assert.equal(next.waves[0].modelRef.modelName, "甲")
@@ -1371,21 +1803,21 @@ test("intent 扩展字段：范围/验收进入派单基线；gap 答复可结�
   const root = await makeProject()
   const raw = caller(root)
   const opened = await raw(["open", "--name", "scope-t", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文",
-    "--scope-note", "只覆盖 A 模块", "--acceptance", "验收一",
+    "--replace", JSON.stringify({ scopeNotes: ["只覆盖 A 模块"], acceptance: ["验收一"] }),
     "--gap", JSON.stringify({ id: "g1", question: "是否含 B 模块", whyItMatters: "影响范围", proposedDefault: "不含" })])
   assert.equal(opened.ok, true)
   const card = (await raw(["dispatch-plan", "--task", "scope-t", "--writable", "R.md:code-review"])).card
-  assert.equal(card.intake.scope.notes[0], "只覆盖 A 模块")
-  assert.match(card.question, /范围补充[\s\S]*只覆盖 A 模块/, "确认卡展示范围补充")
-  assert.equal(card.intake.acceptance[0], "验收一")
-  assert.match(card.question, /验收[\s\S]*验收一/, "确认卡展示验收项")
+  assert.deepEqual(card.facts.contract.scope.notes, ["只覆盖 A 模块"])
+  assert.deepEqual(card.facts.contract.acceptance, ["验收一"])
+  assert.deepEqual(card.facts.gaps, [{ id: "g1", question: "是否含 B 模块", whyItMatters: "影响范围", proposedDefault: "不含" }])
+  assert.deepEqual(card.facts.answeredGaps, [])
   await raw(["decide", "--task", "scope-t", "--choice", "1", "--decision-id", card.decisionId])
   const d = await raw(["dispatch-plan", "--task", "scope-t", "--writable", "R.md:code-review", "--json"])
   assert.equal(d.stop, null)
   const prompt = d.waves[0].prompt
   assert.match(prompt, /范围（intent\.scope）/, "派单基线带范围")
   assert.match(prompt, /只覆盖 A 模块/)
-  assert.match(prompt, /验收（intent\.acceptance）/, "派单基线带验收")
+  assert.match(prompt, /本次必须满足（验收）/, "派单基线带验收")
   const answered = await raw(["intent", "--task", "scope-t", "--answer-gap", "g1", "--answer", "不含 B 模块"])
   assert.equal(answered.ok, true)
   const intent = JSON.parse(await readFile(path.join(root, ".team-work", "tasks", "scope-t", "intent.json"), "utf8"))
@@ -1401,7 +1833,7 @@ test("tw plan 重拆窗口：意图确认卡期间放行并自动重签；其他
   const planned = await raw(["plan", "--task", "plan-window", "--packages", JSON.stringify([{ id: "a", writable: ["A.md:k"], done: ["d"], dependsOn: [] }])])
   assert.equal(planned.status, "awaiting-user", "确认卡期间允许拆包")
   assert.notEqual(planned.decisionId, opened.decisionId, "拆包后按新包模型重签确认卡")
-  assert.equal(planned.intake.packages.length, 1)
+  assert.equal(planned.facts.contract.packages.length, 1)
   // 其他类型的待决卡仍禁止重拆（避免改包配置与人工门答案错位）。
   await raw(["decide", "--task", "plan-window", "--choice", "1", "--decision-id", planned.decisionId])
   const task = await fixLoadTask(root, "plan-window", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -1590,6 +2022,7 @@ async function preparePendingHumanGate(kind) {
   const root = await makeProject()
   const name = "prerequisite-" + kind
   await openTask(root, name)
+  await asLegacySemantics(root, name) // 历史无执行序的人门前置夹具
   const task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   const decisionsFile = path.join(task.root, "decisions.json")
   await writeFile(decisionsFile, JSON.stringify({ items: [] }))
@@ -1907,7 +2340,7 @@ test("新版确认卡版本与入口产出漂移不能降级或沿用旧确认",
   const changed = (await call(["dispatch-plan", "--task", "scope-drift"])).card
   assert.notEqual(changed.decisionId, first.decisionId)
   assert.notEqual(changed.intakeFingerprint, first.intakeFingerprint)
-  assert.deepEqual(changed.intake.actualScope.outputs, ["other-output"])
+  assert.deepEqual(changed.facts.contract.scope.outputs, ["第 1 项产出暂未配置中文名称"])
   const scopeFile = path.join(root, ".team-work", "tasks", "scope-drift", "scope.json")
   const scope = JSON.parse(await readFile(scopeFile, "utf8"))
   delete scope.intakeVersion
@@ -1921,7 +2354,7 @@ test("新版无产物单 Owner：首卡绑定 none 并在确认后保持空范�
   const call = caller(root)
   await call(["open", "--name", "empty-solo", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "原文"])
   const card = (await call(["dispatch-plan", "--task", "empty-solo", "--writable", "none"])).card
-  assert.deepEqual(card.intake.firstWritable, ["none"])
+  assert.deepEqual(card.facts.contract.singleOwner.writable, [{ path: null, output: "不授权写入" }])
   await call(["decide", "--task", "empty-solo", "--choice", "1", "--decision-id", card.decisionId])
   const result = await call(["dispatch-plan", "--task", "empty-solo"])
   assert.equal(result.stop, null)
@@ -1942,7 +2375,7 @@ test("首卡可写声明严格符合路径:类型，缺冒号不会产生误导�
   const bad = await call(["plan", "--task", "strict-writable", "--packages", JSON.stringify([{ id: "a", writable: ["R.md"], done: ["完成"], dependsOn: [] }])])
   assert.equal(bad.code, "PLAN_REJECTED")
   const card = (await call(["dispatch-plan", "--task", "strict-writable", "--writable", "R.md:code-review"])).card
-  assert.deepEqual(card.intake.firstWritable, ["R.md:code-review"])
+  assert.deepEqual(card.facts.contract.singleOwner.writable, [{ path: "R.md", output: "代码审查报告" }])
   await call(["decide", "--task", "strict-writable", "--choice", "1", "--decision-id", card.decisionId])
   const plan = await call(["dispatch-plan", "--task", "strict-writable"])
   assert.equal(plan.stop, null)
@@ -1963,43 +2396,141 @@ test("重签卡相对最近已确认完整快照展示增量，风险字段与�
   const plan = (items) => call(["plan", "--task", "diff-card", "--packages", JSON.stringify(items)])
   await plan(packages)
   const a = (await call(["dispatch-plan", "--task", "diff-card"])).card
-  assert.equal(a.intake.risk, "critical")
-  assert.match(a.question, /风险标记\n~~~text\ncritical/)
-  assert.equal(a.intake.diff, undefined, "首卡必须完整展示")
+  assertConfirmationFacts(a, "intent")
+  assert.doesNotMatch(JSON.stringify(a.facts), /"risk"|critical/, "内部选模参数不是卡面字段")
+  assert.equal(a.facts.diff, undefined, "首卡必须完整展示")
   await call(["decide", "--task", "diff-card", "--choice", "1", "--decision-id", a.decisionId])
   let state = await fixLoadTask(root, "diff-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(digestValue(state.decisions[0].intakeSnapshot), a.intakeFingerprint)
-  assert.equal(state.decisions[0].intakeSnapshot.intent.risk, a.intake.risk)
+  assert.equal(state.decisions[0].intakeSnapshot.intent.risk, "critical")
   const changed = [
     { id: "a", writable: ["A2.md:k"], done: ["新标准"], dependsOn: [], model: { provider: "example", modelName: "changed" } },
     { id: "c", writable: ["C.md:k"], done: ["完成 C"], dependsOn: ["a"] },
   ]
   const b = await plan(changed)
-  assert.equal(b.intake.diff.baseDecisionId, a.decisionId)
-  assert.equal(b.intake.diff.baseFingerprint, a.intakeFingerprint)
-  assert.equal(b.intake.diff.unchangedFolded, true)
-  assert.ok(b.intake.diff.unchangedCount > 0)
-  assert.match(b.question, new RegExp("共 " + b.intake.diff.unchangedCount + " 项，已折叠引用该卡"))
-  const paths = b.intake.diff.changes.map((change) => change.path)
-  for (const p of ["packages[a].writable[0]", "packages[a].done[0]", "packages[a].model.modelName", "packages[b]", "packages[c]"]) assert.ok(paths.includes(p), p)
-  assert.match(b.question, /旧标准[\s\S]*新标准/)
-  assert.doesNotMatch(b.question, new RegExp(rawText), "未变原文只在完整结构化基线中保留")
-  assert.equal(b.intake.rawRequirement, rawText)
+  assertConfirmationFacts(b, "intent")
+  assert.equal(b.binding.baseDecisionId, a.decisionId)
+  assert.equal(b.binding.baseFingerprint, a.intakeFingerprint)
+  assert.equal(b.facts.diff.unchangedFolded, true)
+  const changes = b.facts.diff.changes
+  const row = (label) => changes.find((change) => change.label === label)
+  assert.deepEqual(row("分包顺序"), { label: "分包顺序", operation: "修改", previous: ["a", "b"], current: ["a", "c"], coverage: "待确认" })
+  assert.deepEqual(row("包 a · 完成标准第 1 项"), { label: "包 a · 完成标准第 1 项", operation: "修改", previous: "旧标准", current: "新标准", coverage: "待确认" })
+  assert.equal(row("包 a · 可写范围第 1 项").previous.path, "A.md")
+  assert.equal(row("包 a · 可写范围第 1 项").current.path, "A2.md")
+  assert.deepEqual(row("包 a · 模型").current, { model: "example/changed", effort: "未设置" })
+  assert.deepEqual(row("包 b").previous, a.facts.contract.packages[1], "整包移出完整显示原分工")
+  assert.equal(row("包 b").operation, "移除")
+  assert.deepEqual(row("包 c").current, b.facts.contract.packages[1], "整包新增完整显示当前分工")
+  assert.equal(row("包 c").operation, "新增")
+  assert.doesNotMatch(JSON.stringify(b.facts.diff), new RegExp(rawText), "未变原文只在完整结构化合同中保留")
+  assert.equal(b.facts.contract.rawRequirement, rawText)
   assert.notEqual(b.intakeFingerprint, a.intakeFingerprint)
   const same = await plan(changed)
   assert.equal(same.decisionId, undefined, "无变化不得重签")
   assert.equal((await call(["run", "--task", "diff-card"])).decisionId, b.decisionId)
   await call(["decide", "--task", "diff-card", "--choice", "1", "--decision-id", b.decisionId])
   const c = await call(["intent", "--task", "diff-card", "--risk", "high"])
-  assert.equal(c.intake.diff.baseDecisionId, b.decisionId)
-  assert.equal(c.intake.risk, "high")
-  assert.ok(c.intake.diff.changes.some((change) => change.path === "intent.risk" && change.before === "critical" && change.after === "high"))
-  assert.match(c.question, /critical[\s\S]*high/)
-  assert.doesNotMatch(c.question, new RegExp(rawText))
+  assert.equal(c.binding.baseDecisionId, b.decisionId)
+  assert.notEqual(c.intakeFingerprint, b.intakeFingerprint, "内部参数变化仍使完整指纹变化")
+  assert.ok(c.facts.diff.changes.some(({ label, current }) => label === "选模设置" && /仍须确认当前卡/.test(current)))
+  assert.doesNotMatch(JSON.stringify(c.facts), /"risk"|critical|"high"/)
+  assert.doesNotMatch(JSON.stringify(c.facts.diff), new RegExp(rawText))
   const changedRole = await call(["roles", "--task", "diff-card", "--set", "challenger=example/new-reviewer@max"])
-  assert.equal(changedRole.intake.diff.baseDecisionId, b.decisionId, "未确认的 C 不能当差异基准")
-  assert.ok(changedRole.intake.diff.changes.some((change) => change.path === "roles.challenger.modelName" && change.after === "new-reviewer"))
-  assert.ok(changedRole.intake.diff.changes.some((change) => change.path === "intent.risk"))
+  assert.equal(changedRole.binding.baseDecisionId, b.decisionId, "未确认的 C 不能当差异基准")
+  assert.deepEqual(changedRole.facts.diff.changes.find(({ label }) => label === "独立评审模型").current, { model: "example/new-reviewer", effort: "最高" })
+  assert.ok(changedRole.facts.diff.changes.some(({ label }) => label === "选模设置"))
+})
+
+// 只在隔离历史夹具中重写签发记录，模拟升级前格式或损坏；不访问真实任务。
+async function rewriteIssuedCard(root, name, card, change) {
+  const task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const event = task.journal.find((e) => e.type === "decision-issued" && e.detail.decisionId === card.decisionId)
+  assert.ok(event)
+  change(event.detail, task.journal, event)
+  const ledger = path.join(task.root, "journal.jsonl")
+  await writeFile(ledger, task.journal.map((e) => JSON.stringify(e)).join("\n") + "\n")
+  return ledger
+}
+
+function historicalCard(detail, reason, embeddedOptions = false) {
+  for (const field of ["factsVersion", "facts", "bindingDigest", "projectionDigest"]) delete detail[field]
+  detail.reason = reason
+  if (embeddedOptions) detail.template = { version: 1, form: "full" }
+}
+
+test("历史意图卡保留冻结正文和原编号：有模板标记只显示一次，无标记不猜正文里的选项", async (t) => {
+  for (const embeddedOptions of [true, false]) await t.test(embeddedOptions ? "template-v1" : "independent-options", async (t) => {
+    const root = await makeProject()
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const call = caller(root), name = "historical-intent"
+    await openTask(root, name)
+    await asLegacySemantics(root, name)
+    const card = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])).card
+    const choices = card.choices.map((c, i) => ({ ...c, n: i + 4 }))
+    const original = "# 历史确认正文\n原文提到 选项 二字\n" + (embeddedOptions ? choices.map((c) => c.n + ". " + c.label + "——" + c.desc).join("\n") : "原选项另附")
+    const ledger = await rewriteIssuedCard(root, name, card, (detail) => { historicalCard(detail, original, embeddedOptions); detail.choices = choices })
+    const prior = await readFile(ledger, "utf8")
+    const read = await call(["run", "--task", name])
+    assert.equal(read.decisionId, card.decisionId)
+    assert.equal(read.factsVersion, undefined)
+    assert.equal(read.question, original)
+    assert.deepEqual(read.choices, choices)
+    const same = await call(["dispatch-plan", "--task", name])
+    assert.equal(same.card.decisionId, card.decisionId)
+    assert.equal(same.card.question, original)
+    assert.equal(same.human.join("\n").split("4. 确认开始").length - 1, 1, "原编号只呈现一次，无模板标记的正文不抑制独立选项")
+    assert.equal(await readFile(ledger, "utf8"), prior, "旧卡只读，不升级重写账本")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).code, "DECISION_STALE")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "4"])).ok, true)
+    assert.equal((await call(["dispatch-plan", "--task", name])).stop, null)
+  })
+})
+
+test("确认卡历史缺件、已知版本投影损坏、未知版本与冲突记录：只重做可核验的原事实", async (t) => {
+  for (const mode of ["projection", "legacy-incomplete", "unknown", "original", "duplicate"]) await t.test(mode, async (t) => {
+    const root = await makeProject()
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const call = caller(root), name = "damaged-card"
+    await openTask(root, name)
+    if (mode === "legacy-incomplete") await asLegacySemantics(root, name)
+    const card = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])).card
+    const ledger = await rewriteIssuedCard(root, name, card, (detail, journal, event) => {
+      if (mode === "projection") delete detail.facts
+      else if (mode === "legacy-incomplete") historicalCard(detail, "")
+      else if (mode === "unknown") detail.factsVersion = 99
+      else if (mode === "original") detail.intakeSnapshot.intent.objective += "不同事实"
+      else journal.push({ ...structuredClone(event), seq: journal.length + 1, detail: { ...event.detail, choices: [...event.detail.choices].reverse() } })
+    })
+    const prior = await readFile(ledger, "utf8")
+    const read = await call(["run", "--task", name])
+    const repairable = mode === "projection" || mode === "legacy-incomplete"
+    if (mode !== "duplicate") {
+      const stale = (read.staleDecisions ?? []).find((c) => c.decisionId === card.decisionId)
+      assert.ok(stale && stale.stale, JSON.stringify(read).slice(0, 1000))
+      assert.equal(stale.question, undefined)
+      assert.equal(stale.choices, undefined, "不能邀约不可核验的肯定选项")
+    } else {
+      assert.equal(read.status, "blocked")
+      assert.ok(read.blockers.some((b) => b.message.includes(card.decisionId) && /重复签发/.test(b.message)))
+      assert.equal(read.choices, undefined)
+    }
+    assert.equal(await readFile(ledger, "utf8"), prior, "读卡不重签坏记录")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, false)
+    assert.equal(await readFile(ledger, "utf8"), prior)
+    const prepared = await call(["dispatch-plan", "--task", name])
+    if (repairable) {
+      assertConfirmationFacts(prepared.card, "intent", mode === "legacy-incomplete" ? 1 : 2)
+      assert.notEqual(prepared.card.decisionId, card.decisionId)
+      assert.equal(prepared.card.intakeFingerprint, card.intakeFingerprint, "同指纹坏投影不能沿用旧卡")
+      assert.deepEqual(prepared.card.facts, card.facts)
+      assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).code, "DECISION_STALE")
+    } else {
+      assert.equal(prepared.ok, false)
+      assert.deepEqual(prepared.waves ?? [], [])
+      assert.equal(await readFile(ledger, "utf8"), prior, "未知协议或原事实冲突不能猜测重签")
+    }
+  })
 })
 
 test("已确认 A 后 B 重签并回到 A 的旧 SHA，仍需确认新卡而不能复用 A", async () => {
@@ -2013,9 +2544,9 @@ test("已确认 A 后 B 重签并回到 A 的旧 SHA，仍需确认新卡而不�
   assert.notEqual(c.decisionId, a.decisionId)
   assert.notEqual(c.decisionId, b.decisionId)
   assert.equal(c.intakeFingerprint, a.intakeFingerprint)
-  assert.equal(c.intake.diff.baseDecisionId, a.decisionId)
-  assert.deepEqual(c.intake.diff.changes, [])
-  assert.match(c.question, /仍须确认当前卡/)
+  assert.equal(c.binding.baseDecisionId, a.decisionId)
+  assert.deepEqual(c.facts.diff.changes, [])
+  assert.match(c.facts.diff.notice, /仍须确认当前卡/)
   const replay = await call(["decide", "--task", "accepted-aba", "--choice", "1", "--decision-id", a.decisionId])
   assert.equal(replay.ok, true, "已决定卡的相同选项重试幂等重显自身结果")
   assert.equal((await call(["dispatch-plan", "--task", "accepted-aba"])).card.decisionId, c.decisionId, "重放不消费当前待决卡")
@@ -2061,16 +2592,17 @@ test("历史确认缺完整快照时不猜增量，完整卡确认后恢复增�
   const data = JSON.parse(await readFile(file, "utf8"))
   delete data.items[0].intakeSnapshot
   await writeFile(file, JSON.stringify(data))
-  const b = await call(["intent", "--task", "missing-baseline", "--add-constraint", "新增约束"])
-  assert.equal(b.intake.diffBaselineUnavailable, a.decisionId)
-  assert.equal(b.intake.diff, undefined)
-  assert.match(b.question, /缺少可核验的完整快照/)
-  assert.match(b.question, /原文必须完整展示/)
+  const b = await call(["intent", "--task", "missing-baseline", "--replace", JSON.stringify({ constraints: ["新增约束"] })])
+  assert.equal(b.facts.baselineNotice.status, "基准不可核验")
+  assert.equal(b.facts.diff, undefined)
+  assert.equal(b.binding.baseDecisionId, undefined)
+  assert.equal(b.binding.effectiveBase, undefined)
+  assert.equal(b.facts.contract.rawRequirement, "原文必须完整展示")
   await call(["decide", "--task", "missing-baseline", "--choice", "1", "--decision-id", b.decisionId])
-  const c = await call(["intent", "--task", "missing-baseline", "--add-exclusion", "新增排除"])
-  assert.equal(c.intake.diff.baseDecisionId, b.decisionId)
-  assert.ok(c.intake.diff.changes.some((change) => change.path === "intent.exclusions[0]" && change.kind === "added"))
-  assert.doesNotMatch(c.question, /原文必须完整展示/)
+  const c = await call(["intent", "--task", "missing-baseline", "--replace", JSON.stringify({ exclusions: ["新增排除"] })])
+  assert.equal(c.binding.baseDecisionId, b.decisionId)
+  assert.ok(c.facts.diff.changes.some((change) => change.label === "排除事项第 1 项" && change.operation === "新增" && change.current === "新增排除"))
+  assert.doesNotMatch(JSON.stringify(c.facts.diff), /原文必须完整展示/)
 })
 
 test("增量数组删除与新增准确指向变化条目，保留项不误报修改", async () => {
@@ -2082,12 +2614,95 @@ test("增量数组删除与新增准确指向变化条目，保留项不误报�
   const first = (await call(["dispatch-plan", "--task", "array-diff"])).card
   await call(["decide", "--task", "array-diff", "--choice", "1", "--decision-id", first.decisionId])
   const card = await call(["plan", "--task", "array-diff", "--packages", JSON.stringify(p(["保留项", "新增项"]))])
-  const changes = card.intake.diff.changes.filter((item) => item.path.startsWith("packages[a].done"))
-  assert.deepEqual(changes, [
-    { path: "packages[a].done[0]", kind: "removed", before: "删除项" },
-    { path: "packages[a].done[1]", kind: "added", after: "新增项" },
+  assert.deepEqual(card.facts.diff.changes, [
+    { label: "包 a · 完成标准第 1 项", operation: "移除", previous: "删除项", coverage: "待确认" },
+    { label: "包 a · 完成标准第 2 项", operation: "新增", current: "新增项", coverage: "待确认" },
   ])
-  assert.doesNotMatch(card.question, /保留项/, "未变化条目不展开")
+  assert.doesNotMatch(JSON.stringify(card.facts.diff), /保留项/, "未变化条目不展开")
+  assert.deepEqual(card.facts.contract.packages[0].done, ["保留项", "新增项"], "完整合同保留未变项")
+})
+
+test("增量对照保序/超长数组与直接授权补充都不丢值，已有授权和待确认条目分开", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "long-diff"
+  const choose = (card) => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])
+  const plan = (items, fields) => call(["plan", "--task", name, "--packages", JSON.stringify(items), ...(fields ? ["--user-direction", JSON.stringify({ quote: "明确指定其中一项标准", fields })] : [])])
+  await openTask(root, name)
+  const list = Array.from({ length: 320 }, (_, i) => "标准 " + i)
+  const a = { id: "a", writable: ["A.md:code-review"], done: list, dependsOn: [] }
+  const b = { id: "b", writable: ["B.md:code-review"], done: ["保持"], dependsOn: [] }
+  await plan([a, b])
+  const original = (await call(["dispatch-plan", "--task", name])).card
+  assert.equal((await choose(original)).ok, true)
+  const direct = await call(["intent", "--task", name, "--replace", JSON.stringify({ constraints: ["已明确追加限制"] }), "--user-direction", JSON.stringify({ quote: "用户补充已明确追加限制", fields: { "intent.constraints": ["已明确追加限制"] } })])
+  assert.ok(direct.authorization)
+  const moved = [...list.slice(1), list[0]]
+  const changed = await plan([b, { ...a, done: moved }])
+  assert.equal(changed.binding.baseDecisionId, original.decisionId)
+  assert.equal(changed.binding.effectiveBase.fingerprint, direct.authorization.fingerprint)
+  assert.match(changed.facts.diff.basis, /含其后已登记的用户补充/)
+  assert.deepEqual(changed.facts.contract.constraints, ["已明确追加限制"])
+  assert.ok(changed.facts.contract.userNotes.includes("用户补充已明确追加限制"))
+  assert.equal(changed.facts.missing.some((r) => r.label.startsWith("约束")), false)
+  assert.deepEqual(changed.facts.diff.changes.find((r) => r.label === "分包顺序").current, ["b", "a"])
+  const long = changed.facts.diff.changes.find((r) => r.label === "包 a · 完成标准")
+  assert.deepEqual(long.previous, list)
+  assert.deepEqual(long.current, moved, "超长数组退化为整组前后值但不截断")
+  assert.equal((await choose(changed)).ok, true)
+  const partial = await plan([b, { ...a, done: [...moved, "明确增加", "仍待核对"] }], { "packages[a].done": ["明确增加"] })
+  assert.ok(partial.facts.contract.userNotes.includes("用户补充已明确追加限制"), "手动接受增量后，仍相关的直接授权原话继续保留")
+  const added = partial.facts.diff.changes.filter((r) => r.label.startsWith("包 a · 完成标准"))
+  assert.deepEqual(added.map((r) => [r.operation, r.current, r.coverage]), [["新增", "明确增加", "已有明确授权"], ["新增", "仍待核对", "待确认"]])
+  assert.deepEqual(partial.facts.missing, [{ label: "包 a · 完成标准第 322 项", value: "仍待核对" }])
+})
+
+test("首次新增可选范围数组逐项区分授权，接受后保留仍相关原话且替换来源不复活", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "scope-notes-source"
+  const choose = (card) => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])
+  const plan = (done, direction) => call(["plan", "--task", name, "--packages", JSON.stringify([{ id: "check", writable: ["R.md:code-review"], done, dependsOn: [] }]), ...(direction ? ["--user-direction", JSON.stringify(direction)] : [])])
+  await openTask(root, name)
+  await plan(["核对基础报告"])
+  const original = await prepareIntake(root, name)
+  assert.deepEqual(original.facts.contract.scope.notes, [])
+  const state = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(state.decisions.find((d) => d.decisionId === original.decisionId).intakeSnapshot.intent.scope.notes, [], "新语义显式空槽")
+  const notes = ["核对报表汇总", "补充空结果样例"]
+  const scopeQuote = "用户明确要求核对报表汇总"
+  const partial = await call(["intent", "--task", name, "--replace", JSON.stringify({ scopeNotes: notes }), "--user-direction", JSON.stringify({ quote: scopeQuote, fields: { "intent.scope.notes": [notes[0]] } })])
+  assertConfirmationFacts(partial, "intent")
+  assert.equal(partial.binding.baseDecisionId, original.decisionId)
+  assert.deepEqual(partial.facts.contract.scope.notes, notes)
+  assert.deepEqual(partial.facts.diff.changes, [
+    { label: "范围补充第 1 项", operation: "新增", current: notes[0], coverage: "已有明确授权" },
+    { label: "范围补充第 2 项", operation: "新增", current: notes[1], coverage: "待确认" },
+  ])
+  assert.deepEqual(partial.facts.missing, [{ label: "范围补充第 2 项", value: notes[1] }])
+  assert.ok(partial.facts.contract.userNotes.includes(scopeQuote))
+  assert.equal((await choose(partial)).ok, true)
+
+  const done = ["核对基础报告", "检查月度统计"]
+  const doneQuote = "用户补充要求检查月度统计"
+  const direct = await plan(done, { quote: doneQuote, fields: { "packages[check].done": [done[1]] } })
+  assert.equal(direct.authorization.mode, "caller-reported")
+  // 接受范围增量以后，只改不相关的排除项：必须保留已确认且仍相关的原话。
+  const unrelated = await call(["intent", "--task", name, "--replace", JSON.stringify({ exclusions: ["不修改报表生成逻辑"] })])
+  assert.equal(unrelated.binding.baseDecisionId, partial.decisionId)
+  assert.deepEqual(unrelated.facts.contract.userNotes, [scopeQuote, doneQuote])
+  assert.deepEqual(unrelated.facts.missing, [{ label: "排除事项第 1 项", value: "不修改报表生成逻辑" }])
+  assert.equal((await choose(unrelated)).ok, true)
+
+  const replaced = await plan([done[0], "检查年度统计"])
+  assert.deepEqual(replaced.facts.contract.userNotes, [scopeQuote], "旧完成标准已被替换，其用户原话不再属于当前合同")
+  assert.equal((await choose(replaced)).ok, true)
+  const restored = await plan(done)
+  assertConfirmationFacts(restored, "intent")
+  assert.deepEqual(restored.facts.contract.packages[0].done, done)
+  assert.deepEqual(restored.facts.contract.userNotes, [scopeQuote], "相同值改回不能复活旧认领原话")
+  assert.ok(restored.facts.diff.changes.some((c) => c.current === done[1] && c.coverage === "待确认"))
+  assert.ok(restored.facts.missing.some((r) => r.label.startsWith("包 check · 完成标准")), "改回旧完成标准仍需本次确认")
 })
 
 test("确认投影：意图、实际范围、角色和分包五字段变动逐项使旧卡失效", async (t) => {
@@ -2217,14 +2832,14 @@ test("Windows 路径语义：越界及盘符相对声明在首卡和计划前同
     assert.equal(state.journal.some((event) => event.type === "decision-issued" || event.type === "dispatched"), false)
     const preserved = await call(["dispatch-plan", "--task", "windows-plan"])
     assert.equal(preserved.stop, "awaiting-user", "无效修改后原计划仍可用于首卡")
-    assert.equal(preserved.card.intake.packages[0].id, "existing")
-    assert.deepEqual(preserved.card.intake.packages[0].writable, ["keep.md:code-review"])
+    assert.equal(preserved.card.facts.contract.packages[0].id, "existing")
+    assert.deepEqual(preserved.card.facts.contract.packages[0].writable, [{ path: "keep.md", output: "代码审查报告" }])
     const valid = await call(["dispatch-plan", "--task", "windows-solo", "--writable", "nested\\safe.md:code-review"])
     assert.equal(valid.stop, "awaiting-user", "合法 Windows 相对路径仍可签卡")
-    assert.deepEqual(valid.card.intake.firstWritable, ["nested\\safe.md:code-review"])
+    assert.deepEqual(valid.card.facts.contract.singleOwner.writable, [{ path: "nested\\safe.md", output: "代码审查报告" }])
     const none = await call(["dispatch-plan", "--task", "windows-none", "--writable", "none"])
     assert.equal(none.stop, "awaiting-user", "none 无产物语义保持不变")
-    assert.deepEqual(none.card.intake.firstWritable, ["none"])
+    assert.deepEqual(none.card.facts.contract.singleOwner.writable, [{ path: null, output: "不授权写入" }])
   } finally {
     path.sep = nativeSep
     path.isAbsolute = nativeIsAbsolute
@@ -2233,7 +2848,7 @@ test("Windows 路径语义：越界及盘符相对声明在首卡和计划前同
     await call(["open", "--name", "posix-colon", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
     const posix = await call(["dispatch-plan", "--task", "posix-colon", "--writable", "C:relative.md:code-review"])
     assert.equal(posix.stop, "awaiting-user", "POSIX 文件名中的冒号按原有平台语义保留")
-    assert.deepEqual(posix.card.intake.firstWritable, ["C:relative.md:code-review"])
+    assert.deepEqual(posix.card.facts.contract.singleOwner.writable, [{ path: "C:relative.md", output: "代码审查报告" }])
   }
 })
 
@@ -2269,7 +2884,7 @@ test("Windows 升级前已签的盘符相对首卡不能被旧 ID 确认或直�
     const corrected = await call(["dispatch-plan", "--task", "old-windows-card", "--writable", "safe.md:code-review"])
     assert.equal(corrected.stop, "awaiting-user")
     assert.notEqual(corrected.card.decisionId, old.decisionId)
-    assert.deepEqual(corrected.card.intake.firstWritable, ["safe.md:code-review"])
+    assert.deepEqual(corrected.card.facts.contract.singleOwner.writable, [{ path: "safe.md", output: "代码审查报告" }])
   } finally {
     path.sep = nativeSep
     path.isAbsolute = nativeIsAbsolute
@@ -2297,10 +2912,14 @@ test("Lead 授权刷新：准备卡列完整清单与候选 SHA，用户确认�
   const prep = await call(["refresh-artifacts", "--task", "refresh-t", "--reason", "用户确认以当前磁盘内容为新待审基线"])
   assert.ok(prep.decisionId, "签发 artifact-refresh 确认卡")
   assert.equal(prep.card?.kind ?? prep.kind, "artifact-refresh", "卡类型标记")
-  assert.match(prep.question, /仅刷新待审基线/, "卡面声明不构成评审通过")
-  assert.match(prep.question, /R\.md/)
-  assert.match(prep.question, /R\.md/, "卡面列完整清单路径")
-  assert.ok(JSON.stringify(prep).match(/[0-9a-f]{40,}/), "卡片数据含候选 SHA（binding/choices 任一处）：" + JSON.stringify(prep).slice(0, 500))
+  assertConfirmationFacts(prep, "artifact-refresh")
+  assert.equal(prep.facts.target, "未拆包")
+  assert.equal(prep.facts.reason, "用户确认以当前磁盘内容为新待审基线")
+  assert.match(prep.facts.effect, /评审.*人工批准/, "仅刷新待审基线，受影响评审和人工批准须重走")
+  assert.deepEqual(prep.facts.files, [{ path: "R.md", change: "保留", beforeSha256: createHash("sha256").update("原基线内容").digest("hex"), afterSha256: createHash("sha256").update("用户手工修改后的内容").digest("hex") }])
+  assert.equal(prep.binding.refresh.previousReportId, itemsBeforePrep[0].reportRef)
+  assert.match(prep.binding.refresh.fingerprint, /^[a-f0-9]{64}$/)
+  assertSameConfirmation(prep, (await caller(root)(["run", "--task", "refresh-t"])).pendingDecisions.find((card) => card.decisionId === prep.decisionId))
   // 准备阶段零写入：登记逐项不变、journal 只追加 decision-issued（签发事实），不产生刷新报告
   const afterPrep = await fixLoadTask(root, "refresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.deepEqual(afterPrep.artifacts.items.map(({ package: p, ...rest }) => rest), itemsBeforePrep.map(({ package: p, ...rest }) => rest), "准备不改基线登记（逐字段比较，非自比较）")
@@ -2330,6 +2949,57 @@ test("Lead 授权刷新：准备卡列完整清单与候选 SHA，用户确认�
   await call(["route", "--task", "refresh-t", "--route", "e2e", "--decision", "skip", "--basis", "测试"])
   const reGate = await call(["dispatch-plan", "--task", "refresh-t"])
   assert.equal(reGate.stop, "awaiting-user", "刷新基线重新走到人工门（不沿用刷新前的旧指纹）")
+})
+
+test("刷新事实列旧/新完整清单并集与原始字节摘要，候选读失败和取消均不改变基线", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = autoCaller(root), name = "refresh-file-union"
+  await openTask(root, name)
+  const advance = await call(["dispatch-plan", "--task", name, "--writable", "docs/:code-review"])
+  await mkdir(path.join(root, "docs"))
+  const old = Buffer.from([0, 255, 11, 13, 10]), removed = Buffer.from("旧文件"), added = Buffer.from("新增文件"), now = Buffer.from([0, 254, 10])
+  const files = { "docs/keep.md": old, "docs/old.md": removed, "docs/new.md": added }
+  for (const [rel, bytes] of Object.entries(files)) await writeFile(path.join(root, rel), bytes)
+  assert.equal((await call(["deliver", "--task", name, "--key", advance.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "旧清单", "--paths", "docs/keep.md,docs/old.md"])).accepted, true)
+  await writeFile(path.join(root, "docs/keep.md"), now)
+  const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const initial = await state()
+  const prepare = (paths) => call(["refresh-artifacts", "--task", name, "--reason", "用户补齐文件\n原方向", "--paths-json", JSON.stringify(paths)])
+  assert.equal((await prepare(["docs/missing.md"])).code, "USAGE")
+  assert.deepEqual((await state()).journal, initial.journal, "缺件不签卡、不改基线")
+  const newPaths = ["docs/keep.md", "docs/new.md"]
+  const card = await prepare(newPaths)
+  assertConfirmationFacts(card, "artifact-refresh")
+  const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
+  assert.deepEqual(card.facts.files, [
+    { path: "docs/keep.md", change: "保留", beforeSha256: sha(old), afterSha256: sha(now) },
+    { path: "docs/new.md", change: "新增", beforeSha256: null, afterSha256: sha(added) },
+    { path: "docs/old.md", change: "移出", beforeSha256: sha(removed), afterSha256: null },
+  ])
+  assert.equal(card.facts.reason, "用户补齐文件\n原方向")
+  assert.equal(card.binding.refresh.intakeConfirmedAtIssue.mode, "confirmed-intake")
+  assert.equal(Object.hasOwn(card.binding.refresh.intakeConfirmedAtIssue, "snapshot"), false)
+  assertSameConfirmation(card, await prepare(newPaths))
+  const run = await call(["run", "--task", name])
+  assertSameConfirmation(card, run.pendingDecisions[0])
+  assert.equal((await call(["dispatch-plan", "--task", name])).stop, "awaiting-user")
+  await unlink(path.join(root, "docs/new.md"))
+  const unreadable = await call(["run", "--task", name])
+  const reread = unreadable.pendingDecisions.find((c) => c.decisionId === card.decisionId)
+  assertSameConfirmation(card, reread)
+  assert.ok(reread.blockers.some((b) => b.code === "CANDIDATE_UNREADABLE"))
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, false)
+  assert.deepEqual((await state()).artifacts.items, initial.artifacts.items)
+  await writeFile(path.join(root, "docs/new.md"), added)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "2"])).ok, true)
+  assert.deepEqual((await state()).artifacts.items, initial.artifacts.items)
+  const next = await prepare(newPaths)
+  assert.notEqual(next.decisionId, card.decisionId)
+  assert.deepEqual(next.facts, card.facts)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", next.decisionId, "--choice", "1"])).ok, true)
+  assert.deepEqual((await state()).artifacts.items.map((i) => i.path).sort(), newPaths)
+  assert.deepEqual(await readFile(path.join(root, "docs/old.md")), removed, "移出仅改登记清单，不删原文件")
 })
 
 test("刷新授权边界：缺 reason 拒绝；确认前磁盘再变 → 旧卡不可确认并要求重签；未确认不产生新基线", async () => {
@@ -2424,6 +3094,10 @@ test("多卡并存按 decisionId 交叉：人工门 C1 与刷新卡 C2 并存，
   const pendingIds = (state.pendingDecisions ?? []).map((x) => x.decisionId)
   assert.ok(pendingIds.includes(c1) && pendingIds.includes(c2), "两张卡并存展示：" + JSON.stringify(pendingIds))
   assert.equal(state.needsDecisionId, true, "多卡必须按 ID 答复")
+  assert.equal(state.presentation.split("仅适用于人工审阅卡：").length - 1, 1)
+  assert.equal(state.presentation.split("仅适用于结构化意图、刷新及恢复确认卡：").length - 1, 1)
+  assert.equal(state.presentation.split("先说现在要决定什么、推荐哪项").length - 1, 1, "混合卡只给一份人工审阅规则")
+  assert.equal(state.presentation.split("只按当前卡 facts 里的完整事实呈现").length - 1, 1, "混合卡确认底线只注入一次")
   // 磁盘 H2 状态下批准 C1 → 实时核对拒绝（C1 绑定 H1）
   const badAccept = await call(["decide", "--task", "cross12-t", "--choice", "1", "--decision-id", c1])
   assert.equal(badAccept.ok, false, "磁盘与 C1 绑定基线不符，批准拒绝")
@@ -2615,6 +3289,33 @@ async function seedLegacyProtocolTask(root, name, { files, eventPaths = null }) 
   await writeFile(path.join(task.root, "artifacts.json"), JSON.stringify({ items }))
   return { task, key }
 }
+
+test("旧任务刷新保留可验证可写范围，不把旧文本摘要或当前磁盘冒充旧原字节 SHA", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const name = "legacy-refresh-facts", call = caller(root)
+  await openTask(root, name)
+  await asLegacyTask(root, name)
+  await seedLegacyProtocolTask(root, name, { files: [["A.md", "原文字节"], ["B.md", "旧文件"]] })
+  await writeFile(path.join(root, "A.md"), "现文字节")
+  const card = await call(["refresh-artifacts", "--task", name, "--paths-json", JSON.stringify(["A.md"]), "--reason", "新待审输入"])
+  assertConfirmationFacts(card, "artifact-refresh")
+  assert.deepEqual(card.facts.approvedWritable, [{ path: "A.md", output: "代码审查报告" }, { path: "B.md", output: "代码审查报告" }])
+  assert.deepEqual(card.facts.files, [{ path: "A.md", change: "保留", beforeSha256: null, afterSha256: createHash("sha256").update("现文字节").digest("hex") }, { path: "B.md", change: "移出", beforeSha256: null, afterSha256: null }])
+  assert.equal(card.binding.refresh.intakeConfirmedAtIssue.mode, "legacy-range")
+  assert.equal(card.binding.refresh.intakeConfirmedAtIssue.decisionId, undefined)
+  assert.match(card.binding.refresh.intakeConfirmedAtIssue.fingerprint, /^[a-f0-9]{64}$/)
+  // 历史刷新卡没有与新事实相同的外形，仍以签发正文/选项返回并按原 ID 决定。
+  const reason = "历史刷新正文：仅登记原卡字节\n选项另列。"
+  const ledger = await rewriteIssuedCard(root, name, card, (detail) => { historicalCard(detail, reason); delete detail.refresh.previousFiles })
+  const prior = await readFile(ledger, "utf8")
+  const read = await call(["run", "--task", name])
+  assert.equal(read.question, reason)
+  assert.deepEqual(read.choices, card.choices)
+  assert.equal(read.factsVersion, undefined)
+  assert.equal(await readFile(ledger, "utf8"), prior)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
+})
 
 test("旧摘要协议转换：digestValue 无损迁移为 sha256-bytes-v1，protocol-migrated 为唯一权威且重跑幂等", async () => {
   const root = await makeProject()
@@ -3046,6 +3747,189 @@ async function seedRecoveryAndRefresh(root, name) {
   const intakeId = (runMid.pendingDecisions ?? []).find((x) => (x.decisionId ?? "").startsWith("intake-"))?.decisionId
   return { call, rec, prepB, intakeId, aRef }
 }
+
+test("恢复一包同时移出另一包：明确方向免候选卡，提交整份计划与仅解除本包是两件事", async (t) => {
+  for (const mode of ["retry-remove-other", "retry-keep-other", "cancel", "remove-target"]) await t.test(mode, async (t) => {
+    const root = await makeProject()
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const name = "recovery-cross-package"
+    const call = caller(root)
+    await openTask(root, name)
+    const oldPlan = [
+      { id: "check", writable: ["check.md:code-review"], done: ["核对步骤"], dependsOn: [] },
+      { id: "map", writable: ["map.md:code-review"], done: ["列出样例"], dependsOn: [] },
+    ]
+    assert.equal((await call(["plan", "--task", name, "--packages", JSON.stringify(oldPlan)])).ok, true)
+    await prepareIntake(root, name)
+    const wave = await call(["dispatch-plan", "--task", name])
+    const keys = Object.fromEntries(wave.waves.map(({ package: pkg, dispatchKey }) => [pkg, dispatchKey]))
+    const summaries = { check: "尚缺样例位置\n" + "明细|".repeat(80), map: "输入不足" }
+    for (const pkg of ["check", "map"]) {
+      assert.equal((await call(["deliver", "--task", name, "--key", keys[pkg], "--outcome", "blocked", "--summary", "缺输入"])).accepted, true)
+      assert.equal((await call(["deliver", "--task", name, "--key", keys[pkg], "--outcome", "blocked", "--summary", summaries[pkg]])).accepted, true)
+    }
+    const run = await call(["run", "--task", name])
+    assert.deepEqual(run.blockedPackages.map(({ package: pkg, reportVersion }) => [pkg, reportVersion]), [["check", 2], ["map", 2]])
+    const ref = run.blockedPackages.find((b) => b.package === "check").ref
+    const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const before = await state()
+    const changedCheck = { ...oldPlan[0], done: ["核对步骤和空结果样例"] }
+    const candidate = mode === "remove-target" ? [oldPlan[1]] : mode === "retry-keep-other" ? [changedCheck, oldPlan[1]] : [changedCheck]
+    const action = mode === "remove-target" ? "remove" : "retry"
+    const reason = mode === "remove-target" ? "移出核对包，只留盘点包" : "核对包重试并补空结果样例；" + (mode === "retry-keep-other" ? "保留盘点包" : "盘点包移出")
+    const fields = { "packages.$order": candidate.map((p) => p.id), ...(action === "retry" ? { "packages[check].done": changedCheck.done } : {}) }
+    const prepare = () => call(["plan", "--task", name, "--resolve-blocked", JSON.stringify({ package: "check", action, reason }), "--blocked-ref", ref, "--packages", JSON.stringify(candidate), "--user-direction", JSON.stringify({ quote: reason, fields })])
+    const card = await prepare()
+    assertConfirmationFacts(card, "package-recovery")
+    assert.equal(card.intakeCard, undefined, "完整显式认领候选无需另签意图卡")
+    assert.equal(card.binding.blockedRef, ref)
+    assert.equal(card.binding.currentPlanDigest, digestValue(before.packages))
+    assert.deepEqual(card.facts.blockedReport, { version: 2, summary: summaries.check })
+    assert.equal(card.facts.reason, reason)
+    assert.equal(card.facts.action, action === "retry" ? "重试" : "移出计划")
+    assert.equal(card.facts.target, "check")
+    assert.equal(card.facts.candidatePlanState, "尚未提交")
+    assert.deepEqual(card.facts.candidatePlan.map(({ id, done }) => ({ id, done })), candidate.map(({ id, done }) => ({ id, done })))
+    assert.match(card.facts.effect.target, /只解除目标包.*受阻记录/)
+    assert.match(card.facts.effect.plan, /提交整份候选计划/)
+    assert.match(card.choices[0].desc, /提交整份候选计划.*仅解除目标包/)
+    assert.match(card.choices[1].desc, /不提交计划.*不解除目标包/)
+    if (action === "retry") assert.deepEqual(card.facts.planChanges.find((c) => c.package === "check" && c.label === "完成标准"), { package: "check", label: "完成标准", operation: "修改", previous: oldPlan[0].done, current: changedCheck.done })
+    const removed = mode === "remove-target" ? "check" : mode === "retry-keep-other" ? null : "map"
+    if (removed) {
+      const change = card.facts.planChanges.find((c) => c.package === removed && c.operation === "移除")
+      assert.ok(change, "移出包影响必须显式投影，不能只靠候选表逆推")
+      assert.match(change.effect, /不再安排执行.*不再列入当前受阻.*保留原报告/)
+      if (removed === "map") assert.match(change.effect, /不是解除该包的受阻记录/)
+    } else assert.equal(card.facts.planChanges.some((c) => c.package === "map"), false)
+    const reread = await call(["run", "--task", name])
+    assert.deepEqual(reread.pendingDecisions.map((c) => c.decisionId), [card.decisionId])
+    assertSameConfirmation(card, reread.pendingDecisions[0])
+    assertSameConfirmation(card, await prepare())
+    const awaiting = await call(["dispatch-plan", "--task", name])
+    assert.equal(awaiting.stop, "awaiting-user")
+    assert.deepEqual(awaiting.waves, [])
+    const prepared = await state()
+    assert.deepEqual(prepared.packages, before.packages)
+    assert.deepEqual(prepared.reports, before.reports)
+    assert.equal(prepared.journal.some((e) => e.type === "blocked-resolved"), false)
+    const choice = mode === "cancel" ? "2" : "1"
+    const decide = () => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", choice])
+    assert.equal((await decide()).ok, true)
+    assert.equal((await decide()).replay, true)
+    const after = await state()
+    const records = after.journal.filter((e) => e.type === "blocked-resolved")
+    const currentBlocked = (await call(["run", "--task", name])).blockedPackages ?? []
+    if (mode === "cancel") {
+      assert.deepEqual(after.packages, before.packages)
+      assert.equal(records.length, 0)
+      assert.deepEqual(currentBlocked.map((b) => b.package), ["check", "map"])
+      assert.equal(after.journal.some((e) => e.type === "intent-authorized"), false)
+    } else {
+      assert.deepEqual(after.packages.map(({ id, done }) => ({ id, done })), candidate.map(({ id, done }) => ({ id, done })))
+      assert.equal(records.length, 1, "仅目标包登记解除，绝不为移出另一包伪造解除")
+      assert.equal(records[0].detail.package, "check")
+      assert.equal(records[0].detail.dispatchKey, keys.check)
+      assert.equal(records[0].detail.reportVersion, 2)
+      const auth = after.journal.findLast((e) => e.type === "intent-authorized")
+      assert.ok(auth && auth.seq > prepared.journal.length)
+      assert.equal(auth.detail.fingerprint, digestValue(auth.detail.snapshot))
+      assert.equal((await call(["gate", "--task", name])).intake.confirmed, true)
+      // run 在有可派包时不一定展示受阻集合，再以核心同一事实及实际下一波核对保留包。
+      const { effectiveBlockedSet } = await import("../runtime-v3/waves.mjs")
+      assert.deepEqual([...effectiveBlockedSet(after).keys()], removed === "map" ? [] : ["map"])
+      if (mode === "retry-keep-other") assert.deepEqual((await call(["dispatch-plan", "--task", name])).waves.map((w) => w.package), ["check"], "仍受阻的 map 不得派发")
+      assert.ok(after.reports.some((r) => r.dispatchKey === keys.map && r.payload.outcome === "blocked"), "旧报告保留")
+    }
+  })
+})
+
+test("候选恢复独立确认：关联凭证与前置在准备/列表一致，取消或重签恢复后旧候选不可批准", async (t) => {
+  for (const action of ["cancel", "replace", "choose-revise"]) await t.test(action, async (t) => {
+    const root = await makeProject()
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const name = "candidate-cards"
+    const { call, rec, prepB, intakeId, aRef } = await seedRecoveryAndRefresh(root, name)
+    assertConfirmationFacts(rec, "package-recovery")
+    assertConfirmationFacts(rec.intakeCard, "intent")
+    assert.equal(rec.intakeCard.decisionId, intakeId)
+    assert.equal(rec.intakeCard.binding.recoveryAuthorization.decisionId, rec.decisionId)
+    assert.equal(rec.intakeCard.binding.recoveryAuthorization.planDigest, rec.binding.planDigest)
+    assert.equal(rec.intakeCard.binding.recoveryAuthorization.currentPlanDigest, rec.binding.currentPlanDigest)
+    assert.match(rec.intakeCard.choices[0].desc, /仅授权候选计划.*不解除受阻或派发/)
+    assert.equal(rec.readiness, "暂不能确认")
+    assert.ok(rec.blockers.some((b) => b.decisionId === intakeId))
+    assert.deepEqual(rec.facts.candidatePlan.map((p) => p.id), ["a", "b"])
+    const writeChange = rec.facts.planChanges.find((c) => c.package === "a" && c.label === "可写范围")
+    assert.deepEqual(writeChange.previous, [{ path: "A.md", output: "代码审查报告" }])
+    assert.deepEqual(writeChange.current, [{ path: "A.md", output: "代码审查报告" }, { path: "C.md", output: "代码审查报告" }])
+    const run = await call(["run", "--task", name])
+    assertSameConfirmation(rec, run.pendingDecisions.find((c) => c.decisionId === rec.decisionId))
+    assertSameConfirmation(rec.intakeCard, run.pendingDecisions.find((c) => c.decisionId === intakeId))
+    assertSameConfirmation(prepB, run.pendingDecisions.find((c) => c.decisionId === prepB.decisionId))
+    const before = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.equal((await call(["decide", "--task", name, "--choice", "1"])).code, "DECISION_STALE", "多卡同序号不能猜首项")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", rec.decisionId, "--choice", "99"])).code, "DECISION_STALE")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", rec.decisionId, "--choice", "1"])).ok, false, "候选尚未确认不能先批准恢复")
+    assert.deepEqual((await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })).journal, before.journal)
+    if (action === "cancel") await call(["decide", "--task", name, "--decision-id", rec.decisionId, "--choice", "2"])
+    else if (action === "choose-revise") await call(["decide", "--task", name, "--decision-id", intakeId, "--choice", "2"])
+    else {
+      const replaced = await call(["plan", "--task", name, "--resolve-blocked", JSON.stringify({ package: "a", action: "retry", reason: "按原范围重试" }), "--blocked-ref", aRef])
+      assert.notEqual(replaced.decisionId, rec.decisionId)
+      assert.deepEqual(replaced.facts.planChanges, [])
+      assert.match(replaced.facts.effect.plan, /不提交新计划/)
+    }
+    assert.equal((await call(["decide", "--task", name, "--decision-id", intakeId, "--choice", "1"])).code, "DECISION_STALE")
+    const after = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.deepEqual(after.packages, before.packages)
+    assert.equal(after.journal.some((e) => e.type === "blocked-resolved"), false)
+  })
+})
+
+test("刷新与恢复损坏投影在各自准备入口重签；历史恢复按原记录、原选项执行", async (t) => {
+  for (const mode of ["refresh", "recovery", "legacy-recovery"]) await t.test(mode, async (t) => {
+    const root = await makeProject()
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const name = "card-compatibility"
+    const { call, rec, prepB, intakeId, aRef } = await seedRecoveryAndRefresh(root, name)
+    const card = mode === "refresh" ? prepB : rec
+    const text = "原恢复正文：按原计划处理\n选项另列"
+    const ledger = await rewriteIssuedCard(root, name, card, (detail) => {
+      if (mode === "legacy-recovery") {
+        historicalCard(detail, text)
+        for (const key of ["currentPlan", "blockedSummary", "reason"]) delete detail.recovery[key]
+      } else detail.facts.title = "损坏投影"
+    })
+    const prior = await readFile(ledger, "utf8")
+    const view = await call(["run", "--task", name])
+    assert.equal(await readFile(ledger, "utf8"), prior)
+    if (mode === "legacy-recovery") {
+      const old = view.pendingDecisions.find((c) => c.decisionId === rec.decisionId)
+      assert.equal(old.question, text)
+      assert.deepEqual(old.choices, rec.choices)
+      assert.equal(old.factsVersion, undefined)
+      assert.equal((await call(["decide", "--task", name, "--decision-id", intakeId, "--choice", "1"])).ok, true)
+      assert.equal((await call(["decide", "--task", name, "--decision-id", rec.decisionId, "--choice", "1"])).ok, true)
+    } else {
+      const stale = view.staleDecisions.find((c) => c.decisionId === card.decisionId)
+      assert.equal(stale.facts, undefined)
+      assert.ok(stale.blockers.some((b) => b.code === "STALE_FACTS"))
+      assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).code, "DECISION_STALE")
+      const next = mode === "refresh" ? await call(["refresh-artifacts", "--task", name, "--package", "b", "--reason", "B 候选基线"])
+        : await call(["plan", "--task", name, "--resolve-blocked", JSON.stringify({ package: "a", action: "retry", reason: "用户同意扩权" }), "--blocked-ref", aRef, "--packages", JSON.stringify([{ id: "a", writable: ["A.md:code-review", "C.md:code-review"], done: ["d"], dependsOn: [] }, { id: "b", writable: ["B.md:code-review"], done: ["d"], dependsOn: [] }])])
+      assertConfirmationFacts(next, card.kind)
+      assert.notEqual(next.decisionId, card.decisionId)
+      assert.deepEqual(next.facts, card.facts)
+      assert.deepEqual(next.choices, card.choices)
+      if (mode === "recovery") {
+        assert.equal(next.binding.planDigest, rec.binding.planDigest)
+        assert.notEqual(next.intakeCard.decisionId, intakeId)
+        assert.equal((await call(["decide", "--task", name, "--decision-id", intakeId, "--choice", "1"])).code, "DECISION_STALE")
+      }
+    }
+  })
+})
 
 test("候选恢复取消隔离：恢复意图获批后取消恢复卡，B 原刷新卡仍可确认；A 可按原计划重试恢复", async () => {
   const root = await makeProject()

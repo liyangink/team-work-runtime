@@ -15,7 +15,7 @@ import { autoCaller, makeProject, openTask, seedDispatch, FIX_WORKFLOW as workfl
 
 async function fixture() {
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-v3-"))
-  await initTask({ projectRoot, name: "audit-x", objective: "审查改动", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: ["code-review"] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot, name: "audit-x", objective: "审查改动", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: ["code-review"] })
   const task = await loadTask(projectRoot, "audit-x", { workflow, policy })
   return { projectRoot, task, dispatch: (detail) => seedDispatch(projectRoot, "audit-x", detail), reload: () => loadTask(projectRoot, "audit-x", { workflow, policy }) }
 }
@@ -25,17 +25,17 @@ test("I1：任务名校验与目录唯一（open 重名拒绝）", async () => {
   assert.equal(validName("audit-q3"), true)
   assert.equal(validName("Bad_Name"), false)
   assert.equal(validName("../escape"), false)
-  await initTask({ projectRoot: root, name: "t-1", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot: root, name: "t-1", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
   assert.equal(await taskExists(root, "t-1"), true)
   await assert.rejects(
-    initTask({ projectRoot: root, name: "t-1", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] }),
+    initTask({ semanticsVersion: null, intakeVersion: null, projectRoot: root, name: "t-1", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] }),
     (error) => error.code === "TASK_EXISTS" && /已存在/.test(error.message),
   )
 })
 
 test("initTask 目录骨架：只创建运行时实际使用的目录（无 decisions/、gates/ 残留）", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "tw-v3-"))
-  await initTask({ projectRoot: root, name: "skel-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot: root, name: "skel-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
   const entries = await readdir(taskRoot(root, "skel-t"), { withFileTypes: true })
   const names = entries.map((e) => e.name).sort()
   // 决定存单文件 decisions.json（首次决定时才落盘）、门禁判定不落盘（charter §5）——骨架里没有这两个目录
@@ -570,7 +570,7 @@ test("review：无 paths 参数、Challenger 不得填 verdict、Expert 必填 v
 test("I1：deliver 路径含符号链接逃逸 → 同步拒绝（防御性稳定读取）", async () => {
   const { symlink, writeFile } = await import("node:fs/promises")
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-v3-"))
-  await initTask({ projectRoot, name: "sym-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot, name: "sym-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
   const task = await loadTask(projectRoot, "sym-t", { workflow, policy })
   const fsp = await import("node:fs/promises")
   const jf = path.join(task.root, "journal.jsonl")

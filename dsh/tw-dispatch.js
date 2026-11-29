@@ -53,8 +53,8 @@ export function deterministicSessionId(task, key) {
 
 export function twDispatchToolDescription() {
   return [
-    "team-work 正式成员派发：按每个 key 先持投递锁、再短持任务锁重验波状态和映射，不持任务锁等待宿主；按派单 modelRef 创建并拼接展示标签。正文必须是可验证的冻结版本，重算 SHA-256 并逐块核对同父会话收单；内容冲突、停写未确认或身份与状态不确定时保留原会话及文件并返回 recover。模型来自任务 roles 与包级 model；人工门停止派发。",
-    'wait-children 只表示核实本轮正文已被宿主接收，不代表成员已完成或通知一定可达；活会话未见本轮正文时，仅有可靠旧轮活动与通知证据才返回 wait-prior-turn，否则 recover。冷会话补投或同 ID 补建按用户裁决执行，但日志缺项和 stat 未命中不能证明旧调用不会迟到，存在重复投递风险，需隔离宿主验证。确需同步等待时 sleep 首次会有确认引导；人工等待不轮询，主动续聊用原生 send_message，不承诺跨崩溃恰好一次。明确且无信息差的用户方向可登记后直接推进；有意图卡就原样呈现已签正文，按实际卡片 ID 答复；已有会话换模型仍按专用卡处理。',
+    "team-work 正式成员派发：按每个 key 先持投递锁、再短持任务锁重验波状态和映射，不持任务锁等待宿主；按派单 modelRef 创建并拼接展示标签。成员派单正文必须是可验证的冻结版本，重算 SHA-256 并逐块核对同父会话收单；内容冲突、停写未确认或身份与状态不确定时保留原会话及文件并返回 recover。模型来自任务 roles 与包级 model；人工门停止派发。",
+    'wait-children 只表示核实本轮正文已被宿主接收，不代表成员已完成或通知一定可达；活会话未见本轮正文时，仅有可靠旧轮活动与通知证据才返回 wait-prior-turn，否则 recover。冷会话补投或同 ID 补建按用户裁决执行，但日志缺项和 stat 未命中不能证明旧调用不会迟到，存在重复投递风险，需隔离宿主验证。确需同步等待时 sleep 首次会有确认引导；人工等待不轮询，主动续聊用原生 send_message，不承诺跨崩溃恰好一次。明确且无信息差的用户方向可登记后直接推进；awaiting-user 只透传停止卡及待决/失效列表，不派发成员。新式确认卡给 factsVersion: 1（旧意图、刷新/恢复）或 factsVersion: 2（新意图）的中文 facts、原 choices 及凭证，由 Lead 完整呈现，不拼装确认正文；新意图必须完整列 waivers，豁免不推禁令；已有会话换模型仍按专用卡处理。',
     decisionTableText(),
   ].join("\n")
 }
@@ -80,8 +80,9 @@ export const TW_DISPATCH_OUTPUT_SCHEMA = Object.freeze({
     dispatched: { type: "array", items: { type: "object" }, description: "本波已派发或续派的成员回执列表" },
     inflight: { type: "array", items: { type: "object" }, description: "wait-inflight 在途核对与恢复结果列表" },
     failures: { type: "integer", description: "失败条目数" },
-    pendingDecisions: { type: "array", items: { type: "object" }, description: "全部有效待决卡，按实际 decisionId 作答" },
-    staleDecisions: { type: "array", items: { type: "object" }, description: "绑定已失效但尚未收口的卡" },
+    card: { type: "object", description: "停止卡，包含签发事实、原选项、凭证及动态前置条件；具体结构以 CLI 返回为准" },
+    pendingDecisions: { type: "array", items: { type: "object" }, description: "全部有效待决卡（可能仍有前置阻碍），完整透传，按实际展示的 decisionId 作答" },
+    staleDecisions: { type: "array", items: { type: "object" }, description: "已失效但尚未收口的卡，只按原卡确有的安全取消或重签指引处置" },
     needsDecisionId: { type: "boolean", description: "是否必须指定实际答复的决定卡" },
     blockedPackages: { type: "array", items: { type: "object" }, description: "按包阻塞证据" },
     code: { type: "string", description: "错误码" },
@@ -126,15 +127,21 @@ function decisionOutput(plan) {
   for (const name of ["pendingDecisions", "staleDecisions", "needsDecisionId", "blockedPackages"]) {
     if (card[name] !== undefined) result[name] = card[name]
   }
-  if (Array.isArray(result.pendingDecisions) && result.pendingDecisions.length > 1) {
+  // Runtime 已按签发记录投影并重验列表；绑定层不重算事实、选项或授权。
+  const cardCount = (Array.isArray(result.pendingDecisions) ? result.pendingDecisions.length : 0) +
+    (Array.isArray(result.staleDecisions) ? result.staleDecisions.length : 0)
+  if (cardCount > 1) {
     result.needsDecisionId = true
-    delete result.decisionId
-    delete result.question
-    delete result.choices
-    result.card = { ...card }
-    delete result.card.decisionId
-    delete result.card.question
-    delete result.card.choices
+    result.card = { ...card, needsDecisionId: true }
+    for (const target of [result, result.card]) {
+      delete target.decisionId
+      delete target.question
+      delete target.choices
+      // 多卡时包括新式签发字段在内都不留下单卡快捷视图；原事实与前置关系仍完整留在各自列表内。
+      if (Object.hasOwn(target, "factsVersion") || Object.hasOwn(target, "facts")) {
+        for (const name of ["kind", "factsVersion", "facts", "binding", "intakeFingerprint", "seq", "readiness", "blockers", "stale"]) delete target[name]
+      }
+    }
   }
   return result
 }
@@ -209,7 +216,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
             type: "object",
             properties: {
               path: { type: "string", description: "可写路径（文件如 R.md；目录如 docs/）" },
-              kind: { type: "string", description: "制品类型（如 code-review/source/doc）" },
+              kind: { type: "string", description: "标准内置阶段产物（阶段=kind，/ 分隔不同类型，每条路径只填一个）：research=research-report；design=design；design-review=design-review；spec=spec；spec-review=spec-review；implementation=source（含随实施交付的配置、用例等）；test=test-code/test-result/test-scope（按用途分别登记）；code-review=code-review；e2e=e2e-result；finish=delivery-report。按制品用途分类，不按子目录名另造 kind；e2e-design/e2e-fixtures/doc/misc 为辅助类型，自定义工作流按实际 outputs 使用。同义别名仅用于卡面中文显示（括注保留实际登记 kind），不替代门禁所需 kind。" },
             },
             required: ["path", "kind"],
           },

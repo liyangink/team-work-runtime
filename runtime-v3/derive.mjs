@@ -4,10 +4,248 @@
 // v3.4 重排（F3/F5）：先算波（含人工门 rework 的 respond 覆盖波，结构因果绑定）→ converge-user →
 // gate 判定（不再内含派发）→ 所有派发路径统一经过 waveId 批次守卫（在途语义见 waves.mjs inflightBatch）。
 
-import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator } from "./waves.mjs"
+import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
 import { gateCheck, artifactFingerprints } from "./gate.mjs"
+import { validName } from "./store.mjs"
+import { digestValue } from "./domain/digests.mjs"
 
 export const INTAKE_GATE = "intake-approval"
+export { ROLE_KEYS, sameValue, recordObject, canonicalModelRef } from "./domain/intent-contract.mjs"
+import { ROLE_KEYS, sameValue, recordObject, canonicalModelRef, newSemantics, validIntentSemantics, intakeSnapshot, snapshotPackages, executionProjection, latestPreparationFor, directObligations } from "./domain/intent-contract.mjs"
+
+
+// 候选计划的意图确认只授权其恢复卡；只有计划事实真正提交后才成为当前任务意图。
+export function effectiveIntakeIssued(task, detail) {
+  const auth = detail?.recoveryAuthorization
+  if (!auth) return true
+  if (newSemantics(task.intent)) {
+    const decided = task.journal.find((e) => e.type === "decided" && e.detail?.decisionId === detail.decisionId && detail.choices?.some((c) => c.grant === "accept-intake" && c.label === e.detail.choice))
+    return Boolean(decided && recoveryCommit(task, auth, decided.seq))
+  }
+  let settledIndex = -1
+  for (let i = 0; i < task.journal.length; i += 1) if (task.journal[i].type === "decided" && task.journal[i].detail?.decisionId === detail.decisionId) settledIndex = i
+  return settledIndex >= 0 && detail.choices?.some((c) => c.grant === "accept-intake" && c.label === task.journal[settledIndex].detail.choice) && task.journal.some((event, index) => index > settledIndex && event.type === "re-planned" && event.detail?.decisionId === auth.decisionId && Array.isArray(event.detail?.items) && digestValue(event.detail.items) === auth.planDigest)
+}
+
+export function acceptedIntakeFor(task, issued) {
+  if (!issued?.decisionId || duplicateIssuedIds(task.journal).includes(issued.decisionId)) return null
+  const accepted = [...(task.decisions ?? [])].reverse().find((d) => d.decisionId === issued.decisionId && d.gateId === INTAKE_GATE && d.grant === "accept-intake")
+  const settled = task.journal.filter((event) => event.type === "decided" && event.detail?.decisionId === issued.decisionId).at(-1)?.detail
+  if (!accepted || settled?.choice !== accepted.choice || !issued.choices?.some((c) => c.grant === "accept-intake" && c.label === accepted.choice) || (task.scope?.intakeVersion === 2 && (accepted.intakeVersion !== 2 || issued.intakeFingerprint !== accepted.intakeFingerprint))) return null
+  if (newSemantics(task.intent)) {
+    const issuedEvent = task.journal.find((e) => e.type === "decision-issued" && e.detail?.decisionId === issued.decisionId)
+    const answered = task.journal.filter((e) => e.type === "decided" && e.detail?.decisionId === issued.decisionId)
+    if (issued.factsVersion !== 2 || answered.length !== 1 || !(issuedEvent?.seq < answered[0].seq)) return null
+  }
+  if (hasConfirmationFacts(issued)) {
+    try {
+      if (newSemantics(task.intent) ? confirmationProblem(issued) || !sameValue(accepted.intakeSnapshot, issued.intakeSnapshot) : issued.factsVersion !== 1 || !rawConfirmationValid(issued, "intent") || issued.bindingDigest !== digestValue(originalConfirmationFacts(issued))) return null
+    } catch { return null }
+  }
+  return accepted
+}
+
+
+// 换模型卡只允许回滚原卡点名的角色或包，以及卡上冻结的具体旧模型。
+export function modelRollbackChange(card) {
+  const fresh = card?.requiresFreshSession
+  const value = canonicalModelRef(fresh?.fromModelRef)
+  if (!value || !ROLE_KEYS.includes(fresh.role)) return null
+  if (fresh.target === "package") {
+    if (fresh.role !== "owner" || typeof fresh.package !== "string" || !validName(fresh.package)) return null
+    return { field: "packages[" + fresh.package + "].model", value }
+  }
+  if ((fresh.target ?? "roles") !== "roles" || fresh.package != null) return null
+  return { field: "roles." + fresh.role, value }
+}
+
+export function preparedIntentSource(event, change, journal, snapshot) {
+  const detail = event?.detail
+  if (detail?.proof?.mode !== "caller-reported" || !Array.isArray(detail.covered) || !detail.covered.some((row) => sameValue(row, change))) return null
+  // 仅因 policy 与 inherit 在无任务默认时等价而认可的删键，不能授权随后实际继承的新任务默认。
+  if (change?.value === null && snapshot?.intent?.expertReview?.default && Array.isArray(detail.expertPolicyClears) && detail.expertPolicyClears.includes(change.field)) return null
+  if (!detail.rollbackDecisionId) {
+    return typeof detail.quote === "string" && detail.quote.trim() ? { seq: event.seq, quote: detail.quote, change } : null
+  }
+  // 原卡选项是授权依据，不伪造用户原话，也不接受备注或其他卡的选择。
+  const related = journal.filter((row) => ["decision-issued", "decided"].includes(row.type) && row.detail?.decisionId === detail.rollbackDecisionId)
+  const [issued, decided] = related
+  if (related.length !== 2 || issued.type !== "decision-issued" || decided.type !== "decided" ||
+      !(issued.seq < decided.seq && decided.seq < event.seq) || decided.detail.grant !== "rollback-model" ||
+      decided.detail.proof?.mode !== "caller-reported" ||
+      !issued.detail.choices?.some((choice) => choice.grant === "rollback-model" && choice.label === decided.detail.choice) ||
+      !sameValue(modelRollbackChange(issued.detail), change)) return null
+  return { seq: event.seq, rollbackDecisionId: detail.rollbackDecisionId, change }
+}
+
+// 直接授权的技术裁决字段必须逐项有实际值来源；其他字段仍沿用既有授权链核验。
+function expertReviewChangesCovered(before, after, changes) {
+  const fields = (review) => new Map([
+    ["intent.expertReview.default", review?.default ?? null],
+    ...Object.entries(review?.stages ?? {}).map(([stage, value]) => ["intent.expertReview.stages." + stage, value]),
+  ])
+  const old = fields(before?.intent?.expertReview), current = fields(after?.intent?.expertReview)
+  for (const field of new Set([...old.keys(), ...current.keys()])) {
+    const from = old.get(field) ?? null, to = current.get(field) ?? null
+    if (!sameValue(from, to) && !changes.some((c) => c?.field === field && Object.hasOwn(c, "value") && sameValue(c.value, to))) return false
+  }
+  return true
+}
+
+// 重签只以已完整落盘、且快照指纹可核验的最近接受决定为基准。
+// 历史记录缺快照时不能猜测旧值：回退完整卡，等本次确认后再生成增量。
+// 在恢复卡的实际答复之后，必须有匹配的完整计划和目标解除事实；仅候选 accept 不生效。
+function recoveryCommit(task, auth, afterSeq) {
+  const cards = task.journal.filter((e) => e.type === "decision-issued" && e.detail?.decisionId === auth.decisionId)
+  const card = cards.length === 1 ? cards[0] : null
+  const rec = card?.detail?.recovery
+  if (!rec || confirmationProblem(card.detail) || rec.planDigest !== auth.planDigest || rec.currentPlanDigest !== auth.currentPlanDigest || rec.intakeConfirmedAtIssue?.fingerprint !== auth.currentFingerprint) return null
+  const answers = task.journal.filter((e) => e.type === "decided" && e.detail?.decisionId === auth.decisionId)
+  const answer = answers.length === 1 ? answers[0] : null
+  if (!answer || answer.seq <= card.seq || !card.detail.choices?.some((c) => c.grant === rec.action && c.label === answer.detail.choice) || answer.detail.grant !== rec.action) return null
+  const commits = task.journal.filter((e) => e.type === "re-planned" && e.detail?.decisionId === auth.decisionId)
+  const commit = commits.length === 1 ? commits[0] : null
+  if (!commit || commit.seq <= Math.max(answer.seq, afterSeq) || !Array.isArray(commit.detail.items) || digestValue(commit.detail.items) !== auth.planDigest) return null
+  const resolved = task.journal.find((e) => e.seq === commit.seq + 1 && e.type === "blocked-resolved" && e.detail?.decisionId === auth.decisionId && e.detail?.action === rec.action && e.detail?.dispatchKey === rec.dispatchKey && e.detail?.reportVersion === rec.reportVersion && (e.detail?.package ?? null) === (card.detail.package ?? null) && e.detail?.planDigest === auth.planDigest)
+  return resolved ? { commit, answer, rec, card } : null
+}
+
+function snapshotValid(snapshot, modern) {
+  return recordObject(snapshot) && recordObject(snapshot.intent) && recordObject(snapshot.roles) && Array.isArray(snapshot.packages) && (!modern || validIntentSemantics(snapshot.intent, 1) && Array.isArray(snapshot.intent.gaps))
+}
+
+// 新语义按实际生效顺序重放；历史任务仍按旧确认/直接授权的序和字段口径读取。
+// 不在磁盘写业务版本；候选授权延迟到其匹配的整份恢复计划提交。
+export function confirmedIntakeHistory(task) {
+  const modern = newSemantics(task.intent)
+  const issuedById = new Map(task.journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId === INTAKE_GATE && (modern || effectiveIntakeIssued(task, e.detail))).map((e) => [e.detail.decisionId, e.detail]))
+  const history = [], deferred = new Map(), preparations = new Map()
+  let base = null, plan = null, scope = null, priorPlan = null
+  const activate = (entry) => { base = entry; history.push(entry) }
+  const unavailable = (seq, decisionId = base?.decisionId) => activate({ decisionId, seq, unavailable: true, damaged: true })
+  const planMatches = (snapshot) => !modern || sameValue(snapshot.packages, snapshotPackages(plan)) &&
+    sameValue(snapshot.writableByStage ?? null, scope?.writableByStage ?? null) &&
+    (snapshot.packages.length > 0 || sameValue(snapshot.firstWritable ?? null, scope?.firstWritable ?? null))
+  const recoveryMatches = (rec, auth) => base?.snapshot && base.fingerprint === auth.currentFingerprint && digestValue(priorPlan) === rec.currentPlanDigest &&
+    sameValue(rec.intakeConfirmedAtIssue?.snapshot, base.snapshot) &&
+    (base.direct ? rec.intakeConfirmedAtIssue?.mode === "direct-intent" && rec.intakeConfirmedAtIssue.seq === base.seq : rec.intakeConfirmedAtIssue?.mode === "confirmed-intake" && rec.intakeConfirmedAtIssue.decisionId === base.decisionId)
+  const apply = (event, seq, recovery = null) => {
+    if (event.type === "decided") {
+      const issued = issuedById.get(event.detail?.decisionId)
+      const accepted = acceptedIntakeFor(task, issued)
+      const snapshot = accepted?.intakeSnapshot
+      if (!accepted || !snapshotValid(snapshot, modern) || digestValue(snapshot) !== accepted.intakeFingerprint || modern && (!planMatches(snapshot) || recovery && !recoveryMatches(recovery.rec, issued.recoveryAuthorization))) return unavailable(seq, issued?.decisionId)
+      activate({ decisionId: accepted.decisionId, seq, fingerprint: accepted.intakeFingerprint, snapshot })
+      return
+    }
+    const d = event.detail
+    const prepares = [...preparations.values()].filter((p) => p && p.seq > (base?.seq ?? 0) && p.seq < event.seq && Array.isArray(p.detail?.changes))
+    const expected = modern && snapshotValid(d?.snapshot, true) ? directObligations(base, d.snapshot, prepares) : null
+    if (!Number.isSafeInteger(event.seq) || d?.proof?.mode !== "caller-reported" || !snapshotValid(d.snapshot, modern) ||
+        !Array.isArray(d.changes) || !Array.isArray(d.sources) || !d.sources.length || d.changes.length !== d.sources.length ||
+        !expertReviewChangesCovered(base?.snapshot, d.snapshot, d.changes) ||
+        (modern && (base?.unavailable || !sameValue(expected, d.changes) || d.snapshot.intent.gaps.some((g) => typeof g.answer !== "string" || !g.answer.trim()) || !planMatches(d.snapshot) || recovery && (!recoveryMatches(recovery.rec, d.recoveryAuthorization) || !sameValue(preparations.get(event.seq - 1)?.detail, recovery.rec.candidateDirection)))) ||
+        d.sources.some((source, index) => !source || source.seq <= (base?.seq ?? 0) || source.seq >= event.seq ||
+          modern && latestPreparationFor(prepares, d.changes[index])?.seq !== source.seq ||
+          !sameValue(source, preparedIntentSource(preparations.get(source.seq), d.changes[index], task.journal, d.snapshot))) || digestValue(d.snapshot) !== d.fingerprint || d.beforeFingerprint !== (base?.fingerprint ?? null)) return unavailable(seq)
+    activate({ decisionId: base?.decisionId, cardFingerprint: base?.cardFingerprint ?? base?.fingerprint, direct: true, seq, fingerprint: d.fingerprint, snapshot: d.snapshot, sources: [...(base?.sources ?? []), ...d.sources] })
+  }
+  for (const event of task.journal) {
+    const d = event.detail
+    if (event.type === "intent-prepared") {
+      preparations.set(event.seq, preparations.has(event.seq) ? null : event)
+      if (d?.scope) scope = d.scope
+    }
+    if (modern && isPackagePlanEvent(event)) {
+      priorPlan = plan
+      plan = Array.isArray(d?.items) ? d.items : null
+    }
+    if (event.type === "decided" && d?.choice !== "superseded") {
+      const issued = issuedById.get(d?.decisionId)
+      if (issued?.choices?.some((c) => c.grant === "accept-intake" && c.label === d.choice)) {
+        if (modern && issued.recoveryAuthorization) {
+          const recovery = recoveryCommit(task, issued.recoveryAuthorization, event.seq)
+          if (recovery && recovery.answer.seq > event.seq) deferred.set(recovery.commit.seq, { event, recovery })
+        } else apply(event, event.seq)
+      }
+    } else if (event.type === "intent-authorized") {
+      if (modern && d?.recoveryAuthorization) {
+        const recovery = recoveryCommit(task, d.recoveryAuthorization, event.seq)
+        if (recovery && recovery.answer.seq < event.seq) deferred.set(recovery.commit.seq, { event, recovery })
+      } else apply(event, event.seq)
+    }
+    const ready = deferred.get(event.seq)
+    if (ready) {
+      // 整份计划已在本序更新，才允许进入有效历史。
+      apply(ready.event, event.seq, ready.recovery)
+      deferred.delete(event.seq)
+    }
+  }
+  return history
+}
+
+export function latestConfirmedIntake(task) {
+  return confirmedIntakeHistory(task).at(-1) ?? null
+}
+
+// 当前阶段合同生效序只读重算。不能把未提交候选、拟议值或失去依据的旧评审当成新验收。
+export function executionContractOf(task, history = null) {
+  if (!newSemantics(task.intent)) return {}
+  history ??= confirmedIntakeHistory(task)
+  const stage = currentStageOf(task.journal, task.scope)
+  const stageEntry = stageEntrySeqOf(task.journal)
+  let floor = null, previous = null
+  for (const entry of history) {
+    if (!entry.snapshot) { floor = null; previous = null; continue }
+    const projection = executionProjection(entry.snapshot, stage, task.workflow)
+    if (!previous || !sameValue(projection, previous)) floor = Math.max(stageEntry, entry.seq)
+    previous = projection
+  }
+  const base = history.at(-1)
+  const ready = Boolean(base?.snapshot && !task.journal.some((e) => e.seq > base.seq && e.type === "intent-prepared" && e.detail?.changes?.length) &&
+    sameValue(base.snapshot, intakeSnapshot({ task, roles: base.snapshot.roles, packages: task.packages })))
+  return { executionFloor: floor, contractReady: ready, snapshot: base?.snapshot }
+}
+
+// 绑定过期的技术/人工门卡在静止优先判定前分流；其余卡仍按各自的绑定。
+export function staleExecutionCards(task, execution = executionContractOf(task)) {
+  if (execution.executionFloor === undefined || execution.executionFloor === null) return []
+  return pendingDecisionsOf(task).open.filter(({ detail, kind }) => ["human-gate", "round-limit", "technical-review", "converge", "stalemate", "rework-blocked"].includes(kind) && (kind !== "converge" || detail.fingerprints) && detail.fingerprints?.executionFloor !== execution.executionFloor)
+}
+
+// 有效配置只从核验后的已授权完整快照读取；历史未受保护任务也不读磁盘上的拟议覆盖。
+export function authorizedExpertReview(task) {
+  return latestConfirmedIntake(task)?.snapshot?.intent?.expertReview ?? null
+}
+
+export function authorizedEffectiveIntent(task) {
+  if (newSemantics(task.intent)) return latestConfirmedIntake(task)?.snapshot?.intent ?? { ...task.intent, expertReview: undefined }
+  const { expertReview: _proposed, ...intent } = task.intent ?? {}
+  const expertReview = authorizedExpertReview(task)
+  return expertReview ? { ...intent, expertReview } : intent
+}
+
+// 只扫描本次任务能正向推进到的阶段；收尾的跨阶段返工边不预先增加角色义务。
+export function requiredRolesForTask(task, { useProposed = false } = {}) {
+  const { workflow, policy, scope, journal = [] } = task
+  const current = currentStageOf(journal, scope)
+  const intent = useProposed && (task.scope?.intakeVersion === 2 || latestConfirmedIntake(task)?.snapshot) ? task.intent : authorizedEffectiveIntent(task)
+  const stages = new Set([current])
+  if (scope.completion?.mode === "through-stage") stages.add(scope.completion.stage ?? scope.entry)
+  else {
+    const forward = new Set(["pass", "use-spec", "skip-spec", "run-e2e", "skip-e2e"])
+    for (const stage of stages) {
+      if ((workflow.terminalStages ?? []).includes(stage)) continue
+      for (const edge of workflow.edges ?? []) if (edge.from === stage && forward.has(edge.outcome)) stages.add(edge.to)
+    }
+  }
+  const needsExpert = [...stages].some((stageId) => {
+    const stageDef = workflow.stages.find((s) => s.id === stageId)
+    return !stageDef || scenePolicy(policy, stageDef.teamScene, { stageId, stageDef, intent }).core
+  })
+  return needsExpert ? [...ROLE_KEYS] : ["owner", "challenger"]
+}
+
 const state2Packages = (packages) => (Array.isArray(packages) ? packages : null)
 
 // 当前阶段推导（唯一实现：intake 等消费点共用，消除原两处重复）
@@ -67,17 +305,120 @@ function stalematePackages({ decision, bound, artifacts, stageId, packages }) {
   return out
 }
 
+// 新旧确认卡在呈现处区分。校验冻结投影，不从旧 Markdown 或当前规则逆向推算事实。
+export const isConfirmationKind = (kind) => ["intent", "artifact-refresh", "package-recovery"].includes(kind)
+export const hasConfirmationFacts = (detail) => Object.hasOwn(detail, "factsVersion") || Object.hasOwn(detail, "facts")
+const isSha256 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)
+const optionsValid = (choices) => Array.isArray(choices) && choices.length > 0 && choices.every((c) => Number.isSafeInteger(c?.n) && c.n > 0 && typeof c.label === "string" && c.label.trim()) && new Set(choices.map((c) => c.n)).size === choices.length && new Set(choices.map((c) => c.label)).size === choices.length
+
+export function refreshFingerprint(detail) {
+  const refresh = detail.refresh
+  return digestValue({ stage: refresh.stage, package: detail.package ?? null, files: refresh.files, reason: refresh.reason,
+    previousReportId: refresh.previousReportId ?? null, previousVer: refresh.previousVer ?? null, planDigest: refresh.planDigest ?? null, intakeConfirmedAtIssue: refresh.intakeConfirmedAtIssue })
+}
+
+// 原始签发依据能独立核验，才可作废损坏投影后重签；不能用新事实冒充相同 ID 的旧展示。
+function rawConfirmationValid(detail, kind) {
+  if (kind === "intent") return recordObject(detail.intakeSnapshot) && isSha256(detail.intakeFingerprint) && digestValue(detail.intakeSnapshot) === detail.intakeFingerprint && recordObject(detail.binding) && sameValue(detail.binding.recoveryAuthorization ?? null, detail.recoveryAuthorization ?? null)
+  if (kind === "artifact-refresh") {
+    const r = detail.refresh
+    return recordObject(r) && Array.isArray(r.files) && r.files.length > 0 && r.files.every((f) => typeof f?.path === "string" && isSha256(f.digest)) && Array.isArray(r.previousFiles) &&
+      r.previousFiles.every((f) => typeof f?.path === "string" && (f.digest === null || isSha256(f.digest))) && typeof r.reason === "string" && recordObject(r.intakeConfirmedAtIssue) && digestValue(r.intakeConfirmedAtIssue.snapshot) === r.intakeConfirmedAtIssue.fingerprint && r.fingerprint === refreshFingerprint(detail)
+  }
+  if (kind === "package-recovery") {
+    const r = detail.recovery
+    return recordObject(r) && typeof r.dispatchKey === "string" && Number.isSafeInteger(r.reportVersion) && r.reportVersion > 0 && ["retry", "remove"].includes(r.action) && typeof r.reason === "string" && typeof r.blockedSummary === "string" &&
+      Object.hasOwn(r, "currentPlan") && digestValue(r.currentPlan) === r.currentPlanDigest && (!r.plan ? r.planDigest === null : Array.isArray(r.plan) && digestValue(r.plan) === r.planDigest)
+  }
+  return false
+}
+
+function factsShapeValid(detail, kind) {
+  const f = detail.facts
+  if (!recordObject(f) || typeof f.title !== "string" || !f.title || typeof f.stage !== "string" || !f.stage ||
+      !optionsValid(detail.choices) || !detail.choices.every((c) => typeof c.desc === "string" && typeof c.grant === "string")) return false
+  const packagesValid = (rows, packages) => Array.isArray(rows) && rows.length === packages.length && rows.every((r, i) => r?.id === packages[i].id && Object.hasOwn(r, "model") && typeof r.effort === "string" && Array.isArray(r.writable) && r.writable.length === packages[i].writable.length && sameValue(r.done, packages[i].done) && sameValue(r.dependsOn, packages[i].dependsOn ?? []))
+  if (kind === "intent") {
+    const { intent, packages } = detail.intakeSnapshot
+    const c = f.contract
+    return recordObject(c) && (detail.factsVersion === 2 ? validIntentSemantics(intent, 1) && sameValue(c.waivers, intent.waivers) && sameValue(c.scope?.notes, intent.scope.notes) : !Object.hasOwn(c, "waivers")) && c.objective === intent.objective && c.rawRequirement === intent.rawRequirement && sameValue(c.constraints, intent.constraints) && sameValue(c.exclusions, intent.exclusions) && sameValue(c.acceptance, intent.acceptance) &&
+      recordObject(c.scope) && Array.isArray(c.scope.outputs) && (!detail.intakeSnapshot.scope?.stageOutputs || Array.isArray(c.scope.stageOutputs) && c.scope.stageOutputs.length === Object.keys(detail.intakeSnapshot.scope.stageOutputs).length) && Array.isArray(c.scope.notes) && Array.isArray(c.roles) && sameValue(c.roles.map((r) => r.role), ["主责", "独立评审", "技术裁决"]) &&
+      packagesValid(c.packages, packages) && (packages.length > 0 || Array.isArray(c.singleOwner?.writable)) && Array.isArray(f.gaps) && Array.isArray(f.answeredGaps) && f.gaps.length + f.answeredGaps.length === intent.gaps.length && Array.isArray(f.missing) &&
+      (!f.diff || Array.isArray(f.diff.changes) && f.diff.unchangedFolded === true)
+  }
+  if (kind === "artifact-refresh") {
+    const r = detail.refresh
+    const old = new Map(r.previousFiles.map((f) => [f.path, f.digest])), current = new Map(r.files.map((f) => [f.path, f.digest]))
+    return f.target === (detail.package ?? "未拆包") && f.reason === r.reason && typeof f.effect === "string" && Array.isArray(f.files) && f.files.length === new Set([...old.keys(), ...current.keys()]).size && new Set(f.files.map((f) => f.path)).size === f.files.length && f.files.every((f) => (old.has(f.path) || current.has(f.path)) && f.beforeSha256 === (old.get(f.path) ?? null) && f.afterSha256 === (current.get(f.path) ?? null) && f.change === (!old.has(f.path) ? "新增" : !current.has(f.path) ? "移出" : "保留")) && (r.intakeConfirmedAtIssue.mode !== "legacy-range" || Array.isArray(f.approvedWritable))
+  }
+  if (kind === "package-recovery") {
+    const r = detail.recovery
+    return f.target === (detail.package ?? "未拆包") && f.reason === r.reason && f.blockedReport?.version === r.reportVersion && f.blockedReport?.summary === r.blockedSummary && f.action === (r.action === "retry" ? "重试" : "移出计划") && typeof f.effect?.target === "string" && typeof f.effect?.plan === "string" && Array.isArray(f.planChanges) && (!r.plan || packagesValid(f.candidatePlan, r.plan))
+  }
+  return false
+}
+
+export function confirmationProblem(detail) {
+  const kind = cardKindOf(detail)
+  if (!isConfirmationKind(kind) && !hasConfirmationFacts(detail)) return null
+  if (!hasConfirmationFacts(detail)) {
+    if (kind === "intent" && newSemantics(detail.intakeSnapshot?.intent)) return { code: "FACTS_VERSION_UNSUPPORTED", message: "新语义意图卡缺事实版本，不降级为旧卡。" }
+    if (typeof detail.reason === "string" && detail.reason.trim() && optionsValid(detail.choices) && (!detail.template || detail.template.version === 1)) return null
+    return { code: "LEGACY_CARD_INCOMPLETE", message: "历史卡缺少可核验的原正文或选项；请从原签发入口重新准备，不答复此卡。", replaceable: true }
+  }
+  const expectedVersion = kind === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1
+  if (detail.factsVersion !== expectedVersion || kind === "intent" && !validIntentSemantics(detail.intakeSnapshot?.intent, expectedVersion === 2 ? 1 : undefined)) return { code: "FACTS_VERSION_UNSUPPORTED", message: "确认卡事实版本不受支持或与任务语义不一致；核对原始记录，不降级答复。" }
+  let rawValid = false, projectionValid = false
+  try { rawValid = rawConfirmationValid(detail, kind) && optionsValid(detail.choices) && detail.bindingDigest === digestValue(originalConfirmationFacts(detail)) } catch { /* 损坏输入不能抛出未分类异常 */ }
+  if (!rawValid) return { code: "CARD_BINDING_CORRUPT", message: "确认卡原始签发依据或选项不可核验，请保留记录并核对恢复；不能批准或猜测重签。" }
+  try { projectionValid = factsShapeValid(detail, kind) && detail.projectionDigest === digestValue(detail.facts) } catch { /* 允许在原入口重做已知版本的损坏投影 */ }
+  if (!projectionValid) return { code: "STALE_FACTS", message: "冻结的确认事实已损坏；保留原记录，从原签发入口核验并重签新卡后再答复。", replaceable: true }
+  return null
+}
+
+// 分别核验原签发事实（含原选项）与投影的完整性，才能区分可重做的投影坏件和必须停下核对的原记录。
+// 两项摘要仅保存在签发日志，不改变已有业务指纹或添加外部授权接口。
+function originalConfirmationFacts(detail) {
+  const { factsVersion, facts, projectionDigest, bindingDigest, ...original } = detail
+  return original
+}
+
+export function freezeConfirmationFacts(detail, facts) {
+  Object.assign(detail, { factsVersion: cardKindOf(detail) === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1, facts, bindingDigest: digestValue(originalConfirmationFacts(detail)), projectionDigest: digestValue(facts) })
+  if (confirmationProblem(detail)) throw Object.assign(new Error("确认卡投影与原始签发事实不一致，未签发。"), { code: "STATE_CORRUPT" })
+}
+
+function authorizationReference(auth) {
+  if (!auth) return null
+  const { mode, seq, decisionId, fingerprint } = auth
+  return { mode, ...(seq != null ? { seq } : {}), ...(decisionId != null ? { decisionId } : {}), fingerprint }
+}
+
+function confirmationCardOf(detail, kind, seq) {
+  const problem = confirmationProblem(detail)
+  const route = { decisionId: detail.decisionId, kind, ...(detail.stage != null ? { stage: detail.stage } : {}), ...(seq != null ? { seq } : {}) }
+  if (problem) return { ...route, ...(hasConfirmationFacts(detail) ? { factsVersion: detail.factsVersion } : {}), readiness: "暂不能确认", stale: true, blockers: [{ code: problem.code, message: problem.message }] }
+  const binding = kind === "intent" ? detail.binding : kind === "artifact-refresh"
+    ? { refresh: { fingerprint: detail.refresh.fingerprint, previousReportId: detail.refresh.previousReportId ?? null, previousVer: detail.refresh.previousVer ?? null, planDigest: detail.refresh.planDigest ?? null, intakeConfirmedAtIssue: authorizationReference(detail.refresh.intakeConfirmedAtIssue) } }
+    : { blockedRef: detail.recovery.dispatchKey + "#v" + detail.recovery.reportVersion, currentPlanDigest: detail.recovery.currentPlanDigest, planDigest: detail.recovery.planDigest, intakeConfirmedAtIssue: authorizationReference(detail.recovery.intakeConfirmedAtIssue) }
+  return { ...route, factsVersion: detail.factsVersion, facts: detail.facts, choices: detail.choices, ...(kind === "intent" ? { intakeFingerprint: detail.intakeFingerprint } : {}), binding, readiness: "待核验", blockers: [] }
+}
+
 // —— §6.2.2 多卡投影（derive/run/dispatch-plan/decide 共用同一纯投影）——
 // 从 decision-issued 减去该 ID 的 decided 事实，派生当前所有结构有效的待决卡；
 // 按签发 seq 稳定排序仅用于展示，不赋予第 0 张审批优先权。
 // 同一 ID 多条正文（异常账本）取最后一条并列 duplicateIssued 提示，不静默靠顺序猜。
 // 机器输出格式（§6.2.2 pendingDecisions 列表项）：decisionId/kind/question/choices + 绑定摘要
-export const cardOf = (c) => ({
+export const cardOf = (c) => (hasConfirmationFacts(c.detail) || isConfirmationKind(c.kind ?? cardKindOf(c.detail)) && confirmationProblem(c.detail))
+  ? confirmationCardOf(c.detail, c.kind ?? cardKindOf(c.detail), c.seq)
+  : ({
   decisionId: c.detail.decisionId,
   kind: c.kind ?? cardKindOf(c.detail),
   gateId: c.detail.gateId ?? null,
   question: c.detail.reason ?? "",
   ...(c.detail.template ? { template: c.detail.template } : {}),
+  ...(c.detail.intake ? { intake: c.detail.intake } : {}),
+  ...(c.detail.intakeFingerprint ? { intakeFingerprint: c.detail.intakeFingerprint } : {}),
   choices: c.detail.choices ?? [],
   ...(c.detail.stage != null ? { stage: c.detail.stage } : {}),
   ...(c.detail.package != null ? { package: c.detail.package } : {}),
@@ -135,7 +476,10 @@ export function pendingDecisionsOf({ journal = [] }) {
   return { open: openCards, duplicateIssued: [...new Set(duplicateIssued)] }
 }
 
-export function deriveTask({ scope, intent, artifacts, reports, decisions, journal, workflow, policy, packages = null, artifactVerification = null }) {
+export function deriveTask(task) {
+  const { scope, artifacts, reports, decisions, journal, workflow, policy, packages = null, artifactVerification = null } = task
+  const execution = executionContractOf(task)
+  const intent = execution.snapshot?.intent ?? authorizedEffectiveIntent(task)
   const completedEvent = journal.find((e) => e.type === "task-completed")
   if (completedEvent) {
     return { stage: completedEvent.detail.stage, status: "completed", wave: { kind: "done" }, gate: null, next: { kind: "none" } }
@@ -147,13 +491,15 @@ export function deriveTask({ scope, intent, artifacts, reports, decisions, journ
   if (!stageDef) {
     return { stage: stageId, status: "blocked", wave: null, gate: null, next: { kind: "blocked", reason: `scope.entry ${stageId} 不在 workflow 定义中` } }
   }
-  const sp = scenePolicy(policy, stageDef.teamScene)
+  const sp = scenePolicy(policy, stageDef.teamScene, { intent, stageId, stageDef })
   const stageReports = reports.filter((r) => r.stage === stageId).sort(reportOrderComparator(journal))
   // B（返工终版 §二·B）+ §6.2.2 多卡：所有未决决定卡统一静止——意图确认/换模型/人工门/
   // migrate/刷新/包恢复卡任一未决时任务静止（不推进、不派发）。
   // 单卡时保留旧 next.pending 兼容字段；多卡时省略单卡别名、返回 needsDecisionId:true，
   // 不把第一张当主卡。migrate 冲突卡优先级保持最高（F9）。
-  const { open: openCards, duplicateIssued } = pendingDecisionsOf({ journal })
+  const { open, duplicateIssued } = pendingDecisionsOf({ journal })
+  const staleIds = new Set(staleExecutionCards(task, execution).map((c) => c.detail.decisionId))
+  const openCards = open.filter((c) => !staleIds.has(c.detail.decisionId))
   // B9/§6.2.2-1：同 ID 不同正文（异常账本）→ 报告状态损坏并停止——不靠顺序猜测、不派发不推进；
   // 修复路径是人工核对 journal 的 decision-issued 事件后重签（安全取消也需先修复账本）。
   if (duplicateIssued.length > 0) {
@@ -188,7 +534,13 @@ export function deriveTask({ scope, intent, artifacts, reports, decisions, journ
       },
     }
   }
-  let wave = nextWave({ scenePolicy: sp, reports: stageReports, decisions, packages: state2Packages(packages), journal, stage: stageId, stageEntrySeq })
+  let wave = nextWave({ scenePolicy: sp, reports: stageReports, decisions, packages: state2Packages(packages), journal, stage: stageId, stageEntrySeq, executionFloor: execution.executionFloor })
+  // 新候选尚未生效时，只允许回原确认入口或恢复已冻结在途波，不能消费任何新组合结论。
+  if (execution.contractReady === false && !inflightBatch({ journal, reports })) {
+    return { stage: stageId, status: "working", wave, gate: null, next: { kind: "dispatch", wave, contractUnconfirmed: true } }
+  }
+  const binding = reworkBinding({ journal, decisions, stageEntrySeq, stage: stageId })
+  const earlyRework = execution.executionFloor != null && binding && execution.executionFloor > binding.decisionSeq(binding.decision.decisionId) && !wave.packageRecoveryRequired
   // 统一有效 blocked 投影（seq 因果，与 nextWave 同源）：F5 消费规则 2 与 produceBlocked 让位检查共用
   const blockedSet = effectiveBlockedSet({ journal, reports: stageReports, packages: state2Packages(packages) })
 
@@ -200,8 +552,7 @@ export function deriveTask({ scope, intent, artifacts, reports, decisions, journ
   // 匹配）且存在"blocked 且仍在有效投影（blockedSet）"的包时，F5 消费规则 2 的 reworkBlocked
   // 仲裁卡（decision 语义）优先；让位后落入 gate 分支，exhausted 场景同样由消费规则 2 接管。
   // 其余 converge-user（无绑定或绑定波无有效 blocked 的普通轮次耗尽/escalate/produceBlocked 卡）不受影响。
-  if (["converge-user", "round-limit"].includes(wave.kind)) {
-    const binding = reworkBinding({ journal, decisions, stageEntrySeq, stage: stageId })
+  if (!earlyRework && ["converge-user", "round-limit"].includes(wave.kind)) {
     // Expert 定点返工命中 blocked 包时保留按包恢复入口，不能借旧 F5 仲裁卡整波重派绕过 §6.3。
     if (!wave.packageRecoveryRequired && binding && binding.boundEntries.length > 0) {
       const boundReports = binding.boundEntries.map((e) => stageReports.filter((r) => r.dispatchKey === e.detail.key).at(-1) ?? null)
@@ -220,8 +571,7 @@ export function deriveTask({ scope, intent, artifacts, reports, decisions, journ
   }
 
   // gate 分支（F5：人工门 rework 结构因果覆盖波；判定链不含派发，派发统一过守卫）
-  if (wave.kind === "gate") {
-    const binding = reworkBinding({ journal, decisions, stageEntrySeq, stage: stageId })
+  if (wave.kind === "gate" || earlyRework) {
     const pkgIds = Array.isArray(packages) && packages.length ? packages.map((p) => p.id) : [null]
     // 覆盖波构造：轮次 = 投影轮 + 1（F2 唯一算法，derive 不再独立计数）
     const respondWave = (ownerIds, causeDecisionId, reworkAuthorizationId = causeDecisionId) => {
@@ -278,7 +628,7 @@ export function deriveTask({ scope, intent, artifacts, reports, decisions, journ
       }
     }
     if (wave.kind === "gate") {
-      const gate = gateCheck({ workflow, policy, stageId, scope, artifacts, reports: stageReports, decisions, journal, packages: state2Packages(packages), artifactVerification })
+      const gate = gateCheck({ workflow, policy, stageId, scope, intent, artifacts, reports: stageReports, decisions, journal, packages: state2Packages(packages), artifactVerification, executionFloor: execution.executionFloor, contractReady: execution.contractReady })
       if (gate.passed) {
         const isCompletion = scope.completion?.mode === "through-stage"
           ? scope.completion.stage === stageId
@@ -296,6 +646,8 @@ export function deriveTask({ scope, intent, artifacts, reports, decisions, journ
     }
     // wave 已被 rework 覆盖为 respond → 落入统一守卫
   }
+
+  if (["converge-user", "round-limit"].includes(wave.kind)) return { stage: stageId, status: "awaiting-user", wave, gate: null, next: { kind: "await-decision", reason: wave.reason, ...(Array.isArray(wave.produceBlocked) ? { produceBlocked: wave.produceBlocked } : {}) } }
 
   // F1/F3 统一守卫：所有派发路径（produce/respond/review/verdict）统一经过 waveId 批次守卫——
   // 存在任何未 superseded 的未结波一律 wait-inflight（幂等语义钉死，属性匹配仅决定复用哪张在途卡）。

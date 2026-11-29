@@ -724,10 +724,17 @@ test("历史用量高于旧上限：同包授权并发只提交一次，换包�
   // 改未耗尽的包，不撤已批准包的额度；保持不实际派发以测后续替换。
   const otherChanged = plain.map((p) => p.id === "intake" ? { ...p, done: ["更新无关完成条件"] } : p)
   assert.equal((await plan(otherChanged)).ok, true)
+  const challengeAgain = async () => {
+    const review = (await advance()).waves[0]
+    assert.equal(review.role, "challenger", "实质计划变化必须重新独立挑战")
+    await call(["review", "--task", name, "--key", review.dispatchKey, "--recommendation", "rework", "--summary", "新合同下仍需修订", "--findings", JSON.stringify([{ severity: "risk", statement: "只修材料", disposition: "must-fix", scope: { kind: "packages", ids: ["store"] } }])])
+  }
+  await challengeAgain()
   let state = deriveTask(await loadTask(root, name, { workflow: FIX_WORKFLOW, policy: { ...FIX_POLICY, maxAutonomousRounds: 1 } }))
   assert.equal(state.wave.kind, "respond")
   assert.equal(state.wave.owners[0].round, 4)
   for (const items of [otherChanged.map((p) => p.id === "store" ? { ...p, done: ["替换同名合同"] } : p), otherChanged]) assert.equal((await plan(items)).ok, true)
+  await challengeAgain()
   const second = (await advance()).card
   assert.equal(second.kind, "round-limit")
   assert.notEqual(second.roundLimit.exhausted[0].instance.planStartSeq, first.roundLimit.exhausted[0].instance.planStartSeq, "A→B→A 不能复活旧额度")

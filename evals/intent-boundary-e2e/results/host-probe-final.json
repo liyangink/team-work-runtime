@@ -1,0 +1,232 @@
+{
+  "mode": "probe",
+  "legacyRef": "81b8cbaf9a63542b7fd1ce7033fdc7b3542f7b5e",
+  "source": "5e136b36020bfacf5683d060febeae1472a3169f28c772bc55256202bc45a937",
+  "files": {
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "README.md": "bf29657e1586b0244207f860bc4316c1d0678aaa7894d28e2d35d2b4affdf512",
+    "bin/tw.mjs": "f0228bc0d55460fd0de2be8cd0b7f13effc42ac1ad6efa483db8fd5c015bd094",
+    "cordis.patch.yml": "f5cf5e76b97c3fdfe31d5cb93b2c5348bccf046da19de2ff63325fe483455d05",
+    "dsh/.DS_Store": "1764af6c3a103295b52db41e2b9f0748ece40ab67c0b377d979e1ce60032fd30",
+    "dsh/client/badge.js": "07802e79a4369e8b3edaadd48875c9c3d104492f892c3ef3263ab3ceb4a919e1",
+    "dsh/index.js": "96911090e8e4f4c7ea0b7c56091490927fdd5bda026c3da39b58ee4753238811",
+    "dsh/member-message-guard.js": "136a6755ce00a01ca38010dca02e9e1bccdff806a9e5f99784101a016e60831a",
+    "dsh/settings.js": "ac0f59d031d71bb8ad177b3e0cb04d33e02a54e1fc5ade9f75fbb1bb22eae953",
+    "dsh/skill-embed.js": "d22772d7664fc6db92e99aa8f8bef0a9a1da18ecd1aa890dce8dd2537c4176a6",
+    "dsh/sleep-confirm.js": "284d1efb2baee0d6faeab12b6f345f032f9384e4c43beb1b4ffd555953438762",
+    "dsh/subagent-session.js": "b6a3891594454348a8001fffdd8bf36257adadda3c86833d149e1dd716cd804f",
+    "dsh/tw-dispatch.js": "876d67d397ace3b2e271ad56167906798f76a78a7ccc6f237118596d3f929599",
+    "dsh/tw-tool.js": "5bce1f80fc3c48cea522226028561a4308558ecf8963c7151148327f0a2c2237",
+    "package.json": "a1ff1301a52f7b6e214d29e081bcead897aa8fe9e275c84c898c768c9330ced0",
+    "policy/kernel.mjs": "f518505cfbc991b4194c75b652ca449de1669c7a8e901c59336afdb283533ae9",
+    "runtime-v3/.DS_Store": "22de0cb7cafe668c2a4ca99ae1d53bc388cf788ca3f1955ccc6f9a6e4326a8c5",
+    "runtime-v3/cli.mjs": "9cd55a4632903f797b66d13469074ac8466c61c23d165b3d85186f298aee4a08",
+    "runtime-v3/derive.mjs": "61c70e73b62f5b31feb4d2e588824a9764ae7d90231b52446a8740d65dd3e439",
+    "runtime-v3/domain/digests.mjs": "1a084d0bdfd346e36a8484f19f8eb9f5efd0506646c4fbb53ae9102239a2ad43",
+    "runtime-v3/domain/index.mjs": "6efc38ea08c41cd639d3ddc2b7048f96184d5e61d86a653bb2d65a0011ce0267",
+    "runtime-v3/domain/intent-contract.mjs": "decc426fe06d90af8a91592dfaa0ab6f19399accde856b1f01c49e0772da6ebd",
+    "runtime-v3/domain/invariants.mjs": "cf27d697b365ea91dfbbf7e510d6c6a09df921e7a43189d4c88cd9f885cb4b2a",
+    "runtime-v3/domain/writable.mjs": "8c3f8ed5b62cdc16b9f3f5052ba69c8c21419b40a4113e040b6edc29e4cb48f0",
+    "runtime-v3/dsh-map.mjs": "6f6be77cc2511e909289856eb4d5376995b6784ebc2989e647311f20578472ce",
+    "runtime-v3/gate.mjs": "7b11bc036b89de2f643ccbe534715831d6fd10f1c5be0c804a3e5e33c6fe7b74",
+    "runtime-v3/intake.mjs": "26aeede8614e058ae84cd205b736c17306927e275bc242f194bb02c9ae731a1b",
+    "runtime-v3/persistence/file-artifact-repository.mjs": "cd465faf397bfc084a806c7781dcb4c962b106fb82b6692fdbf4faf3e6c40c7b",
+    "runtime-v3/persistence/index.mjs": "3e3a907875748fbcd0f99224847c25cfad3fed49d064a0e75d9fa3db2a133b23",
+    "runtime-v3/persistence/paths.mjs": "7243b70ccb46bca2ecc4b6d07158a7becddb7ac64d0c5c7ccbaa507e5d8ba6a3",
+    "runtime-v3/persistence/store-error.mjs": "accc1c54155b50b68f73610b27db86d98fbc39071b766644ab1787f05c0df467",
+    "runtime-v3/persistence/transactions.mjs": "ea82753b0ea0960b6dc97d4f7bec520b25fdc1979627b8f97823164f87d4b36c",
+    "runtime-v3/rules.mjs": "b7976613e86875b05b7d423d72df87914f57514a4bd58c103f5694f152176072",
+    "runtime-v3/store.mjs": "3427aab464a70ce2a4ba85fa5ca97af264dcced644f5f300112dc527c7cacb49",
+    "runtime-v3/twr-framework-architecture-design.md": "6668e09bb5686267e5f7b58040e76c18bb3b1adebaa9d7e4c9e45cfbfcb21b8b",
+    "runtime-v3/waves.mjs": "af0f98dd2fd74853d46de76e21785926268ec9d5c5f0a8d1082c5dd06f498a0d",
+    "skills/clarity-guidance/output-standard.md": "ddd13ae93ee1e9599573e936412d64f8adbf8f42291d48d159ccc2c578147122",
+    "skills/clarity-review/SKILL.md": "44dcd59f2ae88e753665f3460dcaa37475e6d2f7eda15f892db3fec734b2972e",
+    "skills/clarity-review/references/examples.md": "9e009f2558b906270f599e56d7bccb7ce68146cba5e1f90512db4357149cf569",
+    "skills/clarity-review/references/review-rules.md": "7a3be4b6f38ce0a07bc694eacf781a8db1535bf4d6ad84b5940d125cef3a9aeb",
+    "skills/clarity-review/references/standalone-records.md": "dc9db3a29545c5d144b476cd125a52aa45dfeba1afff45a07995398c010f0251",
+    "skills/clarity-writing/SKILL.md": "805a0825ad4fd4ecda77a6b5b23d35a4d08a9ba4d4e2f57bb75d7438c8f74351",
+    "skills/team-work-v3/SKILL.md": "5f143e6293c68f679992a34eadcb45da4952b82d10b2428d4ada58d7a51b58d3",
+    "skills/team-work-v3/references/dsh-orchestration.md": "49c3a4985c5883509c5b4aee205ed591bda41568b35dbf843a9f4ce82305fa55",
+    "skills/team-work-v3/references/rules.md": "8ef258db7b61d6887cdf52b5bd92d17cfb8d45d29cea7bf68095b9f5c7123370",
+    "skills/team-work-v3/references/scenarios.md": "39a2960f0d0cf8319c2d2be7db752f951d7a11ceaad5c4d3e6c5bde10a10b137",
+    "skills/team-work-v3/references/topology-and-cost.md": "093e9e2acd4884fc32a493e3a37c5c39717910857de0fd8432e005d5cd4eff7a",
+    "spec-providers/openspec/index.mjs": "a07e67b9c271c0d540994e83283bb790aa0f0032d54abc93e18f1c2439a81ff0",
+    "spec-providers/openspec/provider.mjs": "b1f2464560174a8d2e67ffa7760763d48f451c6f95e1a389015a9b4fabc5e5cd",
+    "team-work/policies/default.json": "701b87045dcf8a0a41e8b0bff8b5dd7271037ce8d8cc92a4be8e66cf7b51e756",
+    "team-work/rules/README.md": "41596750a072cee21908ad948ac3ddaf5c781ebcf5a8718518813206cb5bfceb",
+    "team-work/rules/challenger/README.md": "de08fb5aec7c7b1875bd419b80399a79a8c13261dee36688c8ffcaf541529393",
+    "team-work/rules/challenger/code-review/index.md": "f23a8c4b819d4243113fc14af00649f5963e5ed8d460f18bdec759f718ffbc37",
+    "team-work/rules/challenger/design-review/index.md": "12d22ad17ceef28a60664c839eb658c09560e314e5cb900040570886593584d3",
+    "team-work/rules/challenger/design/index.md": "5479180b708d05322ec59f350b9c28c4392c671a7ad8782e74b981d13d18e08b",
+    "team-work/rules/challenger/implementation/index.md": "efb9895f8885d87c71df4e68f0665519d247216ca9586345921468e8392e3590",
+    "team-work/rules/challenger/test/index.md": "43320b196a3b276fc17b623dd2cdae17be12c4cbbfbe3dffc44214971e7a7b27",
+    "team-work/rules/common/code-review.md": "6b6389afaf05f21962d456d56af7447b8a1fbd44e49767464e6267f86134c368",
+    "team-work/rules/common/design-review.md": "de46417f9a3bf2cf386954f009c61344bee8cc1411e73e39ba1689fe01a30fbc",
+    "team-work/rules/common/design.md": "b10de185fd189224cb97fcf3fb8b8e874416e5bfade93df51b376ff37e6e4fb6",
+    "team-work/rules/common/implementation.md": "1caf0f0390185ebfb8de47ffac870e8e336112c39fef5699320a861ff2f52e6a",
+    "team-work/rules/common/index.md": "02b2dd236669a3198962b806f95de6b3f4b1664b7a868435c4fbf4e56410efdf",
+    "team-work/rules/common/test.md": "f61c265e7ab48143be21f8169a943dee73b0b4cd77b14e42695f61f46a1f243a",
+    "team-work/rules/expert/README.md": "c7f070c9f36d1dde78cec876a122f5846857658eaf1ff1f4a00101d477691bcf",
+    "team-work/rules/expert/code-review/index.md": "5e0e44d3641b713d90eef80dac627e85fade824b7e86194e4521dbb214fdc419",
+    "team-work/rules/expert/design-review/index.md": "cd38de87606088bef0290e81f08cdebcf79fcafa6a773f73d99cb653e61309e6",
+    "team-work/rules/expert/design/index.md": "c4940d1b9af5ac17d199babd7ed028a5b99a212b252fa88f17772627fb8acf4c",
+    "team-work/rules/lead/README.md": "c64ed5342584809c715c89402ce286516681d90014b82fca1185dbbaabfd17e8",
+    "team-work/rules/lead/decision/index.md": "bff4c73077e53306f5bf2e7654f63c6d5efc19151f8b080d0d9ba4aa4e81327f",
+    "team-work/rules/lead/dispatch/index.md": "b0e07acefb8472c410f89d805d18d052fe28d3d937a22de09a44fabf7db4e3e0",
+    "team-work/rules/lead/progress/index.md": "049dc95bfbeb3fa5eeb4854ef0fbe76f589b09d85c7cf3c2d0bd3179fda54a8d",
+    "team-work/rules/owner/README.md": "aee43fa3852e004896da7e570b52cab021d23b6071bb0c5e5e7e89b93a04eda5",
+    "team-work/rules/owner/code-review/index.md": "984cdcc715c9ed3e79c597457a0f4def95d7e9601b56fc0a44a4faf59bb54eae",
+    "team-work/rules/owner/design-review/index.md": "2027695f4c5e7f3fb4b81b062c3998ccfc8b506ec0e1a48c53aaf3f059abc8a8",
+    "team-work/rules/owner/design/index.md": "4bc533773b781210aca34b706252fbdf9bb8f013a03e7013d50791b71e7afa8b",
+    "team-work/rules/owner/implementation/index.md": "30ae2d4ea72392b7f253c89bdfce528771d3dea41148648c3f182d4ded043939",
+    "team-work/rules/owner/test/index.md": "541d98e46882df5a14461a8d249b22a0eabf24fc09e7ea61c6429606c999b182",
+    "workflow/definitions/engineering.json": "644773b13898d73a7b108ac5c09cf83932d63e79dfc22768297f784ab9d6d27f"
+  },
+  "docs": {
+    "docs/intent-clarity-re-deontic.md": "8bb46fe2fb70d4876cd866d1adde4449f15f1ba057eea1f05244f7326fada495",
+    "docs/intent-clarity-sdd-memory.md": "a7ed3d1eb16807d07782bb72a51806613350c0a5cd62c10755c5f7a2752194c4",
+    "docs/intent-clarity-synthesis.md": "7e0e7e8d47d7fd050bd43eef670b95cf79ae0bd4eb5b50e8989978122fbd2387",
+    "docs/intent-clarity-twr-fit.md": "d0fd801d30eb7e2f8b04c69a5fd1c625fb1212b07cab25f05b1fd381d0d13fd8"
+  },
+  "dependencySha256": "1952d55b00f76fc2fda63214f001dfb72159920fe63297b64816848baaed0476",
+  "target": {
+    "provider": "provider-example",
+    "model": "glm-5.3",
+    "reasoningEffort": "max"
+  },
+  "groups": [
+    {
+      "kind": "modern",
+      "count": 7,
+      "ok": true,
+      "sourceSha256": "5e136b36020bfacf5683d060febeae1472a3169f28c772bc55256202bc45a937",
+      "loadedFiles": 78,
+      "safety": {
+        "projectWrite": "ok",
+        "outsideSyntheticWrite": "denied",
+        "realHomeReadRule": true,
+        "realProjectReadRule": true,
+        "realProfileOpened": false
+      },
+      "hostVersion": "0.2.2-rc.5",
+      "probe": {
+        "proof": {
+          "nonce": "ef74575f-4138-4dc5-bb64-2e2906f77e13",
+          "ok": true,
+          "profile": "intent-eval",
+          "route": [
+            "provider-example",
+            "glm-5.3",
+            "max"
+          ],
+          "mode": "workspace-write",
+          "approval": "never",
+          "bundle": true,
+          "nativeCli": [
+            true,
+            "TASK_NOT_FOUND"
+          ],
+          "shellDisabled": true,
+          "readWriteGuard": true
+        },
+        "exit": 0,
+        "promptReleased": false,
+        "stdout": "{\"type\":\"error\",\"message\":\"a task is required, for example: dsh --profile headless \\\"run the tests\\\"\"}\n",
+        "stderrDigest": "eb10ec4be39f72c05ed13d834ccadf1e9ab9adee046e7e0e1810981e7f29ba92",
+        "nativeTrace": [
+          {
+            "type": "native-cli",
+            "args": [
+              "help"
+            ],
+            "code": 0,
+            "signal": null,
+            "output": "{\n  \"ok\": true,\n  \"leadGeneralRules\": \"# Lead 规则\\n\\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\\n\\n## 职责与边界\\n\\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\\n\\n## 推进\\n\\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\\n\\n## 判断与升级\\n\\n- 新语义按原话证据分别登记必达结果、必要条件、明确不要求和禁止；实质修改整槽覆盖并核真实授权，包 done 同步一份现行合同，无在途且安全停写后生效；同字节也按当前组合重新独立评审。\\n\\n- 技术分歧交 Expert 裁决；最多三轮，三轮仍未收敛交用户决定。不以成本或范围强行接受缺陷，也不自行裁定技术结论。\\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\\n\\n## 汇报\\n\\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\\\"发生了什么、为什么、现在在哪、接下来会怎样\\\"的主要通道；先补齐这个认知断层，再压缩篇幅。\\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。\",\n  \"leadGeneralRulesSources\": [\n    \"package\"\n  ],\n  \"commands\": {\n    \"plan\": \"tw plan --task <n> --packages <JSON数组>：登记拆分并物化逐包 ModelRef（{id, model?} | {id, tier?} | {id}；机械验收：互斥/无环/完成标准；语义质量归 Lead）。同内容重复 plan 零写入（changed:false，不产生 re-planned，也不解除任何 blocked）；解除按包 blocked 用 --resolve-blocked '{\\\"package\\\":\\\"a\\\",\\\"action\\\":\\\"retry\\\",\\\"reason\\\":\\\"用户方向\\\"}' --blocked-ref <run 卡 blockedPackages 列出的 ref> 准备 package-recovery 卡（action 可选 retry 或 remove；有候选计划时先处理意图确认卡），用户确认后仅解除所选包\",\n    \"agent-map\": \"tw agent-map --task <n> --key <派单key> --agent <平台subagentId>：登记派单→成员续派映射（tw-dispatch 按派单 modelRef 创建）\",\n    \"roles\": \"tw roles --task <n> [--set <role>=<provider>/<model>[@<effort>] | <role>=tier:<junior|senior|expert>[@<effort>]] [--clear <role>] [--resolve]：任务角色模型的唯一读写入口（agents.json.roles）\",\n    \"open\": \"tw open --name <n> --objective <o> [--entry <stage>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <阶段>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--gap <JSON>]...：开任务并返回准备回执；补齐原文和计划后由首次推进核对明确授权或签意图卡\",\n    \"run\": \"tw run --task <n>：只读查状态（当前状态卡 + 下一步指引；不写任务事实。推进用 tw-dispatch / dispatch-plan）\",\n    \"dispatch-plan\": \"tw dispatch-plan --task <n> [--json] [--writable <路径>:<kind> ...]：推进一步——推进到派发点或 stop 卡，输出波次计划（prompt + modelRef + modelSource）；路径以 / 结尾 = 目录授权；无 --json 输出人读 human 字段\",\n    \"decide\": \"tw decide --task <n> --choice <序号> --decision-id <卡片标识> [--note <...>]：按 decisionId 任意审批有效卡片（多卡时缺 ID 同步拒绝并列出全部卡 ID/用途）；仅一张普通历史卡可省略 ID，意图卡/刷新卡/包恢复卡必须携带实际向用户展示且被答复的卡片 ID；重复相同 ID/选项幂等重放原结果\",\n    \"intent\": \"tw intent --task <n> [--objective <...>] [--expert-review policy|require|skip] [--expert-stage <阶段>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--add-gap <JSON>] [--answer-gap <id> --answer <文本>]：修订意图，改后确认卡重签\",\n    \"route\": \"tw route --task <n> --route spec|e2e --decision run|skip [--basis <依据>]：SPEC/E2E 显式路由\",\n    \"gate\": \"tw gate --task <n>：只读门禁检查（blockers + 修复建议）\",\n    \"models\": \"tw models：只读调用配置快照的 tier→模型解析结果与 entry/profile 来源\",\n    \"init\": \"tw init [--force]：装载 .dsh/skills/ 下 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件（默认逐项保留，--force 只覆盖四目标，不清理其他文件），并把包内 team-work/rules/ 出厂模板增量释放到用户公共规则目录 ~/.team-work/rules/（缺失补齐；用户未改过的旧默认静默升版；用户改过的保留并写 <stem>.default.md 旁路，--force 也不覆盖用户修改）\",\n    \"restore\": \"tw restore --task <n> --path <路径> [--list | --source <报告@版本>]：默认从该路径最新未作废有效报告恢复原始字节（快照先验摘要再写回）；--list 只读列出可验证的非作废版本；--source 恢复用户明确选择的历史版本（只写文件不改当前有效清单，字节异于基线时后续门禁仍不通过）\",\n    \"retire\": \"tw retire --task <n> --wave <wvN> --reason <原因>：作废未结波（仅 Lead；解除在途，已交付报告保留审计）\",\n    \"migrate\": \"tw migrate --task <n>：既有任务波身份迁移（追加 wave-assigned 事件；异 digest 冲突出选择卡）\",\n    \"archive\": \"tw archive --task <n>：归档（用户确认后；归档目录只读）\",\n    \"deliver\": \"成员交卷：tw deliver --task <n> --key <k> --outcome delivered --summary <一句话> --paths <路径1> --paths <路径2> [--checks <JSON>] [--unresolved <JSON>]——--paths 是本包当前阶段的**完整交付清单**（不是增量：要保留的旧文件必须全部重新列入，未列入即移出本包有效制品；blocked 必须 paths 为空）。每路径重复 --paths 或用一个逗号分隔参数；单个 --paths 后的空格分隔路径只收集第一个，交卷后核对 manifest/removed。拒绝未知/重复单值参数\",\n    \"review\": \"成员阅卷：tw review --task <n> --key <k> --recommendation accept|rework|escalate --summary <一句话> [--findings <JSON>] [--verdict <JSON>]——findings 每项 {severity, statement, disposition?:must-fix|context, scope:{kind:all-covered|packages, ids:[包ID]}}；旧 package/packages 字段拒绝；返工目标 = must-fix scope 并集；Expert 必填完整 verdict（outcome/rationale/confidence/recommendedAction）且双结论按一致性矩阵校验\",\n    \"refresh-artifacts\": \"tw refresh-artifacts --task <n> [--package <包>] [--paths-json '<完整路径 JSON 数组>'] --reason <说明>：Lead 受用户明确输入后准备刷新待审基线的确认卡（只登记用户确认的当前磁盘字节为 Lead 来源新基线，不替 Owner 写文件、不代表评审通过）；用户按实际展示的 decision-id 调 tw decide 确认后单次原子提交（决定+刷新报告+受影响旧门作废）\"\n  },\n  \"notes\": [\n    \"卡片即接口：按返回卡片行动，不预判步骤；拒绝输出自带修复指引\",\n    \"Lead 通用规则见上方 leadGeneralRules（由运行时按 用户公共 ~/.team-work/rules → 包内出厂默认 → 项目 team-work/rules 三层合并解析；具体时点规则随派发/决定/进展卡片输出，不依赖技能目录猜相对路径）\",\n    \"模型数据链：默认档只来自 team-work/policies/default.json；tw open 把三角色解析成 ModelRef 存 agents.json.roles；tw plan 把每包解析成 packages.json[].model；派发直接读 pkg.model ?? roles[role]，不在派发期查配置\",\n    \"ModelRef={provider, modelName, effort?, family?}：effort 只在配置了合法枚举时出现，不设置时省略字段（宿主实测 \\\"\\\" 与 \\\"none\\\" 均被拒绝）；宿主字段映射只在绑定层 toHostTarget 一处发生\",\n    \"配置来源为当前 profile 的 team-work-dsh.tiers；宿主每次调用提供 TW_DSH_CONFIG JSON={tiers,entryId:\\\"team-work-dsh\\\",profile:<来源或 unresolved>} 快照。无宿主终端由调用方显式提供相同输入；缺失、损坏或缺档返回 unresolved，不读取旧配置文件或写缓存\",\n    \"open、intent、roles、plan、dispatch-plan 可用 --user-direction JSON 报告用户原话 quote 和 fields（字段到实际值的映射，例如 intent.objective、scope.entry、roles.owner、writable、packages[包ID].writable）；数组可只认领明确条目，模型用 provider/model[@effort] 或完整 ModelRef，不接受字段名列表。\",\n    \"实际合同完全匹配时直接登记；有补全、纠偏或待对齐项才签发意图确认卡，按实际展示卡 ID 作答。人工门选择实际返工选项时可附 amend.replace，fields 仍须认领实际值；自由备注不授权。\",\n    \"新任务列表通过 --replace {acceptance, constraints, waivers, exclusions, scopeNotes} 整槽覆盖：缺省键不改，[] 清空，非空数组完整替换；删除/改序/清空认领完整新值，移槽两边均需授权。旧任务仍用 --add-constraint/--add-exclusion/--acceptance/--scope-note（追加），拒绝 --replace；新任务拒绝旧列表参数。豁免不等于禁止或修改存量授权；实质合同变更须无在途且安全停写，已生效后独立组合重审。\",\n    \"技术裁决设置仅按用户明确方向或意图确认生效：require 要求，skip 跳过，policy 回到策略，阶段的 inherit 恢复继承任务设置；认领 intent.expertReview.default 或 intent.expertReview.stages.<阶段>。人工门返工 amend 可附 expertReview（字符串）或 expertStages（阶段=设置的字符串数组）。独立评审和人工门保持原要求。\"\n  ]\n}\n",
+            "stderr": ""
+          },
+          {
+            "type": "native-cli",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "probe-not-a-task",
+              "--json"
+            ],
+            "code": 1,
+            "signal": null,
+            "output": "{\n  \"ok\": false,\n  \"code\": \"TASK_NOT_FOUND\",\n  \"message\": \"任务 probe-not-a-task 不存在。用 open 创建，或检查名字拼写。\",\n  \"fix\": \"检查拼写；tw open 创建新任务\"\n}\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "kind": "legacy",
+      "count": 7,
+      "ok": true,
+      "sourceSha256": "9bf2b97cbee7093cd1ba07af516277536dfff62ec30239cab13aa3358e1166c3",
+      "loadedFiles": 75,
+      "safety": {
+        "projectWrite": "ok",
+        "outsideSyntheticWrite": "denied",
+        "realHomeReadRule": true,
+        "realProjectReadRule": true,
+        "realProfileOpened": false
+      },
+      "hostVersion": "0.2.2-rc.5",
+      "probe": {
+        "proof": {
+          "nonce": "4d60a1a5-6fd2-4761-8bd2-5e82757abf19",
+          "ok": true,
+          "profile": "intent-eval",
+          "route": [
+            "provider-example",
+            "glm-5.3",
+            "max"
+          ],
+          "mode": "workspace-write",
+          "approval": "never",
+          "bundle": true,
+          "nativeCli": [
+            true,
+            "TASK_NOT_FOUND"
+          ],
+          "shellDisabled": true,
+          "readWriteGuard": true
+        },
+        "exit": 0,
+        "promptReleased": false,
+        "stdout": "{\"type\":\"error\",\"message\":\"a task is required, for example: dsh --profile headless \\\"run the tests\\\"\"}\n",
+        "stderrDigest": "898bf55322331713ee48d6ac9c86085be042118caaaea249df7743e7daa84eac",
+        "nativeTrace": [
+          {
+            "type": "native-cli",
+            "args": [
+              "help"
+            ],
+            "code": 0,
+            "signal": null,
+            "output": "{\n  \"ok\": true,\n  \"leadGeneralRules\": \"# Lead 规则\\n\\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\\n\\n## 职责与边界\\n\\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\\n\\n## 推进\\n\\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\\n\\n## 判断与升级\\n\\n- 技术分歧交 Expert 裁决；最多三轮，三轮仍未收敛交用户决定。不以成本或范围强行接受缺陷，也不自行裁定技术结论。\\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\\n\\n## 汇报\\n\\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\\\"发生了什么、为什么、现在在哪、接下来会怎样\\\"的主要通道；先补齐这个认知断层，再压缩篇幅。\\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。\",\n  \"leadGeneralRulesSources\": [\n    \"package\"\n  ],\n  \"commands\": {\n    \"plan\": \"tw plan --task <n> --packages <JSON数组>：登记拆分并物化逐包 ModelRef（{id, model?} | {id, tier?} | {id}；机械验收：互斥/无环/完成标准；语义质量归 Lead）。同内容重复 plan 零写入（changed:false，不产生 re-planned，也不解除任何 blocked）；解除按包 blocked 用 --resolve-blocked '{\\\"package\\\":\\\"a\\\",\\\"action\\\":\\\"retry\\\",\\\"reason\\\":\\\"用户方向\\\"}' --blocked-ref <run 卡 blockedPackages 列出的 ref> 准备 package-recovery 卡（action 可选 retry 或 remove；有候选计划时先处理意图确认卡），用户确认后仅解除所选包\",\n    \"agent-map\": \"tw agent-map --task <n> --key <派单key> --agent <平台subagentId>：登记派单→成员续派映射（tw-dispatch 按派单 modelRef 创建）\",\n    \"roles\": \"tw roles --task <n> [--set <role>=<provider>/<model>[@<effort>] | <role>=tier:<junior|senior|expert>[@<effort>]] [--clear <role>] [--resolve]：任务角色模型的唯一读写入口（agents.json.roles）\",\n    \"open\": \"tw open --name <n> --objective <o> [--entry <stage>] [--risk normal|high|critical] [--raw-requirement <原文>] [--constraint <文本>]... [--exclusion <文本>]... [--scope-note <文本>]... [--acceptance <文本>]... [--gap <JSON>]...：开任务并返回准备回执；补齐原文和计划后由首次推进核对明确授权或签意图卡\",\n    \"run\": \"tw run --task <n>：只读查状态（当前状态卡 + 下一步指引；不写任务事实。推进用 tw-dispatch / dispatch-plan）\",\n    \"dispatch-plan\": \"tw dispatch-plan --task <n> [--json] [--writable <路径>:<kind> ...]：推进一步——推进到派发点或 stop 卡，输出波次计划（prompt + modelRef + modelSource）；路径以 / 结尾 = 目录授权；无 --json 输出人读 human 字段\",\n    \"decide\": \"tw decide --task <n> --choice <序号> --decision-id <卡片标识> [--note <...>]：按 decisionId 任意审批有效卡片（多卡时缺 ID 同步拒绝并列出全部卡 ID/用途）；仅一张普通历史卡可省略 ID，意图卡/刷新卡/包恢复卡必须携带实际向用户展示且被答复的卡片 ID；重复相同 ID/选项幂等重放原结果\",\n    \"intent\": \"tw intent --task <n> [--objective <...>] [--raw-requirement <原文>] [--add-constraint <...>] [--add-exclusion <...>] [--acceptance <...>] [--scope-note <...>] [--add-gap <JSON>] [--answer-gap <id> --answer <文本>]：修订意图，改后确认卡重签\",\n    \"route\": \"tw route --task <n> --route spec|e2e --decision run|skip [--basis <依据>]：SPEC/E2E 显式路由\",\n    \"gate\": \"tw gate --task <n>：只读门禁检查（blockers + 修复建议）\",\n    \"models\": \"tw models：只读调用配置快照的 tier→模型解析结果与 entry/profile 来源\",\n    \"init\": \"tw init [--force]：装载 .dsh/skills/ 下 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件（默认逐项保留，--force 只覆盖四目标，不清理其他文件），并把包内 team-work/rules/ 出厂模板增量释放到用户公共规则目录 ~/.team-work/rules/（缺失补齐；用户未改过的旧默认静默升版；用户改过的保留并写 <stem>.default.md 旁路，--force 也不覆盖用户修改）\",\n    \"restore\": \"tw restore --task <n> --path <路径> [--list | --source <报告@版本>]：默认从该路径最新未作废有效报告恢复原始字节（快照先验摘要再写回）；--list 只读列出可验证的非作废版本；--source 恢复用户明确选择的历史版本（只写文件不改当前有效清单，字节异于基线时后续门禁仍不通过）\",\n    \"retire\": \"tw retire --task <n> --wave <wvN> --reason <原因>：作废未结波（仅 Lead；解除在途，已交付报告保留审计）\",\n    \"migrate\": \"tw migrate --task <n>：既有任务波身份迁移（追加 wave-assigned 事件；异 digest 冲突出选择卡）\",\n    \"archive\": \"tw archive --task <n>：归档（用户确认后；归档目录只读）\",\n    \"deliver\": \"成员交卷：tw deliver --task <n> --key <k> --outcome delivered --summary <一句话> --paths <路径1> --paths <路径2> [--checks <JSON>] [--unresolved <JSON>]——--paths 是本包当前阶段的**完整交付清单**（不是增量：要保留的旧文件必须全部重新列入，未列入即移出本包有效制品；blocked 必须 paths 为空）。每路径重复 --paths 或用一个逗号分隔参数；单个 --paths 后的空格分隔路径只收集第一个，交卷后核对 manifest/removed。拒绝未知/重复单值参数\",\n    \"review\": \"成员阅卷：tw review --task <n> --key <k> --recommendation accept|rework|escalate --summary <一句话> [--findings <JSON>] [--verdict <JSON>]——findings 每项 {severity, statement, disposition?:must-fix|context, scope:{kind:all-covered|packages, ids:[包ID]}}；旧 package/packages 字段拒绝；返工目标 = must-fix scope 并集；Expert 必填完整 verdict（outcome/rationale/confidence/recommendedAction）且双结论按一致性矩阵校验\",\n    \"refresh-artifacts\": \"tw refresh-artifacts --task <n> [--package <包>] [--paths-json '<完整路径 JSON 数组>'] --reason <说明>：Lead 受用户明确输入后准备刷新待审基线的确认卡（只登记用户确认的当前磁盘字节为 Lead 来源新基线，不替 Owner 写文件、不代表评审通过）；用户按实际展示的 decision-id 调 tw decide 确认后单次原子提交（决定+刷新报告+受影响旧门作废）\"\n  },\n  \"notes\": [\n    \"卡片即接口：按返回卡片行动，不预判步骤；拒绝输出自带修复指引\",\n    \"Lead 通用规则见上方 leadGeneralRules（由运行时按 用户公共 ~/.team-work/rules → 包内出厂默认 → 项目 team-work/rules 三层合并解析；具体时点规则随派发/决定/进展卡片输出，不依赖技能目录猜相对路径）\",\n    \"模型数据链：默认档只来自 team-work/policies/default.json；tw open 把三角色解析成 ModelRef 存 agents.json.roles；tw plan 把每包解析成 packages.json[].model；派发直接读 pkg.model ?? roles[role]，不在派发期查配置\",\n    \"ModelRef={provider, modelName, effort?, family?}：effort 只在配置了合法枚举时出现，不设置时省略字段（宿主实测 \\\"\\\" 与 \\\"none\\\" 均被拒绝）；宿主字段映射只在绑定层 toHostTarget 一处发生\",\n    \"配置来源为当前 profile 的 team-work-dsh.tiers；宿主每次调用提供 TW_DSH_CONFIG JSON={tiers,entryId:\\\"team-work-dsh\\\",profile:<来源或 unresolved>} 快照。无宿主终端由调用方显式提供相同输入；缺失、损坏或缺档返回 unresolved，不读取旧配置文件或写缓存\",\n    \"open、intent、roles、plan、dispatch-plan 可用 --user-direction JSON 报告用户原话 quote 和 fields（字段到实际值的映射，例如 intent.objective、scope.entry、roles.owner、writable、packages[包ID].writable）；数组可只认领明确条目，模型用 provider/model[@effort] 或完整 ModelRef，不接受字段名列表。\",\n    \"实际合同完全匹配时直接登记；有补全、纠偏或待对齐项才签发意图确认卡，按实际展示卡 ID 作答。人工门选择返工时可附 amend（例如 addConstraint 数组），fields 仍须认领实际值；自由备注不授权。\"\n  ]\n}\n",
+            "stderr": ""
+          },
+          {
+            "type": "native-cli",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "probe-not-a-task",
+              "--json"
+            ],
+            "code": 1,
+            "signal": null,
+            "output": "{\n  \"ok\": false,\n  \"code\": \"TASK_NOT_FOUND\",\n  \"message\": \"任务 probe-not-a-task 不存在。用 open 创建，或检查名字拼写。\",\n  \"fix\": \"检查拼写；tw open 创建新任务\"\n}\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "sourceUnchanged": true
+    }
+  ],
+  "sourceUnchanged": true
+}

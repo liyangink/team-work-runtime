@@ -162,6 +162,13 @@ test("多包 blocked：评审优先消化已交付包；blocked 卡放行 plan �
     { id: "b", writable: ["B.md:code-review", "C.md:code-review"], done: ["b 标准"], dependsOn: [] },
   ])])
   assert.equal(replan.ok, true, "重拆被接受（计划可变更）")
+  // 实质范围变化后必须先重评 A 的现有制品，而不是绕过 B 的独立恢复。
+  const renewed = (await call(["dispatch-plan", "--task", "mpblk-t"])).waves[0]
+  assert.equal(renewed.role, "challenger")
+  await call(["review", "--task", "mpblk-t", "--key", renewed.dispatchKey, "--recommendation", "accept", "--summary", "新的组合要求通过"])
+  const renewedExpert = (await call(["dispatch-plan", "--task", "mpblk-t"])).waves[0]
+  assert.equal(renewedExpert.role, "expert")
+  await call(["review", "--task", "mpblk-t", "--key", renewedExpert.dispatchKey, "--recommendation", "accept", "--summary", "重裁通过", "--verdict", JSON.stringify({ outcome: "accept", rationale: "r", confidence: "high", recommendedAction: "a" })])
   const stillBlocked = await call(["dispatch-plan", "--task", "mpblk-t"])
   assert.equal(stillBlocked.stop, "awaiting-user", "计划变更本身不解除 b 的 blocked（F-N3）")
   const rec = await call(["plan", "--task", "mpblk-t", "--resolve-blocked", JSON.stringify({ package: "b", action: "retry", reason: "用户授权 b 扩权" }), "--blocked-ref", mpBlockedRef])
@@ -485,7 +492,7 @@ test("expert rework 后的 respond 派单内嵌裁决原因（reworkContext 不�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "erwd-t", { objective: "核验示例组合制品" })
-  await call(["intent", "--task", "erwd-t", "--add-constraint", "维护示例接口承诺", "--add-exclusion", "不追加功能承诺"])
+  await call(["intent", "--task", "erwd-t", "--replace", JSON.stringify({ constraints: ["维护示例接口承诺"], exclusions: ["不追加功能承诺"] })])
   await call(["plan", "--task", "erwd-t", "--packages", PKGS])
   const d1 = await call(["dispatch-plan", "--task", "erwd-t"])
   const kS = d1.waves.find((x) => x.package === "store").dispatchKey
@@ -654,7 +661,7 @@ test("D3/D4：verdict 波续派带 expectedAgentId；inflight 输出带 dispatch
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "d34-t", { objective: "核验示例技术约定" })
-  await call(["intent", "--task", "d34-t", "--add-constraint", "保持示例契约", "--add-exclusion", "不开发额外能力"])
+  await call(["intent", "--task", "d34-t", "--replace", JSON.stringify({ constraints: ["保持示例契约"], exclusions: ["不开发额外能力"] })])
   const d = await call(["dispatch-plan", "--task", "d34-t", "--writable", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "x", "utf8")
   await call(["deliver", "--task", "d34-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
@@ -780,8 +787,8 @@ test("B：e2eTemplate 物化——entry e2e 直达自动三包（形状映射+�
   // e2eTemplate 在派发前物化三包（带 roles.owner 模型），意图确认卡按逐包模型重签一次。
   const first = await caller(root)(["dispatch-plan", "--task", "b-t"])
   assert.equal(first.stop, "awaiting-user", "自动拆包后确认卡重签并列出逐包模型")
-  assert.equal(first.card.intake.packages.length, 3)
-  assert.equal(first.card.intake.packages.every((pkg) => pkg.modelRef?.modelName === "topology-junior"), true, "e2e 模板包在确认前已物化逐包模型")
+  assert.equal(first.card.facts.contract.packages.length, 3)
+  assert.equal(first.card.facts.contract.packages.every((pkg) => pkg.model?.endsWith("/topology-junior")), true, "e2e 模板包在确认前已物化逐包模型")
   assert.equal((await call(["decide", "--task", "b-t", "--choice", "1", "--decision-id", first.card.decisionId])).ok, true)
   const d = await call(["dispatch-plan", "--task", "b-t"])
   assert.equal(d.waves.length, 1, "只派 path-design（后两包依赖锁）")
@@ -974,13 +981,13 @@ test("Windows 分隔符别名的计划互斥拒绝且保留原计划，POSIX 不
     const safe = [packageOf("a", "docs/"), packageOf("b", "docs-archive\\shared.js")]
     assert.equal((await plan("windows-overlap", safe)).ok, true, "兄弟前缀与合法反斜杠路径不受影响")
     const card = (await call(["dispatch-plan", "--task", "windows-overlap"])).card
-    assert.deepEqual(card.intake.packages.map((pkg) => pkg.writable), safe.map((pkg) => pkg.writable), "签卡与存盘保留原始声明")
+    assert.deepEqual(card.facts.contract.packages.map((pkg) => pkg.writable), safe.map((pkg) => pkg.writable.map((spec) => ({ path: spec.slice(0, spec.lastIndexOf(":")), output: "代码审查报告" }))), "签卡与存盘保留原始声明")
     path.sep = "/"
     path.isAbsolute = posixIsAbsolute
     const posix = [packageOf("a", "docs/"), packageOf("b", "docs\\shared.js"), packageOf("c", "C:relative.md")]
     assert.equal((await plan("posix-names", posix)).ok, true, "POSIX 中反斜杠和冒号是文件名字符，不合并成路径别名")
     const posixCard = (await call(["dispatch-plan", "--task", "posix-names"])).card
-    assert.deepEqual(posixCard.intake.packages.map((pkg) => pkg.writable), posix.map((pkg) => pkg.writable))
+    assert.deepEqual(posixCard.facts.contract.packages.map((pkg) => pkg.writable), posix.map((pkg) => pkg.writable.map((spec) => ({ path: spec.slice(0, spec.lastIndexOf(":")), output: "代码审查报告" }))))
   } finally {
     path.sep = nativeSep
     path.isAbsolute = nativeIsAbsolute
@@ -1023,7 +1030,7 @@ test("旧版已存 Windows 重叠计划不能确认或派发，可重新登记�
       const repaired = await plan(name, corrected)
       assert.equal(repaired.status, "awaiting-user", "可重新计划安全路径并重新确认")
       assert.notEqual(repaired.decisionId, name === "old-overlap-pending" ? pending.decisionId : accepted.decisionId)
-      assert.deepEqual(repaired.intake.packages[1].writable, corrected[1].writable)
+      assert.deepEqual(repaired.facts.contract.packages[1].writable, [{ path: "docs-archive\\shared.js", output: "代码审查报告" }])
       assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", repaired.decisionId])).ok, true)
       const dispatch = await call(["dispatch-plan", "--task", name])
       assert.equal(dispatch.stop, null, "互斥重拆经新卡确认后可继续")

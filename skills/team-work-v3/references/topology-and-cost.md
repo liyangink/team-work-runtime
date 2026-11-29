@@ -2,18 +2,24 @@
 
 ## 默认模型由策略确定
 
-默认角色配置及下一波由策略和调用快照决定，Lead 不判断正式派发的档位：[default.json](../../../team-work/policies/default.json) 的 `scenes.*.ownerTier/challengerTier` 与 `roles` 兜底段给出场景默认档（`roles.expert` 缺失即 unresolved），`tw open` 据此把 owner / challenger / expert 解析成具体 `ModelRef{provider, modelName, effort?, family?}` 固化到 `agents.json.roles`；`tw plan` 把每包解析成 `packages.json[].model`。派发直接读 `pkg.model ?? roles[role]`，不在派发期查配置，也不预测下一波。
+默认角色模型由策略和调用快照确定，下一波由 Runtime 推导，Lead 不判断正式派发的档位：[default.json](../../../team-work/policies/default.json) 的 `scenes.*.ownerTier/challengerTier` 与 `roles` 兜底段给出场景默认档（`roles.expert` 缺失即 unresolved），`tw open` 据此初始化 owner / challenger / expert 并把已解析的 `ModelRef{provider, modelName, effort?, family?}` 固化到 `agents.json.roles`；`tw plan` 把每包解析成 `packages.json[].model`。派发直接读 `pkg.model ?? roles[role]`，不在派发期查配置，也不预测下一波。
 
-仅当用户明确指定例外模型时，才用 `tw roles --task <n> --set <role>=<provider>/<model>[@<effort>]` 或 `tw plan` 的包级 `model` 写入；缺配置时按错误指引用 `tw roles --resolve` 修复，不猜默认。`tw roles` 是唯一显式修改入口，写操作会重签意图确认卡，已有会话换模型在下一轮派发出换模型卡。
+仅当用户明确指定例外模型时，才用 `tw roles --task <n> --set <role>=<provider>/<model>[@<effort>]` 或 `tw plan` 的包级 `model` 写入；缺配置时按错误指引用 `tw roles --resolve` 修复，不猜默认。`tw roles` 是任务角色模型的显式修改入口，写操作按授权核对或重签意图确认卡，已有会话换模型在下一轮派发出换模型卡。
 
 ## 数据从哪读、怎么确认
 
 - **默认档**：`team-work/policies/default.json` 的 `scenes.*.ownerTier/challengerTier` 与 `roles` 兜底段；这是唯一默认档来源，skill 与引导文不再给成本判据。
 - **任务角色模型**：`agents.json.roles`。查看 `tw roles --task <n>`；显式改 `tw roles --task <n> --set owner=<provider>/<model>[@<effort>]`；按当前配置重解析 `tw roles --task <n> --resolve`；清除 `--clear owner`。
 - **包级模型**：`packages.json[].model`。`tw plan` 入参可给 `model`，或都不给（复用 `roles.owner`）；落盘前一律解析成 `ModelRef`。
-- **缺定位**：项目 policy 没有 `roles` 兜底段时，owner/challenger 仍可用场景 `ownerTier/challengerTier`，expert 会 unresolved（选模链不再有字面量默认档）；补齐 `roles` 后 `tw roles --resolve`，或直接 `tw roles --set expert=<provider>/<model>`。缺档时确认卡不提供“确认开始”，派发返回 `ROLES_UNRESOLVED` 及修复指引。
-- **确认**：初次推进与变更按同一判据核对用户原话；无信息差的明确指令按实际覆盖值和条目直接登记。确有信息差且需要在首派前确认时，首次 `tw-dispatch`（无插件终端为 `dispatch-plan`）在任务锁内签发唯一完整意图卡。首卡确认后重签的卡只首屏突出相对最近一次已确认快照的增量变更；有直接登记补充时以包含补充的有效基准为准。结构化 `intake.diff` 给出变更条目与未变更折叠标识；`intakeFingerprint` 仍绑定完整快照。原样呈现正文，答复携带实际展示卡的 `decisionId`。只展示过唯一一张完整卡 A、用户仅回复确认且语境无歧义时，直接按 A 的展示记录取 ID 确认，不追问；多张卡均已展示而无法确定答复所指时，先请用户澄清、暂停决定与派发，不猜。已有会话换模型仍用专用卡。
-- `effort` 语义：只在配置了合法枚举时保存（如 `high`/`max`/`off`）；不配置就不写该字段——禁止空串与 `"none"`（宿主会拒绝）。卡片与 `tw roles` 显示"省略（不设置）"。
+- **缺定位**：项目 policy 没有 `roles` 兜底段时，owner/challenger 仍可用场景 `ownerTier/challengerTier`，expert 模型会 unresolved（不猜默认档）；实际需要该角色时，补齐配置后 `tw roles --resolve`，或按用户明确指定的模型 `tw roles --set expert=<provider>/<model>`。主责和独立评审始终需要；仅当前及所有前向可达阶段均不需裁决时，缺 expert 不阻断确认及推进。模型缺失而实际需要时按工具回执修复，意图卡可能无肯定选项；不得假定选项 1 恒代表确认。三角色投影均保留，本阶段未启用不等于整个任务跳过。
+- **确认**：初次推进与变更按同一判据核对用户原话；明确指令逐项匹配实际值且无待核对、待答问题时才直接登记。确有信息差且需要在首派前确认时，首次 `tw-dispatch`（无插件终端为 `dispatch-plan`）在任务锁内签发唯一完整意图卡。新卡用 `kind`、`factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复）、`facts` 识别；完整 `facts.contract` 含角色、分工、范围及验收等，`facts.diff` 给中文基准、逐项旧→新及授权覆盖状态，只把变更置于首屏，未变项从本卡完整合同展开。有直接登记补充时以包含补充的有效基准为准；直接登记后未有原卡或基准不可核验时出完整卡，呈现 `facts.baselineNotice` 与全部本次 `missing`、`gaps`，不重问已覆盖项。`intakeFingerprint` 仍绑定完整快照，`binding` 仅供工具。Lead 按完整事实排版、原编号与后果防漏报，原话后置；答复携带实际展示卡的 `decisionId`。只展示过唯一一张完整卡 A、用户仅回复确认且语境无歧义时，直接按 A 的展示记录取 ID 确认，不追问；多张卡均已展示而无法确定答复所指时，先请用户澄清、暂停决定与派发，不猜。已有会话换模型仍用专用卡。
+- `effort` 语义：只保存实际配置、与宿主兼容的推理设置；不配置就不写该字段——禁止空串与 `"none"`。新式确认卡中文 effort 未指定为「未设置」，不认识的供应商值按实际设置呈现，不猜强度。
+
+## 用户显式控制技术裁决
+
+- 是否执行技术裁决与裁决模型独立。默认由 `default.json` 的 `scenes.<teamScene>.core` 决定。仅按用户明确方向用 `tw open`/`tw intent` 的 `--expert-review policy|require|skip` 和可重复的 `--expert-stage <stageId>=policy|require|skip|inherit`；阶段要求/跳过优先，阶段 policy 回策略而不是继承任务默认，inherit 删除阶段覆盖，任务 policy 清除任务默认。人工门返工用 `--user-direction.amend` 的 `expertReview`（字符串）与 `expertStages`（阶段=设置字符串数组），具体格式见[主技能](../SKILL.md#lead-操作)。
+- 决定依据是核验后的已授权完整意图，不是待确认的设置或模型是否解析；卡面当前及其他阶段的拟议覆盖都列明，逐字段或条目绑定真实用户原话/实际卡片确认。无覆盖时沿用旧指纹与策略，不以在途裁决改配置，不改无保护的旧任务。
+- 免除 expert 模型阻断只扫描当前及任务的前向推进可达阶段：按阶段完成的任务只查当前与结束阶段，走完整流程只沿正向流程边，不因收尾回退边预先要求裁决模型。是否执行仍按每次实际推导结果；已授权切换导致人工门凭证失效时，按 Runtime 指引重新评审/裁决与确认，不沿用旧批准。独立 Challenger 评审和人工门保持原要求。
 
 ## 角色（与 tw 工具的对应）
 
@@ -21,7 +27,7 @@
 - **Lead**：流程与完整性核对，不做技术裁决；`tw open/plan/dispatch-plan/run 查状态/decide/intent/route` 的调用者，派单的转发者（DSH 内经 tw-dispatch 派发）。
 - **Owner**：唯一范围与制品负责人；`tw deliver` 交付，回应轮 = 同路径原地修订或证据反驳。
 - **Challenger**：非作者攻击事实/推理/边界/失败路径；只出 findings 与 recommendation，不改制品；组合评审的 findings 标包归属。
-- **Expert（裁决者）**：获派裁决波时作技术裁决；`tw review --verdict`；制品变化强制重新裁决（新鲜度）。
+- **Expert（裁决者）**：获派裁决波时作技术裁决；`tw review --verdict`；制品变化强制重新裁决；新语义实质合同实际变化后先新组合 Challenger 再必要 Expert（同字节也重评），原轮次/额度规则不变。
 
 各角色共享本轮验收基线。Owner 独立核验并可证据反驳；Challenger 的 rework findings 只放本轮关闭依据，其他发现保留在摘要或已有交付物；Expert 区别技术风险与修复授权，扩大需求由 Lead 先请用户决定。详细分流见[场景指导](scenarios.md#验收基线与意见分流)。
 
@@ -29,7 +35,7 @@
 
 ## 并发与多样性事实
 
-- 是否存在裁决波由策略与 Runtime 决定；Lead 按 `tw-dispatch` / `dispatch-plan` 实际返回的波次推进和汇报，不预测下一波、不自行增减角色；
+- 是否存在裁决波由 Runtime 按策略和已授权用户覆盖推导；Lead 按 `tw-dispatch` / `dispatch-plan` 实际返回的波次推进和汇报，不预测下一波、不自行增减角色；
 - 并行成员数 = 当波包数（由拆包与依赖决定）；policy 里的并发/限额字段本轮不接线，不作为运行时约束或文档承诺；
 - 每档候选池来自当前 profile 的 `team-work-dsh.tiers`：同一 profile 的项目共用，无项目覆盖；兼容单对象或数组，provider/model 必填，family 与 effort 可选。家族去重只发生在 `tw open` 的角色初始化（每个角色选一个候选）；配置热变不自动改已有任务，`tw roles --resolve` 才重解析。任务 `agents.json` 只保存 mappings 与 roles，派发事实的 `modelRef` 快照在 journal；
 - 无宿主终端由调用方通过 `TW_DSH_CONFIG` 显式提供 `{tiers,entryId:"team-work-dsh",profile:<来源或 unresolved>}` JSON，不读旧 YAML 或项目 `dsh.json`；`tw models` 显示来源；

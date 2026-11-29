@@ -1258,6 +1258,18 @@ test("工具定义形态：名称/并发安全/参数面只收语义（key、mod
   assert.deepEqual(def.parameters.required, ["task"])
 })
 
+test("writables.kind 提示按内置阶段使用标准产物，不把中文别名变成参数枚举限制", async () => {
+  const workflow = JSON.parse(await readFile(new URL("../workflow/definitions/engineering.json", import.meta.url), "utf8"))
+  const kind = twDispatchDefinition({}, {}).parameters.properties.writables.items.properties.kind
+  assert.equal(kind.type, "string")
+  assert.equal(kind.enum, undefined, "仍支持自定义工作流产物")
+  for (const { id, outputs } of workflow.stages) {
+    assert.ok(kind.description.includes(id + "=" + outputs.join("/")), "标准阶段产物：" + id)
+  }
+  assert.match(kind.description, /不按.*目录名/)
+  assert.match(kind.description, /别名仅用于.*括注保留实际登记 kind.*不替代门禁/)
+})
+
 test("index 装配只注册 tw 和 tw-dispatch，不装配旧注入", async () => {
   const registered = []
   const ctx = {
@@ -1753,7 +1765,9 @@ test("TW_DISPATCH_OUTPUT_SCHEMA 与健康在途判定纯函数符合契约", () 
 test("工具描述与输出字段：按 modelRef 创建、意图确认卡与换模型卡说明在位，不回退 modelHint", async () => {
   const description = twDispatchToolDescription()
   assert.match(description, /modelRef/, "按派单 modelRef 创建")
-  assert.match(description, /无信息差.*直接推进.*原样呈现已签正文/, "说明可直接授权和有卡时的固定正文")
+  assert.match(description, /无信息差.*直接推进/)
+  assert.match(description, /factsVersion: 1.*facts.*原 choices.*凭证.*Lead 完整呈现/)
+  assert.doesNotMatch(description, /原样呈现已签正文/)
   assert.match(description, /换模型确认卡|已有会话换模型/, "说明已有会话换模型确认")
   assert.doesNotMatch(description, /按派单 modelHint/)
   const tool = twDispatchDefinition({}, { runTw: async () => ({ ok: true, stop: "completed", card: {}, waves: [] }) })
@@ -1779,7 +1793,13 @@ test("原生 tw 与 tw-dispatch：完整首卡停止且不创建成员，按展�
   const first = await dispatch.execute({ task: "native-intake", writables: [{ path: "R.md", kind: "code-review" }] }, context)
   assert.equal(first.stop, "awaiting-user")
   assert.deepEqual(first.waves, [])
-  assert.match(first.card.question, /用户完整原文/)
+  assert.equal(first.card.kind, "intent")
+  assert.equal(first.card.factsVersion, 2)
+  assert.equal(first.card.facts.contract.rawRequirement, "用户完整原文")
+  assert.deepEqual(first.card.facts.contract.singleOwner.writable, [{ path: "R.md", output: "代码审查报告" }])
+  assert.equal(first.card.question, undefined)
+  const read = await tool.execute({ args: ["run", "--task", "native-intake"] }, context)
+  for (const field of ["decisionId", "kind", "factsVersion", "facts", "choices", "binding", "intakeFingerprint"]) assert.deepEqual(read[field], first.card[field], field + " 跨工具签发事实一致")
   assert.equal(h.started.length, 0)
   const response = await tool.execute({ args: ["decide", "--task", "native-intake", "--choice", "1", "--decision-id", first.card.decisionId] }, context)
   assert.equal(response.ok, true)
@@ -2272,6 +2292,26 @@ test("人工门保留全部待决、失效和阻塞包，不保留多卡单项�
   assert.equal(out.decisionId, undefined)
   assert.equal(out.card.decisionId, undefined)
   assert.ok(TW_DISPATCH_OUTPUT_SCHEMA.properties.nextAction.enum.includes("wait-prior-turn"))
+})
+
+test("结构化恢复、候选与失效刷新多卡在 DSH 原样透传，移除快捷单卡别名且零宿主创建", async () => {
+  const h = makeCtx()
+  const f = await makeBindingFixture()
+  const choices = [{ n: 1, label: "确认重试", desc: "提交整份计划，只解除目标记录", grant: "retry-package" }, { n: 2, label: "取消", desc: "不提交计划", grant: "cancel" }]
+  const recovery = { decisionId: "rec-example", kind: "package-recovery", factsVersion: 1, facts: { title: "恢复受阻工作", stage: "方案设计", target: "check", blockedReport: { version: 2, summary: "原摘要\n|明细|" }, reason: "用户方向", action: "重试", effect: { target: "解除本包", plan: "提交候选计划" }, planChanges: [{ package: "map", label: "移出包", operation: "移除" }] }, binding: { blockedRef: "d1-example#v2", currentPlanDigest: "a".repeat(64), planDigest: "b".repeat(64) }, choices, readiness: "暂不能确认", blockers: [{ code: "CANDIDATE_REQUIRED", decisionId: "intake-example", message: "先确认候选计划" }] }
+  const intake = { decisionId: "intake-example", kind: "intent", factsVersion: 2, facts: { title: "候选计划确认", stage: "方案设计", contract: { waivers: ["本轮不要求全量报告"], rawRequirement: "原文\n1．不是选项", packages: [{ id: "check" }] }, gaps: [], missing: [], answeredGaps: [] }, choices: [{ n: 1, label: "确认候选计划", desc: "不解除受阻", grant: "accept-intake" }], binding: { recoveryAuthorization: { decisionId: recovery.decisionId } }, intakeFingerprint: "c".repeat(64), readiness: "可确认", blockers: [] }
+  const refresh = { decisionId: "refresh-example", kind: "artifact-refresh", factsVersion: 1, facts: { title: "刷新待审基线", stage: "方案设计", files: [{ path: "docs/check.md", change: "保留", beforeSha256: "d".repeat(64), afterSha256: "e".repeat(64) }] }, binding: { refresh: { fingerprint: "f".repeat(64) } }, choices: [{ n: 2, label: "取消", desc: "基线不变", grant: "cancel" }], readiness: "已失效", stale: true, blockers: [{ message: "原报告已变" }] }
+  const plan = { ok: true, stop: "awaiting-user", waves: [], card: { ...recovery, pendingDecisions: [recovery, intake], staleDecisions: [refresh] } }
+  const tool = twDispatchDefinition(h.ctx, { runTw: async () => structuredClone(plan) })
+  const out = await tool.execute({ task: "demo" }, f.exec)
+  assert.deepEqual(out.pendingDecisions, plan.card.pendingDecisions)
+  assert.deepEqual(out.staleDecisions, plan.card.staleDecisions)
+  assert.equal(out.needsDecisionId, true)
+  for (const field of ["decisionId", "question", "choices", "factsVersion", "facts", "binding"]) {
+    assert.equal(out[field], undefined, field)
+    assert.equal(out.card[field], undefined, field)
+  }
+  assert.equal(h.started.length, 0, "静止卡不会创建成员")
 })
 
 test("真实 CoreRuntime CLI 与绑定接缝：首卡、用户确认、锁内重验及宿主桩收单", async () => {

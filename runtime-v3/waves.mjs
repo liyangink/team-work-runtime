@@ -8,13 +8,24 @@
 // 波有实体身份 waveId（wv1/wv2/…，F1）；轮次无实体、唯一算法 = 每包 max(已交付报告 round)（F2）；
 // 在途 = 存在未 superseded 的未结波（F1/F3 守卫，波与波永远串行）；superseded 波在投影/在途/回溯统一排除（F3）。
 
-import { digestValue } from "./domain/digests.mjs"
+import { digestValue, digestBytes } from "./domain/digests.mjs"
 
 // 场景策略：场景级 ownerTier/challengerTier 优先，缺省回退 policy.roles 兜底段。
 // E3：选模链不保留任何字面量默认档——场景与 roles 都没给即 null（调用方标 unresolved 并给修复指引），
 // 避免 skill 之外的隐含默认值与伪报档位溯源。档位只用于 open 期一次性解析与展示，
 // 派发期直接读 roles/packages 里已固化的 ModelRef。
-export function scenePolicy(policy, sceneId) {
+// 用户授权的阶段覆盖优先于任务默认；显式 policy 只读阶段原策略，不继承任务开关。
+export function resolveExpertRequired({ policy, stageDef, stageId = stageDef?.id, intent }) {
+  const policyCore = Boolean(policy?.scenes?.[stageDef?.teamScene]?.core)
+  const review = intent?.expertReview
+  const setting = review?.stages?.[stageId]
+  if (setting === "policy") return policyCore
+  if (setting === "require" || setting === "skip") return setting === "require"
+  if (review?.default === "require" || review?.default === "skip") return review.default === "require"
+  return policyCore
+}
+
+export function scenePolicy(policy, sceneId, { intent, stageId = sceneId, stageDef = { teamScene: sceneId } } = {}) {
   const scene = policy?.scenes?.[sceneId]
   if (!scene) {
     const error = new Error(`team policy 没有场景 ${sceneId}`)
@@ -26,7 +37,8 @@ export function scenePolicy(policy, sceneId) {
     ownerTier: scene.ownerTier ?? roleTiers.owner ?? null,
     challengerTier: scene.challengerTier ?? roleTiers.challenger ?? null,
     expertTier: roleTiers.expert ?? null,
-    core: Boolean(scene.core),
+    core: resolveExpertRequired({ policy, stageDef, stageId, intent }),
+    policyCore: Boolean(scene.core),
     maxRounds: policy.maxAutonomousRounds ?? 3,
   }
 }
@@ -442,13 +454,48 @@ function roundLimits({ journal, decisions, reports, packages, stage, stageEntryS
     used: (rounds.get(pkg) ?? 0) - (credits.get(pkg)?.size ?? 0), limit: Math.max(maxRounds + legacy.size, floors.get(pkg) ?? 0) })
 }
 
+// 当前评审证据选择：新语义以派发而非报告新提交时间锚定执行合同。
+// 同一选择供波次、门禁、人工门摘要和裁决派单消费；旧任务保留原报告选择。
+export function currentReviewEvidence({ reports = [], journal = [], stage = null, stageEntrySeq = 0, executionFloor }) {
+  const compare = reportOrderComparator(journal)
+  const legacy = executionFloor === undefined
+  const excluded = supersededKeys(journal)
+  const dispatches = new Map(), commits = new Map()
+  for (const e of journal) {
+    const d = e.detail ?? {}
+    if (e.type === "dispatched") dispatches.set(d.key, dispatches.has(d.key) ? null : e)
+    if (e.type === "report-committed") commits.set(d.reportId + "\u0000" + (d.ver ?? 1), e)
+  }
+  const dispatchOf = (r) => dispatches.get(r?.dispatchKey)
+  const committed = (r) => commits.get(r?.reportId + "\u0000" + (r?.ver ?? 1))
+  const frozen = (text, digest) => typeof text === "string" && Boolean(text) && digestBytes(Buffer.from(text, "utf8")) === digest
+  const current = reports.filter((r) => {
+    if (r.kind !== "review" || !["challenger", "expert"].includes(r.role)) return false
+    if (legacy) return true
+    const e = dispatchOf(r), c = committed(r), d = e?.detail
+    return executionFloor !== null && Number.isSafeInteger(executionFloor) && !excluded.has(r.dispatchKey) &&
+      e?.seq > Math.max(executionFloor, stageEntrySeq) && d.stage === stage && r.stage === stage && d.role === r.role &&
+      d.kind === (r.role === "challenger" ? "review" : "verdict") && c?.seq > e.seq && c.detail.dispatchKey === d.key && c.detail.role === r.role &&
+      Array.isArray(d.reviewBaseline) && frozen(d.prompt, d.promptDigest) && (!d.continuation || frozen(d.promptFull, d.promptFullDigest))
+  })
+  const challenger = lastOf(current, (r) => r.role === "challenger", compare)
+  // Expert 必须在当前组合 Challenger 实际提交之后获派，迟到旧裁决或同 key 重交不补齐这一因果。
+  const expert = lastOf(current, (r) => r.role === "expert" && (legacy || challenger && dispatchOf(r)?.seq > committed(challenger)?.seq), compare)
+  const covers = (review, base, id) => {
+    if (legacy) return true
+    const d = dispatchOf(review)
+    return Boolean(base?.seq > 0 && d?.seq > base.seq && d.detail.reviewBaseline.some((row) => (row.package ?? null) === id && row.reportId === base.report.reportId && row.ver === (base.report.ver ?? 1)))
+  }
+  return { challenger, expert, covers }
+}
+
 // 返回波组描述符：
 //   {kind:"produce"|"respond", role:"owner", round, owners:[{package,round,continuation}]}
 //   {kind:"review",  role:"challenger", round, scope?, continuation}   // 多包组合评审 scope="consolidation"
 //   {kind:"verdict", role:"expert", round, continuation}  // continuation = 已有 expert 报告（重裁续派，台账门槛 3）
 //   {kind:"gate"} | {kind:"converge-user", reason}
 // owners 的 package 为 null 表示单 owner 匿名包；continuation = 该包该角色已有报告（增量续派）。
-export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages = null, journal = [], decisions = [], stage = null, stageEntrySeq = 0 }) {
+export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages = null, journal = [], decisions = [], stage = null, stageEntrySeq = 0, executionFloor }) {
   const items = Array.isArray(packages) ? packages : null
   const ids = items ? items.map((p) => p.id) : [null]
   const depsOf = (id) => items?.find((p) => p.id === id)?.dependsOn ?? []
@@ -468,8 +515,9 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   // —— 每包状态推导（F2 按包计轮：轮 = 该包投影轮）——
   // latest challenger review 评审"当轮已交付活跃包"组合
   const compareReports = reportOrderComparator(journal)
-  const challenger = lastOf(reports, (r) => r.role === "challenger" && r.kind === "review", compareReports)
-  const expert = lastOf(reports, (r) => r.role === "expert" && r.kind === "review", compareReports)
+  const { challenger, expert, covers } = currentReviewEvidence({ reports, journal, stage, stageEntrySeq, executionFloor })
+  const historyChallenger = lastOf(reports, (r) => r.role === "challenger" && r.kind === "review", compareReports)
+  const historyExpert = lastOf(reports, (r) => r.role === "expert" && r.kind === "review", compareReports)
 
   // 有效 blocked（produce/respond 静止卡判定源）：seq 因果统一投影（effectiveBlockedSet，与 derive 的
   // F5 消费规则 2 同源）——该包最新 owner 报告为 blocked，且锚（报告所属派发的 journal seq）之后无
@@ -499,13 +547,13 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
       for (const s of state) {
         if (!s.delivered) continue
         const base = baselines.get(s.id)
-        if (challengerSeq >= 0 && base && challengerSeq < base.seq) continue
+        if (challengerSeq >= 0 && base && challengerSeq < base.seq || !covers(challenger, base, s.id)) continue
         const snapRound = snap.get(s.id)
         if (snapRound !== undefined && s.round <= snapRound) reviewedP.add(s.id)
       }
-    } else if (Array.isArray(challenger.reviewedPackages)) {
+    } else if (executionFloor === undefined && Array.isArray(challenger.reviewedPackages)) {
       for (const p of challenger.reviewedPackages) reviewedP.add(p ?? null)
-    } else {
+    } else if (executionFloor === undefined) {
       for (const s of state) {
         if (s.delivered && lastDeliverAt(s.id) <= challenger.at) reviewedP.add(s.id)
       }
@@ -524,10 +572,11 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   const freshDeliverAt = deliveredIds.reduce((m, id) => (lastDeliverAt(id) > m ? lastDeliverAt(id) : m), "")
   const verdictFreshBySeq = expertSeq >= 0 && deliveredIds.every((id) => {
     const base = baselines.get(id)
+    if (executionFloor !== undefined) return covers(expert, base, id)
     if (!base || base.seq === 0) return true // 无基线或基线缺事件锚（旧任务）→ 不构成 seq 约束
     return expertSeq >= base.seq
   })
-  const verdictFresh = Boolean(expert) && (verdictFreshBySeq || (expertSeq < 0 && expert.at > freshDeliverAt))
+  const verdictFresh = Boolean(expert) && (verdictFreshBySeq || (executionFloor === undefined && expertSeq < 0 && expert.at > freshDeliverAt))
 
   // 活跃集演化：从全包出发，应用收敛规则，得到每包终态
   const accepted = new Set() // 本轮已过挑战（等 verdict 或出集）
@@ -611,14 +660,17 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
         return [id, base?.report.reportId ?? null, base?.report.ver ?? null, base?.seq ?? null]
       })
       return { kind: "round-limit", reason: "已达自主轮次上限且仍需返工：" + names + "。追加只给列出的耗尽包各一轮；也可结束任务。",
-        roundLimit: { stage, stageEntrySeq, exhausted, targets: reworkTodo, feedback, baselines: baselinesIdentity, planFingerprint: digestValue(items) }, owners }
+        roundLimit: { stage, stageEntrySeq, exhausted, targets: reworkTodo, feedback, baselines: baselinesIdentity, planFingerprint: digestValue(items), ...(executionFloor !== undefined ? { executionFloor } : {}) }, owners }
     }
     return { kind: "respond", role: "owner", round: Math.max(...owners.map((o) => o.round)), owners }
   }
 
   // 2) 已交付、未过评审、且未被 rework 点名（点名包走 respond 修复，不重复评审）→ 组合评审；
-  // 有效 blocked 的包不进评审（其当前事实是待恢复，旧基线评审已消费，见 B10/§6.1）
-  const awaitingReview = active.filter((id) => byId.get(id).delivered && !accepted.has(id) && !reworkP.has(id) && !blockedP.has(id))
+  // 新合同可能给已经交付的包新增尚无基线的依赖。触发评审与上面的收敛集合使用相同 depsOk，
+  // 否则该包的每次 accept 都无法收敛，又永远先于依赖包 produce / blocked 恢复。依赖齐备后组合仍审全部有效交付。
+  // 旧任务沿用原触发口径；有效 blocked 不进评审触发集合（B10/§6.1）。
+  const awaitingReview = active.filter((id) => byId.get(id).delivered && (executionFloor === undefined || byId.get(id).depsOk) &&
+    !accepted.has(id) && !reworkP.has(id) && !blockedP.has(id))
   if (awaitingReview.length) {
     // 展示轮至少 1（§6.2.1：刷新形成基线而未消耗 Owner 轮时，评审展示轮号不取 0；仅展示序号）
     const round = Math.max(1, ...awaitingReview.map((id) => roundOf(id)))
@@ -627,7 +679,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
       role: "challenger",
       round,
       ...(items ? { scope: "consolidation" } : {}),
-      continuation: Boolean(challenger),
+      continuation: Boolean(historyChallenger),
     }
   }
   // 3) 核心场景待裁决：裁决先于新包派发（裁决可能 rework 既有包，新包应基于已裁决的稳定基线开工）。
@@ -637,7 +689,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   // 有效 rework 裁决已给出时，未点名包仍保留已审状态，但不应重复派 Expert；
   // 若被点名包 blocked，应继续走下方恢复卡，而不是在 verdict 波里空转。
   if (sp.core && accepted.size && !(expert && verdictFresh && verdictOutcome === "rework")) {
-    return { kind: "verdict", role: "expert", round: Math.max(...[...accepted].map((id) => roundOf(id))), ...(expert ? { continuation: true } : {}) }
+    return { kind: "verdict", role: "expert", round: Math.max(...[...accepted].map((id) => roundOf(id))), ...(historyExpert ? { continuation: true } : {}) }
   }
   // 4) 新交付派发（produce）：依赖满足、未交付且未 blocked 的包（F1 分层：依赖包交付后解锁）
   const pending = active.filter((id) => !byId.get(id).delivered && byId.get(id).depsOk)

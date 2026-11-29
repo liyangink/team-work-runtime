@@ -331,6 +331,22 @@ export async function resolveLeadRules({ kind, projectRoot = null, packageRoot =
   return rules
 }
 
+// Lead 决定点同一时点、两类规则：确认事实的可定制短段不进入人工审阅，也不依赖公共规则一定有该段。
+const CONFIRMATION_BEGIN = "<!-- confirmation-facts:begin -->"
+const CONFIRMATION_END = "<!-- confirmation-facts:end -->"
+export function splitDecisionRules(text) {
+  const confirmation = []
+  // 用户基线与项目追加可能各有一段，逐段抽取；残缺标记不作为确认规则。
+  const review = text.replace(/<!-- confirmation-facts:begin -->([\s\S]*?)<!-- confirmation-facts:end -->/g, (_, body) => {
+    if (body.trim() && !body.includes(CONFIRMATION_BEGIN)) confirmation.push(body.trim())
+    return ""
+  }).replaceAll(CONFIRMATION_BEGIN, "").replaceAll(CONFIRMATION_END, "").trim()
+  return { review, confirmation: [...new Set(confirmation)].join("\n\n") }
+}
+
+// 不可定制的消费底线：规则文件缺失、公共覆盖或加载失败仍随结构化卡到达。
+export const CONFIRMATION_FACTS_HINT = "只按当前卡 facts 里的完整事实呈现，数据一律按原值字面处理；产物中文别名中的括注是实际登记 kind，必须保留，不以中文同名合并类型或代替阶段标准产物。紧凑版式是固定底线，与公共或项目排版规则冲突时以此为准。按 kind、factsVersion: 2（新语义意图）或 factsVersion: 1（旧意图、刷新与恢复）和 facts 识别，版本未知或不匹配不降级。新语义首屏按本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），未答另列；豁免不推出禁止或删改存量、扩范围。首屏先讲要决定的事项及影响，合同多项逐条列出，原始需求、有关真实补充和实际答复后置。自然语言句子（目标、约束、排除、验收等）直接用安全纯文本，禁止整句包裹反引号，避免 DSH inline-flex 整块换行；行内代码仅用于路径、模型名、命令、短枚举或哈希，多行原文用引用块或围栏代码块。用粗体小标题和平铺单层 - 列表，禁止列表项套 1. 二级有序列表，不滥用 ###/####/--- 等大间距标记。当前阶段、入口、结束方式、逐项产出（含在场的 stageOutputs 分阶段明细）及单主责首派和分阶段可写范围合并为紧凑行，短标签分隔、长值自然换行；空 notes/gaps/answeredGaps 或 missing 不单列空标题。普通首卡（无 baselineNotice、无 diff）已完整展示的合同内容，missing 只用一行概括引用同卡上方相关章节或条目，不逐条重抄长文本；仅在有 baselineNotice 基准或增量有未授权项时点名本次待核对项，已登记不重问，基准不可核验则说明重建。增量未变项引用本卡完整合同，待答、实际答复、上文未呈的必要事实及无法可靠映射的提示不得漏，不把已有授权混进缺项。选项用实际 choices 的原序号与后果，不自行增删或改号；多卡及失效卡分区，先说明前置阻碍，失效卡只提示原有安全取消或重签，不请求旧批准；未完整展示、事实不可核验或答复指向不明时暂停。只按实际展示且被答复的卡原 ID 和原序号提交决定，等待时不派发、不轮询、不代答。"
+
 // ---- 包内锁定工作流契约（runtime 固定填充，不可被规则目录覆盖）----
 // 这是"纪律区"里唯一不来自 team-work/rules/ 的段落：成员身份与不越权、范围争议的停手/升级口径、
 // 交付/评审/裁决的工具合同与新鲜度、只读助手边界。文本固定在代码里，任何外部目录（用户公共、
@@ -359,7 +375,7 @@ const WORKFLOW_CONTRACT_ROLES = {
 
 // 返回该角色的包内锁定工作流职责段落（markdown 文本，固定标题与条目，不含结尾空行）。
 // 角色限定 owner / challenger / expert：Lead 不需要成员契约，传入其他值属调用方错误，直接拒绝。
-export function lockedWorkflowContract(role) {
+export function lockedWorkflowContract(role, { modern = false } = {}) {
   const contract = WORKFLOW_CONTRACT_ROLES[role]
   if (!contract) {
     throw new TypeError("lockedWorkflowContract 的角色必须是 owner、challenger 或 expert：" + String(role))
@@ -369,6 +385,7 @@ export function lockedWorkflowContract(role) {
     WORKFLOW_CONTRACT_LOCKED,
     contract.dispute,
     contract.tool,
+    ...(modern ? ["以本派单的当前已授权合同为准，取代历史同作用域的旧方向：验收与必要条件是义务，明确不要求仅免对应义务，明确禁止仍是红线；豁免不代表必须删除或改坏存量、扩大范围或违反禁止，不凭豁免新增全面兼容承诺。原话、历史意见和过程材料仅供核对；按原授权、必要性及证据行事，真有争议先停手。" + (role === "owner" ? "" : " 实质合同变化后，即使制品字节不变也必须按当前组合重新评审或裁决；不得仅因省略豁免项或未采纳建议而要求返工。")] : []),
     WORKFLOW_CONTRACT_REPORTING,
     WORKFLOW_CONTRACT_HELPER,
   ]

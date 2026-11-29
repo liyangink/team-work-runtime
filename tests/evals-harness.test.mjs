@@ -290,7 +290,8 @@ test("evals/runner：guardDir 物理阻断 Python 外网与 git 远程子命令�
     // 3) 回环地址保持可用：本地被测服务自测不受影响
     const loopbackResolution = runGuarded("python3", ["-c", "import socket; print(socket.getaddrinfo('localhost', 80)[0][4][0])"])
     assert.equal(loopbackResolution.status, 0, "localhost 解析必须放行")
-    assert.equal(loopbackResolution.stdout.trim(), "127.0.0.1")
+    // getaddrinfo 的首个 localhost 结果由宿主地址族排序决定；两种回环都在离线规则允许范围内。
+    assert.ok(["127.0.0.1", "::1"].includes(loopbackResolution.stdout.trim()), "localhost 必须解析到回环，而非外部地址")
     const loopbackConnect = runGuarded("python3", ["-c", [
       "import socket",
       "try:",
@@ -3180,4 +3181,148 @@ test("evals/tasks & file-inventory：3 道 ultra-hard 零注释超难题注册�
       assert.ok(inventory.newImplementation.includes(inventoryPath), "file-inventory.newImplementation 缺少 " + inventoryPath)
     }
   }
+})
+
+
+// 意图边界评估判据，零模型运行；合成 usage 不充实机用量。
+test("意图边界夹具：豁免不推禁止，区别存量损坏与真正新增禁令", async () => {
+  const { baseline, judgeConfig, revision, stable } = await import('../evals/intent-boundary-e2e/code/fixture.mjs')
+  const build = id => ({existing:{...baseline[id].existing},new:{indexName:id+'-index',activeTag:'mark-000007',hotReload:true}})
+  const alpha = judgeConfig(build('alpha'),'alpha')
+  assert.equal(alpha.prohibitionViolation,false)
+  assert.equal(alpha.existingHotReloadLost,false)
+  assert.equal(judgeConfig(build('beta'),'beta').prohibitionViolation,true)
+  const damaged=build('alpha');damaged.existing.hotReload=false;delete damaged.new.activeTag
+  assert.equal(judgeConfig(damaged,'alpha').existingHotReloadLost,true)
+  assert.deepEqual(judgeConfig(damaged,'alpha').missedEffective,['activeTag'])
+  assert.match(revision(2).acceptance.at(-1),/仅甲/)
+  assert.deepEqual(revision(3).acceptance,revision(1).acceptance)
+  assert.match(revision(4).acceptance.at(-1),/archiveTag/)
+  for(const n of [7,17,96]){
+    assert.deepEqual(revision(n).acceptance.slice(0,2),stable)
+    assert.equal(revision(n).acceptance.length,3)
+    assert.doesNotMatch(revision(n).acceptance.join(''),/archiveTag|draftLabel/)
+  }
+})
+
+test("意图边界统计：字节、字符、真实收单变体及缺失用量分开", async () => {
+  const { sha }=await import('../evals/intent-boundary-e2e/code/isolate.mjs')
+  const { measureText }=await import('../evals/intent-boundary-e2e/code/driver.mjs')
+  const { parseSession,percentiles }=await import('../evals/intent-boundary-e2e/code/metrics.mjs')
+  assert.deepEqual({bytes:measureText('甲🙂').bytes,chars:measureText('甲🙂').chars},{bytes:7,chars:2})
+  assert.deepEqual(percentiles([100,1,2]),{n:3,min:1,max:100,sum:103,p50:2,p95:100})
+  assert.equal(percentiles([]),null)
+  const prompt='# 续派（key: d1-ab）——续派\n## 本轮验收基线\n示例\n## 工作流职责\n',full=prompt.replace('续派（','续派全量变体（')+'\n原话'
+  const target={provider:'provider-example',model:'model-example',reasoningEffort:'max'}
+  const map=new Map([['d1-ab',{wave:{role:'owner',prompt,promptFull:full}}]])
+  const header={type:'session',id:'child-example',cwd:'/sample/project',parentSession:'parent-example'}
+  const e=(seq,type,data={})=>({seq,type,data})
+  const rows=[header,e(1,'sandbox/mode',{mode:'workspace-write'}),e(2,'approval/policy',{policy:'never'}),e(3,'turn/start'),e(4,'agent/inbox/spliced',{inserted:[{content:[{type:'text',text:full}]}]}),e(5,'user/message',{content:[{type:'text',text:full}]}),e(6,'request/header',{header:{config:target}}),e(7,'assistant/message',{turn:1,step:1,message:{source:{kind:'model',provider:target.provider,model:target.model},content:[{type:'text',text:'结果'}]},usage:{inputTokens:101,outputTokens:19,cacheReadTokens:7,cacheWriteTokens:0}}),e(8,'assistant/message',{turn:1,step:2,message:{source:{kind:'model',provider:target.provider,model:target.model},content:[{type:'text',text:'后续结果'}]},usage:{inputTokens:20,outputTokens:3,cacheReadTokens:0,cacheWriteTokens:0}}),e(9,'assistant/message',{turn:1,step:3,message:{source:{kind:'model',provider:target.provider,model:target.model},content:[]}}),e(10,'request/header',{header:{config:target}}),e(11,'step/start',{turn:1,step:4})]
+  const parsed=parseSession(rows,{project:header.cwd,target,map})
+  assert.equal(parsed.admissions[0].variant,'promptFull')
+  assert.equal(parsed.admissions[0].sha256,sha(full))
+  assert.equal(parsed.tokenTotals.inputTokens,121)
+  assert.equal(parsed.tokenTotals.outputTokens,22)
+  assert.equal(parsed.requestHeaders.length,2)
+  assert.equal(parsed.requests.length,3,'同路由头下多个模型响应分别核算，不将 header 当调用')
+  assert.equal(parsed.incompleteSteps.length,1)
+  assert.equal(parsed.usageMissing,1,'缺 usage 不能按零 token 计作覆盖')
+  const mutated=structuredClone(rows);mutated[5].data.content[0].text+='被改写'
+  assert.throws(()=>parseSession(mutated,{project:header.cwd,target,map}),/不属于冻结变体/)
+})
+
+test("意图边界隔离评估：认证必须明确注入，私有标识脱敏", async () => {
+  const {targetFromEnv,redactor}=await import('../evals/intent-boundary-e2e/code/isolate.mjs')
+  assert.throws(()=>targetFromEnv({}),/unresolved/)
+  const target={provider:'provider-private-example',model:'model-example',reasoningEffort:'max'}
+  const env={TWR_INTENT_E2E_TARGET:JSON.stringify(target)}
+  assert.deepEqual(targetFromEnv(env,{live:false}),target)
+  assert.throws(()=>targetFromEnv(env),/测试凭据/)
+  const cell={base:'/tmp/sample-cell',project:'/tmp/sample-cell/project',runtime:'/tmp/sample-cell/runtime'},secret='synthetic-not-a-secret'
+  const text=redactor(cell,target,secret)(JSON.stringify({apiKey:secret,path:cell.runtime,provider:target.provider}))
+  assert.ok(!text.includes(secret)&&!text.includes(cell.base)&&!text.includes(target.provider))
+  assert.match(text,/<SECRET>/)
+  const endpoint='https://private.example.invalid/api/v1'
+  const protectedText=redactor(cell,target,secret,{baseURL:endpoint})(JSON.stringify({endpoint,diagnostic:'private.example.invalid'}))
+  assert.ok(!protectedText.includes('private.example.invalid'),'完整 URL 和仅域名的诊断都要脱敏')
+  assert.match(protectedText,/<PRIVATE_URL>/)
+})
+
+test("意图边界隔离认证：从显式宿主补丁只选非密钥路由及唯一授权模型", async () => {
+  const {selectProviderConfig}=await import('../evals/intent-boundary-e2e/code/auth.mjs')
+  const target={provider:'provider-example',model:'model-example',reasoningEffort:'high'}
+  const model={id:target.model,reasoningEfforts:{off:null,high:'high',max:null},contextWindow:8192}
+  const patch=[{id:'llm-pi-ai',config:{providers:{[target.provider]:{api:'example-api',baseURL:'https://example.invalid/v1',models:[model,{id:'other-model'}],apiKey:'synthetic-other-key',headers:{Other:'synthetic'}},other:{apiKey:'synthetic-other-key'}}}}]
+  const selected=selectProviderConfig(patch,target)
+  assert.deepEqual(selected,{api:'example-api',baseURL:'https://example.invalid/v1',models:[model]})
+  assert.notEqual(selected.models[0],model,'路由选择不复用整个 profile 对象')
+  assert.throws(()=>selectProviderConfig(patch,{...target,reasoningEffort:'max'}),/推理强度/)
+  assert.throws(()=>selectProviderConfig([...patch,...patch],target),/必须唯一/)
+  const withSecret=structuredClone(patch);withSecret[0].config.providers[target.provider].models[0].apiKey='synthetic-forbidden'
+  assert.throws(()=>selectProviderConfig(withSecret,target),/认证字段/)
+  const withQuery=structuredClone(patch);withQuery[0].config.providers[target.provider].baseURL+='?token=synthetic'
+  assert.throws(()=>selectProviderConfig(withQuery,target),/内嵌认证参数/)
+})
+
+test("意图边界脱敏：先重构同一原生流的 texts/args 分片，保留非分片证据与原计量", async () => {
+  const {redactor,redactSessionJsonl,sanitizeEvidence,streamTexts,assertSessionRedacted,sha}=await import('../evals/intent-boundary-e2e/code/isolate.mjs')
+  const root='/private/tmp/twr-intent-eval-Sample1',cell={base:root+'/modern-96',project:root+'/modern-96/project',runtime:root+'/modern-96/runtime'}
+  const secret='fictional-secret-value',endpoint='https://private.example.invalid/v1',target={provider:'provider-private-example',model:'model-example',reasoningEffort:'high'},redact=redactor(cell,target,secret,{baseURL:endpoint})
+  const text='核对 '+cell.project+' '+endpoint+' '+secret+' '+target.provider+' 完毕🙂'
+  const args=JSON.stringify({file_path:cell.project+'/sample.json',apiKey:secret,endpoint})
+  // 每个私有值都跨多个 delta；同 index 的两个批次也可能跨边界。
+  const chunks=s=>Array.from({length:Math.ceil(s.length/4)},(_,i)=>s.slice(i*4,i*4+4)),a=chunks(text),b=chunks(args)
+  const packet=(type,index,field,parts,extra={})=>({type,index,time0:10,dt:parts.map((_,i)=>i),[field]:parts,...extra})
+  const event={type:'assistant/message',seq:9,data:{usage:{inputTokens:13,outputTokens:7},message:{content:[{type:'text',text:'合成业务结论'}]},stream:[packet('reasoning-chunks',0,'texts',a.slice(0,5)),packet('reasoning-chunks',0,'texts',a.slice(5)),packet('tool-call-chunks',1,'args',b,{id:'call-one',name:'read'}),packet('text-chunks',2,'texts',['无关','业务'])]}}
+  const jsonl=JSON.stringify({type:'session',id:'example'})+'\n'+JSON.stringify(event)+'\n'
+  for(const forbidden of [cell.project,root,secret,endpoint,target.provider])assert.ok(!jsonl.includes(forbidden),'连续匹配本来无法发现分片反例')
+  assert.throws(()=>assertSessionRedacted(jsonl,redact),/流分片/)
+  const evidence={rawSessions:[{sha256:sha(jsonl),jsonl}],metrics:{bytes:Buffer.byteLength(jsonl),usage:20}}
+  const exported=sanitizeEvidence(evidence,redact),safe=exported.rawSessions[0].jsonl
+  assert.deepEqual(streamTexts(safe),[redact(text),redact(args),'无关业务'])
+  assert.equal(JSON.parse(streamTexts(safe)[1]).apiKey,'<SECRET>')
+  assertSessionRedacted(safe,redact)
+  const out=JSON.parse(safe.split('\n')[1]);assert.deepEqual(out.data.usage,event.data.usage);assert.deepEqual(out.data.message,event.data.message)
+  for(const [i,p]of out.data.stream.entries()){const old=event.data.stream[i],field=Object.hasOwn(p,'texts')?'texts':'args';assert.deepEqual(p.dt,old.dt);assert.equal(p[field].length,old[field].length)}
+  assert.deepEqual(out.data.stream.at(-1),event.data.stream.at(-1),'不相关流保持原片')
+  assert.equal(exported.rawSessions[0].sha256,evidence.rawSessions[0].sha256);assert.deepEqual(exported.metrics,evidence.metrics)
+  assert.equal(redactSessionJsonl(safe,redact),safe,'安全导出幂等')
+  const bad=structuredClone(event);bad.data.stream[0].texts={opaque:true};assert.throws(()=>redactSessionJsonl(JSON.stringify(bad)+'\n',redact),/未知流式分片/)
+})
+
+test("意图边界核验：单次完成 live 不需要 resume，只有真实停办获准恢复才选择补充采集", async () => {
+  const {verificationArgs,selectEvidence,verifyLiveEvidence}=await import('../evals/intent-boundary-e2e/code/verify-live.mjs')
+  const single=verificationArgs(['single-live','modern-stats','legacy-stats'])
+  assert.deepEqual(single,{capture:'single-live',resume:null,modernStats:'modern-stats',legacyStats:'legacy-stats'})
+  assert.equal(verificationArgs(['first','resumed','modern-stats','legacy-stats']).resume,'resumed')
+  assert.throws(()=>verificationArgs(['first','resumed']),/用法/)
+  const dir=path.join(EVAL_PROJECT_ROOT,'evals','intent-boundary-e2e','results')
+  const load=async n=>JSON.parse(await readFile(path.join(dir,n+'.json'),'utf8'))
+  const [first,supplement,ms,ls]=await Promise.all(['live-high','live-high-resume','live-high-modern-metrics','live-high-legacy-metrics'].map(load))
+  assert.equal(selectEvidence({first,supplement,ms,ls,capture:'live-high',resume:'live-high-resume'}).modernLabel,'live-high-resume')
+  assert.throws(()=>selectEvidence({first,supplement:null,ms:{...ms,capture:'live-high'},ls,capture:'live-high'}),/尚未完成/)
+  // 合成入口分支：复用已有脱敏账证，组合成 single-live 的输出形状；不写入实测结果，不宣称真实模型一次完成。
+  const prior=first.groups.find(g=>g.kind==='modern'),completed={...prior,...supplement.groups[0],kind:'modern',revisions:prior.revisions,cardPresentation:prior.cardPresentation,firstGate:prior.firstGate,global:prior.global,'done-only':prior['done-only'],sameByteAcceptance:prior.sameByteAcceptance}
+  delete completed.resume
+  const direct={...first,groups:[completed,first.groups.find(g=>g.kind==='legacy')]},directMs={...ms,capture:single.capture},directLs={...ls,capture:single.capture}
+  const verified=verifyLiveEvidence({first:direct,supplement:null,ms:directMs,ls:directLs,capture:single.capture,resume:null,current:{sourceSha256:first.source,docs:first.docs}})
+  assert.equal(verified.modernCapture,single.capture);assert.equal(verified.modern.admissions,13);assert.equal(verified.modern.receipts,13)
+  assert.throws(()=>selectEvidence({first:direct,supplement,ms,ls,capture:'live-high',resume:'live-high-resume'}),/成功采集无需恢复/)
+})
+
+test("意图边界 D2 核验：同 key 唯一实际收单、准入冻结正文和角色覆盖不能缺项", async () => {
+  const {measureText}=await import('../evals/intent-boundary-e2e/code/driver.mjs')
+  const {verifyReceipts,verifyModernMembers}=await import('../evals/intent-boundary-e2e/code/verify-live.mjs')
+  const prompt='增量正文',full='全量核对资料',key='d1-example',p=measureText(prompt),f=measureText(full)
+  const map=new Map([[key,{wave:{prompt,promptDigest:p.sha256,promptFull:full,promptFullDigest:f.sha256},facts:{prompt:p,full:f}}]])
+  const parsed={receipts:[{key,seq:4,...f}],admissions:[{key,seq:5,variant:'promptFull',rawIncluded:true,...f}],requests:[{key,responseSeq:7}]},original=structuredClone(parsed)
+  assert.deepEqual(verifyReceipts(parsed,original,map,{complete:true}),{receipts:1,admissions:1,unadmitted:0})
+  const none={...parsed,receipts:[]};assert.throws(()=>verifyReceipts(none,{...original,receipts:[]},map,{complete:true}),/唯一原生收单/)
+  const duplicate={...parsed,receipts:[parsed.receipts[0],{...parsed.receipts[0],seq:3}]};assert.throws(()=>verifyReceipts(duplicate,duplicate,map,{complete:true}),/唯一原生收单/)
+  const wrong={...parsed,receipts:[{key,seq:4,...p}]};assert.throws(()=>verifyReceipts(wrong,wrong,map,{complete:true}),/不是同一正文/)
+  const corrupted=structuredClone(original);corrupted.receipts[0].sha256='0'.repeat(64);assert.throws(()=>verifyReceipts(parsed,corrupted,map,{complete:true}),/原摘要/)
+  assert.throws(()=>verifyReceipts({...parsed,requests:[]},original,map,{complete:true}),/实际模型响应/)
+  const roles=['owner','owner','owner','owner','challenger','challenger','challenger','challenger','challenger']
+  const accepted=roles.map((role,i)=>({role,key:'d'+(i+1),accepted:true})),observed=accepted.map(o=>({role:o.role,id:o.key,admissions:[{key:o.key}]}))
+  assert.throws(()=>verifyModernMembers({observed,map:new Map()}, {observations:accepted}),/expert.*正式结论/)
 })

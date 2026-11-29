@@ -53,7 +53,7 @@ export function twToolDefinition(deps = {}) {
   return {
     name: "tw",
     timeoutMs: TW_TIMEOUT_MS,
-    description: 'team-work CLI：args 原样透传，返回 JSON 卡片；成员用 deliver/review 登记结果。意图卡原样呈现已签正文，按用户实际答复的卡片 ID 提交 decide；刷新制品须绑定用户实际授权，不能代替评审。运行 tw help 查看命令与恢复指引。',
+    description: 'team-work CLI：args 原样透传，返回 JSON 卡片；成员用 deliver/review 登记结果。新式意图、刷新、恢复卡按 kind、factsVersion: 1（旧意图、刷新/恢复）或 factsVersion: 2（新意图）、facts 识别，Lead 在普通消息中重排完整事实、前置条件和实际 choices，原值作为字面数据，原序号与后果不变，原始需求、有关真实补充及实际答复后置；新语义明确区分必达、豁免与明确禁止（豁免不推禁令）；按实际展示且被答复的卡 ID 与原序号提交 decide。历史卡仅在原事实可核验时按旧格式呈现；结构缺损、版本未知或答复指向不明时暂停。刷新只登记待审基线，不代替评审。技术裁决仅按用户授权设置 --expert-review/--expert-stage（人工门返工用 --user-direction.amend），不改变独立评审和人工门。运行 tw help 查看命令与恢复指引。',
     parameters: {
       type: "object",
       properties: {

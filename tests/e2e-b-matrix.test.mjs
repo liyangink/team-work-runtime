@@ -129,7 +129,7 @@ test("E2E-B F-11：e2eTemplate 物化三包链（run 路由 → e2e 阶段 → �
   // e2eTemplate 在 e2e 阶段首轮派发前物化：确认卡按逐包模型重签一次，确认后真正派发。
   const adv0 = await caller(root)(["dispatch-plan", "--task", "f11"])
   assert.equal(adv0.stop, "awaiting-user", "自动物化触发确认卡重签（列出逐包模型）")
-  assert.equal(adv0.card.intake.packages.length, 2)
+  assert.equal(adv0.card.facts.contract.packages.length, 2)
   await call(["decide", "--task", "f11", "--choice", "1", "--decision-id", adv0.card.decisionId])
   const adv = await call(["dispatch-plan", "--task", "f11"])
   assert.equal(adv.stage, "e2e", "D7 run-e2e 边")

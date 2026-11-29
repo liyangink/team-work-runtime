@@ -106,8 +106,26 @@ export async function prepareIntake(projectRoot, name, writable = []) {
   return result.card
 }
 
+// 仅在测试创建后尚未签卡/派发时合成历史模式；旧意图保留其原形状和原写接口。
+export async function asLegacySemantics(projectRoot, name) {
+  const root = path.join(projectRoot, ".team-work", "tasks", name)
+  const file = path.join(root, "intent.json")
+  const intent = JSON.parse(await readFile(file, "utf8"))
+  delete intent.semanticsVersion
+  delete intent.waivers
+  if (!intent.scope?.notes?.length) delete intent.scope.notes
+  const journalFile = path.join(root, "journal.jsonl")
+  const events = (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
+  if (events.some((e) => ["decision-issued", "dispatched", "intent-authorized"].includes(e.type))) throw Error("历史模式夹具只能在首次确认前构造")
+  delete events[0].detail.semanticsVersion
+  for (const e of events) if (e.type === "intent-prepared") e.detail.changes = e.detail.changes.filter((c) => !["intent.waivers", "intent.scope.notes"].includes(c.field))
+  await writeFile(file, JSON.stringify(intent))
+  await writeFile(journalFile, events.map((e) => JSON.stringify(e)).join("\n") + "\n")
+}
+
 // 仅供历史迁移用例模拟无确认协议标记的旧任务；不用于新版确认门用例。
 export async function asLegacyTask(projectRoot, name) {
+  await asLegacySemantics(projectRoot, name)
   const file = path.join(projectRoot, ".team-work", "tasks", name, "scope.json")
   const scope = JSON.parse(await readFile(file, "utf8"))
   delete scope.intakeVersion
@@ -139,13 +157,15 @@ export async function seedReviewReport(projectRoot, name, { role, recommendation
 export async function seedConvergedStage(projectRoot, name) {
   const call = autoCaller(projectRoot)
   await openTask(projectRoot, name)
+  // 历史 F5/F6 台账夹具的人工构造评审报告没有独立派发锚，只用于旧任务兼容验证。
+  await asLegacySemantics(projectRoot, name)
   const plan = await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])
   if (!plan.waves?.length) throw new Error("seedConvergedStage: dispatch-plan 未产出派单：" + JSON.stringify(plan))
   const d = plan.waves[0]
   await writeFile(path.join(projectRoot, "R.md"), "报告", "utf8")
   await call(["deliver", "--task", name, "--key", d.dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const task = await loadTask(projectRoot, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const seedAt = new Date().toISOString() // 晚于真实 deliver，保持裁决新鲜
+  const seedAt = new Date().toISOString()
   const base = { dispatchKey: d.dispatchKey, round: 1, stage: "code-review", taskSha: "x" }
   const review = (role, payload) => ({ reportId: role, role, kind: "review", ...base, payload, at: seedAt })
   await writeFile(path.join(task.root, "reports", "rc.json"), JSON.stringify(review("challenger", { summary: "s", recommendation: "accept" })))

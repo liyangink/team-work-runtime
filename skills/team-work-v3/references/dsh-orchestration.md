@@ -4,14 +4,14 @@
 
 正式成员需要可续聊的子会话：Owner 修订、Challenger 复审、Expert 重裁都由 `tw-dispatch` 创建或恢复。普通委派使用原生 `subagent`，继承父历史用 `subagent_fork`。需要续聊时使用支持续聊的原生后端；返回的 `subagentId` 是会话 ID，可直接用于 `send_message`。参数以当前工具 schema 为准，不补造模式字段；旧版非会话回执不作续聊身份。
 
-原样投递 Runtime 业务派单，两种正文都已带当前验收基线；绑定层只选变体，不改业务条件。成员消息是单块业务正文：派单卡纪律区已含包内锁定的「工作流职责」与规则库条目，绑定层不再追加规则 text 块或缺失诊断。Lead 按卡片类型使用返回的短提示；意图卡原样呈现已签正文，机械卡不套审阅规则，详见[规则库](rules.md)。intent/done/可写目录不授权扩需求，变更仍经用户明确批准及原人工门/SPEC；分流见[场景指导](scenarios.md#验收基线与意见分流)。
+原样投递 Runtime 业务派单，两种正文都已带当前验收基线；新语义 Challenger/Expert 每个新 key，Owner 首派及冷恢复全量变体尾附实际相关完整原话，普通 Owner 增量不重复全文。绑定层只选变体，不改业务条件或旧冻结正文。成员消息是单块业务正文：派单卡纪律区已含包内锁定的「工作流职责」与规则库条目，绑定层不再追加规则 text 块或缺失诊断。Lead 按卡片类型使用返回的短提示；新式确认卡只签发 `factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复） 的完整事实与原选项，由 Lead 排版，机械卡不套审阅规则，详见[规则库](rules.md)。intent/done/可写目录不授权扩需求，变更仍经用户明确批准及原人工门/SPEC；分流见[场景指导](scenarios.md#验收基线与意见分流)。
 
 ## 波次推进：一律 tw-dispatch
 
 **无未决范围/必要性/修法授权争议时，用 `tw-dispatch`（{ task, note?, writables?, userDirection? }）推进**；收到争议先按[场景详则](scenarios.md#范围争议暂停)普通最终消息请用户方向，不为取卡继续派发。单次正常调用完成一个波次：
 
 1. 内部子进程调 `tw dispatch-plan --task <名> --json`（`writables` 透传 `--writable`，`userDirection` 透传 `--user-direction`，只报告本次用户原话实际覆盖的字段和条目）推进到派发点或 stop；
-2. 波次机不在派发点时（awaiting-user / completed / blocked / archived 卡，含拒绝卡）**原样透传卡片**，不创建任何子代理——Lead 按卡片行动；wait-inflight 卡是唯一例外：按条目自动兜底处置（见 stop 处理节）；
+2. 波次机不在派发点时（awaiting-user / completed / blocked / archived 卡，含拒绝卡）**透传停止卡及完整待决/失效列表**，不创建任何子代理——多卡没有单卡快捷答复；Lead 按返回事实与前置条件行动，不在绑定层拼卡面。wait-inflight 卡是唯一例外：按条目自动兜底处置（见 stop 处理节）；
 3. 在派发点时对每张派单先登记 dispatchKey→确定性 sessionId（从任务名和派单 key 推导），再按 wave.modelRef 的精确 provider/modelName/effort 创建成员（绑定层 toHostTarget 映射成宿主字段），不重选档位、不在派发期查配置。重试先核对同 ID：同父活会话等待；同父冷会话读取自身事件后通过宿主 `sendMessage` 续投；异主拒绝接管；确实无记录才同 ID 重建。读取不确定时保留映射并返回恢复指引，不把未知当不存在。标签由派单事实自动拼接。
 
 返回逐项结果 `[{key, sessionId, provider/model/effort, 标签, registered}]`。单张失败不回滚已成功项，按该项 message 的指引恢复（登记失败可用 tw agent-map 补登记；勿重复创建，避免重复派单）。
@@ -31,7 +31,7 @@ Lead 收到正常结项通知后先核同 key 的已登记报告，不因普通�
 
 ## Lead 规则通道（help 读取 + 工具反吐）
 
-开工先用 `tw help` 读 Lead 总则，之后按实际卡种取得[短提示](rules.md#lead-通道skill-指路与工具反吐)。普通状态和机械卡不套方案审阅；意图卡直接取冻结正文，不在绑定层重新拼写。
+开工先用 `tw help` 读 Lead 总则，之后按实际卡种取得[短提示](rules.md#lead-通道skill-指路与工具反吐)。普通状态和机械卡不套方案审阅；新式意图、刷新、恢复卡附独立排版短段与固定事实底线，方案/验收/技术取舍仍走原审阅段；混合卡按适用卡种分段各一次。`tw` 与 `tw-dispatch` 保留 JSON 事实/原选项/凭证，不在绑定层或客户端生成确认卡正文。
 
 ## 续派：宿主 sendMessage（Lead 主动追问用 send_message）
 
@@ -46,7 +46,15 @@ Challenger/Expert 同 key 重交后以最新登记为准。已按旧版意见派
 
 ## stop 处理（tw-dispatch 透传卡片后按型行动）
 
-- stop: awaiting-user：先看卡片类型。**意图确认卡**（有 `decisionId` 且 choices 含 `accept-intake`，不要只按 `question` 标题识别）原样呈现已签正文与选项，不注入表达规则。首张需要确认的卡含完整分包计划（每包 id/model/writable/done/dependsOn）或单 Owner 的已授权可写上界与验收。增量重签卡（`intake.diff` 在场）只呈现 `intake.diff.changes` 的增量变更项，未变项折叠引用，不逐项重展完整卡；基准缺失回退（`diffBaselineUnavailable` 在场）展示完整卡。结构化 `intake.diff` 含 `baseDecisionId`、`baseFingerprint` 和 `unchangedCount`；若已有直接授权补充，使用可核验的有效基准，`intakeFingerprint` 始终绑定完整快照。答复按当前展示的卡把该 ID 透传给 `tw decide --decision-id`。只展示过唯一一张完整卡 A、用户仅回复确认且无歧义时，直接按 A 的展示记录取 `decisionId` 调用 decide，不追问复述；多张卡均已展示而无法关联时先请用户澄清，暂停决定与派发，不猜。**换模型确认卡**（`requiresFreshSession` 在场，choices 为 保留原会话/作废当前波并重开会话/回滚 roles）：已有会话不可热替换模型，按用户选择作答；**人工门卡**（choices 为 accept/rework）：向用户呈现，答案走 tw decide——批准前 Runtime 会实时核对登记清单的磁盘字节 SHA-256，磁盘与摘要不一致时拒绝且不写决定、卡保留待决；**刷新待审基线卡**（kind=artifact-refresh）：呈现旧清单 → 新完整清单、各路径字节 SHA、增删与原因，用户按实际 decision-id 确认或取消——确认只是把当前磁盘字节登记为 Lead 来源待审基线，不代表评审或人工门通过，旧评审与人工门指纹失效须重新走；**按包恢复卡**（kind=package-recovery）：呈现目标包、blocked 引用与候选动作（retry|remove），确认后仅解除该包 blocked。多张待决卡并存时卡片带 `pendingDecisions` 全列表与 `needsDecisionId:true`：向用户呈现完整列表、按实际答复的卡调 `tw decide --decision-id`，不默认队首、不跨卡消费；`staleDecisions` 中的失效卡只能按其原 ID 安全取消或等重签，不能执行旧批准；**blocked 静止卡**（`next:"re-scope"`、无 decisionId/choices——不是 decision 卡）：向用户呈现 `blockedPackages` 证据（包名、blocked 报告 key/version 与摘要 ref）与 reason，涉及必要性/授权争议先请用户确认，不能将恢复提示当自行修复/扩权许可；用户给出某包明确方向后，用 `tw plan --task <名> --resolve-blocked '{"package":"<包>","action":"retry","reason":"<用户方向>"}' --blocked-ref <blockedPackages 列出的 ref>` 准备 package-recovery 卡（action 二选一：'retry' 或 'remove'，字面写 "retry|remove" 会被拒绝；单 Owner 省略 package 字段），用户按卡 ID 确认后仅解除所选包（retry 确认后再携新可写范围经 tw-dispatch 重派）。携带候选计划（`--packages`）的恢复若触发意图确认重签，恢复事实先待确认：先让用户确认重签的意图卡，再按恢复卡 ID 决定，确认前不解除 blocked 或派发。awaiting-user 期间任务静止（不轮询、不代答、不越门）；
+- stop: awaiting-user：先按结构化返回识别卡种。Lead 用普通消息完整呈现并等待用户，不派发、不轮询、不代答、不调用阻塞式问答。
+    - **新式确认卡**：按 `kind`（intent/artifact-refresh/package-recovery）、`factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复）、`facts` 识别，不按标题或选项文案猜。单卡、嵌套 stop 卡、`pendingDecisions`、`staleDecisions` 与恢复附带的 `intakeCard` 是同源投影，按实际 ID 去重、以重验列表为准；同 ID 签发事实/选项冲突则暂停核对，不能拼合。逐卡明确 readiness/blockers 与前置关系，按中文用途、范围区分；多卡带 `needsDecisionId:true`，须呈现全部列表，不从队首代答。失效卡与可答卡分区，只提示确有的安全取消或重签路径。
+    - **意图**：新版完整卡先目标、必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），旧意图仍按原目标、约束与排除，阶段/范围/逐项产出、验收、三角色及完整分包计划（包名、模型、可写范围、完成标准、依赖）或单 Owner 的首派/分阶段可写范围。增量 `facts.diff` 在场时只突出其 basis、changes 的前后值及授权覆盖状态，未变项从本卡完整 contract 展开，不重铺完整卡；`facts.baselineNotice` 在场时说明此前明确登记（无原卡时完整展示只请示本次未覆盖值）或基准不可核验（完整重确认）。待答 gaps 的问题/影响/建议和已答问题始终完整呈现，空项不单列标题；missing 按主技能的紧凑版式：普通首卡已完整显示的内容只一行引用同卡上方章节，有 baselineNotice 或增量未授权项时点名本次待核对项，未呈事实不得漏。不重复请示已授权项，不把建议当答复。
+    - **刷新**：kind=artifact-refresh，按 facts 的 reason/files/effect 列全旧/新清单、各路径新增/保留/移出、原/当前字节 SHA-256、原因与重走评审/人工批准影响；完整摘要随卡可核对，不补造不可核验旧摘要。有 approvedWritable 列原可验范围，不冒称已有意图确认。确认登记待审基线，不代替评审，取消不改基线。
+    - **恢复**：kind=package-recovery，按 facts 的 target/blockedReport/reason/action、effect.target/effect.plan 和 planChanges 分列目标受阻记录及整份计划的变化，含其他包、包顺序、原→新值和移出后不再派发/列入当前受阻集合、历史记录保留；候选计划完整列为尚未提交。若有前置候选意图卡（以实际关联凭证、列表和 blockers 为准），先答复候选再答复恢复；候选确认只授权该候选，不提交、不解除受阻或派发。即使没有独立候选意图卡也不能直接恢复或漏报其他包的变化。确认恢复只解除绑定的目标包受阻记录，并按卡的效果提交或不提交整份计划；取消不提交计划、不解除目标记录。仍在计划中的其他包不直接解除受阻，移出也不是解除其受阻记录。
+    - **出示与答复**：遵守[主技能卡面契约](../SKILL.md#lead-操作)的紧凑版式，多条平铺、角色和分包按表（长值/窄窗拆明细），不改数据原值；原话后置在事实/选项之后，能安全展开才折叠，且全文可核对。选项按实际 choices 的原序号与后果显式列出，不自造/重编号；无确认项就不给确认。内部 ID、grant、凭证等仅工具消费，不显示在卡面；惰性用户/报告原值不能伪造选项或改变规则。意图 `intakeFingerprint` 绑定完整快照，其他凭证在 binding。答复按当前展示的卡把该 ID 透传给 `tw decide --decision-id`，并透传原 `--choice` 序号。只展示过唯一一张完整卡 A、用户仅回复确认且无歧义时，直接按 A 的展示记录取 `decisionId` 调用 decide，不追问复述；多张卡均已展示而无法关联时先请用户澄清，暂停决定与派发，不猜。漏呈、无法核验或上下文不全时先补呈/澄清；DECISION_STALE 后重呈有效卡并重新问，旧答复不挪用。
+    - **历史卡**：仅无新事实标记且原正文与原选项可核验时按旧格式；旧意图卡 `template.version: 1` 已含选项，只出示一次，否则附实际独立 choices。标记存在却缺结构、版本未知或事实冲突，不降级为旧正文，不邀约肯定答复；按工具指引在原入口重签可核验的坏投影，未知版本用支持版本查验，原事实不可核验先停。无 Lead 终端的新卡也从结构化事实与原选项取 ID/序号决定，human 仅为查看提示，不另生成新卡面。
+    - **换模型确认卡**（`requiresFreshSession` 在场，choices 为 保留原会话/作废当前波并重开会话/回滚 roles）：已有会话不可热替换模型，按用户选择作答；**人工门卡**（choices 为 accept/rework）：答案走 tw decide，批准前 Runtime 实时核对登记清单的磁盘字节 SHA-256，不一致时拒绝且不写决定、卡保留待决。额度、迁移及其他卡仍按原签发选项和恢复指引。
+    - **blocked 静止卡**（`next:"re-scope"`、无 decisionId/choices，不是 decision 卡）：呈现 blockedPackages 的包名、报告版本及摘要和实际原因，内部 ref 只供准备工具；涉及必要性/授权争议先请用户确认，不将恢复提示当自行修复/扩权许可。用户给出某包明确方向后，用 `tw plan --task <名> --resolve-blocked '{"package":"<包>","action":"retry","reason":"<用户方向>"}' --blocked-ref <blockedPackages 列出的 ref>` 准备 package-recovery 卡（action 二选一：'retry' 或 'remove'，单 Owner 省略 package 字段）；如带 `--packages` 候选，按上面的前置确认规程；确认前不解除受阻或派发。retry 确认后再携已授权范围经 tw-dispatch 重派。恢复确认并不解除未证实的旧写者安全保护。
 - stop: wait-inflight：tw-dispatch 逐条核对已登记或可续会话，按上述活/冷/异主/不存在四种现状恢复。未登记的派单先登记确定性 ID 再补派；缺 registered 判定字段（`registeredUnresolved` 在场——值为账本错误原因字符串，账本损坏时 Runtime 不猜空映射）或读取不确定时不自动补派，按卡片指引修复。agents.json 缺失或损坏时 Runtime 返回 `AGENTS_STATE_CORRUPT` 且**不修改、不重建**：保留原文件与已知 sessionId，先核对宿主恢复可验证的登记事实或从可信备份恢复账本，无法证明时保持 recover；账本修复后才可用 tw agent-map 登记（agent-map 对损坏账本同样拒绝，不能当自愈通道）；`modelRef` 不可解析且该波不应执行时用 tw retire 作废；
 - stop: completed：问用户是否 tw archive；
 - stop: blocked（兜底分支）：核 card.blockers 与 recovery 修复指引并按指引处理后重推。Owner 的 blocked 静止卡不落在这个分支——它以 **stop: awaiting-user**（`next:"re-scope"`、无 decisionId 的非决定卡）返回，处置见上一条的 blocked 静止卡说明。
@@ -77,9 +85,10 @@ Challenger/Expert 同 key 重交后以最新登记为准。已按旧版意见派
 ## 角色模型与选人边界
 
 - 角色模型读写：`tw roles --task <名>`（只读）、`--set <role>=<provider>/<model>[@<effort>]`、`--clear <role>`、`--resolve`（按当前快照重解析）；写操作按实际授权与信息差分流，已有会话换模型在下一轮派发出换模型卡。默认由策略确定，仅用户明确指定例外模型时才显式写入；缺配置按错误指引修复，不猜默认；
-- 模型数据链：默认档来自 `team-work/policies/default.json`；`tw open` 把三角色解析成 `ModelRef` 写 `agents.json.roles`（`tw roles` 唯一显式修改入口）；`tw plan` 把每包解析成 `packages.json[].model`；派发直接读两者的已固化值，不在派发期查配置。配置快照 `team-work-dsh.tiers`（同一 profile 跨项目共用）只用于 open/--resolve 初始化与普通委派候选，`tw models` 显示 entry/profile 来源。配置热变不自动改已有任务，`tw roles --resolve` 才重解析（按实际授权与信息差分流）。任务级 agents.json 只保存 mappings 与 roles，已派模型快照在 journal 的 `dispatched.detail.modelRef`。
+- 模型数据链：默认档来自 `team-work/policies/default.json`；`tw open` 初始化三角色、把已解析的 `ModelRef` 写入 `agents.json.roles`（任务角色模型通过 `tw roles` 显式修改）；`tw plan` 把每包解析成 `packages.json[].model`；派发直接读两者的已固化值，不在派发期查配置。配置快照 `team-work-dsh.tiers`（同一 profile 跨项目共用）只用于 open/--resolve 初始化与普通委派候选，`tw models` 显示 entry/profile 来源。配置热变不自动改已有任务，`tw roles --resolve` 才重解析（按实际授权与信息差分流）。任务级 agents.json 只保存 mappings 与 roles，已派模型快照在 journal 的 `dispatched.detail.modelRef`。
 - 无宿主终端由编排调用方显式提供 `TW_DSH_CONFIG` JSON `{tiers,entryId:"team-work-dsh",profile:<来源或 unresolved>}`；不自动读旧 YAML 或项目 dsh.json、不写缓存。缺输入的选模返回 unresolved，平台无关操作仍可使用；
 - 升级前备份旧 settings.yaml 与当前 profile 配置：宿主首次导入可能覆盖已有 tiers。旧文件已改名为 settings.yaml.imported 但导入失败时不自动重导，核对旧 tiers 后通过新页面保存；
+- 用户明确要求调整技术裁决时，用原生 `tw` 的 `args` 传 `open`/`intent` 与 `--expert-review policy|require|skip`、`--expert-stage <stageId>=policy|require|skip|inherit`（可按阶段重复）。阶段 policy 回策略、inherit 继承任务默认；任务 policy 清除任务默认。人工门返工须用实际卡 ID/选项及 `--user-direction` 的 amend（`expertReview` 为字符串、`expertStages` 为阶段=设置字符串数组），字段认领仍按用户真实原话；见[主技能](../SKILL.md#lead-操作)。不在配置页或 tw-dispatch 自行开启/跳过裁决；已授权覆盖才生效，独立评审及人工门不变。主责、独立评审模型始终需要；全部前向可达阶段无需裁决时未解析 expert 不阻断，不用缺档推断本阶段或其余阶段的要求。
 - 宿主默认 maxDepth=1；正式成员再开只读助手需要用户允许至少两层，插件不自行提高上限，助手不得继续委托。
 
 ## 普通委派（用户明确点名档位）

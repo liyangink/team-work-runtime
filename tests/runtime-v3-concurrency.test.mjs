@@ -8,11 +8,11 @@ import path from "node:path"
 import { tw } from "../runtime-v3/cli.mjs"
 import { initTask, loadTask, taskRoot } from "../runtime-v3/store.mjs"
 import { registerDelivery } from "../runtime-v3/intake.mjs"
-import { autoCaller, caller, makeProject, seedDispatch, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
+import { autoCaller, caller, makeProject, seedDispatch, asLegacySemantics, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
 
 test("并发 deliver：两个不同 key 同时交付，登记互不丢失", async () => {
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-conc-"))
-  await initTask({ projectRoot, name: "conc-deliver", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot, name: "conc-deliver", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
   const task = await loadTask(projectRoot, "conc-deliver", { workflow: FIX_WORKFLOW, FIX_POLICY })
   // 新契约 §6.1：deliver --paths 是本包完整清单——两个不同包的并发交付互不覆盖（单 owner 才会整包替换）
   const planFile = path.join(task.root, "packages.json")
@@ -54,7 +54,7 @@ test("并发 dispatch-plan：同波次只派发一次（一个 dispatch key）",
 
 test("多路径部分失败不留孤儿快照（I10 补强：断言 snapshots）", async () => {
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-conc-"))
-  await initTask({ projectRoot, name: "orphan-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
+  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot, name: "orphan-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
   const task = await loadTask(projectRoot, "orphan-t", { workflow: FIX_WORKFLOW, FIX_POLICY })
   await seedDispatch(projectRoot, "orphan-t", { key: "k-orp", kind: "produce", role: "owner", round: 1, writable: [{ path: "OK1.md", artifactKind: "code-review" }, { path: "MISSING.md", artifactKind: "code-review" }] })
   await writeFile(path.join(projectRoot, "OK1.md"), "有", "utf8")
@@ -140,38 +140,105 @@ test("并发屏障：B 先签发后迟到 A 答复，不能消费 B 或写派单
   assert.equal((await call(["decide", "--task", "late-answer", "--choice", "1", "--decision-id", b.decisionId])).ok, true)
 })
 
-test("并发重拆与返工评审按锁内当前计划串行，旧包名不可伪成功", async () => {
+// 使用同一公开接口构造两种锁序和真正的并发窗口；旧语义单独使用历史夹具。
+async function reviewPlanFixture({ legacy = false } = {}) {
   const projectRoot = await makeProject()
   const call = caller(projectRoot)
-  await call(["open", "--name", "review-plan-race", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
-  const oldPlan = [{ id: "a", writable: ["A.md:code-review"], done: ["完成"], dependsOn: [] }]
-  const newPlan = [{ id: "b", writable: ["B.md:code-review"], done: ["完成"], dependsOn: [] }]
-  const plan = (items) => call(["plan", "--task", "review-plan-race", "--packages", JSON.stringify(items)])
-  await plan(oldPlan)
-  const first = (await call(["dispatch-plan", "--task", "review-plan-race"])).card
-  await call(["decide", "--task", "review-plan-race", "--choice", "1", "--decision-id", first.decisionId])
-  const owner = (await call(["dispatch-plan", "--task", "review-plan-race"])).waves[0]
+  const name = "review-plan-race"
+  assert.equal((await call(["open", "--name", name, "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])).ok, true)
+  if (legacy) await asLegacySemantics(projectRoot, name)
+  const plan = (id) => call(["plan", "--task", name, "--packages", JSON.stringify([{ id, writable: [id.toUpperCase() + ".md:code-review"], done: ["完成"], dependsOn: [] }])])
+  assert.equal((await plan("a")).ok, true)
+  const first = (await call(["dispatch-plan", "--task", name])).card
+  assert.equal(first.factsVersion, legacy ? 1 : 2)
+  assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", first.decisionId])).ok, true)
+  const owner = (await call(["dispatch-plan", "--task", name])).waves[0]
   await writeFile(path.join(projectRoot, "A.md"), "交付")
-  await call(["deliver", "--task", "review-plan-race", "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "A.md"])
-  const reviewer = (await call(["dispatch-plan", "--task", "review-plan-race"])).waves[0]
-  assert.equal((await plan(newPlan)).code, "PLAN_REJECTED", "评审在途时重拆受原规则阻止")
-  const reviewArgs = ["review", "--task", "review-plan-race", "--key", reviewer.dispatchKey, "--recommendation", "rework", "--summary", "需修改", "--findings", JSON.stringify([{ severity: "risk", statement: "问题", disposition: "must-fix", scope: { kind: "packages", ids: ["a"] } }])]
-  let release
-  const barrier = new Promise((resolve) => { release = resolve })
-  const planning = barrier.then(() => plan(newPlan))
-  const reviewing = barrier.then(() => call(reviewArgs))
-  release()
-  const [planned, reviewed] = await Promise.all([planning, reviewing])
-  // 两种锁序均合法：review 先入锁 → 按旧计划接受；plan 先入锁 → 旧包名 findings 对新计划（b）不匹配被拒
-  assert.ok(reviewed.accepted === true || (reviewed.ok === false && reviewed.code === "INTAKE_REJECTED"), "并发窗口内两种锁序的合法结果：" + JSON.stringify(reviewed).slice(0, 200))
-  assert.ok(planned.ok || planned.code === "PLAN_REJECTED", JSON.stringify(planned))
-  const retry = await call(reviewArgs)
-  if (planned.ok && reviewed.accepted === true) {
-    // review 先入锁按旧计划接受、plan 随后成功落盘：重放已接受评审按同 key 幂等重显（不重复消费）
-    assert.equal(retry.idempotent, true, "评审已接受后重放幂等：" + JSON.stringify(retry).slice(0, 160))
-  } else if (planned.ok) {
-    assert.equal(retry.code, "INTAKE_REJECTED", "重拆先落盘后，同一旧包名不得以幂等掩盖不匹配")
-  } else {
-    assert.equal(retry.idempotent, true, "重拆被拒时原计划仍有效，重复评审幂等")
+  const delivery = await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "A.md"])
+  assert.equal(delivery.accepted, true)
+  const reviewer = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(reviewer.role, "challenger")
+  const reviewArgs = ["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", "rework", "--summary", "需修改", "--findings", JSON.stringify([{ severity: "risk", statement: "问题", disposition: "must-fix", scope: { kind: "packages", ids: ["a"] } }])]
+  return {
+    projectRoot, call, name, delivery, reviewer,
+    replan: () => plan("b"), review: () => call(reviewArgs),
+    state: () => loadTask(projectRoot, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY }),
   }
+}
+
+function assertPlanRaceRefused(f, planned, expectedCode) {
+  assert.equal(planned.ok, false, "不得实际登记移出已有有效交付的计划：" + JSON.stringify(planned))
+  if (expectedCode) assert.equal(planned.code, expectedCode)
+  if (planned.code === "PLAN_REJECTED") {
+    assert.match(planned.message, /存在在途派发.*禁止重拆/)
+    assert.ok(planned.message.includes(f.reviewer.dispatchKey), "明确点名尚在途的评审")
+  } else {
+    assert.equal(planned.code, "USAGE", JSON.stringify(planned))
+    assert.match(planned.message, /实质合同变更会使当前包 a 的有效交付.*失去原合法归属/)
+    assert.ok(planned.message.includes(f.delivery.reportId) && planned.message.includes("A.md:code-review"), "必须是原有效交付归属守卫，而非其他 USAGE")
+  }
+}
+
+test("新语义并发重拆与返工评审：两种锁序均保护已有交付，评审不重复消费", async (t) => {
+  for (const order of ["plan 先完成", "review 先完成", "实际并发"]) await t.test(order, async () => {
+    const f = await reviewPlanFixture()
+    const before = await f.state()
+    const planFile = path.join(before.root, "packages.json")
+    const planBytes = await readFile(planFile, "utf8")
+    let planned, reviewed
+    if (order === "plan 先完成") {
+      planned = await f.replan()
+      assertPlanRaceRefused(f, planned, "PLAN_REJECTED")
+      assert.deepEqual((await f.state()).journal, before.journal, "在途拒绝零写入")
+      reviewed = await f.review()
+    } else if (order === "review 先完成") {
+      reviewed = await f.review()
+      const afterReview = await f.state()
+      planned = await f.replan()
+      assertPlanRaceRefused(f, planned, "USAGE")
+      assert.deepEqual((await f.state()).journal, afterReview.journal, "归属拒绝零写入")
+    } else {
+      let release
+      const barrier = new Promise((resolve) => { release = resolve })
+      const planning = barrier.then(f.replan)
+      const reviewing = barrier.then(f.review)
+      release()
+      ;[planned, reviewed] = await Promise.all([planning, reviewing])
+      assertPlanRaceRefused(f, planned)
+    }
+    // 锁内无论哪方先行，新的归属保护不改变合法评审及原交付。
+    assert.equal(reviewed.accepted, true, JSON.stringify(reviewed))
+    const after = await f.state()
+    assert.deepEqual(after.packages, before.packages, "所有锁序均保留原 A 计划")
+    assert.equal(await readFile(planFile, "utf8"), planBytes, "非法计划不能写入物化视图")
+    assert.deepEqual(after.artifacts.items, before.artifacts.items, "保留原制品登记")
+    assert.deepEqual(after.reports.filter((r) => r.role === "owner"), before.reports.filter((r) => r.role === "owner"), "保留原有效交付报告")
+    assert.deepEqual(after.decisions, before.decisions, "未签发变更批准")
+    assert.equal(await readFile(path.join(f.projectRoot, "A.md"), "utf8"), "交付")
+    assert.deepEqual(after.journal.slice(0, before.journal.length), before.journal)
+    const appended = after.journal.slice(before.journal.length)
+    assert.equal(appended.length, 1, "仅合法评审提交事件，无重拆或其他半写")
+    assert.equal(appended[0].type, "report-committed")
+    assert.equal(appended[0].detail.reportId, reviewed.reportId)
+    assert.equal(appended[0].detail.recommendation, "rework")
+    const retry = await f.review()
+    assert.equal(retry.idempotent, true, JSON.stringify(retry))
+    assert.equal(retry.reportId, reviewed.reportId)
+    assert.equal(retry.ver, reviewed.ver)
+    assert.deepEqual((await f.state()).journal, after.journal, "评审重放零写入")
+    const next = await f.call(["dispatch-plan", "--task", f.name])
+    assert.deepEqual(next.waves.map((w) => [w.role, w.kind, w.package]), [["owner", "respond", "a"]], "返工继续针对有效的原包")
+  })
+})
+
+test("旧语义重拆对照：在途拒绝、评审完成后沿用历史计划入口和幂等口径", async () => {
+  const f = await reviewPlanFixture({ legacy: true })
+  assertPlanRaceRefused(f, await f.replan(), "PLAN_REJECTED")
+  const reviewed = await f.review()
+  assert.equal(reviewed.accepted, true)
+  const planned = await f.replan()
+  assert.equal(planned.ok, true, JSON.stringify(planned))
+  assert.equal(planned.factsVersion, 1)
+  assert.deepEqual((await f.state()).packages.map((pkg) => pkg.id), ["b"], "旧任务不套新合同归属窗口")
+  assert.equal((await f.review()).idempotent, true, "历史已接受评审仍可幂等重显")
 })

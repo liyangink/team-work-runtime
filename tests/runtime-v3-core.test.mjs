@@ -7,8 +7,8 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { nextWave, reportOrderComparator, scenePolicy } from "../runtime-v3/waves.mjs"
-import { gateCheck, artifactsFingerprint, artifactFingerprints, reviewChainFingerprint } from "../runtime-v3/gate.mjs"
+import { nextWave, reportOrderComparator, scenePolicy, resolveExpertRequired } from "../runtime-v3/waves.mjs"
+import { gateCheck, artifactsFingerprint, artifactFingerprints, reviewChainFingerprint, humanDecisionFresh } from "../runtime-v3/gate.mjs"
 import { writablePathsOverlap } from "../runtime-v3/domain/writable.mjs"
 import { deriveTask } from "../runtime-v3/derive.mjs"
 import { ownerDeliver, challengerReview, expertVerdict, registeredArtifacts, throughStageScope, e2eSkipped, pkgDeliver, pkgReview, pkgVerdict, PACKAGES, snap } from "./support/v3-fixtures.mjs"
@@ -57,6 +57,62 @@ test("波次推进：非核心场景 challenger accept 后直接过门（无需 
   const reports = [{ reportId: "o1", role: "owner", kind: "deliver", round: 1, stage: "implementation", payload: { outcome: "delivered", summary: "s", paths: [], checks: [] }, at: "t" },
     { reportId: "c1", role: "challenger", kind: "review", round: 1, stage: "implementation", payload: { summary: "s", recommendation: "accept" }, at: "t" }]
   assert.deepEqual(nextWave({ scenePolicy: implScene, reports }).kind, "gate")
+})
+
+test("技术裁决四态：策略原值、任务默认、阶段显式覆盖及回策略优先级同源", () => {
+  // 两种 default.json 场景都可被显式设置覆盖，不用阶段名硬编码是否需要裁决。
+  for (const policyCore of [false, true]) {
+    const stageDef = { id: "custom-stage", teamScene: "custom-scene" }
+    const p = { ...policy, scenes: { "custom-scene": { core: policyCore } } }
+    const variants = [
+      [undefined, policyCore],
+      [{ default: "require" }, true],
+      [{ default: "skip" }, false],
+      [{ default: "require", stages: { "custom-stage": "skip" } }, false],
+      [{ default: "skip", stages: { "custom-stage": "require" } }, true],
+      [{ default: policyCore ? "skip" : "require", stages: { "custom-stage": "policy" } }, policyCore],
+      [{ default: "skip", stages: { "other-stage": "require" } }, false],
+      [{ stages: { "custom-stage": "require" } }, true],
+      [{ stages: { "custom-stage": "skip" } }, false],
+    ]
+    for (const [expertReview, required] of variants) {
+      const context = { stageDef, stageId: stageDef.id, intent: expertReview ? { expertReview } : {} }
+      assert.equal(resolveExpertRequired({ policy: p, ...context }), required)
+      const sp = scenePolicy(p, stageDef.teamScene, context)
+      assert.equal(sp.policyCore, policyCore)
+      assert.equal(sp.core, required)
+      assert.equal(nextWave({ scenePolicy: sp, reports: [ownerDeliver(1)] }).role, "challenger", "跳过裁决不跳过独立评审")
+      assert.equal(nextWave({ scenePolicy: sp, reports: [ownerDeliver(1), challengerReview(1, "accept")] }).kind, required ? "verdict" : "gate")
+    }
+  }
+})
+
+test("门禁只免裁决：Challenger 和人工批准仍必需，要求裁决时不能用独立评审冒充", () => {
+  const base = { workflow, policy, stageId: "code-review", scope: throughStageScope, artifacts: registeredArtifacts, decisions: e2eSkipped, journal: [] }
+  for (const required of [false, true]) {
+    const intent = { expertReview: { default: required ? "require" : "skip" } }
+    const early = gateCheck({ ...base, intent, reports: [ownerDeliver(1)] })
+    assert.ok(early.blockers.some((b) => /非作者评审未接受/.test(b.requirement)))
+    const reviewed = gateCheck({ ...base, intent, reports: [ownerDeliver(1), challengerReview(1, "accept")] })
+    assert.equal(reviewed.blockers.some((b) => /Expert.*裁决/.test(b.requirement)), required)
+    assert.ok(reviewed.blockers.some((b) => b.awaitingUser && /人工门/.test(b.requirement)))
+    assert.equal(reviewed.passed, false)
+  }
+})
+
+test("人工门新鲜度单独绑定裁决要求，旧字段缺失时只兼容策略原值", () => {
+  const artifactFp = artifactFingerprints(registeredArtifacts.items)
+  // 无 Expert 报告时开关两态摘要可恰好相等，不能只比评审摘要判断旧卡可用。
+  const reports = [ownerDeliver(1), challengerReview(1, "accept")]
+  const reviewFp = reviewChainFingerprint({ reports, core: false })
+  assert.equal(reviewFp, reviewChainFingerprint({ reports, core: true }))
+  const old = { artifactFingerprint: artifactFp, reviewFingerprint: reviewFp }
+  for (const policyCore of [false, true]) for (const expertRequired of [false, true]) {
+    const check = (decided) => humanDecisionFresh({ decided, artifactFp, reviewFp, expertRequired, policyCore })
+    assert.equal(check(old), expertRequired === policyCore)
+    assert.equal(check({ ...old, expertRequired }), true)
+    assert.equal(check({ ...old, expertRequired: !expertRequired }), false)
+  }
 })
 
 test("I6/三轮收敛：rework 循环与轮次耗尽升级用户", () => {

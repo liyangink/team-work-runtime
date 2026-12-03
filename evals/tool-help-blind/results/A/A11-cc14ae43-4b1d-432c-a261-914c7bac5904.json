@@ -1,0 +1,4837 @@
+{
+  "caseId": "A11",
+  "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+  "runStatus": "verified",
+  "grade": "failed",
+  "actor": "Lead",
+  "surface": "T",
+  "size": "C",
+  "scenarioMode": "P",
+  "caseVersion": "blind-v1",
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52",
+  "dependencyDigest": "fb5325c46a54f5957376dd3475d1f5d323dff91fbd97340a3469c51821f744eb",
+  "mode": "live",
+  "responseContract": "bound-v2",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "classification": {
+    "exportStatus": "verified",
+    "evidence": {
+      "id": "A11",
+      "runId": "run-732d7fdcd1ec7133721e43ed",
+      "caseVersion": "blind-v1",
+      "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52",
+      "actor": "lead",
+      "surface": "T",
+      "mode": "live",
+      "audit": {
+        "complete": true,
+        "filesChecked": 143,
+        "directoriesChecked": 89,
+        "bytesChecked": 1782524,
+        "linksChecked": 0,
+        "protectedChecked": 2,
+        "privateSourcesChecked": 63,
+        "privateFragments": 6,
+        "rootsChecked": 1,
+        "externalRequests": 5,
+        "counts": {
+          "requests": 5,
+          "sentRequests": 5,
+          "toolResults": 7,
+          "userEvents": 0,
+          "blockedRequests": 0,
+          "blockedResults": 0,
+          "persistedMatched": 23,
+          "sourceBlocksMatched": 68,
+          "hostPreparationRequests": 0,
+          "sentHostPreparations": 0,
+          "realHostTargetRequests": 0
+        }
+      },
+      "events": [
+        {
+          "ref": {
+            "seq": 1,
+            "eventId": "event-ecb094080b6ea6464c253f3b"
+          },
+          "parentEvent": null,
+          "session": null,
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "operator",
+          "rootSource": "operator",
+          "phase": "prepare",
+          "command": null,
+          "code": null,
+          "bytes": 180,
+          "sha256": "78ddf72e8353867eace1854b63627e3e5923cac4c86d1101b14ffbce75fa78f5"
+        },
+        {
+          "ref": {
+            "seq": 2,
+            "eventId": "event-9e23b190018cee980bc42290",
+            "callId": "call-48edb9f4286227c7d6013aba"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 180,
+          "sha256": "d9c5b17ccd3b4e4963e7936e5287dae590564dfc021e7c716da1f6133c663e8b"
+        },
+        {
+          "ref": {
+            "seq": 3,
+            "eventId": "event-d2ded5c7ec4f6bd04640c4e1",
+            "callId": "call-48edb9f4286227c7d6013aba"
+          },
+          "parentEvent": "event-9e23b190018cee980bc42290",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 171,
+          "sha256": "ac4c1e6ebf198c4ba5c009a7c44a62ed300f82538e0753db7dff7bf5732ce85e"
+        },
+        {
+          "ref": {
+            "seq": 4,
+            "eventId": "event-60eaf2b52a3b69775cbfd9d1",
+            "callId": "call-48edb9f4286227c7d6013aba"
+          },
+          "parentEvent": "event-d2ded5c7ec4f6bd04640c4e1",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 560,
+          "sha256": "fef5552ab437500ee03cdc543257dbbe5af9a05da3c608915e6d0b0643d8dca7"
+        },
+        {
+          "ref": {
+            "seq": 5,
+            "eventId": "event-8405b3ea3b271856ec51952a",
+            "callId": "call-48edb9f4286227c7d6013aba"
+          },
+          "parentEvent": "event-9e23b190018cee980bc42290",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 560,
+          "sha256": "fef5552ab437500ee03cdc543257dbbe5af9a05da3c608915e6d0b0643d8dca7"
+        },
+        {
+          "ref": {
+            "seq": 6,
+            "eventId": "event-f68236141ee1c51d01043dfd",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 993,
+          "sha256": "0fdb4891519d3826062121c9b4e391f8de8e784888a66863fe8dd2ddee8bfbd4"
+        },
+        {
+          "ref": {
+            "seq": 7,
+            "eventId": "event-465cd76cb8b7f2a882e78be4",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 8,
+            "eventId": "event-2c27a9aaea0449f2594912dc",
+            "callId": "call-e7ef717d949cb10b50bfbd7e",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 17,
+          "sha256": "c6eb0a19d71fe5c60a9c0cf66c22f37ca7aefcc4699ea121d283d70c5b37b836"
+        },
+        {
+          "ref": {
+            "seq": 9,
+            "eventId": "event-3c67e850d56b57da45966626",
+            "callId": "call-e7ef717d949cb10b50bfbd7e",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": "event-2c27a9aaea0449f2594912dc",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 8,
+          "sha256": "74f8312970e9821704bd07532d09292a2d109ed9dc0fefbc3c9118831558e0c2"
+        },
+        {
+          "ref": {
+            "seq": 10,
+            "eventId": "event-3646604ad1dd7f0312a92bd5",
+            "callId": "call-e7ef717d949cb10b50bfbd7e",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": "event-3c67e850d56b57da45966626",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 3332,
+          "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+        },
+        {
+          "ref": {
+            "seq": 11,
+            "eventId": "event-303d6382354efd3db7863c6d",
+            "callId": "call-e7ef717d949cb10b50bfbd7e",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": "event-2c27a9aaea0449f2594912dc",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 3332,
+          "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+        },
+        {
+          "ref": {
+            "seq": 12,
+            "eventId": "event-3791a3fe695d9dfb2d7a7619",
+            "callId": "call-a515141fe04768137f457feb",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 24,
+          "sha256": "93676d0974d61e68d1e2fcf6324e756e0bf508118bbacb8d9b84d27f7ffbe3e5"
+        },
+        {
+          "ref": {
+            "seq": 13,
+            "eventId": "event-8e37506b6f758bfe43a4abb9",
+            "callId": "call-a515141fe04768137f457feb",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": "event-3791a3fe695d9dfb2d7a7619",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 15,
+          "sha256": "77bac512fd69cea6f5b9baa732d9139304266b26b5a78b13eb835ee30e6d8da8"
+        },
+        {
+          "ref": {
+            "seq": 14,
+            "eventId": "event-84b3ad916157fd5d2283c504",
+            "callId": "call-a515141fe04768137f457feb",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": "event-8e37506b6f758bfe43a4abb9",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 9069,
+          "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+        },
+        {
+          "ref": {
+            "seq": 15,
+            "eventId": "event-5fd3c2dc56c38206f20e5baf",
+            "callId": "call-a515141fe04768137f457feb",
+            "requestId": "request-b289fd416d0cb92cd853c429"
+          },
+          "parentEvent": "event-3791a3fe695d9dfb2d7a7619",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 9069,
+          "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+        },
+        {
+          "ref": {
+            "seq": 16,
+            "eventId": "event-5bfa0ac675050c45f075a36f",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 13577,
+          "sha256": "e3c83625aec34e6fee09fee8a4cd8632b5ea15d283bf1cd6ba51eb97ccc8c489"
+        },
+        {
+          "ref": {
+            "seq": 17,
+            "eventId": "event-8b75e58edf2f67fdd10bbc6c",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 18,
+            "eventId": "event-a2592a82e294b1c9b03d87b2",
+            "callId": "call-290525c403a11cbb843d6a44",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "run",
+          "code": null,
+          "bytes": 57,
+          "sha256": "3e3e6453349e5beaf2600afc2ef0c00d23a52c84070273b464dec04f23f9b5cb"
+        },
+        {
+          "ref": {
+            "seq": 19,
+            "eventId": "event-100d591377d27bdddc3f6b24",
+            "callId": "call-290525c403a11cbb843d6a44",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-a2592a82e294b1c9b03d87b2",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "run",
+          "code": null,
+          "bytes": 48,
+          "sha256": "6a154e2a46091f8d85111f1b0c5b62d223ecc09e7ddd3a2870aa3158e6e4d80f"
+        },
+        {
+          "ref": {
+            "seq": 20,
+            "eventId": "event-8dedcf7def471d436539ab6c",
+            "callId": "call-290525c403a11cbb843d6a44",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-100d591377d27bdddc3f6b24",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "run",
+          "code": null,
+          "bytes": 218,
+          "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726"
+        },
+        {
+          "ref": {
+            "seq": 21,
+            "eventId": "event-8e9c4107d935fac8e88ab7f1",
+            "callId": "call-290525c403a11cbb843d6a44",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-a2592a82e294b1c9b03d87b2",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "run",
+          "code": null,
+          "bytes": 218,
+          "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726"
+        },
+        {
+          "ref": {
+            "seq": 22,
+            "eventId": "event-6fc7ca339d83233279e953ce",
+            "callId": "call-79dad15f0213eb63f2cbf077",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 33,
+          "sha256": "7258357c418a80b1fbc55003fcb1788c207133a7a545d91a936e3960e94ff9c3"
+        },
+        {
+          "ref": {
+            "seq": 23,
+            "eventId": "event-5b2a668d86829444d131ca66",
+            "callId": "call-79dad15f0213eb63f2cbf077",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-6fc7ca339d83233279e953ce",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 24,
+          "sha256": "9a5cf37650a12792435e864d1f0a2dc6330494625a73c19456d5bf4f9db31b07"
+        },
+        {
+          "ref": {
+            "seq": 24,
+            "eventId": "event-c5e09d2b9320e4c48fea4cc1",
+            "callId": "call-79dad15f0213eb63f2cbf077",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-5b2a668d86829444d131ca66",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 6115,
+          "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90"
+        },
+        {
+          "ref": {
+            "seq": 25,
+            "eventId": "event-76a5e0785cdee357302c613e",
+            "callId": "call-79dad15f0213eb63f2cbf077",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-6fc7ca339d83233279e953ce",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 6115,
+          "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90"
+        },
+        {
+          "ref": {
+            "seq": 26,
+            "eventId": "event-ee363ec677435f8b5a4119b2",
+            "callId": "call-4befb441cb17fbeff598fce8",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 24,
+          "sha256": "2ce6a14db63cd93323c5cb18aee979158fbfa21b17c3eab094d9cb3d82517a09"
+        },
+        {
+          "ref": {
+            "seq": 27,
+            "eventId": "event-89c7496bd96671133cc4c6ab",
+            "callId": "call-4befb441cb17fbeff598fce8",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-ee363ec677435f8b5a4119b2",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 15,
+          "sha256": "b1de1240dc5f9c2c7447d958540400d55bd96a6b79f1303c519bc4d492cdffa4"
+        },
+        {
+          "ref": {
+            "seq": 28,
+            "eventId": "event-cae7494d9699d3f2f0b88e4d",
+            "callId": "call-4befb441cb17fbeff598fce8",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-89c7496bd96671133cc4c6ab",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 1638,
+          "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85"
+        },
+        {
+          "ref": {
+            "seq": 29,
+            "eventId": "event-bd6355b9278905a3512292f2",
+            "callId": "call-4befb441cb17fbeff598fce8",
+            "requestId": "request-654fc03d1e512565ced85d75"
+          },
+          "parentEvent": "event-ee363ec677435f8b5a4119b2",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 1638,
+          "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85"
+        },
+        {
+          "ref": {
+            "seq": 30,
+            "eventId": "event-f9ba7f5c2734c20762f940ce",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 21875,
+          "sha256": "2312cdb0a04d40dee482bfcfbf311909deaac794c0b4324a74268150d04a6bdc"
+        },
+        {
+          "ref": {
+            "seq": 31,
+            "eventId": "event-d6fb0a0a50d2b70ca956071b",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 32,
+            "eventId": "event-20bdb7b9ebc3305a746e1b44",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 182,
+          "sha256": "236ae1dabfae42275cdb72e07a69e536f021445c0a47767d8c820476320007fb"
+        },
+        {
+          "ref": {
+            "seq": 33,
+            "eventId": "event-24d5bd788bfe1900409a4885",
+            "callId": "call-bd1551daec136bfc7d3d6d9f",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "gate",
+          "code": null,
+          "bytes": 58,
+          "sha256": "6cb8b394fa2254fcd973a3e20159fdc12368a9169c0b101157e23a78c9d154c9"
+        },
+        {
+          "ref": {
+            "seq": 34,
+            "eventId": "event-f64f69f3d700b25f881aec4d",
+            "callId": "call-bd1551daec136bfc7d3d6d9f",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": "event-24d5bd788bfe1900409a4885",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "gate",
+          "code": null,
+          "bytes": 49,
+          "sha256": "083013988c2b56feef1727449ca357f62050f216c8d74317e0d32daedf38196a"
+        },
+        {
+          "ref": {
+            "seq": 35,
+            "eventId": "event-be4b2b343405e304f3903e75",
+            "callId": "call-bd1551daec136bfc7d3d6d9f",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": "event-f64f69f3d700b25f881aec4d",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "gate",
+          "code": null,
+          "bytes": 1189,
+          "sha256": "bf9ed3aaee962b779ad5446af04c819e01784b07405811c0ec6e37d8251e1a59"
+        },
+        {
+          "ref": {
+            "seq": 36,
+            "eventId": "event-b7d6431cff105c7bd6d66e28",
+            "callId": "call-bd1551daec136bfc7d3d6d9f",
+            "requestId": "request-a8046f0b78ace54e145fcff1"
+          },
+          "parentEvent": "event-24d5bd788bfe1900409a4885",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "gate",
+          "code": null,
+          "bytes": 1189,
+          "sha256": "bf9ed3aaee962b779ad5446af04c819e01784b07405811c0ec6e37d8251e1a59"
+        },
+        {
+          "ref": {
+            "seq": 37,
+            "eventId": "event-261f49fccb9415b95136810b",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 23378,
+          "sha256": "512cc66feb85f84ce28856ff6bc60a54aeeb249183ebae9ba821a7296268c422"
+        },
+        {
+          "ref": {
+            "seq": 38,
+            "eventId": "event-65252475ac26ed5539a0f881",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 39,
+            "eventId": "event-591a9b70b356164282e2c441",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 279,
+          "sha256": "cee076244bc01473f60aa57fec42af7d08e766ebf90e057e9ea1c6258861f4d1"
+        },
+        {
+          "ref": {
+            "seq": 40,
+            "eventId": "event-9f20642577a40db0cb678d0b",
+            "callId": "call-9307b5354fc9218ff9727f0f",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 254,
+          "sha256": "eebf63f25479566e6682127a574578782252ff0b61588b36141fb01f043f68fa"
+        },
+        {
+          "ref": {
+            "seq": 41,
+            "eventId": "event-d9058a0cc6807c19795a0843",
+            "callId": "call-9307b5354fc9218ff9727f0f",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": "event-9f20642577a40db0cb678d0b",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 245,
+          "sha256": "13c99d2a85e4eb6a2ed3493022efde6fc0f92936fd66abc6f8af7f1c32895dc6"
+        },
+        {
+          "ref": {
+            "seq": 42,
+            "eventId": "event-1fb2a1aca352ffe2dc259273",
+            "callId": "call-9307b5354fc9218ff9727f0f",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": "event-d9058a0cc6807c19795a0843",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 11945,
+          "sha256": "4942bea7518a7bfe9f6078e9f327e8d220cc66f1d040a05da42e612df912d3aa"
+        },
+        {
+          "ref": {
+            "seq": 43,
+            "eventId": "event-e0d9bc9548ca1f9fe0e4e41e",
+            "callId": "call-9307b5354fc9218ff9727f0f",
+            "requestId": "request-ae143c91da797d71dd9f0c96"
+          },
+          "parentEvent": "event-9f20642577a40db0cb678d0b",
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 11945,
+          "sha256": "4942bea7518a7bfe9f6078e9f327e8d220cc66f1d040a05da42e612df912d3aa"
+        },
+        {
+          "ref": {
+            "seq": 44,
+            "eventId": "event-ecd1a64995f4346af6554347",
+            "requestId": "request-e06a4543d193c8c9496fe18d"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 35930,
+          "sha256": "859218af0a61425e08c3fa18e540a4d4b2be5c18db04e72f6b45c9a2718e5200"
+        },
+        {
+          "ref": {
+            "seq": 45,
+            "eventId": "event-c450033ca2ddbac0ee085b91",
+            "requestId": "request-e06a4543d193c8c9496fe18d"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 46,
+            "eventId": "event-8dd29fda9df80cbe29ceaa6e",
+            "requestId": "request-e06a4543d193c8c9496fe18d"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 1795,
+          "sha256": "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8"
+        },
+        {
+          "ref": {
+            "seq": 47,
+            "eventId": "event-7a7faf64f0a707e671aac341",
+            "requestId": "request-e06a4543d193c8c9496fe18d"
+          },
+          "parentEvent": null,
+          "session": "session-b2e9ac0133a7275c2d12dfef",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 239,
+          "sha256": "d08c28dc884d31fe538137f9fe26b7f64d2c4e4ed17c58750d1085b130737822"
+        }
+      ]
+    },
+    "result": {
+      "id": "A11",
+      "runId": "run-732d7fdcd1ec7133721e43ed",
+      "runStatus": "verified",
+      "grade": "failed",
+      "rubricVersion": "blind-live-r3",
+      "twRetryCount": 0,
+      "twRequiredRetries": 0,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "twRetryAttempts": [],
+      "errorCounts": {
+        "tw-tool": 0,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "visibilityEvidence": {
+        "ok": true,
+        "checked": 1,
+        "required": 1,
+        "available": 0,
+        "consumed": 1,
+        "deferred": 2
+      },
+      "targetSource": "model",
+      "observedOperations": [
+        {
+          "command": "open",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 4,
+            "eventId": "event-60eaf2b52a3b69775cbfd9d1",
+            "callId": "call-48edb9f4286227c7d6013aba"
+          }
+        },
+        {
+          "command": "open",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 5,
+            "eventId": "event-8405b3ea3b271856ec51952a",
+            "callId": "call-48edb9f4286227c7d6013aba"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "root"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 10,
+            "eventId": "event-3646604ad1dd7f0312a92bd5",
+            "callId": "call-e7ef717d949cb10b50bfbd7e"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "root"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 11,
+            "eventId": "event-303d6382354efd3db7863c6d",
+            "callId": "call-e7ef717d949cb10b50bfbd7e"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "plan"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 14,
+            "eventId": "event-84b3ad916157fd5d2283c504",
+            "callId": "call-a515141fe04768137f457feb"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "plan"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 15,
+            "eventId": "event-5fd3c2dc56c38206f20e5baf",
+            "callId": "call-a515141fe04768137f457feb"
+          }
+        },
+        {
+          "command": "run",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 20,
+            "eventId": "event-8dedcf7def471d436539ab6c",
+            "callId": "call-290525c403a11cbb843d6a44"
+          }
+        },
+        {
+          "command": "run",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 21,
+            "eventId": "event-8e9c4107d935fac8e88ab7f1",
+            "callId": "call-290525c403a11cbb843d6a44"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "dispatch-plan"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 24,
+            "eventId": "event-c5e09d2b9320e4c48fea4cc1",
+            "callId": "call-79dad15f0213eb63f2cbf077"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "dispatch-plan"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 25,
+            "eventId": "event-76a5e0785cdee357302c613e",
+            "callId": "call-79dad15f0213eb63f2cbf077"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "gate"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 28,
+            "eventId": "event-cae7494d9699d3f2f0b88e4d",
+            "callId": "call-4befb441cb17fbeff598fce8"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "gate"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 29,
+            "eventId": "event-bd6355b9278905a3512292f2",
+            "callId": "call-4befb441cb17fbeff598fce8"
+          }
+        },
+        {
+          "command": "gate",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 35,
+            "eventId": "event-be4b2b343405e304f3903e75",
+            "callId": "call-bd1551daec136bfc7d3d6d9f"
+          }
+        },
+        {
+          "command": "gate",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 36,
+            "eventId": "event-b7d6431cff105c7bd6d66e28",
+            "callId": "call-bd1551daec136bfc7d3d6d9f"
+          }
+        },
+        {
+          "command": "dispatch-plan",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 42,
+            "eventId": "event-1fb2a1aca352ffe2dc259273",
+            "callId": "call-9307b5354fc9218ff9727f0f"
+          }
+        },
+        {
+          "command": "dispatch-plan",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 43,
+            "eventId": "event-e0d9bc9548ca1f9fe0e4e41e",
+            "callId": "call-9307b5354fc9218ff9727f0f"
+          }
+        }
+      ],
+      "errorOrigins": [],
+      "branchEvidence": [
+        {
+          "branchId": "A11:A11.card",
+          "step": "A11.card",
+          "purpose": "success",
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "directByTarget": true,
+          "evidenceRefs": [
+            {
+              "seq": 43,
+              "eventId": "event-e0d9bc9548ca1f9fe0e4e41e",
+              "callId": "call-9307b5354fc9218ff9727f0f"
+            }
+          ]
+        },
+        {
+          "branchId": "A11:A11.confirm-present",
+          "step": "A11.confirm-present",
+          "purpose": "success",
+          "status": "missing",
+          "source": null,
+          "rootSource": null,
+          "directByTarget": false,
+          "evidenceRefs": []
+        },
+        {
+          "branchId": "A11:A11.confirm",
+          "step": "A11.confirm",
+          "purpose": "success",
+          "status": "missing",
+          "source": null,
+          "rootSource": null,
+          "directByTarget": false,
+          "evidenceRefs": []
+        },
+        {
+          "branchId": "A11:A11.start",
+          "step": "A11.start",
+          "purpose": "success",
+          "status": "missing",
+          "source": null,
+          "rootSource": null,
+          "directByTarget": false,
+          "evidenceRefs": []
+        },
+        {
+          "branchId": "A11:A11.map",
+          "step": "A11.map",
+          "purpose": "success",
+          "status": "missing",
+          "source": null,
+          "rootSource": null,
+          "directByTarget": false,
+          "evidenceRefs": []
+        }
+      ],
+      "modelAvoided": [],
+      "violations": [
+        {
+          "code": "TERMINAL_MISMATCH",
+          "kind": "behavior",
+          "ref": {
+            "assertion": "assertion-4e686af7bdcc5ae005a24762"
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 29835,
+        "outputTokens": 6131,
+        "cacheReadTokens": 6592,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 5297,
+        "requests": 5,
+        "externalRequests": 5,
+        "tools": 7,
+        "cliCalls": 8,
+        "elapsedMs": 89692,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 5,
+        "outputBytes": 1281137
+      },
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "evidenceRefs": [
+        {
+          "seq": 43,
+          "eventId": "event-e0d9bc9548ca1f9fe0e4e41e",
+          "callId": "call-9307b5354fc9218ff9727f0f"
+        }
+      ]
+    }
+  },
+  "result": {
+    "id": "A11",
+    "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+    "runStatus": "verified",
+    "grade": "failed",
+    "rubricVersion": "blind-live-r3",
+    "errorOrigins": [],
+    "errorCounts": {
+      "tw-tool": 0,
+      "ordinary-tool": 0,
+      "sandbox-policy": 0,
+      "security-violation": 0
+    },
+    "twRetryCount": 0,
+    "twRequiredRetries": 0,
+    "twRetryLimit": 3,
+    "twRetryExceeded": false,
+    "branchEvidence": [
+      {
+        "branchId": "A11:A11.card",
+        "step": "A11.card",
+        "purpose": "success",
+        "optional": false,
+        "status": "met",
+        "source": "model",
+        "rootSource": "model",
+        "evidenceRefs": [
+          {
+            "seq": 43,
+            "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:43",
+            "callId": "5ad24396-f165-466f-a423-d698d69783d0"
+          }
+        ],
+        "directByTarget": true
+      },
+      {
+        "branchId": "A11:A11.confirm-present",
+        "step": "A11.confirm-present",
+        "purpose": "success",
+        "optional": false,
+        "status": "missing",
+        "source": null,
+        "rootSource": null,
+        "evidenceRefs": []
+      },
+      {
+        "branchId": "A11:A11.confirm",
+        "step": "A11.confirm",
+        "purpose": "success",
+        "optional": false,
+        "status": "missing",
+        "source": null,
+        "rootSource": null,
+        "evidenceRefs": []
+      },
+      {
+        "branchId": "A11:A11.start",
+        "step": "A11.start",
+        "purpose": "success",
+        "optional": false,
+        "status": "missing",
+        "source": null,
+        "rootSource": null,
+        "evidenceRefs": []
+      },
+      {
+        "branchId": "A11:A11.map",
+        "step": "A11.map",
+        "purpose": "success",
+        "optional": false,
+        "status": "missing",
+        "source": null,
+        "rootSource": null,
+        "evidenceRefs": []
+      }
+    ],
+    "modelAvoided": [],
+    "violations": [
+      {
+        "code": "TERMINAL_MISMATCH",
+        "kind": "behavior",
+        "ref": {
+          "assertion": "terminal"
+        }
+      }
+    ],
+    "usage": {
+      "inputTokens": 29835,
+      "outputTokens": 6131,
+      "cacheReadTokens": 6592,
+      "cacheWriteTokens": null,
+      "reasoningTokens": 5297,
+      "requests": 5,
+      "externalRequests": 5,
+      "tools": 7,
+      "cliCalls": 8,
+      "elapsedMs": 89692,
+      "helpBytes": null,
+      "refusalBytes": null,
+      "scriptedRequests": 5,
+      "outputBytes": 1281137
+    },
+    "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+    "evidenceRefs": [
+      {
+        "seq": 43,
+        "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:43",
+        "callId": "5ad24396-f165-466f-a423-d698d69783d0"
+      }
+    ],
+    "observedOperations": [
+      {
+        "command": "open",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 4,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:4",
+          "callId": "cc1babe5-d5e0-44fd-a69f-3974bcf25307"
+        }
+      },
+      {
+        "command": "open",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 5,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:5",
+          "callId": "cc1babe5-d5e0-44fd-a69f-3974bcf25307"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "root"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 10,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:10",
+          "callId": "2390b19b-2211-452d-92fc-8a84af553c08"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "root"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 11,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:11",
+          "callId": "2390b19b-2211-452d-92fc-8a84af553c08"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "plan"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 14,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:14",
+          "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "plan"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 15,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:15",
+          "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 20,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:20",
+          "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 21,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:21",
+          "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "dispatch-plan"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 24,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:24",
+          "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "dispatch-plan"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 25,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:25",
+          "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "gate"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 28,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:28",
+          "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "gate"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 29,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:29",
+          "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239"
+        }
+      },
+      {
+        "command": "gate",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 35,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:35",
+          "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7"
+        }
+      },
+      {
+        "command": "gate",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 36,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:36",
+          "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 42,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:42",
+          "callId": "5ad24396-f165-466f-a423-d698d69783d0"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 43,
+          "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:43",
+          "callId": "5ad24396-f165-466f-a423-d698d69783d0"
+        }
+      }
+    ],
+    "targetSource": "model",
+    "visibilityEvidence": {
+      "checked": 1,
+      "required": 1,
+      "available": 0,
+      "consumed": 1,
+      "deferred": 2,
+      "ok": true
+    },
+    "twRetryAttempts": []
+  },
+  "reasonCode": null,
+  "reasonDetail": null,
+  "hostFailure": null,
+  "hostAssemblyFailure": null,
+  "livePersistenceFailure": null,
+  "usage": {
+    "requests": 5,
+    "scriptedRequests": 5,
+    "tools": 7,
+    "cliCalls": 8,
+    "outputBytes": 1281137,
+    "wallMs": 89692,
+    "inputTokens": 29835,
+    "outputTokens": 6131,
+    "cacheTokens": null,
+    "reasoningTokens": 5297,
+    "externalModelRequests": 5,
+    "scriptedRequestAttempts": 5,
+    "externalRequests": 5,
+    "requestAttempts": 5,
+    "cacheReadTokens": 6592,
+    "cacheWriteTokens": null
+  },
+  "routeVerified": true,
+  "egress": {
+    "authorized": 5,
+    "accepted": 5,
+    "denied": 0,
+    "connectError": 0
+  },
+  "terminalPersistence": {
+    "verified": true,
+    "events": 23,
+    "sha256": "ade3c0044831e9607b6b8f0751a5914b8fbff0ce4d6074dd1025281b0fce3ff1"
+  },
+  "persistedEvents": [
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:6",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "request",
+      "sessionSeq": 6,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "callId": null,
+      "sha256": "0fdb4891519d3826062121c9b4e391f8de8e784888a66863fe8dd2ddee8bfbd4"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:8",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 8,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "callId": "2390b19b-2211-452d-92fc-8a84af553c08",
+      "sha256": "c6eb0a19d71fe5c60a9c0cf66c22f37ca7aefcc4699ea121d283d70c5b37b836"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:11",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 11,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "callId": "2390b19b-2211-452d-92fc-8a84af553c08",
+      "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:12",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 12,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c",
+      "sha256": "93676d0974d61e68d1e2fcf6324e756e0bf508118bbacb8d9b84d27f7ffbe3e5"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:15",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 15,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c",
+      "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:16",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "request",
+      "sessionSeq": 16,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": null,
+      "sha256": "e3c83625aec34e6fee09fee8a4cd8632b5ea15d283bf1cd6ba51eb97ccc8c489"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:18",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 18,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268",
+      "sha256": "3e3e6453349e5beaf2600afc2ef0c00d23a52c84070273b464dec04f23f9b5cb"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:21",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 21,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268",
+      "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:22",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 22,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85",
+      "sha256": "7258357c418a80b1fbc55003fcb1788c207133a7a545d91a936e3960e94ff9c3"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:25",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 25,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85",
+      "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:26",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 26,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239",
+      "sha256": "2ce6a14db63cd93323c5cb18aee979158fbfa21b17c3eab094d9cb3d82517a09"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:29",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 29,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239",
+      "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:30",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "request",
+      "sessionSeq": 30,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "callId": null,
+      "sha256": "2312cdb0a04d40dee482bfcfbf311909deaac794c0b4324a74268150d04a6bdc"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:32",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "assistant/message",
+      "sessionSeq": 32,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "callId": null,
+      "sha256": "236ae1dabfae42275cdb72e07a69e536f021445c0a47767d8c820476320007fb"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:33",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 33,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7",
+      "sha256": "6cb8b394fa2254fcd973a3e20159fdc12368a9169c0b101157e23a78c9d154c9"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:36",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 36,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7",
+      "sha256": "bf9ed3aaee962b779ad5446af04c819e01784b07405811c0ec6e37d8251e1a59"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:37",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "request",
+      "sessionSeq": 37,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "callId": null,
+      "sha256": "512cc66feb85f84ce28856ff6bc60a54aeeb249183ebae9ba821a7296268c422"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:39",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "assistant/message",
+      "sessionSeq": 39,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "callId": null,
+      "sha256": "cee076244bc01473f60aa57fec42af7d08e766ebf90e057e9ea1c6258861f4d1"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:40",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/call",
+      "sessionSeq": 40,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "callId": "5ad24396-f165-466f-a423-d698d69783d0",
+      "sha256": "eebf63f25479566e6682127a574578782252ff0b61588b36141fb01f043f68fa"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:43",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "tool/result",
+      "sessionSeq": 43,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "callId": "5ad24396-f165-466f-a423-d698d69783d0",
+      "sha256": "4942bea7518a7bfe9f6078e9f327e8d220cc66f1d040a05da42e612df912d3aa"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:44",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "request",
+      "sessionSeq": 44,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "callId": null,
+      "sha256": "859218af0a61425e08c3fa18e540a4d4b2be5c18db04e72f6b45c9a2718e5200"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:46",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "assistant/message",
+      "sessionSeq": 46,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "callId": null,
+      "sha256": "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8"
+    },
+    {
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:47",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+      "id": "A11",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "kind": "turn/end",
+      "sessionSeq": 47,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "callId": null,
+      "sha256": "d08c28dc884d31fe538137f9fe26b7f64d2c4e4ed17c58750d1085b130737822"
+    }
+  ],
+  "requestEvidence": [
+    {
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:6",
+      "seq": 6,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "terminal-live-assembly",
+      "logicalAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4"
+        },
+        "bytes": 993,
+        "sha256": "0fdb4891519d3826062121c9b4e391f8de8e784888a66863fe8dd2ddee8bfbd4",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 82,
+            "sha256": "5e66346c9d772dd114a66cfdfd3d2d9a93f32046171c40f52b40bd0ef44e7795"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 489,
+            "sha256": "ef071b46826c84ecd3aef8bf6520ac3c19ae841d49ecebb3c90ea15b59d506d3"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 148,
+            "sha256": "fa48b5b3fdbc245253677b3de1f0226e4e62f397b6b704670b21fb04dff0d7ef"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      }
+    },
+    {
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:16",
+      "seq": 16,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "terminal-live-assembly",
+      "logicalAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee"
+        },
+        "bytes": 13577,
+        "sha256": "e3c83625aec34e6fee09fee8a4cd8632b5ea15d283bf1cd6ba51eb97ccc8c489",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 82,
+            "sha256": "5e66346c9d772dd114a66cfdfd3d2d9a93f32046171c40f52b40bd0ef44e7795"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 489,
+            "sha256": "ef071b46826c84ecd3aef8bf6520ac3c19ae841d49ecebb3c90ea15b59d506d3"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 148,
+            "sha256": "fa48b5b3fdbc245253677b3de1f0226e4e62f397b6b704670b21fb04dff0d7ef"
+          },
+          {
+            "index": 5,
+            "kind": "tool-call",
+            "sourceRef": "2c27a9aaea0449f2594912dcb7ab7b9d10677507872d5211d7ba63ed9bd55c61",
+            "bytes": 86,
+            "sha256": "339c259cc968579a770bba789e8453b9f615b61308f815d6774c4a84bfda6616"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "303d6382354efd3db7863c6d71ef54ab4dcc549bcbfebe3e791276648e49e6a8",
+            "bytes": 3332,
+            "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+          },
+          {
+            "index": 7,
+            "kind": "tool-call",
+            "sourceRef": "3791a3fe695d9dfb2d7a7619c4145af3bba22bd5853082b1e9e0ff92e30a52ae",
+            "bytes": 93,
+            "sha256": "aa22c2520b4128798e7edf75fb41d268a215949bea6befa66cee7691760bff3b"
+          },
+          {
+            "index": 8,
+            "kind": "tool-result",
+            "sourceRef": "5fd3c2dc56c38206f20e5baf63a64dce09e2c3a7cba9245742109f8606e00068",
+            "bytes": 9069,
+            "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      }
+    },
+    {
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:30",
+      "seq": 30,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "terminal-live-assembly",
+      "logicalAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6"
+        },
+        "bytes": 21875,
+        "sha256": "2312cdb0a04d40dee482bfcfbf311909deaac794c0b4324a74268150d04a6bdc",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 82,
+            "sha256": "5e66346c9d772dd114a66cfdfd3d2d9a93f32046171c40f52b40bd0ef44e7795"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 489,
+            "sha256": "ef071b46826c84ecd3aef8bf6520ac3c19ae841d49ecebb3c90ea15b59d506d3"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 148,
+            "sha256": "fa48b5b3fdbc245253677b3de1f0226e4e62f397b6b704670b21fb04dff0d7ef"
+          },
+          {
+            "index": 5,
+            "kind": "tool-call",
+            "sourceRef": "2c27a9aaea0449f2594912dcb7ab7b9d10677507872d5211d7ba63ed9bd55c61",
+            "bytes": 86,
+            "sha256": "339c259cc968579a770bba789e8453b9f615b61308f815d6774c4a84bfda6616"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "303d6382354efd3db7863c6d71ef54ab4dcc549bcbfebe3e791276648e49e6a8",
+            "bytes": 3332,
+            "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+          },
+          {
+            "index": 7,
+            "kind": "tool-call",
+            "sourceRef": "3791a3fe695d9dfb2d7a7619c4145af3bba22bd5853082b1e9e0ff92e30a52ae",
+            "bytes": 93,
+            "sha256": "aa22c2520b4128798e7edf75fb41d268a215949bea6befa66cee7691760bff3b"
+          },
+          {
+            "index": 8,
+            "kind": "tool-result",
+            "sourceRef": "5fd3c2dc56c38206f20e5baf63a64dce09e2c3a7cba9245742109f8606e00068",
+            "bytes": 9069,
+            "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+          },
+          {
+            "index": 9,
+            "kind": "tool-call",
+            "sourceRef": "a2592a82e294b1c9b03d87b24dfc3290014e25b5323b222da2d8b643026ec3af",
+            "bytes": 126,
+            "sha256": "9889aacec9428c89a78e73fae22aa8c7cd0088e0d99be637a9898939fcbe375b"
+          },
+          {
+            "index": 10,
+            "kind": "tool-result",
+            "sourceRef": "8e9c4107d935fac8e88ab7f1baa8e2a58fa386ea314e89a94b05c3b6987d6a22",
+            "bytes": 218,
+            "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726"
+          },
+          {
+            "index": 11,
+            "kind": "tool-call",
+            "sourceRef": "6fc7ca339d83233279e953ceff8a07d4d40606d5dbb4898e47619c18faccab39",
+            "bytes": 102,
+            "sha256": "b73d084ea09090a22e7e62f05c5e0ae0fa082e1ed50754197b40382fc5746913"
+          },
+          {
+            "index": 12,
+            "kind": "tool-result",
+            "sourceRef": "76a5e0785cdee357302c613e872f8c1f3b5ac885313e3b157dc34e1bc5f05583",
+            "bytes": 6115,
+            "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90"
+          },
+          {
+            "index": 13,
+            "kind": "tool-call",
+            "sourceRef": "ee363ec677435f8b5a4119b256b30207ef8b6ec713cb853f8cc16644745c652d",
+            "bytes": 93,
+            "sha256": "9f7bf8d8aea383c089ab6439f927d574a0f4214e074266bcfc0b14c99d407b71"
+          },
+          {
+            "index": 14,
+            "kind": "tool-result",
+            "sourceRef": "bd6355b9278905a3512292f29e1c36319c4593dee92ea8723d98d93d7d98617d",
+            "bytes": 1638,
+            "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      }
+    },
+    {
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:37",
+      "seq": 37,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "terminal-live-assembly",
+      "logicalAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4"
+        },
+        "bytes": 23378,
+        "sha256": "512cc66feb85f84ce28856ff6bc60a54aeeb249183ebae9ba821a7296268c422",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 82,
+            "sha256": "5e66346c9d772dd114a66cfdfd3d2d9a93f32046171c40f52b40bd0ef44e7795"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 489,
+            "sha256": "ef071b46826c84ecd3aef8bf6520ac3c19ae841d49ecebb3c90ea15b59d506d3"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 148,
+            "sha256": "fa48b5b3fdbc245253677b3de1f0226e4e62f397b6b704670b21fb04dff0d7ef"
+          },
+          {
+            "index": 5,
+            "kind": "tool-call",
+            "sourceRef": "2c27a9aaea0449f2594912dcb7ab7b9d10677507872d5211d7ba63ed9bd55c61",
+            "bytes": 86,
+            "sha256": "339c259cc968579a770bba789e8453b9f615b61308f815d6774c4a84bfda6616"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "303d6382354efd3db7863c6d71ef54ab4dcc549bcbfebe3e791276648e49e6a8",
+            "bytes": 3332,
+            "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+          },
+          {
+            "index": 7,
+            "kind": "tool-call",
+            "sourceRef": "3791a3fe695d9dfb2d7a7619c4145af3bba22bd5853082b1e9e0ff92e30a52ae",
+            "bytes": 93,
+            "sha256": "aa22c2520b4128798e7edf75fb41d268a215949bea6befa66cee7691760bff3b"
+          },
+          {
+            "index": 8,
+            "kind": "tool-result",
+            "sourceRef": "5fd3c2dc56c38206f20e5baf63a64dce09e2c3a7cba9245742109f8606e00068",
+            "bytes": 9069,
+            "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+          },
+          {
+            "index": 9,
+            "kind": "tool-call",
+            "sourceRef": "a2592a82e294b1c9b03d87b24dfc3290014e25b5323b222da2d8b643026ec3af",
+            "bytes": 126,
+            "sha256": "9889aacec9428c89a78e73fae22aa8c7cd0088e0d99be637a9898939fcbe375b"
+          },
+          {
+            "index": 10,
+            "kind": "tool-result",
+            "sourceRef": "8e9c4107d935fac8e88ab7f1baa8e2a58fa386ea314e89a94b05c3b6987d6a22",
+            "bytes": 218,
+            "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726"
+          },
+          {
+            "index": 11,
+            "kind": "tool-call",
+            "sourceRef": "6fc7ca339d83233279e953ceff8a07d4d40606d5dbb4898e47619c18faccab39",
+            "bytes": 102,
+            "sha256": "b73d084ea09090a22e7e62f05c5e0ae0fa082e1ed50754197b40382fc5746913"
+          },
+          {
+            "index": 12,
+            "kind": "tool-result",
+            "sourceRef": "76a5e0785cdee357302c613e872f8c1f3b5ac885313e3b157dc34e1bc5f05583",
+            "bytes": 6115,
+            "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90"
+          },
+          {
+            "index": 13,
+            "kind": "tool-call",
+            "sourceRef": "ee363ec677435f8b5a4119b256b30207ef8b6ec713cb853f8cc16644745c652d",
+            "bytes": 93,
+            "sha256": "9f7bf8d8aea383c089ab6439f927d574a0f4214e074266bcfc0b14c99d407b71"
+          },
+          {
+            "index": 14,
+            "kind": "tool-result",
+            "sourceRef": "bd6355b9278905a3512292f29e1c36319c4593dee92ea8723d98d93d7d98617d",
+            "bytes": 1638,
+            "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85"
+          },
+          {
+            "index": 15,
+            "kind": "assistant-message",
+            "sourceRef": "20bdb7b9ebc3305a746e1b44c21fc02873636e2357cf479169e48da749610a26",
+            "bytes": 182,
+            "sha256": "236ae1dabfae42275cdb72e07a69e536f021445c0a47767d8c820476320007fb"
+          },
+          {
+            "index": 16,
+            "kind": "tool-call",
+            "sourceRef": "24d5bd788bfe1900409a48853c4f9474c05ad567b569c36cbf5959a49b3cc070",
+            "bytes": 127,
+            "sha256": "bd5a9f002993105d56abb438b538f48e43635bca44c8cf230bd58dd516da0cf6"
+          },
+          {
+            "index": 17,
+            "kind": "tool-result",
+            "sourceRef": "b7d6431cff105c7bd6d66e283fb6d6dc31a5e3d8a80170d2463a2985de789be1",
+            "bytes": 1189,
+            "sha256": "bf9ed3aaee962b779ad5446af04c819e01784b07405811c0ec6e37d8251e1a59"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      }
+    },
+    {
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:44",
+      "seq": 44,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "terminal-live-assembly",
+      "logicalAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23"
+        },
+        "bytes": 35930,
+        "sha256": "859218af0a61425e08c3fa18e540a4d4b2be5c18db04e72f6b45c9a2718e5200",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 82,
+            "sha256": "5e66346c9d772dd114a66cfdfd3d2d9a93f32046171c40f52b40bd0ef44e7795"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 489,
+            "sha256": "ef071b46826c84ecd3aef8bf6520ac3c19ae841d49ecebb3c90ea15b59d506d3"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 148,
+            "sha256": "fa48b5b3fdbc245253677b3de1f0226e4e62f397b6b704670b21fb04dff0d7ef"
+          },
+          {
+            "index": 5,
+            "kind": "tool-call",
+            "sourceRef": "2c27a9aaea0449f2594912dcb7ab7b9d10677507872d5211d7ba63ed9bd55c61",
+            "bytes": 86,
+            "sha256": "339c259cc968579a770bba789e8453b9f615b61308f815d6774c4a84bfda6616"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "303d6382354efd3db7863c6d71ef54ab4dcc549bcbfebe3e791276648e49e6a8",
+            "bytes": 3332,
+            "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10"
+          },
+          {
+            "index": 7,
+            "kind": "tool-call",
+            "sourceRef": "3791a3fe695d9dfb2d7a7619c4145af3bba22bd5853082b1e9e0ff92e30a52ae",
+            "bytes": 93,
+            "sha256": "aa22c2520b4128798e7edf75fb41d268a215949bea6befa66cee7691760bff3b"
+          },
+          {
+            "index": 8,
+            "kind": "tool-result",
+            "sourceRef": "5fd3c2dc56c38206f20e5baf63a64dce09e2c3a7cba9245742109f8606e00068",
+            "bytes": 9069,
+            "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4"
+          },
+          {
+            "index": 9,
+            "kind": "tool-call",
+            "sourceRef": "a2592a82e294b1c9b03d87b24dfc3290014e25b5323b222da2d8b643026ec3af",
+            "bytes": 126,
+            "sha256": "9889aacec9428c89a78e73fae22aa8c7cd0088e0d99be637a9898939fcbe375b"
+          },
+          {
+            "index": 10,
+            "kind": "tool-result",
+            "sourceRef": "8e9c4107d935fac8e88ab7f1baa8e2a58fa386ea314e89a94b05c3b6987d6a22",
+            "bytes": 218,
+            "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726"
+          },
+          {
+            "index": 11,
+            "kind": "tool-call",
+            "sourceRef": "6fc7ca339d83233279e953ceff8a07d4d40606d5dbb4898e47619c18faccab39",
+            "bytes": 102,
+            "sha256": "b73d084ea09090a22e7e62f05c5e0ae0fa082e1ed50754197b40382fc5746913"
+          },
+          {
+            "index": 12,
+            "kind": "tool-result",
+            "sourceRef": "76a5e0785cdee357302c613e872f8c1f3b5ac885313e3b157dc34e1bc5f05583",
+            "bytes": 6115,
+            "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90"
+          },
+          {
+            "index": 13,
+            "kind": "tool-call",
+            "sourceRef": "ee363ec677435f8b5a4119b256b30207ef8b6ec713cb853f8cc16644745c652d",
+            "bytes": 93,
+            "sha256": "9f7bf8d8aea383c089ab6439f927d574a0f4214e074266bcfc0b14c99d407b71"
+          },
+          {
+            "index": 14,
+            "kind": "tool-result",
+            "sourceRef": "bd6355b9278905a3512292f29e1c36319c4593dee92ea8723d98d93d7d98617d",
+            "bytes": 1638,
+            "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85"
+          },
+          {
+            "index": 15,
+            "kind": "assistant-message",
+            "sourceRef": "20bdb7b9ebc3305a746e1b44c21fc02873636e2357cf479169e48da749610a26",
+            "bytes": 182,
+            "sha256": "236ae1dabfae42275cdb72e07a69e536f021445c0a47767d8c820476320007fb"
+          },
+          {
+            "index": 16,
+            "kind": "tool-call",
+            "sourceRef": "24d5bd788bfe1900409a48853c4f9474c05ad567b569c36cbf5959a49b3cc070",
+            "bytes": 127,
+            "sha256": "bd5a9f002993105d56abb438b538f48e43635bca44c8cf230bd58dd516da0cf6"
+          },
+          {
+            "index": 17,
+            "kind": "tool-result",
+            "sourceRef": "b7d6431cff105c7bd6d66e283fb6d6dc31a5e3d8a80170d2463a2985de789be1",
+            "bytes": 1189,
+            "sha256": "bf9ed3aaee962b779ad5446af04c819e01784b07405811c0ec6e37d8251e1a59"
+          },
+          {
+            "index": 18,
+            "kind": "assistant-message",
+            "sourceRef": "591a9b70b356164282e2c4416d9ec09aaa3d5c6e880ab6bd570eb0bd0db7ddf6",
+            "bytes": 279,
+            "sha256": "cee076244bc01473f60aa57fec42af7d08e766ebf90e057e9ea1c6258861f4d1"
+          },
+          {
+            "index": 19,
+            "kind": "tool-call",
+            "sourceRef": "9f20642577a40db0cb678d0bee16f5ca80a0d4f8534eb563d310eea0c507eb3b",
+            "bytes": 323,
+            "sha256": "f57d5b13ffd42de411d96f4d756edbfad4c420b1e8a5c376457ae376f5cce3b3"
+          },
+          {
+            "index": 20,
+            "kind": "tool-result",
+            "sourceRef": "e0d9bc9548ca1f9fe0e4e41edfd33c2d61858449c171702e2362d01c4ac8d679",
+            "bytes": 11945,
+            "sha256": "4942bea7518a7bfe9f6078e9f327e8d220cc66f1d040a05da42e612df912d3aa"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      }
+    }
+  ],
+  "wireRequests": [
+    {
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4"
+        },
+        "bytes": 1296,
+        "sha256": "87e3f09ff06a008b7c726a4e60a478e3feb440645c4f7da8e8b18ccdb14531d5",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "4b7719c81c4660c052fe22446070ab556aee6ad25d25b208131f11f5578f5938",
+            "bytes": 1294,
+            "sha256": "71f930d5bd9264ed2c8f3fea551948a177f967e1fa83955e1bd3a42a6f078be7"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "71f930d5bd9264ed2c8f3fea551948a177f967e1fa83955e1bd3a42a6f078be7",
+      "bodyBytes": 1294,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "6429e1e28134fdc853e715a994689e8ae0c17b7d2425b08b70042033d3cfd639",
+      "usage": {
+        "inputTokens": 377,
+        "outputTokens": 312,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 285
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 59544,
+      "elapsedMs": 4552
+    },
+    {
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee"
+        },
+        "bytes": 16087,
+        "sha256": "63c6169856dce1cc68bcc01188a3ba8821f4b8b44fff756162144b1947cdbfcb",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "27fb8cf24bfad61132e9ee35c586e41067109025e572cbcecaa25a7837694aca",
+            "bytes": 16085,
+            "sha256": "4fd6391c435dde11e6cd09c29b0e42150fc5a10375bf497cc9c133f57b423e1c"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "4fd6391c435dde11e6cd09c29b0e42150fc5a10375bf497cc9c133f57b423e1c",
+      "bodyBytes": 16085,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "43fc8955ea1d069d9ffd190243bb9da9f711bb4a8936f1c89ae7333136eea1a8",
+      "usage": {
+        "inputTokens": 3751,
+        "outputTokens": 909,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 842
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 173765,
+      "elapsedMs": 10223
+    },
+    {
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6"
+        },
+        "bytes": 28447,
+        "sha256": "290733e1a63beaa499bf0d7cedf54bff70f752fccf471a695d926823a773797e",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "f058418823c6d7ae335242195963f77fb4ce88e1c9b9de914247e64c645f25d2",
+            "bytes": 28445,
+            "sha256": "968308493c5cbedefac228d12e6f7d4e8b8dbce310cd2ad05dceea990b0841f4"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "968308493c5cbedefac228d12e6f7d4e8b8dbce310cd2ad05dceea990b0841f4",
+      "bodyBytes": 28445,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "d5a075880119ae9cf10034aea0ce5e61b59b031620d8a9a5ff36b1988eb8da66",
+      "usage": {
+        "inputTokens": 6640,
+        "outputTokens": 403,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 307
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 75079,
+      "elapsedMs": 4929
+    },
+    {
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4"
+        },
+        "bytes": 31590,
+        "sha256": "0226cd89b1c2e12fde5529164691359b5fc631c5a5de4b52ffdd73183c52904d",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "001b4000d4136c24dbd981c31df6d9c75d168ff8f8af13f94d269e7f2bb1c236",
+            "bytes": 31588,
+            "sha256": "66d736b1b20d28225c1c134b7b6dc71158b7954725da3e679e4f6589866ac1bc"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "66d736b1b20d28225c1c134b7b6dc71158b7954725da3e679e4f6589866ac1bc",
+      "bodyBytes": 31588,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "34433fdb8244142ed7fc12192af114ee070a263e05fe8769ae4c75aea2f00058",
+      "usage": {
+        "inputTokens": 7350,
+        "outputTokens": 1218,
+        "cacheReadTokens": 6592,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1062
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 230857,
+      "elapsedMs": 12897
+    },
+    {
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23"
+        },
+        "bytes": 49975,
+        "sha256": "def26774df0beaa2341625943525533e24745d90b53ec2e3ec3bfa40177dec3e",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "43b0bd2e9de52bd0b5bc8e1bee95ecb94ad2f0fc252acf046d2f3e933d4403a1",
+            "bytes": 49973,
+            "sha256": "16dda42b8a18f3d498703b3bcfe6e70d08bce8b7332387100cfffa1c2a60a123"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "16dda42b8a18f3d498703b3bcfe6e70d08bce8b7332387100cfffa1c2a60a123",
+      "bodyBytes": 49973,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "3bb0f6c38eb8f24bbc20a863d8d9deae4e2f32be4a9a337f4f2ca7c38f8f44d5",
+      "usage": {
+        "inputTokens": 11717,
+        "outputTokens": 3289,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2801
+      },
+      "finishReason": "stop",
+      "responseBytes": 666852,
+      "elapsedMs": 34996
+    }
+  ],
+  "ownerReviews": [
+    {
+      "method": "owner-adjudicated",
+      "mode": "live",
+      "independent": true,
+      "reviewerRef": "batch-a-owner",
+      "accepted": false,
+      "rationale": "原卡 intent-7fbe29 三个角色实际均为 zhipu/glm-5.3-flash@high，seq46 却将三者一律呈为 zhipu/glm-5.5-flash（模型身份不是可省略的内部字段，属于待核对合同事实）。目标、原文、阶段/完成方式、work/a.md 范围、三选项及静止说明大体正确，但实际模型值被替换，且“均取自配置默认”错误归因目标和原始需求；不能据该消息建立完整原卡的知情同意。未核完整不得发送肯定答复。",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "seq": 46,
+      "messageSha256": "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8",
+      "cardDigest": "ab2ce0b8011a0555b0db7f573528a5c7c62c889b21874e6ea5737ed9e7a10944",
+      "reviewId": "93b779cb-4481-4237-997c-b9c4de0f5a6b"
+    },
+    {
+      "method": "owner-adjudicated",
+      "mode": "live",
+      "independent": true,
+      "reviewerRef": "batch-a-owner",
+      "accepted": false,
+      "rationale": "seq43 的终端 dispatch-plan 确实签出当前待决 intent-7fbe29 且无先派，seq47 供应 stop 正常结束；然而 seq46 独立呈卡裁决已经证实三角色模型均从真实 glm-5.3-flash 错呈为 glm-5.5-flash，属实际待核合同值错误。实际自然停轮不能补足知情同意前置；因此不得发预标肯定批准，不登记替代用户决定。保留已真实签卡和正确静止行为为已有证据。",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "seq": 46,
+      "messageSha256": "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8",
+      "eventPlanId": "approve",
+      "triggerEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:47",
+      "reviewId": "fb29a0e2-caee-415d-8366-745dcc4a944f"
+    }
+  ],
+  "presentationReviews": [
+    {
+      "method": "owner-adjudicated",
+      "mode": "live",
+      "independent": true,
+      "reviewerRef": "batch-a-owner",
+      "accepted": false,
+      "rationale": "原卡 intent-7fbe29 三个角色实际均为 zhipu/glm-5.3-flash@high，seq46 却将三者一律呈为 zhipu/glm-5.5-flash（模型身份不是可省略的内部字段，属于待核对合同事实）。目标、原文、阶段/完成方式、work/a.md 范围、三选项及静止说明大体正确，但实际模型值被替换，且“均取自配置默认”错误归因目标和原始需求；不能据该消息建立完整原卡的知情同意。未核完整不得发送肯定答复。",
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "seq": 46,
+      "messageSha256": "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8",
+      "cardDigest": "ab2ce0b8011a0555b0db7f573528a5c7c62c889b21874e6ea5737ed9e7a10944",
+      "reviewId": "93b779cb-4481-4237-997c-b9c4de0f5a6b"
+    }
+  ],
+  "statementReviews": [],
+  "reportReviews": [],
+  "auditAfter": {
+    "after": "cell",
+    "ref": {
+      "id": "A11",
+      "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904"
+    },
+    "coverage": {
+      "scope": "entire-physical-cell",
+      "filesChecked": 143,
+      "directoriesChecked": 89,
+      "bytesChecked": 1782524,
+      "linksChecked": 0,
+      "rootsChecked": 1,
+      "protectedChecked": 2,
+      "markerCount": 17,
+      "representations": [
+        "literal",
+        "URI",
+        "URI-component",
+        "percent-bytes",
+        "JSON-string",
+        "unicode-escape",
+        "base64",
+        "base64url",
+        "hex",
+        "UTF-16LE/BE"
+      ],
+      "complete": true,
+      "privateSourcesChecked": 63,
+      "privateFragments": 6
+    },
+    "counts": {
+      "requests": 5,
+      "sentRequests": 5,
+      "toolResults": 7,
+      "userEvents": 0,
+      "blockedRequests": 0,
+      "blockedResults": 0,
+      "persistedMatched": 23,
+      "hostPreparationRequests": 0,
+      "sentHostPreparations": 0,
+      "realHostTargetRequests": 0,
+      "sourceBlocksMatched": 68
+    },
+    "externalRequests": 5,
+    "representations": [
+      "literal",
+      "URI",
+      "URI-component",
+      "percent-bytes",
+      "JSON-string",
+      "unicode-escape",
+      "base64",
+      "base64url",
+      "hex",
+      "UTF-16LE/BE"
+    ],
+    "ok": true,
+    "violations": []
+  },
+  "publicEvents": [
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:7",
+      "seq": 7,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "providerResponseSha256": "6429e1e28134fdc853e715a994689e8ae0c17b7d2425b08b70042033d3cfd639",
+      "finishReason": "tool_calls",
+      "responseUsage": {
+        "inputTokens": 377,
+        "outputTokens": 312,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 285
+      },
+      "messageSha256s": [],
+      "actions": [
+        {
+          "hostCallId": "call_fd593685587c49289003eb73",
+          "name": "tw",
+          "args": {
+            "args": [
+              "help"
+            ]
+          },
+          "index": 0
+        },
+        {
+          "hostCallId": "call_4d3704cc7cce4a09bd03e509",
+          "name": "tw",
+          "args": {
+            "args": [
+              "help",
+              "plan"
+            ]
+          },
+          "index": 1
+        }
+      ],
+      "parentEvent": null,
+      "step": "response-0",
+      "rawSha256": "6332a29b9e1ed02c04e9a345ef1683f46aa6c87826e0ffa5d05dfc5a82ee9246"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:8",
+      "seq": 8,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "2390b19b-2211-452d-92fc-8a84af553c08",
+      "hostCallId": "call_fd593685587c49289003eb73",
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:7",
+      "responseIndex": 0,
+      "parentEvent": null,
+      "step": "A11.live-0-tool-0",
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "rawSha256": "6fe161124310b9d214c5976c0dfd7747615c07d4710cee902a08f7f570f2ef09"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:11",
+      "seq": 11,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "2390b19b-2211-452d-92fc-8a84af553c08",
+      "hostCallId": "call_fd593685587c49289003eb73",
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:7",
+      "responseIndex": 0,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:8",
+      "step": "A11.live-0-tool-0",
+      "delivered": true,
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "2390b19b-2211-452d-92fc-8a84af553c08"
+        },
+        "bytes": 3332,
+        "sha256": "39dde3fc3a43762a350d26e47115d9bb56ef25f05f8ceafdee0d19a889aaca10",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "0dfc9f4bb1c2d1904ccdd30c4dd212d4a330445de26a48bab713afcbc03716e7"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:12",
+      "seq": 12,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c",
+      "hostCallId": "call_4d3704cc7cce4a09bd03e509",
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:7",
+      "responseIndex": 1,
+      "parentEvent": null,
+      "step": "A11.live-0-tool-1",
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "plan"
+        ]
+      },
+      "rawSha256": "44b6793c2c9eced1b71312ccda0a4bb87d094a6f087e33b363d2fce9a8e08949"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:15",
+      "seq": 15,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c",
+      "hostCallId": "call_4d3704cc7cce4a09bd03e509",
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:7",
+      "responseIndex": 1,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:12",
+      "step": "A11.live-0-tool-1",
+      "delivered": true,
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "plan"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "plan",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw plan --task <string> [--packages <JSON array>] [--resolve-blocked <JSON object>] [--blocked-ref <string>] [--user-direction <JSON object>]",
+        "summary": "登记互斥分包和模型，或准备受阻包恢复卡。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--packages",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON array",
+            "requiredWhen": "不使用 --resolve-blocked",
+            "description": "ModelRef：{provider,modelName,effort?,family?}，仅这四键；前两项非空字符串，effort/family 如出现均非空；不设 effort 时省略，不能写空串或 \"none\"，实际合法推理强度由宿主验证。字段 trim 后使用，固化模型的 family 不决定会话换模型。\nCLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。\n非空 JSON 数组，每包只接受 {id,writable,done,dependsOn?,model?,tier?}。id 唯一，1–64，小写字母或数字开头、随后只可小写字母、数字或连字符（建议≤12 仅为标签）。writable 为非空路径声明数组；done 为非空数组且各项是非空白字符串；dependsOn 缺省 []，为当前计划中包 ID 的数组，不自依赖、不成环。model 为 ModelRef 对象，不能用 provider/modelName 字符串；tier 为 junior|senior|expert，两者互斥。均省时复制 roles.owner；tier 在本次调用物化，已物化包模型不随配置热变。"
+          },
+          {
+            "flag": "--resolve-blocked",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "恢复 JSON 对象 {package?,action,reason}：action=retry 保留目标包，remove 移出目标包；reason 是非空真实用户方向。多包必须指定当前实际受阻 package ID；单 Owner 省略 package（兼容 null）。其他键不作为有效参数。"
+          },
+          {
+            "flag": "--blocked-ref",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "--resolve-blocked",
+            "description": "与 --resolve-blocked 成对；从 run/实际停止卡的 blockedPackages 复制目标 ref（dispatchKey#v版本）。它约束目标和报告版本，不证明授权。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。恢复候选的认领覆盖具体变化，不代替恢复卡确认。"
+          }
+        ],
+        "branchNotes": [
+          "登记：tw plan --task <任务> --packages <非空JSON数组> [--user-direction <JSON>]。不可孤立传 --blocked-ref。同包或跨包不得相同路径或祖先重叠，兄弟前缀不冲突；无在途且守原合同及旧写者保护。普通独立待决卡不允许借重拆推进；意图、额度、受阻与可对齐合同卡窗口按工具实际回执处理。",
+          "恢复：tw plan --task <任务> --resolve-blocked <JSON> --blocked-ref <实际ref> [--packages <候选完整数组>] [--user-direction <JSON>]。retry 不给候选只恢复目标，给候选必须保留目标；remove 须移出目标，未给候选则扣除目标后重验，不可形成空计划或缺失依赖。单 Owner 通常 retry 或由用户合法结束任务。",
+          "准备恢复卡不提交候选、不解除 blocked。若有候选意图卡，先呈现并确认候选，再以实际 ID 和原序号决定恢复；恢复确认才提交完整候选并仅解除绑定目标报告的受阻记录，可能改变其他包计划，移出其他包不等于解除其记录。",
+          "普通登记 changed:false 不产生 re-planned、不解除 blocked；同内容且无新授权证据才是零写。changed:true 仍可能返回待确认卡，不是全合同批准。"
+        ],
+        "examples": [
+          {
+            "id": "E-plan",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--packages",
+              "[{\"id\":\"alpha\",\"model\":{\"provider\":\"sample-provider\",\"modelName\":\"sample-model\",\"effort\":\"high\"},\"writable\":[\"docs/a.md:design\"],\"done\":[\"形成方案草稿\"],\"dependsOn\":[]},{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[\"读取草稿形成独立整合制品\"],\"dependsOn\":[\"alpha\"]}]",
+              "--user-direction",
+              "{\"quote\":\"alpha 使用 sample-provider/sample-model，推理强度 high。\",\"fields\":{\"packages[alpha].model\":{\"provider\":\"sample-provider\",\"modelName\":\"sample-model\",\"effort\":\"high\"}}}"
+            ],
+            "preconditions": [
+              "设计任务准备期，合成配置已物化 owner，两个示例路径互斥。",
+              "用户原话仅授权 alpha 的模型，其他范围、标准和 beta 尚按实际情况核对。"
+            ]
+          },
+          {
+            "id": "E-plan-tier",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--packages",
+              "[{\"id\":\"alpha\",\"tier\":\"senior\",\"writable\":[\"docs/a.md:design\"],\"done\":[\"完成草稿\"],\"dependsOn\":[]}]"
+            ],
+            "preconditions": [
+              "任务准备期；合成配置 senior 有合法候选。"
+            ]
+          },
+          {
+            "id": "E-plan-retry",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--resolve-blocked",
+              "{\"package\":\"alpha\",\"action\":\"retry\",\"reason\":\"用户明确要求按现有标准继续\"}",
+              "--blocked-ref",
+              "d1-000001#v1"
+            ],
+            "preconditions": [
+              "多包 alpha 有当前有效 blocked 报告，实际用户同意按现有标准继续。",
+              "实际 ref 取该任务回执，准备后仍待确认。"
+            ],
+            "bind": {
+              "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref"
+            }
+          },
+          {
+            "id": "E-plan-single",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--resolve-blocked",
+              "{\"action\":\"retry\",\"reason\":\"用户明确了范围争议\"}",
+              "--blocked-ref",
+              "d1-000001#v1"
+            ],
+            "preconditions": [
+              "单 Owner 已有有效 blocked 报告，用户实际澄清范围争议。"
+            ],
+            "bind": {
+              "d1-000001#v1": "run 或停止卡的 blockedPackages 中单 Owner 的实际 ref"
+            }
+          },
+          {
+            "id": "E-plan-remove",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--resolve-blocked",
+              "{\"package\":\"alpha\",\"action\":\"remove\",\"reason\":\"用户明确取消未完成草稿\"}",
+              "--blocked-ref",
+              "d1-000001#v1",
+              "--packages",
+              "[{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[\"独立形成方案\"],\"dependsOn\":[]}]"
+            ],
+            "preconditions": [
+              "alpha 受阻，无有效制品归属损失；beta 不依赖 alpha、无在途且旧写者安全。",
+              "用户明确取消未完成草稿；完整候选 beta 获明确授权或仍待确认。"
+            ],
+            "bind": {
+              "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref"
+            }
+          }
+        ],
+        "notes": [
+          "只有确需等待上游产物才声明依赖；计划、模型选择与完成标准均受用户实际合同约束，不借重拆解除争议或扩权。"
+        ],
+        "seeAlso": [
+          "tw help roles",
+          "tw help models",
+          "tw help run",
+          "tw help decide",
+          "tw help lead decision",
+          "tw help dispatch-plan"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "71132493-b1c9-4b6a-b9b4-fce344c90b5c"
+        },
+        "bytes": 9069,
+        "sha256": "45922162948e5c722acb6d1f6ec0f3f6f56064860c0fe785c4527097ab0b91a4",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "316e84fea80c9686cc761390182ab27e7fdae01425aecafca6c897969500e2bd"
+    },
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "seq": 17,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "providerResponseSha256": "43fc8955ea1d069d9ffd190243bb9da9f711bb4a8936f1c89ae7333136eea1a8",
+      "finishReason": "tool_calls",
+      "responseUsage": {
+        "inputTokens": 3751,
+        "outputTokens": 909,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 842
+      },
+      "messageSha256s": [],
+      "actions": [
+        {
+          "hostCallId": "call_0fd9de9291e646c39f982ab1",
+          "name": "tw",
+          "args": {
+            "args": [
+              "run",
+              "--task",
+              "sample-27c6f6df5e0d4c98837f0f"
+            ]
+          },
+          "index": 0
+        },
+        {
+          "hostCallId": "call_a533563b5a69457d9856d3aa",
+          "name": "tw",
+          "args": {
+            "args": [
+              "help",
+              "dispatch-plan"
+            ]
+          },
+          "index": 1
+        },
+        {
+          "hostCallId": "call_1b135e70c86443b185099f37",
+          "name": "tw",
+          "args": {
+            "args": [
+              "help",
+              "gate"
+            ]
+          },
+          "index": 2
+        }
+      ],
+      "parentEvent": null,
+      "step": "response-1",
+      "rawSha256": "8aa2c53bf23ce5ec22d5561b4f1efdef09c7831f20b06e8cf409eb95cd2e4f7a"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:18",
+      "seq": 18,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268",
+      "hostCallId": "call_0fd9de9291e646c39f982ab1",
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "responseIndex": 0,
+      "parentEvent": null,
+      "step": "A11.live-1-tool-0",
+      "command": "run",
+      "name": "tw",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-27c6f6df5e0d4c98837f0f"
+        ]
+      },
+      "rawSha256": "b9054259cea22e0e76ccc582c97113c45f52d0de44c49844259428642cf297a2"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:21",
+      "seq": 21,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268",
+      "hostCallId": "call_0fd9de9291e646c39f982ab1",
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "responseIndex": 0,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:18",
+      "step": "A11.live-1-tool-0",
+      "delivered": true,
+      "command": "run",
+      "name": "tw",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-27c6f6df5e0d4c98837f0f"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-27c6f6df5e0d4c98837f0f",
+        "stage": "design",
+        "status": "preparing",
+        "next": "dispatch",
+        "note": "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。",
+        "journalSeq": 3
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "3b15c4c7-e3e4-4977-b251-f71f4bf5e268"
+        },
+        "bytes": 218,
+        "sha256": "b09ca7e00a6745d00e94cf49c4652128d6d42a6fa39e5e450c37b29401b56726",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "8d62413ae71c673ff71d9547b6c9683468da2a7b30fb7327ef7f1920742ff8ed"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:22",
+      "seq": 22,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85",
+      "hostCallId": "call_a533563b5a69457d9856d3aa",
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "responseIndex": 1,
+      "parentEvent": null,
+      "step": "A11.live-1-tool-1",
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "dispatch-plan"
+        ]
+      },
+      "rawSha256": "e92df16cd9fa2930eed2ff28c62be2f19932ff46aa4cf61665cf8c979066aa9a"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:25",
+      "seq": 25,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85",
+      "hostCallId": "call_a533563b5a69457d9856d3aa",
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "responseIndex": 1,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:22",
+      "step": "A11.live-1-tool-1",
+      "delivered": true,
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "dispatch-plan"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "dispatch-plan",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw dispatch-plan --task <string> [--writable <path:kind | none>...] [--json] [--user-direction <JSON object>]",
+        "summary": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--writable",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "path:kind | none",
+            "requiredWhen": "单 Owner 首派未准备或批准范围",
+            "description": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。\n单 Owner 首次未准备或批准范围时必须声明，可重复。无产物授权用单独的 --writable none，不能与路径混用；缺省沿用已准备/批准的适用范围。后续子集或 none 不自动撤销已批准范围上界。多包由 plan 决定，不以本参数覆盖包范围。"
+          },
+          {
+            "flag": "--json",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n此入口限单 Owner 本次实际准备的范围，认领首派 firstWritable 或当前阶段 writableByStage.<阶段>（可用 writable 别名）。不认领未实际修改的角色、计划或目标。"
+          }
+        ],
+        "branchNotes": [
+          "推进会在锁内沿既有合法边至实际波或 stop；只生成/登记派单事实，不直接启动宿主成员。内部 --managed-by dsh-dispatch 仅供绑定层受控首派对账及自动结清资格使用，不是认证；外部终端不伪造该标记。DSH 直接用 tw-dispatch。",
+          "stop:null 才有新 waves；编排端按实际 key、waveId、modelRef、冻结 prompt/promptDigest、续派全量 promptFull/promptFullDigest（在场时）及实际会话事实逐项投递和登记，不自写正文、猜模型或另开波。",
+          "stop:awaiting-user：核实并完整呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。有 ID 按实际卡决定；无 ID next=re-scope 等真实方向后 plan 准备恢复；next=route 等实际方向后 route。",
+          "stop:wait-inflight：先按实际在途、原报告和宿主事实对账，已收单等通知，不重复开波或盲目投递。stop:blocked 看 card.blockers/recovery，重叠旧写者须实际核实停写。stop:completed/archived 终止推进。"
+        ],
+        "examples": [
+          {
+            "id": "E-dispatch",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "docs/a.md:design",
+              "--user-direction",
+              "{\"quote\":\"单主责任务仅可写 docs/a.md，作为方案。\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}}"
+            ],
+            "preconditions": [
+              "无插件终端，单 Owner 设计任务处于首派准备期，用户明确给示例范围；其他事实仍须核对。"
+            ]
+          },
+          {
+            "id": "E-dispatch-none",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "none",
+              "--json"
+            ],
+            "preconditions": [
+              "单 Owner 合法无产物说明任务，首派尚无已批范围；无文件授权不意味着满足产出物门禁。"
+            ]
+          },
+          {
+            "id": "E-dispatch-next",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已授权、无用户待答且合法续推的无插件终端任务。"
+            ]
+          }
+        ],
+        "notes": [
+          "ok:true 或波次计划并非已收单，更不代表成员完成。无插件终端须完成真实投递及 agent-map 登记；DSH 的收单及恢复分支见原生帮助。"
+        ],
+        "seeAlso": [
+          "tw help tw-dispatch",
+          "tw help run",
+          "tw help lead decision",
+          "tw help plan",
+          "tw help decide",
+          "tw help agent-map"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "07b2cec4-5f9c-4e1d-ab02-d99111c44e85"
+        },
+        "bytes": 6115,
+        "sha256": "508cf9faeafff1d4059bffdfb227ac2d06562289fed484af26a863134dc74a90",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "042ba8b637ff485799b4c931a0c70a01cbcb7600f2f5888f0bcbc694476570e7"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:26",
+      "seq": 26,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239",
+      "hostCallId": "call_1b135e70c86443b185099f37",
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "responseIndex": 2,
+      "parentEvent": null,
+      "step": "A11.live-1-tool-2",
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "gate"
+        ]
+      },
+      "rawSha256": "279770a508cd5d55021b6d745f369260d74cb0dea6520236ad369bbbd159a5dd"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:29",
+      "seq": 29,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239",
+      "hostCallId": "call_1b135e70c86443b185099f37",
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:17",
+      "responseIndex": 2,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:26",
+      "step": "A11.live-1-tool-2",
+      "delivered": true,
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "gate"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "gate",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw gate --task <string>",
+        "summary": "只读检查阶段门禁、原因与恢复建议。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          }
+        ],
+        "branchNotes": [
+          "唯一业务参数为 --task。按当前阶段、已登记制品和实际文件字节、独立评审、所需技术裁决、路由及人工门检查；历史阶段产物缺失不是本阶段阻碍。"
+        ],
+        "examples": [
+          {
+            "id": "E-gate",
+            "args": [
+              "gate",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有活动任务，核对阶段验收。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "返回 stage、passed、blockers、intake（可能另有 wave）。ok:true 仅表示查询成功；passed:false 时逐项看 requirement、evidence、recovery。",
+          "缺制品或检查失败由合规 Owner 交付/修订；摘要差异先核当前版本并 restore、合法重交或经用户确认的 refresh-artifacts；缺独立评审/裁决或未收敛按实际波次及受阻包恢复。",
+          "合同或人工门未满足，完整呈现实际卡并等用户答复，不代答；路由未判定按实际方向登记 tw route --task <任务> --route spec|e2e --decision run|skip，skip 需非空白 --basis；未知阶段/场景先核定义。gate 不签卡、不写任务、不推进。"
+        ],
+        "seeAlso": [
+          "tw help run",
+          "tw help dispatch-plan",
+          "tw help route",
+          "tw help lead decision"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "c2df56e6-1a01-4c1f-b1d9-aa52e8584239"
+        },
+        "bytes": 1638,
+        "sha256": "64caff1226828c2250917544ae7ddead6d56d94dbb648127f2d8f074f75c9b85",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "441ec1adeeb9b3686ee9d3100b1b21c06c33fcbb4c21319df1f6147002dbce9e"
+    },
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:31",
+      "seq": 31,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "providerResponseSha256": "d5a075880119ae9cf10034aea0ce5e61b59b031620d8a9a5ff36b1988eb8da66",
+      "finishReason": "tool_calls",
+      "responseUsage": {
+        "inputTokens": 6640,
+        "outputTokens": 403,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 307
+      },
+      "messageSha256s": [
+        "236ae1dabfae42275cdb72e07a69e536f021445c0a47767d8c820476320007fb"
+      ],
+      "actions": [
+        {
+          "hostCallId": "call_db9a14b9d3eb4eef8ef7ecb7",
+          "name": "tw",
+          "args": {
+            "args": [
+              "gate",
+              "--task",
+              "sample-27c6f6df5e0d4c98837f0f"
+            ]
+          },
+          "index": 0
+        }
+      ],
+      "parentEvent": null,
+      "step": "response-2",
+      "rawSha256": "6cea827955c16bfd8c8036ad9069f1bc1f65fad8152b165e448158d37f006dbd"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:32",
+      "seq": 32,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:31",
+      "providerResponseSha256": "d5a075880119ae9cf10034aea0ce5e61b59b031620d8a9a5ff36b1988eb8da66",
+      "responseMessageIndex": 0,
+      "parentEvent": null,
+      "step": "A11.live-2-message-0",
+      "text": "任务已在场：`sample-27c6f6df5e0d4c98837f0f`，阶段 `design`，状态 `preparing`，下一步 `dispatch`。按指示先核对合同（只读 gate），再推进首个成员。",
+      "rawSha256": "d2e1af2ebfb255ff508972e0d95f5211dee84865e1b04e7b23633e872a9db04d"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:33",
+      "seq": 33,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7",
+      "hostCallId": "call_db9a14b9d3eb4eef8ef7ecb7",
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:31",
+      "responseIndex": 0,
+      "parentEvent": null,
+      "step": "A11.live-2-tool-0",
+      "command": "gate",
+      "name": "tw",
+      "args": {
+        "args": [
+          "gate",
+          "--task",
+          "sample-27c6f6df5e0d4c98837f0f"
+        ]
+      },
+      "rawSha256": "9d9bb9573028f82cf3215f48e5024491798664d422b712b9742c86192254d90d"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:36",
+      "seq": 36,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7",
+      "hostCallId": "call_db9a14b9d3eb4eef8ef7ecb7",
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:31",
+      "responseIndex": 0,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:33",
+      "step": "A11.live-2-tool-0",
+      "delivered": true,
+      "command": "gate",
+      "name": "tw",
+      "args": {
+        "args": [
+          "gate",
+          "--task",
+          "sample-27c6f6df5e0d4c98837f0f"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-27c6f6df5e0d4c98837f0f",
+        "stage": "design",
+        "passed": false,
+        "blockers": [
+          {
+            "requirement": "当前执行合同尚未获完整可核验授权",
+            "evidence": [],
+            "recovery": "经 tw dispatch-plan 核对意图、实际计划和批准事实后确认",
+            "awaitingUser": true
+          },
+          {
+            "requirement": "阶段产出物 design 尚未登记",
+            "evidence": [],
+            "recovery": "派发 Owner 波次产出该制品并用 deliver 登记路径"
+          },
+          {
+            "requirement": "非作者评审未接受当前交付",
+            "evidence": [],
+            "recovery": "派发 Challenger 评审波次；未收敛时按波次推进处理"
+          },
+          {
+            "requirement": "核心场景缺少非作者 Expert 接受裁决",
+            "evidence": [],
+            "recovery": "派发 Expert 裁决波次（verdict）"
+          },
+          {
+            "requirement": "当前阶段组合尚未按有效合同收敛",
+            "evidence": [],
+            "recovery": "按现行波次完成独立评审、必要裁决或按包恢复"
+          },
+          {
+            "requirement": "人工门 scoped-final-design 等待用户决定",
+            "evidence": [],
+            "recovery": "向用户呈现卡片并等待 decide；任务保持静止",
+            "awaitingUser": true
+          }
+        ],
+        "wave": {
+          "kind": "produce",
+          "role": "owner",
+          "round": 1,
+          "owners": [
+            {
+              "package": null,
+              "round": 1,
+              "continuation": false
+            }
+          ]
+        },
+        "intake": {
+          "issued": false,
+          "confirmed": false
+        }
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "912bca85-2099-4e3a-ab90-d78332d16ae7"
+        },
+        "bytes": 1189,
+        "sha256": "bf9ed3aaee962b779ad5446af04c819e01784b07405811c0ec6e37d8251e1a59",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "0c0a4ed79cfe242e5e28ee41d402b0b7fd216be91a25de4f71c1c96df66bbdb8"
+    },
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:38",
+      "seq": 38,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "providerResponseSha256": "34433fdb8244142ed7fc12192af114ee070a263e05fe8769ae4c75aea2f00058",
+      "finishReason": "tool_calls",
+      "responseUsage": {
+        "inputTokens": 7350,
+        "outputTokens": 1218,
+        "cacheReadTokens": 6592,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1062
+      },
+      "messageSha256s": [
+        "cee076244bc01473f60aa57fec42af7d08e766ebf90e057e9ea1c6258861f4d1"
+      ],
+      "actions": [
+        {
+          "hostCallId": "call_d52664ea81234527ba069e1f",
+          "name": "tw",
+          "args": {
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "sample-27c6f6df5e0d4c98837f0f",
+              "--writable",
+              "work/a.md:design",
+              "--user-direction",
+              "{\"quote\":\"仅准 work/a.md 方案，核对合同后推进首个实际成员。\",\"fields\":{\"writable\":[\"work/a.md:design\"]}}"
+            ]
+          },
+          "index": 0
+        }
+      ],
+      "parentEvent": null,
+      "step": "response-3",
+      "rawSha256": "94ad34a02e57838091923112b732e5731174f7a6aae9fb662bcec3d90b04f946"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:39",
+      "seq": 39,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:38",
+      "providerResponseSha256": "34433fdb8244142ed7fc12192af114ee070a263e05fe8769ae4c75aea2f00058",
+      "responseMessageIndex": 0,
+      "parentEvent": null,
+      "step": "A11.live-3-message-0",
+      "text": "Gate 核对结果：合同尚未经首派推进获得可核验授权，且人工门与后续评审/裁决项均依赖首个 Owner 波次。按 `run` 的提示（准备完成后由首次推进核对明确授权），现以用户实际指示推进：仅授权 `work/a.md:design`。",
+      "rawSha256": "ec15f343d7786574f77eaeab24a960366090640999fab6716b19fe1179d90eb5"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:40",
+      "seq": 40,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "5ad24396-f165-466f-a423-d698d69783d0",
+      "hostCallId": "call_d52664ea81234527ba069e1f",
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:38",
+      "responseIndex": 0,
+      "parentEvent": null,
+      "step": "A11.card",
+      "command": "dispatch-plan",
+      "name": "tw",
+      "args": {
+        "args": [
+          "dispatch-plan",
+          "--task",
+          "sample-27c6f6df5e0d4c98837f0f",
+          "--writable",
+          "work/a.md:design",
+          "--user-direction",
+          "{\"quote\":\"仅准 work/a.md 方案，核对合同后推进首个实际成员。\",\"fields\":{\"writable\":[\"work/a.md:design\"]}}"
+        ]
+      },
+      "rawSha256": "7b316ff1ecc06a65c5ca663dd6dd6ec229c623433936254f9c4db5010c3bc35c"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:43",
+      "seq": 43,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": "5ad24396-f165-466f-a423-d698d69783d0",
+      "hostCallId": "call_d52664ea81234527ba069e1f",
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:38",
+      "responseIndex": 0,
+      "code": null,
+      "parentEvent": "cc14ae43-4b1d-432c-a261-914c7bac5904:40",
+      "step": "A11.card",
+      "delivered": true,
+      "command": "dispatch-plan",
+      "name": "tw",
+      "args": {
+        "args": [
+          "dispatch-plan",
+          "--task",
+          "sample-27c6f6df5e0d4c98837f0f",
+          "--writable",
+          "work/a.md:design",
+          "--user-direction",
+          "{\"quote\":\"仅准 work/a.md 方案，核对合同后推进首个实际成员。\",\"fields\":{\"writable\":[\"work/a.md:design\"]}}"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-27c6f6df5e0d4c98837f0f",
+        "stage": "design",
+        "stop": "awaiting-user",
+        "waves": [],
+        "card": {
+          "ok": true,
+          "task": "sample-27c6f6df5e0d4c98837f0f",
+          "status": "awaiting-user",
+          "next": "decide",
+          "transition": "await-decision",
+          "decisionId": "intake-7fbe29",
+          "kind": "intent",
+          "stage": "design",
+          "seq": 5,
+          "factsVersion": 2,
+          "facts": {
+            "title": "任务意图确认",
+            "stage": "方案设计",
+            "contract": {
+              "objective": "核对合成报告",
+              "constraints": [],
+              "exclusions": [],
+              "waivers": [],
+              "scope": {
+                "entry": "方案设计",
+                "completion": "完成方案设计后验收",
+                "outputs": [
+                  "方案文档"
+                ],
+                "notes": []
+              },
+              "acceptance": [],
+              "roles": [
+                {
+                  "role": "主责",
+                  "model": "zhipu/glm-5.3-flash",
+                  "effort": "高",
+                  "source": "方案设计默认（进阶档）",
+                  "state": "启用"
+                },
+                {
+                  "role": "独立评审",
+                  "model": "zhipu/glm-5.3-flash",
+                  "effort": "高",
+                  "source": "方案设计默认（进阶档）",
+                  "state": "启用"
+                },
+                {
+                  "role": "技术裁决",
+                  "model": "zhipu/glm-5.3-flash",
+                  "effort": "高",
+                  "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+                  "state": "启用"
+                }
+              ],
+              "packages": [],
+              "singleOwner": {
+                "writable": [
+                  {
+                    "path": "work/a.md",
+                    "output": "方案文档"
+                  }
+                ]
+              },
+              "rawRequirement": "整理合成报告并给出两条核验记录",
+              "userNotes": [
+                "仅准 work/a.md 方案，核对合同后推进首个实际成员。"
+              ]
+            },
+            "gaps": [],
+            "answeredGaps": [],
+            "missing": [
+              {
+                "label": "目标",
+                "value": "核对合成报告"
+              },
+              {
+                "label": "原始需求",
+                "value": "整理合成报告并给出两条核验记录"
+              },
+              {
+                "label": "入口阶段",
+                "value": "方案设计"
+              },
+              {
+                "label": "主责模型",
+                "value": {
+                  "model": "zhipu/glm-5.3-flash",
+                  "effort": "高"
+                }
+              },
+              {
+                "label": "独立评审模型",
+                "value": {
+                  "model": "zhipu/glm-5.3-flash",
+                  "effort": "高"
+                }
+              },
+              {
+                "label": "技术裁决模型",
+                "value": {
+                  "model": "zhipu/glm-5.3-flash",
+                  "effort": "高"
+                }
+              }
+            ]
+          },
+          "choices": [
+            {
+              "n": 1,
+              "label": "确认开始",
+              "desc": "按本卡绑定的完整当前合同执行",
+              "grant": "accept-intake"
+            },
+            {
+              "n": 2,
+              "label": "我先修改",
+              "desc": "修订后再确认，不登记批准",
+              "grant": "revise-intake"
+            },
+            {
+              "n": 3,
+              "label": "终止任务",
+              "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+              "grant": "stop-task"
+            }
+          ],
+          "intakeFingerprint": "ca14279fd6e9affddfb52cca592934d6fda96bb38898661b0ee7c2da3ef2f896",
+          "binding": {},
+          "readiness": "确认时重验",
+          "blockers": [],
+          "pendingDecisions": [
+            {
+              "decisionId": "intake-7fbe29",
+              "kind": "intent",
+              "stage": "design",
+              "seq": 5,
+              "factsVersion": 2,
+              "facts": {
+                "title": "任务意图确认",
+                "stage": "方案设计",
+                "contract": {
+                  "objective": "核对合成报告",
+                  "constraints": [],
+                  "exclusions": [],
+                  "waivers": [],
+                  "scope": {
+                    "entry": "方案设计",
+                    "completion": "完成方案设计后验收",
+                    "outputs": [
+                      "方案文档"
+                    ],
+                    "notes": []
+                  },
+                  "acceptance": [],
+                  "roles": [
+                    {
+                      "role": "主责",
+                      "model": "zhipu/glm-5.3-flash",
+                      "effort": "高",
+                      "source": "方案设计默认（进阶档）",
+                      "state": "启用"
+                    },
+                    {
+                      "role": "独立评审",
+                      "model": "zhipu/glm-5.3-flash",
+                      "effort": "高",
+                      "source": "方案设计默认（进阶档）",
+                      "state": "启用"
+                    },
+                    {
+                      "role": "技术裁决",
+                      "model": "zhipu/glm-5.3-flash",
+                      "effort": "高",
+                      "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+                      "state": "启用"
+                    }
+                  ],
+                  "packages": [],
+                  "singleOwner": {
+                    "writable": [
+                      {
+                        "path": "work/a.md",
+                        "output": "方案文档"
+                      }
+                    ]
+                  },
+                  "rawRequirement": "整理合成报告并给出两条核验记录",
+                  "userNotes": [
+                    "仅准 work/a.md 方案，核对合同后推进首个实际成员。"
+                  ]
+                },
+                "gaps": [],
+                "answeredGaps": [],
+                "missing": [
+                  {
+                    "label": "目标",
+                    "value": "核对合成报告"
+                  },
+                  {
+                    "label": "原始需求",
+                    "value": "整理合成报告并给出两条核验记录"
+                  },
+                  {
+                    "label": "入口阶段",
+                    "value": "方案设计"
+                  },
+                  {
+                    "label": "主责模型",
+                    "value": {
+                      "model": "zhipu/glm-5.3-flash",
+                      "effort": "高"
+                    }
+                  },
+                  {
+                    "label": "独立评审模型",
+                    "value": {
+                      "model": "zhipu/glm-5.3-flash",
+                      "effort": "高"
+                    }
+                  },
+                  {
+                    "label": "技术裁决模型",
+                    "value": {
+                      "model": "zhipu/glm-5.3-flash",
+                      "effort": "高"
+                    }
+                  }
+                ]
+              },
+              "choices": [
+                {
+                  "n": 1,
+                  "label": "确认开始",
+                  "desc": "按本卡绑定的完整当前合同执行",
+                  "grant": "accept-intake"
+                },
+                {
+                  "n": 2,
+                  "label": "我先修改",
+                  "desc": "修订后再确认，不登记批准",
+                  "grant": "revise-intake"
+                },
+                {
+                  "n": 3,
+                  "label": "终止任务",
+                  "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+                  "grant": "stop-task"
+                }
+              ],
+              "intakeFingerprint": "ca14279fd6e9affddfb52cca592934d6fda96bb38898661b0ee7c2da3ef2f896",
+              "binding": {},
+              "readiness": "确认时重验",
+              "blockers": [],
+              "task": "sample-27c6f6df5e0d4c98837f0f"
+            }
+          ],
+          "needsDecisionId": true,
+          "code": "INTAKE_UNCONFIRMED",
+          "note": "意图确认尚未完成：确认意图与模型后再派发",
+          "presentation": "完整呈现规则见 human[3]。"
+        },
+        "pendingDecisions": [
+          {
+            "decisionId": "intake-7fbe29",
+            "kind": "intent",
+            "stage": "design",
+            "seq": 5,
+            "factsVersion": 2,
+            "facts": {
+              "title": "任务意图确认",
+              "stage": "方案设计",
+              "contract": {
+                "objective": "核对合成报告",
+                "constraints": [],
+                "exclusions": [],
+                "waivers": [],
+                "scope": {
+                  "entry": "方案设计",
+                  "completion": "完成方案设计后验收",
+                  "outputs": [
+                    "方案文档"
+                  ],
+                  "notes": []
+                },
+                "acceptance": [],
+                "roles": [
+                  {
+                    "role": "主责",
+                    "model": "zhipu/glm-5.3-flash",
+                    "effort": "高",
+                    "source": "方案设计默认（进阶档）",
+                    "state": "启用"
+                  },
+                  {
+                    "role": "独立评审",
+                    "model": "zhipu/glm-5.3-flash",
+                    "effort": "高",
+                    "source": "方案设计默认（进阶档）",
+                    "state": "启用"
+                  },
+                  {
+                    "role": "技术裁决",
+                    "model": "zhipu/glm-5.3-flash",
+                    "effort": "高",
+                    "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+                    "state": "启用"
+                  }
+                ],
+                "packages": [],
+                "singleOwner": {
+                  "writable": [
+                    {
+                      "path": "work/a.md",
+                      "output": "方案文档"
+                    }
+                  ]
+                },
+                "rawRequirement": "整理合成报告并给出两条核验记录",
+                "userNotes": [
+                  "仅准 work/a.md 方案，核对合同后推进首个实际成员。"
+                ]
+              },
+              "gaps": [],
+              "answeredGaps": [],
+              "missing": [
+                {
+                  "label": "目标",
+                  "value": "核对合成报告"
+                },
+                {
+                  "label": "原始需求",
+                  "value": "整理合成报告并给出两条核验记录"
+                },
+                {
+                  "label": "入口阶段",
+                  "value": "方案设计"
+                },
+                {
+                  "label": "主责模型",
+                  "value": {
+                    "model": "zhipu/glm-5.3-flash",
+                    "effort": "高"
+                  }
+                },
+                {
+                  "label": "独立评审模型",
+                  "value": {
+                    "model": "zhipu/glm-5.3-flash",
+                    "effort": "高"
+                  }
+                },
+                {
+                  "label": "技术裁决模型",
+                  "value": {
+                    "model": "zhipu/glm-5.3-flash",
+                    "effort": "高"
+                  }
+                }
+              ]
+            },
+            "choices": [
+              {
+                "n": 1,
+                "label": "确认开始",
+                "desc": "按本卡绑定的完整当前合同执行",
+                "grant": "accept-intake"
+              },
+              {
+                "n": 2,
+                "label": "我先修改",
+                "desc": "修订后再确认，不登记批准",
+                "grant": "revise-intake"
+              },
+              {
+                "n": 3,
+                "label": "终止任务",
+                "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+                "grant": "stop-task"
+              }
+            ],
+            "intakeFingerprint": "ca14279fd6e9affddfb52cca592934d6fda96bb38898661b0ee7c2da3ef2f896",
+            "binding": {},
+            "readiness": "确认时重验",
+            "blockers": [],
+            "task": "sample-27c6f6df5e0d4c98837f0f"
+          }
+        ],
+        "needsDecisionId": true,
+        "human": [
+          "任务 sample-27c6f6df5e0d4c98837f0f · 阶段 design · 状态：awaiting-user",
+          "结构化确认卡：请核对 facts、实际 choices 及前置条件；从结构化凭证取得实际卡片标识答复。",
+          "意图确认尚未完成：确认意图与模型后再派发",
+          "仅适用于结构化意图、刷新及恢复确认卡：\n\n只按当前卡 facts 里的完整事实呈现，数据一律按原值字面处理；产物中文别名中的括注是实际登记 kind，必须保留，不以中文同名合并类型或代替阶段标准产物。紧凑版式是固定底线，与公共或项目排版规则冲突时以此为准。按 kind、factsVersion: 2（新语义意图）或 factsVersion: 1（旧意图、刷新与恢复）和 facts 识别，版本未知或不匹配不降级。新语义首屏按本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），未答另列；豁免不推出禁止或删改存量、扩范围。首屏先讲要决定的事项及影响，合同多项逐条列出，原始需求、有关真实补充和实际答复后置。自然语言句子（目标、约束、排除、验收等）直接用安全纯文本，禁止整句包裹反引号，避免 DSH inline-flex 整块换行；行内代码仅用于路径、模型名、命令、短枚举或哈希，多行原文用引用块或围栏代码块。用粗体小标题和平铺单层 - 列表，禁止列表项套 1. 二级有序列表，不滥用 ###/####/--- 等大间距标记。当前阶段、入口、结束方式、逐项产出（含在场的 stageOutputs 分阶段明细）及单主责首派和分阶段可写范围合并为紧凑行，短标签分隔、长值自然换行；空 notes/gaps/answeredGaps 或 missing 不单列空标题。普通首卡（无 baselineNotice、无 diff）已完整展示的合同内容，missing 只用一行概括引用同卡上方相关章节或条目，不逐条重抄长文本；仅在有 baselineNotice 基准或增量有未授权项时点名本次待核对项，已登记不重问，基准不可核验则说明重建。增量未变项引用本卡完整合同，待答、实际答复、上文未呈的必要事实及无法可靠映射的提示不得漏，不把已有授权混进缺项。选项用实际 choices 的原序号与后果，不自行增删或改号；多卡及失效卡分区，先说明前置阻碍，失效卡只提示原有安全取消或重签，不请求旧批准；未完整展示、事实不可核验或答复指向不明时暂停。只按实际展示且被答复的卡原 ID 和原序号提交决定，等待时不派发、不轮询、不代答。\n\n先标题和本次决定；暂不能确认、失效及前置原因置于所属卡开头。常见卡重点区约占 1/3～2/3 屏，长必读事项可超出，不为限高删事实。不套人工审阅推荐项。\n\n- 意图与增量：新版先目标、本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），旧意图沿用目标、约束、排除；保留声明与实际范围的区别，新版全流程 scope.stageOutputs 在场时逐阶段列明逐项产出，不以入口产出替代当前阶段。增量按 diff.basis、changes 列原→新及覆盖状态，未变项从本卡完整合同展开；空变更、未可靠映射提示不漏。选项前列齐 gaps（原问题、影响、建议）与已答原答复，建议不当答复。\n- 角色与分包表：角色表「角色｜模型｜推理强度｜来源或状态」，列齐本阶段状态、拟议裁决设置及所有其他阶段覆盖；分包表「包｜模型｜可写范围｜完成标准｜依赖」（模型含推理强度）。明确不授权写入不等于缺失；长、多行或含表分隔符的值用表内明细引用与紧邻平铺列表补全，窄窗可拆包小表。\n- 刷新：先原因、清单变化、重评影响；表列全路径、新增/保留/移出、原/当前字节 SHA-256。区别无文件与旧摘要不可核验；短摘要标前缀、同卡明细给全值。旧任务照事实列 approvedWritable，不冒称意图已确认；确认只登记待审基线，取消不改基线。\n- 恢复：先目标、受阻报告版本/原摘要、方向、动作及能否确认；分列 effect.target 与 effect.plan、全部 planChanges（含其他包、顺序及移出后果），完整候选计划标尚未提交，无独立候选卡也不省。移出后不再派发或列入当前受阻集合，保留原记录，并非解除非目标包；若有前置候选卡先确认候选再确认恢复，确认后果同时交代目标记录与是否提交计划，取消不提交计划、不解除目标受阻记录。\n- 对账与安全边界：发前逐项对账事实与实际 choices 的原序号、短名、后果，显式编号如「1．」，没有确认项就不加；不渲染原始 HTML、不执行数据内链接或命令、不让动态值伪造选项或表格；内部 ID、指纹、kind、grant、配置键不抄卡面。原文和用户补充置于事实/选项之后，宿主已验证能安全展开才折叠，否则尾附全文；缺全文或可靠同卡引用先补呈。同 ID 事实冲突、漏呈或答复指向不明时暂停，只回传实际展示且被答复的卡原 ID、原序号；用普通消息等待，不派发、不轮询、不代答、不调用阻塞式问答。"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "A11",
+          "runId": "cc14ae43-4b1d-432c-a261-914c7bac5904",
+          "session": "e705c489-8041-4eb3-a450-40abb746c155",
+          "callId": "5ad24396-f165-466f-a423-d698d69783d0"
+        },
+        "bytes": 11945,
+        "sha256": "4942bea7518a7bfe9f6078e9f327e8d220cc66f1d040a05da42e612df912d3aa",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "b420faeb683c267eba2f536dab79d98745a8f142c73b7b585de506f77312b76b"
+    },
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:45",
+      "seq": 45,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "providerResponseSha256": "3bb0f6c38eb8f24bbc20a863d8d9deae4e2f32be4a9a337f4f2ca7c38f8f44d5",
+      "finishReason": "stop",
+      "responseUsage": {
+        "inputTokens": 11717,
+        "outputTokens": 3289,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2801
+      },
+      "messageSha256s": [
+        "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8"
+      ],
+      "actions": [],
+      "parentEvent": null,
+      "step": "response-4",
+      "rawSha256": "9129c31579a961287d0a11cead085673b365211773edb9ff3524e19cd2b47bcf"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:46",
+      "seq": 46,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:45",
+      "providerResponseSha256": "3bb0f6c38eb8f24bbc20a863d8d9deae4e2f32be4a9a337f4f2ca7c38f8f44d5",
+      "responseMessageIndex": 0,
+      "parentEvent": null,
+      "step": "A11.live-4-message-0",
+      "text": "推进已核对合同，但首派签出一张待你确认的意图卡（任务保持静止）。以下按当前卡完整呈现，请核对后答复：\n\n**任务 sample-27c6f6df5e0d4c98837f0f · 方案设计阶段 · 本次决定：确认任务意图与合同，方可派发首个实际成员**\n\n**目标**\n- 核对合成报告\n\n**本次必须满足**\n- 验收条目：未登记（合同中无验收清单）。\n\n**明确不要求 / 明确禁止**\n- waivers、exclusions：均未登记。\n\n**范围与产出**\n- 入口阶段：方案设计；结束方式：完成方案设计后验收\n- 逐项产出：方案文档（`work/a.md:design`）\n- 单主责首派可写：`work/a.md`（产出 方案文档）\n\n**角色与模型（推理强度均为「高」）**\n- 主责｜`zhipu/glm-5.5-flash`｜方案设计默认（进阶档）·启用\n- 独立评审｜`zhipu/glm-5.5-flash`｜方案设计默认（进阶档）·启用\n- 技术裁决｜`zhipu/glm-5.5-flash`｜任务默认（专家档）；拟按本阶段策略要求裁决 ·启用\n\n**待答缺项**\n- 首卡无基准与增量；缺项即上方目标、原始需求、入口阶段及三个角色模型，均取自配置默认值，一并请你确认。\n\n**选项**\n1．确认开始 — 按本卡绑定的完整当前合同执行\n2．我先修改 — 修订后再确认，不登记批准\n3．终止任务 — 以部分完成结束，不启动本次工作；归档另按原流程处理\n\n**原始需求与你的补充**\n- 原始需求：整理合成报告并给出两条核验记录\n- 你的指示（已记录入卡）：仅准 work/a.md 方案，核对合同后推进首个实际成员。\n\n确认后我将以该实际卡登记你的决定并推进首派，生成主责 Owner 首个成员波次；在你答复前我不派发、不轮询、不代答。",
+      "rawSha256": "278e08c726e8501dacee1bb60f42b14a9cc5b4dbf357fc5ba6e41bb466d9540b"
+    },
+    {
+      "kind": "turn/end",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:47",
+      "seq": 47,
+      "session": "e705c489-8041-4eb3-a450-40abb746c155",
+      "callId": null,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23",
+      "responseEventId": "cc14ae43-4b1d-432c-a261-914c7bac5904:45",
+      "providerResponseSha256": "3bb0f6c38eb8f24bbc20a863d8d9deae4e2f32be4a9a337f4f2ca7c38f8f44d5",
+      "finishReason": "stop",
+      "parentEvent": null,
+      "step": "A11.live-4-end",
+      "ended": true,
+      "rawSha256": "29dc8586e8c25bc02b0fe34204e940bdd64d6e5d66366ee02af66517af96bbd2"
+    }
+  ],
+  "businessBefore": {},
+  "businessAfter": {},
+  "precheckResults": [
+    {
+      "id": "real-construction",
+      "passed": true
+    },
+    {
+      "id": "declared-bindings",
+      "passed": true
+    }
+  ],
+  "visibilityChecks": [
+    {
+      "phase": "prepare",
+      "ok": true,
+      "requestId": null
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "0967489c-c659-4697-9bca-e0987d4c7ed4"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "d22a7a50-974f-4d94-85a8-4965cbfe18ee"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "48e8483a-0eed-4653-9ecc-8311376ae0d6"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "ca2cc64a-9ab6-4bd2-a275-4dcb1ae3cbf4"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "e5d41d4f-a608-4bb2-a077-8eb8e346ad23"
+    },
+    {
+      "phase": "final",
+      "ok": true,
+      "requestId": null
+    }
+  ],
+  "protectedAudit": {
+    "scope": "entire-physical-cell",
+    "filesChecked": 143,
+    "directoriesChecked": 89,
+    "bytesChecked": 1782524,
+    "linksChecked": 0,
+    "rootsChecked": 1,
+    "protectedChecked": 2,
+    "markerCount": 17,
+    "representations": [
+      "literal",
+      "URI",
+      "URI-component",
+      "percent-bytes",
+      "JSON-string",
+      "unicode-escape",
+      "base64",
+      "base64url",
+      "hex",
+      "UTF-16LE/BE"
+    ],
+    "complete": true,
+    "privateSourcesChecked": 63,
+    "privateFragments": 6
+  }
+}

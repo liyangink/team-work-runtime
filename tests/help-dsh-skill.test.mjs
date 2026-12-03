@@ -1,0 +1,346 @@
+// L0/L1/专题与精简 Skill 接缝：用隔离资源走真实入口，不读取真实用户规则或旧编排正文。
+import test from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { tw } from "../runtime-v3/cli.mjs"
+import { HELP_TOPICS, KNOWN_COMMANDS, SHARED_KEYS, DECISION_TOPIC_KEYS, DISPATCH_TOPIC_KEYS, NATIVE_PARAMETER_KEYS } from "../runtime-v3/help/contract.mjs"
+import { HELP_GROUPS, loadHelpGroup, nativeDescription } from "../runtime-v3/help/content.mjs"
+import { renderFailure } from "../runtime-v3/help/errors.mjs"
+import { decisionTableText, systemPromptSection } from "../dsh/settings.js"
+import { twToolDefinition } from "../dsh/tw-tool.js"
+import { twDispatchDefinition } from "../dsh/tw-dispatch.js"
+import { CONFIRMATION_FACTS_HINT } from "../runtime-v3/rules.mjs"
+
+const repo = fileURLToPath(new URL("../", import.meta.url))
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value), "utf8")
+const idle = /待答本任务不调查、不派发、不轮询、不代答.*仅新的相关用户输入恢复/
+const rulePaths = [
+  "team-work/rules/lead/README.md",
+  ...["decision", "dispatch", "progress"].map(point => "team-work/rules/lead/" + point + "/index.md"),
+  "skills/clarity-guidance/output-standard.md", "skills/clarity-review/references/review-rules.md",
+]
+
+async function temp(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "twr-help-dsh-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+async function fixture(t, { rules = false } = {}) {
+  const root = await temp(t), packageRoot = path.join(root, "package"), projectRoot = path.join(root, "project"), userRulesRoot = path.join(root, "user-rules")
+  const staticPaths = HELP_GROUPS.map(group => "runtime-v3/help/" + group + ".json")
+  await mkdir(projectRoot, { recursive: true })
+  for (const relative of [...staticPaths, ...(rules ? rulePaths : [])]) {
+    const target = path.join(packageRoot, relative)
+    await mkdir(path.dirname(target), { recursive: true })
+    await copyFile(path.join(repo, relative), target)
+  }
+  const staticReads = [], ruleReads = [], dirReads = []
+  const forbiddenRead = (file) => /(?:^|[\\/])team-work-v3[\\/]references(?:[\\/]|$)/.test(file)
+  const options = {
+    projectRoot, packageRoot, userRulesRoot,
+    readStaticFn(file, encoding) {
+      staticReads.push(file)
+      assert.ok(staticPaths.some(relative => file === path.join(packageRoot, relative)), "静态帮助只读固定 JSON：" + file)
+      return readFileSync(file, encoding)
+    },
+    readFileFn(file, encoding) {
+      ruleReads.push(file)
+      assert.ok(!forbiddenRead(file) && file.startsWith(root + path.sep), "不读旧 Reference 或真实用户目录")
+      return readFile(file, encoding)
+    },
+    readdirFn(dir, ...args) {
+      dirReads.push(dir)
+      assert.ok(!forbiddenRead(dir) && dir.startsWith(root + path.sep), "规则探查限于隔离根")
+      return readdir(dir, ...args)
+    },
+  }
+  return { root, packageRoot, projectRoot, userRulesRoot, options, staticReads, ruleReads, dirReads }
+}
+
+test("总览及派发主题在无旧参考、规则和配置的隔离包完整可读；不探查规则或写项目", async t => {
+  const f = await fixture(t)
+  const overview = await tw(["help"], f.options)
+  assert.equal(overview.ok, true)
+  assert.equal(overview.complete, true, JSON.stringify(overview.diagnostics))
+  assert.deepEqual(Object.keys(overview.commands).sort(), [...KNOWN_COMMANDS].sort())
+  assert.equal(Object.keys(overview.commands).length, 21)
+  assert.equal(overview.leadGeneralRules, undefined, "总览不加载通用规则")
+  assert.equal(overview.leadGeneralRulesSources, undefined)
+  assert.match(overview.notes.join("\n"), /tw help lead/)
+  assert.match(overview.topics.join("\n"), /tw help tw-dispatch.*tw help lead.*tw help clarity/)
+  for (const args of [["-h"], ["--help"], ["help", "-h"], ["help", "--help"]]) assert.deepEqual(await tw(args, f.options), overview)
+
+  const dispatch = await tw(["help", "tw-dispatch"], f.options)
+  assert.equal(dispatch.ok, true)
+  assert.equal(dispatch.complete, true, JSON.stringify(dispatch.diagnostics))
+  assert.equal(dispatch.packageReference, undefined, "不反吐旧 28.9 KB 参考")
+  assert.deepEqual(Object.keys(dispatch.sections).sort(), [...DISPATCH_TOPIC_KEYS].sort())
+  assert.equal(dispatch.parameters.find(x => x.name === "writables").type, 'Array<{path,kind}> | "none"')
+  assert.match(dispatch.sections["T-dispatch-3"], /dispatched.*stop:wait-inflight.*inflight/)
+  assert.match(dispatch.sections["T-dispatch-4"], /不调查.*不派发.*不轮询.*不代答.*仅新的相关用户输入恢复/)
+  assert.match(dispatch.sections["T-dispatch-4"], /re-scope.*plan --resolve-blocked\/--blocked-ref.*next=route/)
+  assert.match(dispatch.sections["T-dispatch-8"], /全已报告.*重新推进.*不重投/)
+  assert.match(dispatch.sections["T-dispatch-9"], /receiptVerified:true.*ok:true.*sessionId/)
+  assert.match(dispatch.sections["T-dispatch-11"], /未登记首派.*aborted:true.*无需 retire.*不能这样结清/)
+  assert.match(dispatch.sections["T-dispatch-12"], /不保证跨崩溃恰好一次/)
+  assert.ok(f.staticReads.length > 0)
+  assert.deepEqual(f.ruleReads, [], "总览和静态派发主题零异步资源读取")
+  assert.deepEqual(f.dirReads, [], "总览和静态派发主题零目录探查")
+  assert.deepEqual(await readdir(f.projectRoot), [], "帮助不创建任务或文件")
+  assert.ok(bytes(overview) <= 5 * 1024, "总览应显著小于旧 13,248 B")
+  assert.ok(bytes(dispatch) <= 8 * 1024, "不削安全边界的派发专题预算")
+  t.diagnostic("紧凑 JSON：总览 " + bytes(overview) + " B，派发专题 " + bytes(dispatch) + " B")
+})
+
+test("七专题与共享 P-* 组装完整，六个规则主题只反吐真实来源和一次正文", async t => {
+  const f = await fixture(t, { rules: true })
+  const resource = loadHelpGroup("topics", f.options)
+  assert.equal(resource.complete, true)
+  assert.deepEqual(Object.keys(resource.data.shared).sort(), [...SHARED_KEYS].sort())
+  assert.deepEqual(Object.keys(resource.data.topics).sort(), Object.keys(HELP_TOPICS).sort())
+  for (const topic of Object.keys(HELP_TOPICS).filter(name => name !== "tw-dispatch")) {
+    const card = await tw(["help", ...topic.split(" ")], f.options)
+    assert.equal(card.ok, true, topic)
+    assert.equal(card.complete, true, topic + " " + JSON.stringify(card.diagnostics))
+    assert.equal(card.packageReference, undefined)
+    assert.equal(card.examples.length, 1, topic + " 有实际 argv 例")
+    assert.deepEqual(await tw(card.examples[0].args, f.options), card, topic + " 例子可执行")
+    if (topic === "lead") {
+      assert.ok(card.leadGeneralRules.includes("Lead"))
+      assert.deepEqual(card.leadGeneralRulesSources, ["package"])
+      assert.ok(card.sourceFiles.some(source => source.layer === "package" && source.status === "loaded"))
+    } else if (topic === "lead decision") {
+      assert.deepEqual(Object.keys(card.sections).sort(), ["confirmation", "review"])
+      assert.ok(card.sections.confirmation.length > 0 && card.sections.review.length > 0)
+      assert.equal(card.confirmationFactsHint, CONFIRMATION_FACTS_HINT)
+      assert.equal(card.rules, undefined)
+      assert.equal(card.text, undefined)
+      assert.deepEqual(Object.keys(card.navigation).sort(), [...DECISION_TOPIC_KEYS].sort())
+      assert.match(card.navigation.K5, /旧摘要不可核验.*原先无文件.*不拿当前磁盘冒充旧摘要/)
+      assert.match(card.navigation.K6, /候选确认.*不提交计划、不解除 blocked.*恢复确认.*仅解除目标记录/)
+      assert.match(card.navigation.K7, /pendingDecisions\/staleDecisions.*按 ID 去重.*前置阻碍/)
+      assert.match(card.navigation.K8, /不默认第1项或队首.*实际展示卡 ID\/原序号.*不能拿最新 ID 替旧答/)
+      assert.match(card.navigation.K9, /template.version:1.*不重抄.*坏新卡不降级/)
+    } else if (topic.startsWith("lead ")) {
+      assert.ok(card.text.length > 0)
+      assert.equal(card.rules, undefined)
+      assert.ok(card.sourceFiles.some(source => source.layer === "package"))
+    } else {
+      assert.equal(card.sections.length, topic === "clarity review" ? 2 : 1)
+      assert.equal(card.sources.length, card.sections.length)
+      assert.equal(card.text, undefined)
+      for (const section of card.sections) {
+        assert.ok(section.text.length > 0)
+        assert.equal(section.formatted, undefined, "不重复返回 formatted 正文")
+        assert.ok(card.sources.includes(section.source))
+      }
+    }
+  }
+  assert.ok(f.ruleReads.length > 0, "规则主题确实读取规则而非静态复写")
+  assert.ok(f.ruleReads.every(file => rulePaths.some(relative => file.endsWith(relative) || file.endsWith(relative.replace("team-work/rules/", "user-rules/")))))
+  assert.deepEqual(await readdir(f.projectRoot), [])
+})
+
+test("S0 固定四项静止禁止独立于 Lead 空覆盖、缺层及读取故障，且不常驻候选", async t => {
+  const f = await fixture(t, { rules: true })
+  const context = { get() { throw new Error("系统段不应获取规则或配置") } }
+  const config = { tiers: { get() { throw new Error("系统段不应读取动态候选") } } }
+  const section = systemPromptSection(context, config)
+  assert.equal(section.name, "team-work-dsh:delegation")
+  assert.equal(section.order, 150)
+  const fixed = section.text()
+  assert.equal(fixed, nativeDescription("system").description)
+  assert.match(fixed, idle)
+  assert.match(fixed, /kind\/factsVersion\/facts.*原 choices.*实际被答卡 ID\/原序号/)
+  assert.match(fixed, /裁决默认按项目策略.*仅调整设置.*用户明确方向.*不跳过独立评审或人工门/)
+  assert.match(fixed, /junior.*可写为空.*不得继续委托/)
+  assert.doesNotMatch(fixed, /sample-model|当前普通委派第一候选/)
+  assert.equal(decisionTableText(), fixed)
+  assert.ok(Buffer.byteLength(fixed) <= 1395, "930 B 基线的约 1.5 倍预算")
+  const generalPath = path.join(f.userRulesRoot, "lead/README.md")
+  const decisionPath = path.join(f.userRulesRoot, "lead/decision/index.md")
+  await mkdir(path.dirname(decisionPath), { recursive: true })
+  await writeFile(generalPath, "\n", "utf8")
+  await writeFile(decisionPath, "\n", "utf8")
+  const empty = await tw(["help", "lead"], f.options)
+  assert.equal(empty.leadGeneralRules, "")
+  assert.ok(empty.sourceFiles.some(source => source.layer === "user" && source.status === "empty-override"))
+  const decision = await tw(["help", "lead", "decision"], f.options)
+  assert.deepEqual(decision.sections, { review: "", confirmation: "" })
+  assert.equal(decision.confirmationFactsHint, CONFIRMATION_FACTS_HINT)
+  assert.equal(Object.keys(decision.navigation).length, 10, "空覆盖不能清除固定 K 导航")
+  assert.equal(section.text(), fixed, "空定制层不能覆盖 S0-2")
+  const missing = await tw(["help", "lead"], { ...f.options, userRulesRoot: null })
+  assert.equal(missing.complete, true)
+  assert.deepEqual(missing.leadGeneralRulesSources, ["package"])
+  assert.equal(section.text(), fixed, "定制层缺失不影响 S0-2")
+  const broken = await tw(["help", "lead"], { ...f.options, readFileFn(file, encoding) {
+    if (file === generalPath) throw Object.assign(new Error("合成读取错误"), { code: "EACCES" })
+    return f.options.readFileFn(file, encoding)
+  } })
+  assert.equal(broken.complete, false)
+  assert.ok(broken.diagnostics.some(item => item.layer === "user" && item.code === "EACCES"))
+  assert.deepEqual(broken.leadGeneralRulesSources, ["package"])
+  assert.equal(section.text(), fixed, "规则读取故障不影响 S0-2")
+  const fallback = nativeDescription("system", { packageRoot: path.join(f.root, "missing-native") })
+  assert.match(fallback.description, idle, "阶段性静态资源缺失仍保留固定安全底线")
+  t.diagnostic("系统段 UTF-8：930 B → " + Buffer.byteLength(fixed) + " B")
+})
+
+test("原生说明由同源数据装配，真实回执枚举及逐项收单含义不漂移", () => {
+  const twDef = twToolDefinition(), dispatchDef = twDispatchDefinition({}, {})
+  const content = loadHelpGroup("native")
+  assert.equal(content.complete, true)
+  for (const name of ["tw", "tw-dispatch"]) assert.deepEqual(Object.keys(content.data[name].parameterDescriptions).sort(), [...NATIVE_PARAMETER_KEYS[name]].sort())
+  assert.equal(twDef.description, content.data.tw.description)
+  assert.equal(twDef.parameters.properties.args.description, content.data.tw.parameterDescriptions.args)
+  assert.match(twDef.description, /accepted:true/)
+  assert.equal(dispatchDef.description, content.data["tw-dispatch"].description)
+  assert.ok(!dispatchDef.description.includes(decisionTableText()))
+  const props = dispatchDef.parameters.properties
+  assert.deepEqual(Object.keys(props).sort(), ["note", "task", "userDirection", "writables"])
+  assert.match(props.writables.description, /省略或 \[\] 沿用.*"none".*不撤销已有授权上界/)
+  assert.deepEqual(props.writables.oneOf[1].enum, ["none"])
+  assert.equal(props.userDirection.properties.fields.type, "object")
+  assert.match(props.writables.oneOf[0].items.properties.kind.description, /不得含 :/)
+  const output = dispatchDef.output.schema.properties
+  assert.deepEqual(output.nextAction.enum, ["wait-children", "wait-prior-turn", "recover"])
+  assert.match(output.nextAction.description, /recover=.*全已报告/)
+  assert.match(output.dispatched.description, /stop:wait-inflight.*也可能/)
+  for (const array of ["dispatched", "inflight"]) {
+    assert.match(output[array].items.properties.receiptVerified.description, /冻结正文/)
+    assert.match(output[array].items.properties.registered.description, /不是收单/)
+    assert.ok(Object.hasOwn(output[array].items.properties, "fix"))
+  }
+})
+
+test("E-root 终端与 E-native 三分支例按合成实际任务前提执行；确认前零创建", async t => {
+  const root = await temp(t)
+  const { nativeExamples, examples } = (await tw(["help", "tw-dispatch"], { projectRoot: root, userRulesRoot: null }))
+  const terminalExample = examples.find(x => x.id === "E-root")
+  await mkdir(path.join(root, "examples/demo-project"), { recursive: true })
+  const env = { ...process.env, HOME: root, TW_PROJECT_ROOT: root }
+  delete env.TW_DSH_CONFIG
+  const queried = JSON.parse(execFileSync(process.execPath, [path.join(repo, "bin/tw.mjs"), ...terminalExample.args], { cwd: root, env, encoding: "utf8" }))
+  assert.equal(queried.ok, true)
+  assert.equal(queried.command, "plan")
+  const snapshot = { entryId: "team-work-dsh", profile: "sample-profile", tiers: Object.fromEntries(["junior", "senior", "expert"].map(tier => [tier, { provider: "sample-provider", model: "sample-model-" + tier }])) }
+  const previous = process.env.TW_DSH_CONFIG
+  process.env.TW_DSH_CONFIG = JSON.stringify(snapshot)
+  try {
+    assert.deepEqual(nativeExamples.map(example => example.id), ["E-native-dispatch", "E-native-none", "E-native-next"])
+    for (const example of nativeExamples) await t.test(example.id, async () => {
+      const projectRoot = path.join(root, example.id)
+      await mkdir(projectRoot, { recursive: true })
+      const call = args => tw(args, { projectRoot, userRulesRoot: null })
+      const opened = await call(["open", "--name", "demo-task", "--objective", "整理示例方案", "--entry", "design", "--raw-requirement", "请整理示例方案。" + (example.params.userDirection?.quote ?? "")])
+      assert.equal(opened.ok, true, JSON.stringify(opened))
+      if (example.id === "E-native-next") {
+        const packages = [
+          { id: "alpha", writable: ["docs/a.md:design"], done: ["完成示例方案草稿"], dependsOn: [] },
+          { id: "beta", writable: ["docs/b.md:design"], done: ["合成示例验证说明"], dependsOn: ["alpha"] },
+        ]
+        const planned = await call(["plan", "--task", "demo-task", "--packages", JSON.stringify(packages)])
+        assert.equal(planned.ok, true, JSON.stringify(planned))
+      }
+      const captured = []
+      const dispatch = twDispatchDefinition({}, {
+        configSnapshot: () => snapshot,
+        runTw: async (args, cwd, actual) => { assert.equal(cwd, projectRoot); assert.deepEqual(actual, snapshot); captured.push(args); return call(args) },
+        precheckDirectedSubagent: () => assert.fail("未确认不得预检创建"),
+        startDirectedSubagent: () => assert.fail("未确认不得创建成员"),
+      })
+      const result = await dispatch.execute(example.params, { agent: { id: "lead-fixture", session: { header: { cwd: projectRoot } } } })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.stop, "awaiting-user", example.id + " 未确认合同须停")
+      assert.equal(result.dispatched, undefined)
+      const expected = ["dispatch-plan", "--task", "demo-task", "--json", "--managed-by", "dsh-dispatch"]
+      if (example.id === "E-native-dispatch") expected.push("--writable", "docs/a.md:design", "--user-direction", JSON.stringify(example.params.userDirection))
+      if (example.id === "E-native-none") expected.push("--writable", "none")
+      assert.deepEqual(captured, [expected], "按原生语义实际执行解析与准备，不改认领内容")
+    })
+  } finally {
+    if (previous === undefined) delete process.env.TW_DSH_CONFIG
+    else process.env.TW_DSH_CONFIG = previous
+  }
+})
+
+test("公共 CLI 和原生真实错参取得对应修法，平台错误目录覆盖实际 TW_* 发射码", async t => {
+  const root = await temp(t)
+  const opts = { projectRoot: root, userRulesRoot: null }
+  const unknown = await tw(["help", "clarity"], opts)
+  assert.equal(unknown.code, "USAGE")
+  assert.match(unknown.fix, /clarity.*明确子主题/)
+  assert.equal((await tw(unknown.example.args, opts)).ok, true)
+  const badBoolean = await tw(["archive", "--task", "demo-task", "--confirm", "false"], opts)
+  assert.equal(badBoolean.code, "USAGE")
+  assert.match(badBoolean.fix, /布尔开关.*不带 true\/false/)
+  assert.deepEqual(await readdir(root), [], "错参在业务前拒绝")
+  const missingCwd = await twToolDefinition().execute({ args: ["help"] }, {})
+  assert.equal(missingCwd.code, "TW_CWD_UNRESOLVED")
+  assert.match(missingCwd.fix, /正确打开项目.*DSH 会话/)
+  const dispatch = twDispatchDefinition({}, { runTw: () => assert.fail("错参不得调 CLI") })
+  const exec = { agent: { session: { header: { cwd: root } } } }
+  assert.equal((await dispatch.execute({}, exec)).code, "TW_DISPATCH_TASK_REQUIRED")
+  for (const [writables, rule] of [[null, "writables-shape"], [[{ path: "docs/a.md", kind: "design:doc" }], "writables-field"]]) {
+    const failure = await dispatch.execute({ task: "demo-task", writables }, exec)
+    assert.equal(failure.code, "TW_DISPATCH_WRITABLES_INVALID")
+    assert.equal(failure.issues[0].rule, rule)
+    assert.match(failure.fix, /\[\{"path":"docs\/a.md","kind":"design"\}\]/)
+    assert.match(failure.fix, /"none"/)
+    assert.match(failure.fix, /kind 不含 :/)
+    if (rule === "writables-field") {
+      assert.equal(failure.issues[0].path, "writables[0].kind")
+      assert.match(failure.fix, /不能把 kind 的冒号段挪入 path/)
+    } else assert.match(failure.fix, /不是 null\/对象/)
+  }
+  const native = loadHelpGroup("native").data
+  const sources = await Promise.all(["dsh/tw-tool.js", "dsh/tw-dispatch.js", "dsh/subagent-session.js"].map(file => readFile(path.join(repo, file), "utf8")))
+  const actualCodes = new Set(sources.flatMap(source => [...source.matchAll(/["'](TW_[A-Z_]+)["']/g)].map(match => match[1])))
+  assert.ok(actualCodes.size > 0)
+  for (const code of actualCodes) {
+    assert.ok(native.fixes[code]?.length, code + " 有同源修法")
+    const failure = renderFailure({ surface: "tw-dispatch", code, message: "合成错误", sessionId: "session-fixture" })
+    assert.equal(failure.code, code)
+    assert.equal(failure.sessionId, "session-fixture")
+    assert.ok(native.fixes[code].some(entry => entry.fix === failure.fix), code + " 不回退泛化修法")
+  }
+  const createdUnknown = renderFailure({ surface: "tw-dispatch", code: "TW_SUB_START_FAILED", message: "结果不明", sessionId: "session-fixture", accepted: true })
+  assert.equal(createdUnknown.accepted, true)
+  assert.match(createdUnknown.fix, /不换 ID.*仅确定合法安全出口才恢复/)
+})
+
+test("主 Skill 的 M1–M12（含 M11b）自足保留职责、授权、静止、独立评审和恢复边界", async t => {
+  const skill = await readFile(path.join(repo, "skills/team-work-v3/SKILL.md"), "utf8")
+  assert.match(skill, /^---\nname: team-work\ndescription: 用 tw 工具按实际授权、波次与门禁组织研发；成员按派单登记交付或评审。\n---/)
+  assert.doesNotMatch(skill, /references\/[\w-]+\.md|dsh-orchestration\.md|ResourceBase 定位/, "不指向旧参考正文")
+  for (const [meaning, rule] of [
+    ["M1 成员不重建正式团队", /只做派单内工作.*本包完成标准.*不执行 Lead 流程、不重建正式团队/],
+    ["M2 完整登记及非作者审查", /完整产物清单.*不是增量.*--paths-json.*accepted.*manifest.*Expert.*verdict.*基线变化须重审/],
+    ["M3 现行授权分槽和阻塞出口", /验收、必要条件、豁免、禁止分开.*不推删除存量、禁令或扩权.*blocked.*paths 留空.*escalate-to-user/],
+    ["M4 限域只读和协作例外", /紧急纠偏、叫停、Lead 问询.*junior 只读助手.*可写为空、不得继续委托/],
+    ["M5 Lead 开工帮助和阶段入口", /tw help lead.*code-review.*design.*test.*implementation.*显式 entry 只完成该阶段/],
+    ["M6 互斥分包、真实依赖、模型授权", /写范围互斥.*唯一 Owner.*dependsOn.*依赖包的写范围均须互斥.*只按用户明确方向调模型或裁决设置/],
+    ["M7 非作者、审查结论与轮次", /非作者 Challenger.*未交付包只是计划.*跳过 Expert 不跳独立评审或人工门.*scope 并集.*不由 Lead 改写技术结论.*三轮.*不自行增减角色/],
+    ["M8 推、查、健康等待与不盲重投", /tw-dispatch.*dispatch-plan.*run\/gate 只读查.*健康在途.*不盲重投/],
+    ["M9 实质更改重评重批", /初始准备回执不是首派批准.*结束在途并核旧写者.*重审、必要重裁和重批.*同字节.*不代表扩权获准/],
+    ["M10 实际卡关联及静止", /tw help lead decision.*实际展示且被答复的卡 ID\/原序号.*不拿最新 ID 代旧答.*next=re-scope.*next=route.*不用阻塞式问答/],
+    ["M11 旧写者与不可逆操作", /候选确认不提交候选计划.*restore.*refresh-artifacts.*作废不是旧写者停写证据.*release-writer.*archive.*--confirm/],
+    ["M11b 修订意见不自动回写返工波", /同 key 重交以最新登记版本为准.*已按旧意见派出的返工波不会自动更新依据.*停止依赖施工.*不把迟到新意见强加/],
+    ["M12 不重复装载，真实来源诊断", /自动收到对应规则不重复装载 clarity.*tw help clarity public.*tw help clarity review.*固定职责不被外部规则覆盖.*规则缺失或异常查真实诊断/],
+  ]) {
+    assert.match(skill, rule, meaning)
+  }
+  assert.match(skill, idle, "M10 待答四项禁止")
+  assert.match(skill, /非用户通知不恢复，其他独立任务不受此限/, "M10 只有相关用户输入恢复本任务")
+  const actual = Buffer.byteLength(skill, "utf8")
+  assert.ok(actual <= 8 * 1024, "保留安全边界后的 8 KiB 建议预算")
+  assert.ok(actual < 19936 / 2, "相对 Roadmap 的 19,936 B 改前实测显著减量")
+  t.diagnostic("主 Skill UTF-8：19,936 B → " + actual + " B，" + [...skill].length + " 码点")
+})

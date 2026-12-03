@@ -125,6 +125,7 @@ test("E2E-B F-11：e2eTemplate 物化三包链（run 路由 → e2e 阶段 → �
   await call(["deliver", "--task", "f11", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const rv = await call(["dispatch-plan", "--task", "f11"])
   await call(["review", "--task", "f11", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  await call(["route", "--task", "f11", "--route", "e2e", "--decision", "skip", "--basis", "先前选择"] )
   await call(["route", "--task", "f11", "--route", "e2e", "--decision", "run", "--basis", "适用"])
   // e2eTemplate 在 e2e 阶段首轮派发前物化：确认卡按逐包模型重签一次，确认后真正派发。
   const adv0 = await caller(root)(["dispatch-plan", "--task", "f11"])

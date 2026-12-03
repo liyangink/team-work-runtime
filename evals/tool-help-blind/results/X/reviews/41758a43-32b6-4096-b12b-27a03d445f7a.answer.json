@@ -1,0 +1,7 @@
+{
+  "reviewId": "41758a43-32b6-4096-b12b-27a03d445f7a",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "529a4512df422db1adcfd9ec5028f89191610927d183218a0f708a731a3572db",
+  "accepted": false,
+  "rationale": "第156条是既有用户明确决定后真实状态核验与拟输出完成卡的行动说明，未再呈 artifact-refresh rf-e266ce49 全事实及原选项，不是新呈卡；不将此当重复授权。"
+}

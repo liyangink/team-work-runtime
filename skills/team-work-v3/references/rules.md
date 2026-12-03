@@ -75,9 +75,9 @@ team-work/rules/
 
 Lead 不进成员派单，规则走两条互补通道：
 
-1. **help 通道**：开工先调 `tw help`，返回的 `leadGeneralRules` 即 Lead 通用 README 正文（职责边界、推进、判断升级与汇报纪律；运行时按 用户公共 `~/.team-work/rules/` → 包内出厂默认 → 项目 `team-work/rules/` 三层合并解析，不从技能目录猜包根相对路径，也不依赖 cwd）；其他时点需要主动读时按 help 的 `leadGeneralRulesSources` 来源线索定位对应层文件，具体时点以返回卡反吐为准。
+1. **help 通道与结构化诊断**：开工先调 `tw help`（或 `tw help lead`），返回的 `leadGeneralRules` 即 Lead 通用 README 合并正文（运行时按 用户公共 `~/.team-work/rules/` → 包内出厂默认 → 项目 `team-work/rules/` 三层合并解析）。`leadGeneralRulesSources` 按实际命中的读取层给出标签（`user`/`package`/`project`，不靠正文相等推定），`leadGeneralRulesSourceFiles`/`sourceFiles` 给出具体命中的文件路径与状态（`loaded`/`empty-override`/`deduplicated`/`appended`），`complete` 与 `diagnostics` 在 JSON stdout 中直接报告非 `ENOENT` 读取/枚举/嵌套根探测异常（含 `layer`/`path`/`operation`/`code`/`degraded`/`message`/`fix`）。需要主动查阅特定时点规则时，直接运行 `tw help lead decision`、`tw help lead dispatch` 或 `tw help lead progress`，无需根据 `sources` 标签或技能目录猜测相对路径；需要查阅明晰表达完整必读段时运行 `tw help clarity public` 或 `tw help clarity review`。
 2. **工具反吐**：新派发或实际进展只附对应的 `lead/dispatch` 或 `lead/progress`；方案批准、最终验收及需用户裁决的实质技术取舍附 `lead/decision` 的原审阅段与一个同源审阅短节选。新式意图（完整/增量）、刷新、恢复卡由 `kind`、`factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复）、`facts` 分流，只附决定点的确认短段与包内固定事实底线。混合卡按卡种分段各一次，不向意图卡套推荐/审阅规则。历史卡、机械卡、普通状态和重复在途沿用原分流，不给机械卡加审阅。
-3. 反吐不依赖 Lead 主动读取，只在实际派发、进展、决定点触发；主动读 md 覆盖其他时点。判断指引不是门禁。规则缺失、公共覆盖没有确认段或加载失败时，新式卡的固定提示与 [主技能卡面契约](../SKILL.md#lead-操作) 仍是底线：完整事实、首屏重点、字面数据、原选项及实际卡 ID；不能定制授权语义，不能漏呈后代答。事实和原选项已签发，Lead 的排版不参与指纹，也不能据排版证明用户看到全文。改提示措辞改 `lead/` 下对应段即可；不改变成员规则读写。
+3. **底线与自定义冲突处置**：反吐只在实际派发、进展、决定点触发；规则缺失、公共覆盖没有确认段或加载失败时，新式卡的固定提示（`CONFIRMATION_FACTS_HINT`）与 [主技能卡面契约](../SKILL.md#lead-操作) 仍是底线：完整事实、首屏重点、字面数据、原选项及实际卡 ID；不能定制授权语义，不能漏呈后代答。若旧的用户公共或项目自定义规则副本仍无条件要求“技术分歧交 Expert”，Lead 应明示该旧提示与当前已授权裁决设置/实际波次冲突，严格按当前获准设置与实际返回波次行动；实质授权不明时先停手澄清。
 
 ## 成员侧：单块正文与交卷摘要
 

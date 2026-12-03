@@ -11,6 +11,19 @@ const BS = String.fromCharCode(92)
 const FM_RE = new RegExp("^---" + BS + "n([\\s\\S]*?)" + BS + "n---")
 const KV_RE = new RegExp("^(\\w[\\w-]*):\\s*(.+)$")
 
+// 按实际 Skill 返回的目录型 resourceBase 定位四篇 references 所在目录（§5.3）：
+// 末级为 references（自定义 skillDir 注册形态）取 R=B；末级为 team-work-v3（随包或项目 init 形态）取 R=B/references；其余返回 "unresolved"。
+export function resolveTeamWorkReferencesDir(resourceBase, sep = path.sep) {
+  if (!resourceBase || resourceBase.kind !== "directory" || typeof resourceBase.path !== "string") return "unresolved"
+  const trimmed = resourceBase.path.replace(new RegExp("[" + (sep === "\\" ? "\\\\" : "/") + "]+$"), "")
+  if (!trimmed) return "unresolved"
+  const parts = trimmed.split(sep).filter(Boolean)
+  const last = parts.at(-1)
+  if (last === "references") return trimmed
+  if (last === "team-work-v3") return trimmed + sep + "references"
+  return "unresolved"
+}
+
 export function parseFrontmatter(text) {
   const m = FM_RE.exec(text)
   if (!m) return {}

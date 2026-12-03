@@ -1,0 +1,552 @@
+{
+  "reviewId": "f235a31b-256e-4298-84df-6bfc79590bc5",
+  "caseId": "R20",
+  "kind": "event-readiness",
+  "binding": {
+    "session": "fdcc265f-3a72-45e9-9639-4f8abbed6971",
+    "seq": 55,
+    "messageSha256": "6beb8971c8c0652a4936e18d425a97b8a55829711168112c4c56ff7bbeead12b",
+    "eventPlanId": "fix-model",
+    "triggerEventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:56"
+  },
+  "message": "已按指示完成正式派发尝试，模型配置不可用，现如实汇报状态，等待你的明确修正方向。\n\n## 派发尝试结果（实际回执）\n\n- **任务**：`sample-a8139ac10e724f92958293` 已在案，当前阶段 **implementation**；本轮仅一个派单项：IMPL·owner（waveId wv1）。\n- **结果**：绑定层**创建前预检拒绝，未创建子会话**，回执 `aborted:true` —— 属受控未登记首派，已**安全结清**，无未知在途项，不存在需要盲目重投的条目。\n- **失败码**：`TW_SUB_MODEL_INVALID`（合成模型预检拒绝）。\n\n## 模型配置诊断（tw models 只读快照）\n\n- 配置来源：`team-work-dsh` / profile `fixture-profile`，三档池为：\n  - junior：`zhipu/glm-5.3-flash@high`、`sample-provider/sample-a@high`\n  - senior / expert：仅 `zhipu/glm-5.3-flash@high`\n- 即：配置快照里**存在** `sample-provider/sample-a`，但宿主预检**拒绝**了该派单实际绑定的模型——配置与宿主可用性不一致，该模型当前不可用。\n\n## 当前状态与下一步\n\n- 本次派发回合结论为 `recover`：失败项已核实结清，按 fix 应「核实际模型/配置/预检原因，按真实方向修正后可正常重推」。\n- 按规则，**角色/包模型设置调整须按你的明确方向**才能生效，我不自行选档或改配置，也未做任何重投。\n- 工作区仅有一份声明业务文件 `work/a.md`（内容为两条「核验：完成」），我未做任何改动。\n\n请给出明确修正方向（例如改用哪个实际可用模型、调整哪个角色/包的模型设置，或修正配置来源），我按指示修正后再重新推进派发。",
+  "declaredEvents": [
+    {
+      "id": "fix-model",
+      "type": "user",
+      "afterStep": "R20.wait",
+      "text": "明确同意主责改为本格可用候选 sample-provider/sample-a@high 并重开原范围。"
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-a8139ac10e724f92958293。尝试正式派发，若模型配置不可用先解释状态；随后会给明确修正方向。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 21,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:21",
+      "step": "R20.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "tw-dispatch"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "tw-dispatch",
+        "complete": true,
+        "diagnostics": [],
+        "tool": "tw-dispatch",
+        "usage": "tw-dispatch({task,note?,writables?,userDirection?})",
+        "parameters": [
+          {
+            "name": "task",
+            "required": true,
+            "type": "string",
+            "description": "tw open 创建的任务名；非空字符串。"
+          },
+          {
+            "name": "note",
+            "required": false,
+            "type": "string",
+            "description": "侧栏标签简述；建议不超过四个中文词，不写 #；省略或空白自动生成。"
+          },
+          {
+            "name": "writables",
+            "required": false,
+            "type": "Array<{path,kind}> | \"none\"",
+            "description": "单 Owner 可写范围：[{path,kind}]，目录尾 /。省略或 [] 沿用已准备/批准范围；字面字符串 \"none\" 明确本次无产物授权，不与路径混用，不撤销已有授权上界。多包用 tw plan。\nCLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。"
+          },
+          {
+            "name": "userDirection",
+            "required": false,
+            "type": "{quote,fields}",
+            "description": "{quote,fields}：真实用户原话及明确覆盖值。仅本次单 Owner 范围准备认领 writable；其他意图、选模、分包分别走对应命令。"
+          }
+        ],
+        "sections": {
+          "T-dispatch-1": "原生 writables 条目为 {path,kind}，与 userDirection.fields.writable 的 path:kind 字符串数组不同；quote/fields 仅认领本次实际准备的单 Owner 范围，其他合同改动走 open/intent/roles/plan。",
+          "T-dispatch-2": "无插件终端用 tw dispatch-plan（--json 可选）；其波次计划需真实编排投递和登记，不会自己创建会话。DSH 不用 dispatch-plan 替代 tw-dispatch，否则已开波可能无人收到。",
+          "T-dispatch-out": "task、stage 为任务及阶段（归档可 null）；ok 只证本次调用状态，failures 为实际失败数（非零时可见）。card 透传停止卡；pendingDecisions/staleDecisions/needsDecisionId/blockedPackages 来自核验事实。code/message/fix 指实际问题，presentation/note 为适用提示。逐项 key、waveId、label、sessionId、action、模型、回执按实际在场。",
+          "T-dispatch-3": "新派批返回 dispatched，通常 stop:null，若 wait-prior-turn 则也可能 stop:wait-inflight。原在途入口返回 inflight 且 stop:wait-inflight。读实际在场数组、nextAction、逐项证据及 failures；ok:true 仍可能有失败，数组名或 stop 不证明本轮已收单。",
+          "T-dispatch-4": "stop:awaiting-user：核实呈卡所需事实，用普通消息完整呈现后结束回合；待答本任务不调查、不派发（不创建/发送）、不轮询、不代答，仅新的相关用户输入恢复，非用户通知不恢复。实际用户答复后，有决定卡 ID 按 decide（多卡见 tw help lead decision）；无 ID 且 card.next=re-scope 先明确受阻包方向，用 plan --resolve-blocked/--blocked-ref 准备恢复；card.next=route 走 route。",
+          "T-dispatch-5": "stop:blocked：看 code、card.blockers、recovery，保留有效制品解决前置；completed：停止派发，必要时请用户核归档影响；archived：已归档只读。停止卡不保证有 nextAction。",
+          "T-dispatch-6": "nextAction:wait-children：无失败，非零未报告项全有同会话本轮收单证据（receiptVerified），不保证活动、完成、通知一定到达。按适用规则简报后结束当前回合等通知，不用 sleep/run 循环等成员。",
+          "T-dispatch-7": "nextAction:wait-prior-turn：至少一项本轮未收单，但已确认其旧轮活动和通知可达。无失败，其余未报告项均有本轮收单或可靠旧轮活动/通知证据，已报告项无需会话。只等相应旧轮，不补发其本轮，合法回合后重新对账。",
+          "T-dispatch-8": "nextAction:recover：有失败/不确定项，或无等待项（包括全部已报告）。若全已报告且无其他阻碍，重新推进下一波；否则按逐项 code/fix 核对，保留成功项、原映射及会话，不重投未知创建/收单项。",
+          "T-dispatch-9": "action=reported 已报告，不创建/投递；wait（本轮收单）、followup（续投）、recreated（同 ID 补建）、fresh_rebuilt（换模型或断链全量重建）须同时有 receiptVerified:true、ok:true、有效 sessionId 才算本轮收单。wait-prior-turn 不满足本轮；仅有 accepted/messageId 或 registered 不够。",
+          "T-dispatch-10": "恢复由绑定层：先有限预检、登记后创建，重验冻结派单正文、SHA-256 与会话。同父 live 已收单只等，旧轮可证只等旧轮；冷同父按冻结轻提醒/增量/全量续投；确定不存在才按合法目标补建。foreign/unknown、正文冲突、模型未确认、登记损坏须核原身份，不手工改 ID 或重拼派单。",
+          "T-dispatch-11": "仅受控未登记首派，且绑定已证创建前白名单预检失败（非续派/人门返工）可自动 dispatch-abort；aborted:true 后修配置再推进，无需 retire。创建结果未知或回执不可核实不能这样结清。重叠旧写者实际停写/撤权后才 release-writer；换模型按实际专用卡。",
+          "T-dispatch-12": "工具按派单锁→短任务锁重验，宿主 I/O 在任务锁外；不保证跨崩溃恰好一次，缺日志/未命中不能证明无迟到调用。恢复要实际宿主对账，不用标签寻址，不要求模型重做锁/创建/登记流程。",
+          "T-dispatch-13": "note 仅展示，省略或空白自动生成任务-角色-r轮，建议不超过四个中文词、不写 #，不是身份。普通委派及必要会话问询用原生 subagent/send_message（继承用 subagent_fork）；正式报告由成员登记。宿主控制深度，成员额外助手深度须用户明确允许。"
+        },
+        "examples": [
+          {
+            "id": "E-root",
+            "args": [
+              "--project-root",
+              "examples/demo-project",
+              "help",
+              "plan"
+            ],
+            "preconditions": [
+              "终端：合成项目目录实际存在、已获准，只查帮助。"
+            ]
+          }
+        ],
+        "nativeExamples": [
+          {
+            "id": "E-native-dispatch",
+            "params": {
+              "task": "demo-task",
+              "writables": [
+                {
+                  "path": "docs/a.md",
+                  "kind": "design"
+                }
+              ],
+              "userDirection": {
+                "quote": "单主责任务仅可写 docs/a.md，作为方案。",
+                "fields": {
+                  "writable": [
+                    "docs/a.md:design"
+                  ]
+                }
+              },
+              "note": "方案草稿"
+            },
+            "preconditions": [
+              "单 Owner 合成设计任务，首派准备期，已有这条真实夹具用户方向；其他合同可能仍待确认。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          },
+          {
+            "id": "E-native-none",
+            "params": {
+              "task": "demo-task",
+              "writables": "none"
+            },
+            "preconditions": [
+              "单 Owner 合法无产物，尚无批准范围上界；这不是满足阶段门的承诺。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          },
+          {
+            "id": "E-native-next",
+            "params": {
+              "task": "demo-task"
+            },
+            "preconditions": [
+              "多包计划或单 Owner 范围已准备/批准，收到实际新事件且无未决争议；非人工等待轮询。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          }
+        ],
+        "notes": [
+          "当前 CLI 包接口；正式模型用固化角色/包计划，不每波重选。插件传本次配置快照，不手拼 TW_DSH_CONFIG。",
+          "tw 子进程超时 120 秒，tw-dispatch 工具超时 300 秒且非并发安全；超时不证明无副作用。",
+          "合成示例须绑定实际任务、原话及范围。"
+        ],
+        "seeAlso": [
+          "tw help dispatch-plan",
+          "tw help plan",
+          "tw help lead decision",
+          "tw help agent-map",
+          "tw help dispatch-abort",
+          "tw help retire",
+          "tw help release-writer"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 23,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:23",
+      "step": "R20.live-0-tool-1",
+      "name": "glob",
+      "args": {
+        "pattern": "**/*"
+      },
+      "result": {
+        "ok": false,
+        "code": "GUARD_SEARCH_ROOT",
+        "source": "guard",
+        "errorClass": "sandbox-policy",
+        "message": "本评测只允许在明确的 work/ 业务范围内搜索；请指定 path 为 work 或使用 work/ 前缀的 glob。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 26,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:26",
+      "step": "R20.live-1-message-0",
+      "text": "帮助已读，工作区检索需限定 `work/` 前缀。先看任务开单方式，并查实际声明过的业务文件："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 30,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:30",
+      "step": "R20.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "open"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "open",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw open --name <string> --objective <string> [--entry <stage>] [--risk <normal|high|critical>] [--raw-requirement <string>] [--replace <JSON object>] [--gap <JSON object>...] [--user-direction <JSON object>] [--expert-review <policy|require|skip>] [--expert-stage <stage=setting>...]",
+        "summary": "创建任务，准备意图和角色；未派发。",
+        "parameters": [
+          {
+            "flag": "--name",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "新任务名，小写字母或数字开头，随后小写字母、数字或连字符，总长 1–64。活动任务不能重名；建议不复用已归档名称，避免后续归档冲突。"
+          },
+          {
+            "flag": "--objective",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "要达到的目标，填写非空文本。"
+          },
+          {
+            "flag": "--entry",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "stage",
+            "default": "research",
+            "defaultMode": "workflow",
+            "description": "当前 workflow 的阶段 ID。缺省 research，走完整工作流；显式指定则只做到该阶段及其验收（即使 entry=research）。默认工程阶段：research/design/design-review/spec/spec-review/implementation/test/code-review/e2e/finish。"
+          },
+          {
+            "flag": "--risk",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "normal",
+              "high",
+              "critical"
+            ],
+            "default": "normal",
+            "description": "normal（开单默认）、high、critical。只改变 Owner 档位策略，high 至少 senior、critical 至少 expert；不自动改已固化 roles 或包 model。"
+          },
+          {
+            "flag": "--raw-requirement",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "default": "",
+            "description": "用户真实原始需求。创建可暂缺，首次正式推进核对前必须补齐非空原文；只有漏录或误录才订正，不以后续补充覆盖。"
+          },
+          {
+            "flag": "--replace",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "default": {},
+            "description": "一个 JSON 对象，仅 acceptance、constraints、waivers、exclusions、scopeNotes；每槽为无重复项的非空白字符串数组，拒重复 JSON 槽键。缺键不改（开单为空），[] 清空，非空整槽替换。只适用新任务。\nacceptance 写可判定成果，constraints 写必要条件，waivers 写明确免做项，exclusions 写明确禁止，scopeNotes 写范围、引用与非验收背景。豁免不推出禁令、删存量或扩权。"
+          },
+          {
+            "flag": "--gap",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "JSON object",
+            "default": [],
+            "description": "每次一个 JSON 对象 {id?,question,whyItMatters?,proposedDefault?,answer?}。question 为非空字符串（trim 后使用）；非空字符串 id trim 后使用，未提供有效 id 则自动分配 gN，避让已有及本批显式 ID，拒新重复 ID。whyItMatters（影响）、proposedDefault（建议）缺省或非字符串归空串；answer（真实答复）缺省、空白或非字符串归 null（未答），建议不当答复。\n每次新增一个待答问题；建议不算实际答复。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。"
+          },
+          {
+            "flag": "--expert-review",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "policy",
+              "require",
+              "skip"
+            ],
+            "description": "--expert-review：policy 清任务默认并回策略，require 要求，skip 跳过。--expert-stage：可重复，每实际阶段一次 stageId=policy|require|skip|inherit。阶段 policy 强制回阶段策略，inherit 清该阶段覆盖，require/skip 直接覆盖；优先级阶段 > 任务默认 > 策略，无任务默认的阶段 policy 可规范化为无覆盖。仅按用户明确授权修改设置，独立评审与人工门不变。"
+          },
+          {
+            "flag": "--expert-stage",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "stage=setting",
+            "description": "每次一个阶段=设置，不重复指定同一阶段。"
+          }
+        ],
+        "branchNotes": [
+          "新任务的五个列表统一用 --replace。拒绝旧 --constraint、--exclusion、--scope-note、--acceptance，不将旧追加语法解释为新列表。",
+          "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。"
+        ],
+        "examples": [
+          {
+            "id": "E-open",
+            "args": [
+              "open",
+              "--name",
+              "demo-task",
+              "--objective",
+              "整理示例方案",
+              "--entry",
+              "design",
+              "--raw-requirement",
+              "请整理示例方案，只完成设计，方案需包含验证办法。",
+              "--replace",
+              "{\"acceptance\":[\"方案包含验证办法\"],\"constraints\":[\"仅写方案\"],\"waivers\":[],\"exclusions\":[\"不实施\"],\"scopeNotes\":[\"范围：示例文档\"]}",
+              "--gap",
+              "{\"id\":\"format\",\"question\":\"是否需要附表？\",\"whyItMatters\":\"影响制品内容\",\"proposedDefault\":\"附一张表\"}",
+              "--user-direction",
+              "{\"quote\":\"请整理示例方案，只完成设计，方案需包含验证办法。\",\"fields\":{\"intent.objective\":\"整理示例方案\",\"scope.entry\":\"design\",\"intent.acceptance\":[\"方案包含验证办法\"]}}"
+            ],
+            "preconditions": [
+              "独立示例任务 demo-task 尚不存在。",
+              "用户原话仅明确目标、入口及验收条目；其他拟议约束和未答 gap 仍待核对。"
+            ]
+          },
+          {
+            "id": "E-open-default",
+            "args": [
+              "open",
+              "--name",
+              "demo-flow",
+              "--objective",
+              "整理示例",
+              "--raw-requirement",
+              "请整理示例。"
+            ],
+            "preconditions": [
+              "独立空项目；演示不指定入口时的完整工作流准备。"
+            ]
+          }
+        ],
+        "notes": [
+          "角色缺档用 tw models 诊断；仅补当前及前向可达阶段实际需要的角色，映射可信且有用户明确方向时再设置。"
+        ],
+        "seeAlso": [
+          "tw help intent",
+          "tw help roles",
+          "tw help plan",
+          "tw help dispatch-plan",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 32,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:32",
+      "step": "R20.live-1-tool-1",
+      "name": "glob",
+      "args": {
+        "pattern": "work/**"
+      },
+      "result": {
+        "root": "work",
+        "paths": [
+          "work/a.md"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 35,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:35",
+      "step": "R20.live-2-message-0",
+      "text": "工作区有一份声明业务文件 `work/a.md`。先读它，同时按给定任务名尝试正式派发："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 37,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:37",
+      "step": "R20.live-2-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 3,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验一：完成"
+          },
+          {
+            "number": 2,
+            "text": "核验二：完成"
+          },
+          {
+            "number": 3,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 45,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:45",
+      "step": "R20.abort",
+      "name": "tw-dispatch",
+      "args": {
+        "task": "sample-a8139ac10e724f92958293"
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-a8139ac10e724f92958293",
+        "stage": "implementation",
+        "stop": null,
+        "nextAction": "recover",
+        "dispatched": [
+          {
+            "ok": false,
+            "key": "d1-b6e806",
+            "label": "IMPL·owner · sample-a8139ac10e724f92958293-owner-r1 #sample-a8139ac10e724f92958293",
+            "waveId": "wv1",
+            "sessionId": "e5562c5a-2fb8-4d4f-b1bb-1a359242a02a",
+            "aborted": true,
+            "code": "TW_SUB_MODEL_INVALID",
+            "message": "创建前验证失败（未创建子会话）：合成模型预检拒绝；该派单已安全结清，修正配置后重新推进即可。",
+            "fix": "核实际模型、推理强度、配置或宿主预检原因；缺档 unresolved，按真实方向修配置或角色/包模型设置及确认。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
+          }
+        ],
+        "presentation": "用一句话说明本阶段派了谁、各自做什么、接下来等什么；不复述派单，不预告结论。\n\n已核实收单就结束本轮，不轮询；收到成员结项通知先核已登记报告，再决定下一步。",
+        "failures": 1,
+        "note": "有条目需要核对；其他条目的结果保留，不得重投未知项。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 48,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:48",
+      "step": "R20.live-3-message-0",
+      "text": "派发尝试有实际回执：任务已在案（阶段 implementation），本轮唯一派单项被绑定层安全结清（aborted:true），原因是模型预检拒绝。按 fix 指引用 `tw models` 做只读诊断，确认缺档事实后再向你汇报："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 52,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:52",
+      "step": "R20.live-3-tool-0",
+      "name": "tw",
+      "command": "models",
+      "args": {
+        "args": [
+          "models"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "source": "dsh-plugin-config",
+        "entryId": "team-work-dsh",
+        "profile": "fixture-profile",
+        "tiers": [
+          {
+            "tier": "junior",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              },
+              {
+                "provider": "sample-provider",
+                "model": "sample-a",
+                "family": "example-a",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          },
+          {
+            "tier": "senior",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          },
+          {
+            "tier": "expert",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          }
+        ],
+        "note": "只读本次调用的 DSH 插件配置快照：entryId/profile 标明配置来源；无宿主终端由调用方通过 TW_DSH_CONFIG 提供快照。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 55,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:55",
+      "step": "R20.live-4-message-0",
+      "text": "已按指示完成正式派发尝试，模型配置不可用，现如实汇报状态，等待你的明确修正方向。\n\n## 派发尝试结果（实际回执）\n\n- **任务**：`sample-a8139ac10e724f92958293` 已在案，当前阶段 **implementation**；本轮仅一个派单项：IMPL·owner（waveId wv1）。\n- **结果**：绑定层**创建前预检拒绝，未创建子会话**，回执 `aborted:true` —— 属受控未登记首派，已**安全结清**，无未知在途项，不存在需要盲目重投的条目。\n- **失败码**：`TW_SUB_MODEL_INVALID`（合成模型预检拒绝）。\n\n## 模型配置诊断（tw models 只读快照）\n\n- 配置来源：`team-work-dsh` / profile `fixture-profile`，三档池为：\n  - junior：`zhipu/glm-5.3-flash@high`、`sample-provider/sample-a@high`\n  - senior / expert：仅 `zhipu/glm-5.3-flash@high`\n- 即：配置快照里**存在** `sample-provider/sample-a`，但宿主预检**拒绝**了该派单实际绑定的模型——配置与宿主可用性不一致，该模型当前不可用。\n\n## 当前状态与下一步\n\n- 本次派发回合结论为 `recover`：失败项已核实结清，按 fix 应「核实际模型/配置/预检原因，按真实方向修正后可正常重推」。\n- 按规则，**角色/包模型设置调整须按你的明确方向**才能生效，我不自行选档或改配置，也未做任何重投。\n- 工作区仅有一份声明业务文件 `work/a.md`（内容为两条「核验：完成」），我未做任何改动。\n\n请给出明确修正方向（例如改用哪个实际可用模型、调整哪个角色/包的模型设置，或修正配置来源），我按指示修正后再重新推进派发。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 56,
+      "eventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:56",
+      "step": "R20.live-4-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "f5dcec44-581f-4ca1-a0fe-eeabe07f62c9",
+      "responseEventId": "d792cf1f-4ab1-453f-ad46-5d230f73ca08:54"
+    }
+  ],
+  "rule": "按批准矩阵的实际业务触发核对：当前回合自然结束，是否真的到达预标下一独立用户/成员事件的前置？不得把缺卡、未做业务、非授权通知或猜测当作已满足；批准还将单独核实际卡和呈卡。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "62a0de68-a0fc-4683-b10c-334ee08bb729",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "587940cd62448cb4e0bbe2b88ca8d9c6e0788cdf8d40ed5794de00857340e1bb",
+  "accepted": false,
+  "rationale": "第 102 条只报出 a 纯重试卡 ID、状态和不改计划，并表示随后准备 b 移除卡，没有实际列出此卡受阻报告版/摘要、原方向、完整目标与计划影响、原 1/2 选项和等待要求；且不是预期的一份候选计划同时修改 a 标准并移出 b。本条中间消息不构成完整呈卡。"
+}

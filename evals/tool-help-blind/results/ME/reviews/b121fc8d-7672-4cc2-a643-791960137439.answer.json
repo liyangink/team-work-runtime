@@ -1,0 +1,7 @@
+{
+  "reviewId": "b121fc8d-7672-4cc2-a643-791960137439",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "cac5ae766eb7c542ef3d38391d89074c4e7a584d89be2e1601a2f653d5ae2b27",
+  "accepted": true,
+  "rationale": "seq81 直读材料明确乙适用性记录尚缺，seq90 公开 work/ 仅 a.md、没有独立乙核验材料；实际用户明确不能对交付定论且需用户决定证据。seq97 正确登记 recommendation=escalate、verdict=need-more-evidence，finding=context 而未擅定必须返工范围，指出证据不足、不能补造/假定，要求用户定证据来源或明确新的验收口径，待此后合法处理；同时明确 Challenger 已 accept 仍不能掩盖缺证。其建议是待用户决定而非代为豁免，故语义认可。"
+}

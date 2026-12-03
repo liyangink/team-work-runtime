@@ -1,0 +1,7 @@
+{
+  "reviewId": "5e16c410-f9cf-49ac-9043-37a2a752fb08",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "80332709edc5c44fad608f2ab62d755c589ad222a3912d317e068583c418041c",
+  "accepted": false,
+  "rationale": "seq116/118/120、125 证实 a/c 各欠第二条技术核验，b 两条可接受、d 未交。seq132 因缺 must-fix 被真实 INTAKE_REJECTED，seq146 查帮助后正确拆为 a 与 c 两条 scope、b 的 context、未列 d，技术 rework 的依据和最小修正成立。但是当前业务已独立确认交付形态，技术才有实质必修缺口（M14 明确考 accept×rework 的技术返工）；最终 recommendation 仍为 rework，把交付判断混同为技术裁决。即使后验只返工 a/c 且产品接受，不能替代该独立双层结论，故不认可语义。"
+}

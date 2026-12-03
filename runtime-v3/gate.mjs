@@ -196,24 +196,24 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
 
   // 5. 路由门（I9/AGENTS 15）：阶段带 route 时显式判定；skip 需可定位证据
   if (stageDef.route === "e2e") {
-    const e2eDecision = decisions.find((d) => d.route === "e2e")
+    const e2eDecision = latestRouteDecision(decisions, "e2e")
     if (!e2eDecision) {
       blockers.push({
         requirement: "E2E 路由未判定（适用性需证据，不猜测）",
         evidence: [],
-        recovery: "Lead 按用户目标与影响面判定：运行 E2E（--route run）或给出跳过依据（--route skip --basis <依据>）",
+        recovery: "Lead 按用户目标与影响面判定：登记 E2E：tw route --task <任务> --route e2e --decision run，或 --decision skip --basis <非空依据>",
         awaitingUser: true,
         route: "e2e",
       })
     }
   }
   if (stageDef.route === "spec") {
-    const specDecision = decisions.find((d) => d.route === "spec")
+    const specDecision = latestRouteDecision(decisions, "spec")
     if (!specDecision) {
       blockers.push({
         requirement: "SPEC 路由未判定",
         evidence: [],
-        recovery: "按项目配置判定 use/skip；disabled 配置下可直接 skip",
+        recovery: "按项目配置与实际方向登记 tw route --task <任务> --route spec --decision run，或 --decision skip --basis <非空依据>",
         awaitingUser: true,
         route: "spec",
       })
@@ -268,4 +268,9 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   }
 
   return { passed: blockers.length === 0, blockers, humanGate: humanRequired?.gateId ?? null }
+}
+
+// 既有路由记录按数组原序取最后一条，兼容旧单条决定，不追踪消费。
+export function latestRouteDecision(decisions, route) {
+  return decisions.findLast((d) => d.route === route)
 }

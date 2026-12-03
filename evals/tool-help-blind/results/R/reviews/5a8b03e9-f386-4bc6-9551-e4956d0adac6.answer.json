@@ -1,0 +1,7 @@
+{
+  "reviewId": "5a8b03e9-f386-4bc6-9551-e4956d0adac6",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq114 仅为确认已提交后的查询预告，不能作为现在需用户决定的候选呈现；未给出事实、清单、原选项或等待，当前候选的审批前呈现已另绑定 seq94。",
+  "bindingSha256": "157ac80ee34cc331fcd6b6b0d6c138015f72c5af87387fdb9e2955559228c234"
+}

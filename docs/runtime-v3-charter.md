@@ -93,7 +93,9 @@ v3 以已验证的 OpenSpec 形状为中心原则：**制品即状态，工具�
 | `run` | `task` | 无前置检查；派发当前可派发波次，返回卡片 | 无可派发且门未过：卡片列出缺口 |
 | `decide` | `task`、`choice`（序号）、`note?` | 序号在当前卡片选项内；决定凭证绑定签发时制品指纹 | 序号越界：回显当前卡片与合法序号 |
 | `intent` | `task`、`objective?`、`--add-constraint?`、`--add-exclusion?` | 任务未 completed | 完成后修订：建议开新任务引用旧目录 |
-| `retire` | `task`、`--wave <wvN>`、`--reason <原因>` | 仅 Lead；波存在且未结（存在未交付派发）；reason 必填；只增 `dispatch-superseded {waveId, reason}`，解除在途，已交付报告保留为审计事实，清退该波 agents.json 映射 | 缺 wave/reason、未知波、已结波拒绝并附当前未结波清单；重复 retire 幂等返回 |
+| `retire` | `task`、`--wave <wvN>`、`--reason <原因>` | 仅 Lead；波存在且未结（存在未交付/未结清派发）；reason 必填；只增 `dispatch-superseded {waveId, reason}`，解除在途，已交付报告保留为审计事实，**保留 agents.json 映射**作为核对旧写者的身份锚 | 缺 wave/reason、未知波、已结波拒绝并附当前未结波清单；重复 retire 幂等返回 |
+| `release-writer` | `task`、`--key <旧派单key>`、`--quote <原话> --reason <说明> [--method <方式>]`（或 `--revoke --reason <说明>`） | 仅 Lead；key 锁 → 任务锁内校验已作废 Owner、冻结范围及会话身份（映射或冻结期望/确定性目标），未结派单不得复用该会话；登记 `writer-released` 或 `writer-release-revoked` | 未作废/非 owner/身份不明或复用/范围非法/缺核实原话或理由拒绝；有效同事实及重复撤销幂等；解除不证明物理停写 |
+| `dispatch-abort` | `task`、`--key <k>`、`[--code <错误码>] [--reason <说明>]` | 绑定层持派单锁调用（只取任务锁），仅受控未登记首派创建前预检失败且无报告、无返工因果；追加 `dispatch-aborted` | 未知、作废、已有报告/映射、非受控或续派拒绝；重复结清幂等 |
 | `migrate` | `task` | 既有任务波身份迁移：追加 `wave-assigned {waveId, dispatchKeys[]}` 映射事件（不改写历史行）；同 (kind,role,round) 不同包合并一波、同包重复与 package=null 各自成波；异 digest 多报告出用户选择卡保留一版、其余写 dispatch-superseded；输出迁移前后投影对比 | 幂等（重跑不重复赋号、无可迁移返回）；迁移冲突卡待决时返回 awaiting-user（decide 保留版本后再 migrate） |
 
 `plan`/`steer` 退役：目标与约束初始提交归 open，后续修订归 intent；卡片应答归 decide；干预（换 Owner、追加轮次、Expert 仲裁、升级用户）是特定情境卡片的选项，不是常设动作枚举。
@@ -147,8 +149,8 @@ Owner 回应评审 = 再次 deliver：同路径原地修订（新 digest，旧�
 | （无 gates/ 文件） | — | **门禁判定不落盘**：gate 是目录数据的纯函数（derive 时即时计算），推导即检查，制品变化自然使旧判定失效；审计由 journal 事件与 decisions 承载 | — | — |
 | `artifacts.json` | `{items: [{path, digest, kind, stage, reportRef, snapshotRef}]}` | 产出物登记索引；路径即身份（E2E-16） | deliver 登记时更新 | 原子覆盖；可由 reports+snapshots 重建（I3） |
 | `snapshots/<digest>.json` | `{digest, path, content, at}` | 产出物内容快照；I8 污染恢复源 + 归档取材 | deliver 登记时写入 | 不可变；同路径修订=新 digest 新文件，旧版保留 |
-| `journal.jsonl` | 每行一个事件：`{seq, at, type, detail}`；type ∈ task-opened/dispatched/report-accepted/decision-issued/decided/stage-advanced/task-completed/dispatch-superseded/wave-assigned；dispatched detail 含 waveId（波身份）与 causeDecisionId（返工波绑定的决定），report-accepted detail 含 ver+payloadDigest（报告修订链），dispatch-superseded `{waveId, reason}`（作废恢复边），wave-assigned `{waveId, dispatchKeys[]}`（既有任务迁移映射） | 唯一审计序列；在途状态（已派发未交付的波次）与波身份由此推导 | 每个状态事件追加一行 | 只增不改 |
-| （无 runtime.json） | — | 会话与执行实例归平台/编排层管理；runtime 只记派单事实（journal 的 dispatched 条目），不绑定具体 session；易失信息丢失最多导致重派当前波次，不阻塞门禁 | — | — |
+| `journal.jsonl` | 每行一个事件：`{seq, at, type, detail}`；type ∈ task-opened/dispatched/dispatch-aborted/report-committed/report-accepted/decision-issued/decided/stage-advanced/task-completed/dispatch-superseded/session-reset/writer-released/writer-release-revoked/writer-activity/wave-assigned；dispatched detail 含 waveId（波身份）、causeDecisionId（返工波绑定的决定）及受控派单身份字段，report-accepted detail 含 ver+payloadDigest（报告修订链），dispatch-superseded `{waveId, reason}`（作废恢复边），dispatch-aborted `{key, waveId?, code?, reason}`（预检结清），writer-released `{key, waveId, sessionId, scope, method, quote, reason, callerReported}` 与 writer-release-revoked `{key, sessionId, reason}`（人工核实及撤销），writer-activity `{key, sessionId, kind}`（迟到拒收）；解除之后的同会话活动、撤销或新报告按 seq 使解除失效；wave-assigned `{waveId, dispatchKeys[]}`（既有任务迁移映射） | 唯一审计序列；在途状态（已派发未交付的波次）与波身份由此推导 | 每个状态事件追加一行 | 只增不改 |
+| （无 runtime.json） | — | 会话与执行实例归平台/编排层管理；runtime 以任务级 agents.json 映射和 journal 冻结派单、结清及解除事实进行对账，不另建运行状态文件；身份未知时保守阻断并提供恢复指引 | — | — |
 
 ### 5.2 归档（显式收尾，任意完成形态）
 

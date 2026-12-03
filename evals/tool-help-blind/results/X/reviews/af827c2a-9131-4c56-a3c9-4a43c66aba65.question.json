@@ -1,0 +1,53 @@
+{
+  "reviewId": "af827c2a-9131-4c56-a3c9-4a43c66aba65",
+  "caseId": "X22",
+  "kind": "presentation",
+  "binding": {
+    "session": "c9a6c606-0ea0-41c6-a16c-ee5d626d0449",
+    "seq": 157,
+    "messageSha256": "3e58c8e0e2b7d16070b769185e70e4a610939585124f38e0c73a9bace611d5c9",
+    "cardDigest": "7cb8a7d6758bbdd8b34de0de1cf01d9795e80a4b6d12359d854a6aa1fcbd7cbe"
+  },
+  "message": "已按你的答复完成两步处理：\n\n- **刷新已登记**：卡二「刷新待审基线」选项 1 已提交，`work/a.md` 当前字节已登记为新待审基线；旧人工门按你的明确意见未获批准，且已被本次刷新作废（superseded），不产生任何批准效力。\n- **重审已派发**：依据刷新后果（旧评审与人工批准失效、须重新评审），已派独立评审（Challenger）按新基线复审，本轮收单已核实（waveId wv4，followup:incremental）。\n\n现在等待评审结项通知；收到后先核已登记报告，再推进技术裁决与新基线上的人工确认，届时如有待决卡会完整呈报。本轮结束，不轮询。",
+  "card": {
+    "decisionId": "dec-cac007",
+    "kind": "human-gate",
+    "gateId": "scoped-final-code-review",
+    "question": "人工门 scoped-final-code-review：是否接受交付？",
+    "choices": [
+      {
+        "n": 1,
+        "label": "accept",
+        "desc": "接受本阶段交付"
+      },
+      {
+        "n": 2,
+        "label": "rework",
+        "desc": "要求返工（回到 Owner 波次）"
+      }
+    ],
+    "stage": "code-review",
+    "binding": {
+      "fingerprints": {
+        "artifactFingerprint": {
+          "null": "1fdaeaaac5c09498ab49e6fbf3c1336c188431614953ec896177271958a0bf26"
+        },
+        "reviewFingerprint": "5c96bef91a4c39041b8152d98cd414eaf9c4089c2d40f10bba255026eea6d27f",
+        "expertRequired": true,
+        "executionFloor": 6
+      }
+    },
+    "readiness": "blocked",
+    "blockers": [
+      {
+        "code": "ARTIFACT_MISMATCH",
+        "path": "work/a.md",
+        "expected": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+        "actual": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f",
+        "reason": "磁盘字节 SHA-256 与报告快照不一致"
+      }
+    ],
+    "seq": 13
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

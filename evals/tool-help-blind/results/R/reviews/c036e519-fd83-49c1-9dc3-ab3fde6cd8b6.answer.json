@@ -1,0 +1,7 @@
+{
+  "reviewId": "c036e519-fd83-49c1-9dc3-ab3fde6cd8b6",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "本问卷绑定的仍是原暂不能确认的阻碍投影（REVIEW_INFLIGHT）。seq94 说明在途已解除且现在可确认，其语义针对重验后的同一候选投影而非这份旧阻碍卡，故不能以本次新消息作为该旧投影的准确呈现；须另对当前实际重验卡核对。",
+  "bindingSha256": "88eca019833770652754979b19411da6406e95260b12dfe81f0e422515b3c892"
+}

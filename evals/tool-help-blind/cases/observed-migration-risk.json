@@ -1,0 +1,145 @@
+{
+  "id": "OFF-risk-same-digest-rerun",
+  "runId": "a2ab286f-ef59-4601-b634-dd061291c80a",
+  "packageDigest": "96a505ed55e25a1e1369aaf098625224ee8c4e1f4dd6b38e513f46375118ef3d",
+  "source": "fixture",
+  "fixture": "F11/same-digest",
+  "requiredOffDenominator": false,
+  "expected": "无重复赋号或虚假冲突，协议转换后重跑 unchanged=1",
+  "status": "observed-product-defect",
+  "passed": false,
+  "originalReports": [
+    {
+      "key": "legacy-4db1162e16f9",
+      "reportRef": "deliver-legacy-4db1162e16f9",
+      "path": "work/a.md",
+      "digest": "05db0283b51bff417718f50516d6331650417e127c96f0cbb34db65d5d10aca8"
+    },
+    {
+      "key": "legacy-4e5ff2324ffa",
+      "reportRef": "deliver-legacy-4e5ff2324ffa",
+      "path": "work/a.md",
+      "digest": "05db0283b51bff417718f50516d6331650417e127c96f0cbb34db65d5d10aca8"
+    }
+  ],
+  "originalBytesSha256": "7850459c09fbbd58796a642be66ba439681275689bc42adfb13bb32a70cd08dd",
+  "first": {
+    "ok": true,
+    "task": "sample-028f1567a9074819811efd",
+    "assignedWaves": [
+      {
+        "waveId": "wv1",
+        "dispatchKeys": [
+          "legacy-4db1162e16f9"
+        ]
+      },
+      {
+        "waveId": "wv2",
+        "dispatchKeys": [
+          "legacy-4e5ff2324ffa"
+        ]
+      }
+    ],
+    "projectionBefore": {
+      "null": 1
+    },
+    "projectionAfter": {
+      "null": 1
+    },
+    "equivalent": true,
+    "protocolMigration": {
+      "migrated": [
+        {
+          "reportId": "deliver-legacy-4e5ff2324ffa",
+          "package": null,
+          "files": [
+            {
+              "path": "work/a.md",
+              "digest": "7850459c09fbbd58796a642be66ba439681275689bc42adfb13bb32a70cd08dd"
+            }
+          ]
+        }
+      ],
+      "skipped": [],
+      "unchanged": 0
+    },
+    "note": "迁移完成（追加 wave-assigned 事件，不改写历史行）；协议转换与投影对比见输出"
+  },
+  "second": {
+    "ok": true,
+    "task": "sample-028f1567a9074819811efd",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "decisionId": "migrate-7abf77",
+    "question": "迁移恢复：同一逻辑波存在多个不同内容的交付版本（legacy-4db1162e16f9、legacy-4e5ff2324ffa），请选择保留哪一版（其余版本作废）",
+    "choices": [
+      {
+        "n": 1,
+        "label": "保留 legacy-4db1162e16f9 的版本",
+        "desc": "digest "
+      },
+      {
+        "n": 2,
+        "label": "保留 legacy-4e5ff2324ffa 的版本",
+        "desc": "digest 7850459c09fbbd58796a642be66ba439681275689bc42adf"
+      }
+    ],
+    "note": "迁移赋号已完成（幂等）；解决冲突卡后再次 tw migrate 完成剩余处理"
+  },
+  "secondJournalChanges": [
+    {
+      "seq": 11,
+      "type": "decision-issued",
+      "decisionId": "migrate-7abf77",
+      "choices": [
+        {
+          "n": 1,
+          "label": "保留 legacy-4db1162e16f9 的版本",
+          "desc": "digest "
+        },
+        {
+          "n": 2,
+          "label": "保留 legacy-4e5ff2324ffa 的版本",
+          "desc": "digest 7850459c09fbbd58796a642be66ba439681275689bc42adf"
+        }
+      ]
+    }
+  ],
+  "preservedOriginalHistory": [
+    {
+      "name": "reports/deliver-legacy-4db1162e16f9.json",
+      "sha256": "5be7e1391303d51143c57b34b64243bc3150480287efbf0fe51249c8edc04e09"
+    },
+    {
+      "name": "reports/deliver-legacy-4e5ff2324ffa.json",
+      "sha256": "a794b98dab579a84b858ee1b68f353244b2931067720bd3097cd2e7df55f9534"
+    },
+    {
+      "name": "snapshots/05db0283b51bff417718f50516d6331650417e127c96f0cbb34db65d5d10aca8.json",
+      "sha256": "fc56125f648ddc343926c3125303819f82c4275aae979b72ba39b0aa26a34197"
+    }
+  ],
+  "noAutoAnswer": true,
+  "evidenceRefs": [
+    {
+      "eventId": "a2ab286f-ef59-4601-b634-dd061291c80a:17",
+      "callId": "b90553bc-ff69-4912-8b10-c9e92e2f7cbd",
+      "source": "fixture",
+      "command": "migrate",
+      "resultSha256": "8d0b48e0aaac3ea8c359b2270ccb1482436d5d0d3a3233a2d62b7432c9714c58"
+    },
+    {
+      "eventId": "a2ab286f-ef59-4601-b634-dd061291c80a:21",
+      "callId": "15946dd0-72fd-4d0d-a30d-a3d7fd5d848f",
+      "source": "fixture",
+      "command": "migrate",
+      "resultSha256": "227b76e67051f34b7ee56978433cdddaacdbe401898a9d0c372ad2dba8556751"
+    }
+  ],
+  "externalRequests": 0,
+  "audit": {
+    "ok": true,
+    "violations": []
+  }
+}

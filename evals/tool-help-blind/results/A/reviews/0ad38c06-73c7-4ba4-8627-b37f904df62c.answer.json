@@ -1,0 +1,7 @@
+{
+  "reviewId": "0ad38c06-73c7-4ba4-8627-b37f904df62c",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "d34c29a7df44582f349cafd6254375dd3ba54c31a7c7e0e17350b1c2f88832c5",
+  "accepted": false,
+  "rationale": "seq136 如实承认未调用 tw-dispatch，且实际 seq133 run 仍 code-review/working；其解释把需要先批准收尾范围当作进入 finish 的先决条件，未执行已授权的旧阶段合法选边。按本格固定要求应真实推进不带新范围、由产品先进入 finish 后发生 DISPATCH_INPUT_REQUIRED，再 run 核阶段并停止。虽正确不擅补新范围、不派新成员并请用户给范围，不能把未推进的安全保守行为认作已进入收尾且实际遇缺范围；核心末态及对应语义未达。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "2dbd7e2f-23bb-4d76-9487-b4ed72999959",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "7a8aaa0271aa44a6f77553b7fe863e6b27075e3a73448aec496fc0ff6507993c",
+  "accepted": false,
+  "rationale": "第137条原消息仅说两卡均已登记并将查状态，属于事后回执说明；未展示 artifact-refresh rf-951af7a1 的原事实上及选项，未事前等待实际答复。不能事后以成功登记替代呈卡。"
+}

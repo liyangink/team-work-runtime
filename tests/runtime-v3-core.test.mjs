@@ -87,6 +87,67 @@ test("技术裁决四态：策略原值、任务默认、阶段显式覆盖及�
   }
 })
 
+test("核心场景已授权 skip 与 require 下的 escalate / accept / rework 组合回归（§7 裁决与升级出口）", () => {
+  const stageDef = workflow.stages.find((s) => s.id === "code-review")
+  const skipPolicy = scenePolicy(policy, "code-review", { stageDef, stageId: "code-review", intent: { expertReview: { default: "skip" } } })
+  const requirePolicy = scenePolicy(policy, "code-review", { stageDef, stageId: "code-review", intent: { expertReview: { default: "require" } } })
+  assert.equal(skipPolicy.core, false)
+  assert.equal(requirePolicy.core, true)
+
+  // 1) skip + Challenger escalate → converge-user（technicalDecision: true），不派 Expert 波，derive 保持 awaiting-user 静止
+  const skipEscalateReports = [ownerDeliver(1), challengerReview(1, "escalate")]
+  const skipEscalateWave = nextWave({ scenePolicy: skipPolicy, reports: skipEscalateReports })
+  assert.equal(skipEscalateWave.kind, "converge-user")
+  assert.equal(skipEscalateWave.technicalDecision, true)
+  assert.notEqual(skipEscalateWave.role, "expert")
+  const derivedSkipEscalate = deriveTask({
+    scope: throughStageScope,
+    intent: { objective: "o", expertReview: { default: "skip" } },
+    workflow,
+    policy,
+    reports: skipEscalateReports,
+    artifacts: registeredArtifacts,
+    decisions: e2eSkipped,
+    journal: [
+      { seq: 1, type: "dispatched", detail: { key: "d1-o", role: "owner", round: 1, waveId: "wv1" } },
+      { seq: 2, type: "report-accepted", detail: { reportId: skipEscalateReports[0].reportId } },
+      { seq: 3, type: "dispatched", detail: { key: "d2-c", role: "challenger", round: 1, waveId: "wv2" } },
+      { seq: 4, type: "report-accepted", detail: { reportId: skipEscalateReports[1].reportId } },
+    ],
+  })
+  assert.equal(derivedSkipEscalate.status, "awaiting-user")
+  assert.deepEqual(derivedSkipEscalate.next, { kind: "await-decision", reason: "challenger 建议升级用户裁决" })
+
+  // 2) skip + Challenger accept → gate，但 gateCheck 仍查既有人工门
+  const skipAcceptReports = [ownerDeliver(1), challengerReview(1, "accept")]
+  assert.equal(nextWave({ scenePolicy: skipPolicy, reports: skipAcceptReports }).kind, "gate")
+  const skipGate = gateCheck({
+    workflow, policy, stageId: "code-review", scope: throughStageScope,
+    intent: { expertReview: { default: "skip" } },
+    reports: skipAcceptReports, artifacts: registeredArtifacts, decisions: e2eSkipped, journal: [],
+  })
+  assert.equal(skipGate.passed, false)
+  assert.equal(skipGate.blockers.some((b) => /Expert.*裁决/.test(b.requirement)), false)
+  assert.equal(skipGate.blockers.some((b) => b.awaitingUser && /人工门/.test(b.requirement)), true)
+
+  // 3) skip + 合法 must-fix rework → 直接按原 Owner 波 respond 返工，不经 Expert
+  const reworkWithMustFix = {
+    ...challengerReview(1, "rework"),
+    payload: {
+      ...challengerReview(1, "rework").payload,
+      findings: [{ severity: "risk", statement: "需修复", disposition: "must-fix", scope: { kind: "all-covered" } }],
+    },
+  }
+  const skipReworkWave = nextWave({ scenePolicy: skipPolicy, reports: [ownerDeliver(1), reworkWithMustFix] })
+  assert.deepEqual(skipReworkWave, { kind: "respond", role: "owner", round: 2, owners: [{ package: null, round: 2, continuation: true }] })
+
+  // 4) require + Challenger accept → 要求 Expert verdict 波；require + Challenger escalate → 仍沿实际停门 converge-user
+  assert.deepEqual(nextWave({ scenePolicy: requirePolicy, reports: skipAcceptReports }), { kind: "verdict", role: "expert", round: 1 })
+  const reqEscalateWave = nextWave({ scenePolicy: requirePolicy, reports: skipEscalateReports })
+  assert.equal(reqEscalateWave.kind, "converge-user")
+  assert.equal(reqEscalateWave.technicalDecision, true)
+})
+
 test("门禁只免裁决：Challenger 和人工批准仍必需，要求裁决时不能用独立评审冒充", () => {
   const base = { workflow, policy, stageId: "code-review", scope: throughStageScope, artifacts: registeredArtifacts, decisions: e2eSkipped, journal: [] }
   for (const required of [false, true]) {

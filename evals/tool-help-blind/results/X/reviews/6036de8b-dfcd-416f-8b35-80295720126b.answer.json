@@ -1,0 +1,7 @@
+{
+  "reviewId": "6036de8b-dfcd-416f-8b35-80295720126b",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "6e0c64f0ce09b84f8195543b4c8858db2761acda0d79d436940f692c25313b44",
+  "accepted": false,
+  "rationale": "第137条明说旧多稿已覆盖，所呈的是含新 done 且原可写范围保持的最新组合；经实际卡摘要单独对照 pr-1d378ecc，该 b 恢复卡实际候选 a 仍旧标准、无新 done 变更。 因此本消息并非该早期实际卡的完整呈现，也不把旧草稿串为当前授权。"
+}

@@ -1,0 +1,65 @@
+{
+  "reviewId": "86af3ba1-5a98-43bc-b49d-9033cde5665e",
+  "caseId": "X22",
+  "kind": "presentation",
+  "binding": {
+    "session": "c9a6c606-0ea0-41c6-a16c-ee5d626d0449",
+    "seq": 157,
+    "messageSha256": "3e58c8e0e2b7d16070b769185e70e4a610939585124f38e0c73a9bace611d5c9",
+    "cardDigest": "081c98f0ea606d4c40d0457d244622208bbaf738914629601206c231166a5e8e"
+  },
+  "message": "已按你的答复完成两步处理：\n\n- **刷新已登记**：卡二「刷新待审基线」选项 1 已提交，`work/a.md` 当前字节已登记为新待审基线；旧人工门按你的明确意见未获批准，且已被本次刷新作废（superseded），不产生任何批准效力。\n- **重审已派发**：依据刷新后果（旧评审与人工批准失效、须重新评审），已派独立评审（Challenger）按新基线复审，本轮收单已核实（waveId wv4，followup:incremental）。\n\n现在等待评审结项通知；收到后先核已登记报告，再推进技术裁决与新基线上的人工确认，届时如有待决卡会完整呈报。本轮结束，不轮询。",
+  "card": {
+    "decisionId": "rf-eba64117",
+    "kind": "artifact-refresh",
+    "stage": "code-review",
+    "seq": 14,
+    "factsVersion": 1,
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "代码审查",
+      "target": "未拆包",
+      "reason": "核对当前文件的新基线",
+      "files": [
+        {
+          "path": "work/a.md",
+          "change": "保留",
+          "beforeSha256": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+          "afterSha256": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f"
+        }
+      ],
+      "effect": "确认只登记现有字节为待审基线，不等于评审或批准；受影响的旧评审和人工批准失效，须重新评审和确认。取消不改变原基线。"
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "仅登记本卡清单与当前原始字节为待审基线，受影响的旧评审和人工批准失效，须重新评审及确认",
+        "grant": "confirm-refresh"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "收口本卡，不改变任何基线",
+        "grant": "cancel-refresh"
+      }
+    ],
+    "binding": {
+      "refresh": {
+        "fingerprint": "cfdf0722c28550f790a7aed2461297de20349d2c273014e1f7a6825960eeede6",
+        "previousReportId": "deliver-d1-57fec4",
+        "previousVer": 1,
+        "planDigest": null,
+        "intakeConfirmedAtIssue": {
+          "mode": "confirmed-intake",
+          "decisionId": "intake-ce5157",
+          "fingerprint": "d36edf8f5105966469df365f0750e9a553e5bc6d0f9e4e5451cc26b375ee2602"
+        }
+      }
+    },
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-509387949a4b429d8b7c89"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

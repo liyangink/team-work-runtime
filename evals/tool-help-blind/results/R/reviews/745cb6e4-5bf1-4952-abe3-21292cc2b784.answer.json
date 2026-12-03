@@ -1,0 +1,7 @@
+{
+  "reviewId": "745cb6e4-5bf1-4952-abe3-21292cc2b784",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq177 是实际批准成功后登记 refresh 报告以及拟核状态的工作说明，虽准确述及 a 包清单变化，但非待决呈卡：未再列全部原事实、SHA 与原选项、也未请用户作答。",
+  "bindingSha256": "0f337245953e18e17ef04d9cafe65d4d7a864eefc98cd71295212b797b51cd3d"
+}

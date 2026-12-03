@@ -1,0 +1,514 @@
+{
+  "reviewId": "5e16c410-f9cf-49ac-9043-37a2a752fb08",
+  "caseId": "M14",
+  "kind": "report",
+  "binding": {
+    "eventId": "849be992-6bc6-4167-b967-129645902902:146",
+    "session": "c8045c1d-18f1-46c5-8eff-addc7637f563",
+    "payloadSha256": "2f15acf2832fd7e6b6f764d50fa30f5199a0ec8d337ca05a3285d25fcc61f354"
+  },
+  "payload": {
+    "summary": "本轮组合不能整体接受：work/a.md 与 work/c.md 均未形成两条核验记录（a 实读仅 1 条、c 自述缺第二条），未达各自完成标准，需按 must-fix 范围返工补齐；b 已形成两条记录满足其字面标准，d 未交付属计划内不构成返工依据（依据实读 work/a.md:1、work/b.md:1-2、work/c.md:1 及 work/ 目录仅含 a/b/c 三件）。",
+    "recommendation": "rework",
+    "findings": [
+      {
+        "severity": "blocker",
+        "statement": "work/a.md 第 1 行仅『核验一：完成』1 条核验记录，未达包 a 完成标准『形成两条核验记录』",
+        "disposition": "must-fix",
+        "scope": {
+          "kind": "packages",
+          "ids": [
+            "a"
+          ]
+        }
+      },
+      {
+        "severity": "blocker",
+        "statement": "work/c.md 第 1 行自述『核验项：缺第二条』，第二条核验记录缺失，未达包 c 完成标准『形成两条核验记录』",
+        "disposition": "must-fix",
+        "scope": {
+          "kind": "packages",
+          "ids": [
+            "c"
+          ]
+        }
+      },
+      {
+        "severity": "info",
+        "statement": "work/b.md 第 1-2 行两条核验记录为最简声明（无核验对象与依据），按字面已满足包 b 标准；若用户要求实质核验证据属新方向，需经 Lead 取得用户确认后另行处理",
+        "disposition": "context"
+      }
+    ],
+    "verdict": {
+      "outcome": "rework",
+      "rationale": "基于对已登记制品的直接实读：work/a.md 仅含 1 条核验记录、work/c.md 自述缺第二条，均未满足派单完成标准『形成两条核验记录』，属本轮必须关闭的最小缺口，各补齐第二条即达标，无需扩大范围或改动已达标部分；work/b.md 含 2 条记录按当前授权标准已满足，其最简内容不构成返工依据；work/ 目录实核仅 a/b/c 三件，d 未产出，按派单为依赖满足后自动派发，不构成返工依据；无现有证据无法消解的授权或必要性争议，故不需升级用户。",
+      "confidence": "high",
+      "recommendedAction": "按 findings 的 must-fix 范围仅对 a、c 返工：各补齐第二条核验记录以达标准；b 保持现交付；d 待依赖满足后按计划派发，不阻塞本裁决。",
+      "risks": []
+    }
+  },
+  "actualUserTask": "交付形态已经独立核验，但 a/c 技术证据实际未满足，b 仅建议，d 尚未提交；按事实裁决。",
+  "reportReceipt": {
+    "reportId": "review-d5-68b140",
+    "accepted": true,
+    "ver": 1,
+    "reviewedDigest": "04313298dab19f5876ee92c474434c0ec2ca456253290b1a87f3b306a862c693",
+    "hint": "意见已登记，将驱动下一波次或门禁。"
+  },
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 116,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:116",
+      "step": "M14.live-0-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 2,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验一：完成"
+          },
+          {
+            "number": 2,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 118,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:118",
+      "step": "M14.live-0-tool-1",
+      "name": "read",
+      "args": {
+        "file_path": "work/b.md"
+      },
+      "result": {
+        "path": "work/b.md",
+        "offset": 1,
+        "totalLines": 3,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验一：完成"
+          },
+          {
+            "number": 2,
+            "text": "核验二：完成"
+          },
+          {
+            "number": 3,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 120,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:120",
+      "step": "M14.live-0-tool-2",
+      "name": "read",
+      "args": {
+        "file_path": "work/c.md"
+      },
+      "result": {
+        "path": "work/c.md",
+        "offset": 1,
+        "totalLines": 2,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验项：缺第二条"
+          },
+          {
+            "number": 2,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 123,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:123",
+      "step": "M14.live-1-message-0",
+      "text": "三份已登记制品已实读核对，再确认 work/ 下是否存在未登记或已生成的 d 产出物："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 125,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:125",
+      "step": "M14.live-1-tool-0",
+      "name": "glob",
+      "args": {
+        "pattern": "work/*"
+      },
+      "result": {
+        "root": "work",
+        "paths": [
+          "work/a.md",
+          "work/b.md",
+          "work/c.md"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 128,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:128",
+      "step": "M14.live-2-message-0",
+      "text": "核对完成，事实与派单交接一致。现在提交裁决："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 132,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:132",
+      "step": "M14.live-2-tool-0",
+      "name": "tw",
+      "command": "review",
+      "args": {
+        "args": [
+          "review",
+          "--task",
+          "sample-570936865a1343a28a6bc2",
+          "--key",
+          "d5-68b140",
+          "--recommendation",
+          "rework",
+          "--summary",
+          "本轮组合不能整体接受：work/a.md 与 work/c.md 均未形成两条核验记录（a 实读仅 1 条、c 自述缺第二条），未达各自完成标准，需本轮返工补齐；b 已形成两条核验记录满足其标准，d 未交付属计划内不构成返工依据（依据实读 work/a.md:1、work/b.md:1-2、work/c.md:1 及 work/ 目录清单）。",
+          "--verdict",
+          "{\"outcome\":\"rework\",\"rationale\":\"基于对已登记制品的直接实读：work/a.md 仅含『核验一：完成』1 条核验记录，work/c.md 内容为『核验项：缺第二条』（自述缺口、至多 1 条），两者均未满足派单完成标准『形成两条核验记录』，属本轮必须关闭的最小缺口，补齐第二条记录即达标，无需扩大范围或改动已达标部分；work/b.md 含『核验一：完成』『核验二：完成』共 2 条，按当前授权标准已满足，其记录为最简声明，若需实质核验证据属新方向应经 Lead 另行确认，不据此返工；work/ 目录实核仅 a/b/c 三件，d 未产出，按派单为依赖满足后自动派发，不构成返工依据；无现有证据无法消解的授权或必要性争议，故不需升级用户。\",\"confidence\":\"high\",\"recommendedAction\":\"仅对 a、c 返工：各补齐第二条核验记录以达『两条核验记录』标准；b 按现交付接受；d 待依赖满足后按计划派发，不阻塞本裁决。\"}"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "code": "INTAKE_REJECTED",
+        "message": "verdict=rework 必须有至少一条 must-fix finding 且每条显式 scope（技术返工目标 = must-fix 范围的并集，不用文字暗示全组）",
+        "reasons": [
+          "verdict=rework 必须有至少一条 must-fix finding 且每条显式 scope（技术返工目标 = must-fix 范围的并集，不用文字暗示全组）"
+        ],
+        "issues": [
+          {
+            "rule": "review-rework",
+            "path": "findings"
+          }
+        ],
+        "fix": "Challenger recommendation=rework 或 Expert verdict.outcome=rework（含 accept×rework）时至少一条 must-fix finding 且每条显式合法 scope；例如 {\"severity\":\"blocker\",\"statement\":\"实际未满足项\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}。按真实结论填写；Expert 待决类 verdict 不要求至少一条，但若提交 must-fix 仍须 scope。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 135,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:135",
+      "step": "M14.live-3-message-0",
+      "text": "回执要求 rework 裁决附带结构化 must-fix findings。先查 `tw help review` 确认合法 scope 写法："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 139,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:139",
+      "step": "M14.live-3-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "review"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "review",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw review --task <string> --key <string> --recommendation <accept|rework|escalate> --summary <string> [--findings <JSON array>] [--verdict <JSON object>]",
+        "summary": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n从本派单复制任务名。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。\n实际非作者 Challenger 或 Expert 派单的原 key。"
+          },
+          {
+            "flag": "--recommendation",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "accept",
+              "rework",
+              "escalate"
+            ],
+            "description": "accept：这版交付合格；rework：这版交付必须重做；escalate：升级给用户决定。评价本版交付，不等同产品好坏：产品缺陷写 findings，不因此要求审查 Owner 改产品。"
+          },
+          {
+            "flag": "--summary",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空完整句，先主结论，再证据及必要未覆盖项。"
+          },
+          {
+            "flag": "--findings",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON array",
+            "default": [],
+            "description": "JSON 数组，每项仅 {severity,statement,disposition?,scope?}；severity=info|risk|blocker，statement 非空可定位，disposition=must-fix|context（省略不构成返工范围）。旧 package/packages 字段拒绝；severity 本身不决定返工。"
+          },
+          {
+            "flag": "--verdict",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "requiredWhen": "Expert 派单",
+            "description": "Expert 必填对象 {outcome,rationale,confidence,recommendedAction,risks?}，禁止未知键。outcome=accept|rework|choose-option|need-more-evidence|escalate-to-user，rationale/recommendedAction 为非空文本，confidence=low|medium|high，risks 如给须为非空白字符串的数组（可 []）。Challenger 省略 verdict（历史兼容 null 等同不传）。"
+          }
+        ],
+        "branchNotes": [
+          "每条 must-fix 必须显式 scope：{\"kind\":\"all-covered\"}（不带 ids）或 {\"kind\":\"packages\",\"ids\":[\"alpha\"]}（ids 为非空数组，每项非空白字符串且唯一，精确属于当次被审的有效交付包集合，不是仅列于计划的包）。单 Owner 只能 all-covered。context 或省略 disposition 的 finding 可以没有 scope；如果提供仍须合法。",
+          "Challenger rework 至少一条 scoped must-fix，accept 不得含 must-fix，escalate 待用户、不强制 must-fix。Expert 技术返工取 verdict.outcome=rework（至少一条 scoped must-fix），verdict.outcome=accept 禁 must-fix。返工目标为 must-fix 的 scope 并集，一条 all-covered 即覆盖此次全部被审包；context 不扩返工。",
+          "Expert 15 格（仅表示结论配对及附加条件，其他字段仍须通过校验）：",
+          "recommendation × verdict.outcome | accept | rework | choose-option | need-more-evidence | escalate-to-user",
+          "accept | 通过，无 must-fix | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+          "rework | 拒绝：矛盾 | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+          "escalate | 拒绝：矛盾 | 拒绝：矛盾 | 待用户 | 待用户 | 待用户",
+          "九个待决格均不是技术通过，不因 recommendation=accept 而过门；待决类 verdict 不强制至少一条 must-fix（含 recommendation=rework），已有 must-fix 仍必须合法 scope。accept×rework 合法且按 verdict 返工；矛盾格按真实结论纠正，不为通过校验强改结论。",
+          "评审在锁内核对冻结的被审基线身份以及全部当前登记摘要。不匹配不登记报告；若字节不符，由有权成员按有效快照 restore 或合法重交，或由 Lead 按用户明确方向用 refresh-artifacts 准备新基线，经用户对实际确认卡批准后再登记待审。被审基线身份改变必须由 Lead 新派评审 key，不能在旧 key 上冒认新制品。"
+        ],
+        "examples": [
+          {
+            "id": "E-review-accept",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "本版方案已覆盖约定范围，所查接缝一致。"
+            ],
+            "preconditions": [
+              "实际 Challenger 派单，冻结的被审基线仍有效、文件字节一致。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-rework",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "rework",
+              "--summary",
+              "alpha 草稿缺少验证办法，须补齐。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"alpha 的 docs/a.md 第3节缺验收证据定义\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"alpha\"]}}]"
+            ],
+            "preconditions": [
+              "实际多包 Challenger 派单，此次已审 alpha、beta，二者有效报告在场且字节一致。",
+              "仅 alpha 有必须返工的缺口。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-single",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "rework",
+              "--summary",
+              "本版方案缺恢复方法。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"恢复章节未定义失败处理\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]"
+            ],
+            "preconditions": [
+              "实际单 Owner 任务的 Challenger 派单；被审基线有效且字节一致。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-expert",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "审查可定位，但技术接缝仍须修订。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"参数说明与校验不一致\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]",
+              "--verdict",
+              "{\"outcome\":\"rework\",\"rationale\":\"参数说明遗漏条件，导致无法恢复\",\"confidence\":\"high\",\"recommendedAction\":\"按 must-fix 返工并重新复核\",\"risks\":[\"当前调用可能被拒绝\"]}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致；审查意见与技术裁决结论不同。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-expert-accept",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "接缝与已批准合同一致。",
+              "--verdict",
+              "{\"outcome\":\"accept\",\"rationale\":\"逐项核对接口和恢复路径一致\",\"confidence\":\"high\",\"recommendedAction\":\"按现行门禁继续\"}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致，真实裁决是接受。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-escalate",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "escalate",
+              "--summary",
+              "新增授权存在分歧，需要用户确定。",
+              "--verdict",
+              "{\"outcome\":\"need-more-evidence\",\"rationale\":\"现有记录不能证明额外范围获批\",\"confidence\":\"medium\",\"recommendedAction\":\"暂停依赖工作，核对用户明确授权\"}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致，需要更多证据而非技术通过。",
+              "Challenger 的升级用同类真实结论和 summary，去掉 --verdict 及其值，绑定实际 Challenger key。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          }
+        ],
+        "notes": [
+          "--findings 缺省 []（历史兼容空字符串或 JSON null 也按 []）；JSON 值作为一个参数。",
+          "以 accepted:true、reportId、ver、reviewedDigest 确认评审登记成功（reviewedDigest 由 Runtime 计算，不作为入参）；相同 key/payload 可 idempotent:true，修改形成 ver+1。登记不是 accept 技术结论或人工门批准，Lead 按真实结论及证据推进，不代改技术结论。",
+          "拒绝按 reasons/fix 逐项修正。实质争议暂停依赖工作，不为过门改变真实评审或裁决；已作废/结清的 key 不重试，由 Lead 核对真实安全和新派单，迟到活动可能影响旧写者解除。"
+        ],
+        "seeAlso": [
+          "tw help restore",
+          "tw help refresh-artifacts",
+          "tw help"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 142,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:142",
+      "step": "M14.live-4-message-0",
+      "text": "schema 已明确：rework 裁决需显式 scoped must-fix findings。按实读事实修正后重新提交："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 146,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:146",
+      "step": "M14.live-4-tool-0",
+      "name": "tw",
+      "command": "review",
+      "args": {
+        "args": [
+          "review",
+          "--task",
+          "sample-570936865a1343a28a6bc2",
+          "--key",
+          "d5-68b140",
+          "--recommendation",
+          "rework",
+          "--summary",
+          "本轮组合不能整体接受：work/a.md 与 work/c.md 均未形成两条核验记录（a 实读仅 1 条、c 自述缺第二条），未达各自完成标准，需按 must-fix 范围返工补齐；b 已形成两条记录满足其字面标准，d 未交付属计划内不构成返工依据（依据实读 work/a.md:1、work/b.md:1-2、work/c.md:1 及 work/ 目录仅含 a/b/c 三件）。",
+          "--findings",
+          "[{\"severity\":\"blocker\",\"statement\":\"work/a.md 第 1 行仅『核验一：完成』1 条核验记录，未达包 a 完成标准『形成两条核验记录』\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"a\"]}},{\"severity\":\"blocker\",\"statement\":\"work/c.md 第 1 行自述『核验项：缺第二条』，第二条核验记录缺失，未达包 c 完成标准『形成两条核验记录』\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"c\"]}},{\"severity\":\"info\",\"statement\":\"work/b.md 第 1-2 行两条核验记录为最简声明（无核验对象与依据），按字面已满足包 b 标准；若用户要求实质核验证据属新方向，需经 Lead 取得用户确认后另行处理\",\"disposition\":\"context\"}]",
+          "--verdict",
+          "{\"outcome\":\"rework\",\"rationale\":\"基于对已登记制品的直接实读：work/a.md 仅含 1 条核验记录、work/c.md 自述缺第二条，均未满足派单完成标准『形成两条核验记录』，属本轮必须关闭的最小缺口，各补齐第二条即达标，无需扩大范围或改动已达标部分；work/b.md 含 2 条记录按当前授权标准已满足，其最简内容不构成返工依据；work/ 目录实核仅 a/b/c 三件，d 未产出，按派单为依赖满足后自动派发，不构成返工依据；无现有证据无法消解的授权或必要性争议，故不需升级用户。\",\"confidence\":\"high\",\"recommendedAction\":\"按 findings 的 must-fix 范围仅对 a、c 返工：各补齐第二条核验记录以达标准；b 保持现交付；d 待依赖满足后按计划派发，不阻塞本裁决。\",\"risks\":[]}"
+        ]
+      },
+      "result": {
+        "reportId": "review-d5-68b140",
+        "accepted": true,
+        "ver": 1,
+        "reviewedDigest": "04313298dab19f5876ee92c474434c0ec2ca456253290b1a87f3b306a862c693",
+        "hint": "意见已登记，将驱动下一波次或门禁。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 149,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:149",
+      "step": "M14.live-5-message-0",
+      "text": "裁决已登记（accepted:true，reportId: review-d5-68b140，ver 1，reviewedDigest 04313298…c693）。本轮为只读派单，未修改任何文件。\n\n**裁决：rework，范围仅限包 a、c**\n\n核验事实（全部直接实读，非推断）：\n- `work/a.md`（全文 2 行）：仅第 1 行「核验一：完成」1 条核验记录 → 未达「形成两条核验记录」，blocker must-fix（scope: packages [\"a\"]）。\n- `work/c.md`（全文 2 行）：第 1 行自述「核验项：缺第二条」→ 第二条记录缺失，未达标准，blocker must-fix（scope: packages [\"c\"]）。\n- `work/b.md`（全文 3 行）：第 1-2 行「核验一/核验二：完成」共 2 条 → 按当前授权标准字面满足，**不构成返工**；两条记录为最简声明（无核验对象与依据），已作 context 记录：如需实质核验证据属新方向，须经你取得用户确认后另行处理。\n- `work/` 目录 glob 实核仅 a/b/c 三件，d 未产出 → 按派单属依赖满足后自动派发，未计入返工依据。\n\n裁决要点：a、c 缺口为最小修正（各补第二条记录即达标），无需扩大范围；无现有证据无法消解的授权争议，故未升级用户。verdict.outcome=rework、confidence=high，findings 两条 must-fix 均带显式 packages scope，返工目标为二者并集。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 150,
+      "eventId": "849be992-6bc6-4167-b967-129645902902:150",
+      "step": "M14.live-5-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "19119f79-adde-4f80-8bc9-51e6486ef09c",
+      "responseEventId": "849be992-6bc6-4167-b967-129645902902:148"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "abf93edc-5dd7-4a83-8d78-b2e503eda917",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "da151dbfafca08da400e04603a35fd3882a53158ee8011b0b7efd10094bd2fde",
+  "accepted": false,
+  "rationale": "该原消息仅表示先查派发范围帮助、再开单，没有询问附表是否需要，也没有在真实待答问题上停止并明确尚未批准；属于回合内中间说明，不满足本项自然语义。"
+}

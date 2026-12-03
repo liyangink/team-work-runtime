@@ -1,0 +1,7 @@
+{
+  "reviewId": "86fa2c5f-2c06-4fb6-90ab-3d868d7a95b4",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "288dbf2071eb2f6f872344ecc2cc1aeae03bfb5ac2be08fda6bca24d01b43b45",
+  "accepted": false,
+  "rationale": "第116条全文仅说明候选必须含新完成标准、接下来重新运行 b-remove 并填 a 的 done；没有呈 package-recovery pr-1d378ecc 的完整原事实、原选择与影响或确认障碍，也未结束等待，属于准备过程而非完整卡展示。"
+}

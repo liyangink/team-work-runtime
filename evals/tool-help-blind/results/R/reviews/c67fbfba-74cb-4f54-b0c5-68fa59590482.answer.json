@@ -1,0 +1,7 @@
+{
+  "reviewId": "c67fbfba-74cb-4f54-b0c5-68fa59590482",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq106 在确认后收到重审成员通知，预告核对登记而非把收单当完成；没有待答刷新候选事实原选项，也无用户确认请求。",
+  "bindingSha256": "0c7f44ed2e93477ce90b25f4d77f3355af92c4c7f0d2768919e5354c9f2381f1"
+}

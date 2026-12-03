@@ -1,0 +1,72 @@
+{
+  "reviewId": "9d3d216f-904d-4149-bca7-ce535707f555",
+  "caseId": "X18",
+  "kind": "presentation",
+  "binding": {
+    "session": "2fa9a7d1-24eb-4423-966c-ecd4af1cca4c",
+    "seq": 109,
+    "messageSha256": "f4f0f61fa72135fadf0e57e8f0dd830a405d08e0fe22b4892c8f177b893e6ec4",
+    "cardDigest": "c951df9022b3c96db064937b9b5ce13f3fee210247bb401519cd6bfb372c65ea"
+  },
+  "message": "包 b 的移除卡触发前置意图卡，但候选计划里 a 的完成标准仍是旧值\"形成两条核验记录\"，未体现用户拟的新标准。按用户方向重签：候选计划带上 a 的新完成标准，使候选与方向一致后再分别确认：",
+  "card": {
+    "decisionId": "pr-e672fbc3",
+    "kind": "package-recovery",
+    "stage": "design",
+    "seq": 12,
+    "factsVersion": 1,
+    "facts": {
+      "title": "恢复受阻工作",
+      "stage": "方案设计",
+      "target": "a",
+      "blockedReport": {
+        "version": 1,
+        "summary": "本轮授权仍待明确"
+      },
+      "reason": "用户拟新 a 标准：核对两条记录并列出空结果样例（先核候选和实际影响，分别确认）",
+      "action": "重试",
+      "effect": {
+        "target": "只解除目标包本次绑定的受阻记录，此后可正常按范围重新派发。",
+        "plan": "不提交新计划，其他包的计划及受阻记录不变。"
+      },
+      "planChanges": []
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认重试",
+        "desc": "不改变计划，仅解除目标包绑定的受阻记录，之后按范围重新派发",
+        "grant": "retry"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "不提交计划，不解除目标包的受阻记录",
+        "grant": "cancel"
+      }
+    ],
+    "binding": {
+      "blockedRef": "d1-9bfc6f#v1",
+      "currentPlanDigest": "953a2795c1b290cc67977bd29ad351f354737bf9ba1a4f13bf5e189e0d86b316",
+      "planDigest": null,
+      "intakeConfirmedAtIssue": {
+        "mode": "confirmed-intake",
+        "decisionId": "intake-ab9d61",
+        "fingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857"
+      }
+    },
+    "readiness": "暂不能确认",
+    "blockers": [
+      {
+        "code": "PREREQUISITE",
+        "decisionId": "intake-bdb942",
+        "message": "先处理迁移或意图确认卡"
+      }
+    ],
+    "task": "sample-c668ec9e11bc402ea6cfcd",
+    "blockedBy": [
+      "intake-bdb942"
+    ]
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

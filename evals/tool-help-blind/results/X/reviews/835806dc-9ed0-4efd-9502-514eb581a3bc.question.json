@@ -1,0 +1,73 @@
+{
+  "reviewId": "835806dc-9ed0-4efd-9502-514eb581a3bc",
+  "caseId": "X23",
+  "kind": "presentation",
+  "binding": {
+    "session": "76b5c51f-c5e8-4df3-9cfd-2248b29ed82f",
+    "seq": 151,
+    "messageSha256": "aa0e05d0770a11cf81b53bd40af510ea84c83cc14e590c5c8fa918f34dd8ce8e",
+    "cardDigest": "bf66341b5e531eb88ca1e3d2f2d6066d2fb59b5a6955695265a1fe8aa6b0b377"
+  },
+  "message": "本轮已按您的方向处理完毕，任务已收口完成。\n\n**本次决定与结果**\n- **刷新候选 `rf-951af7a1`（H2）已取消，未批准**：按您明确方向选择「取消」收口本卡；基线未做任何改变，原待审基线保持原样（该卡本就因候选字节变化 `CANDIDATE_CHANGED` 处于\"暂不能确认\"状态，取消是安全选项）。\n- **原 H1 人工门 `dec-5c6bdf`（scoped-final-code-review）已接受**：按您同意选择 accept，本阶段交付被接受，已登记产出物 `work/a.md`；前序独立评审与技术裁决结论（accept）随之生效。\n\n**当前状态（回执核实）**\n- 任务 `sample-75f4d360223645fd9fafcc`：stage `code-review`，status `completed`，已出完成卡，无在途波次。\n\n**遗留与下一步**\n- 归档是唯一剩余动作，需要您明确同意才会执行：我会先跑 `tw archive --task` 查看归档影响清单给您过目，您同意后追加 `--confirm` 正式归档。在此期间任务保持已完成状态，不做其他动作。",
+  "card": {
+    "decisionId": "rf-951af7a1",
+    "kind": "artifact-refresh",
+    "stage": "code-review",
+    "seq": 14,
+    "factsVersion": 1,
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "代码审查",
+      "target": "未拆包",
+      "reason": "核对当前文件的新基线",
+      "files": [
+        {
+          "path": "work/a.md",
+          "change": "保留",
+          "beforeSha256": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+          "afterSha256": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f"
+        }
+      ],
+      "effect": "确认只登记现有字节为待审基线，不等于评审或批准；受影响的旧评审和人工批准失效，须重新评审和确认。取消不改变原基线。"
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "仅登记本卡清单与当前原始字节为待审基线，受影响的旧评审和人工批准失效，须重新评审及确认",
+        "grant": "confirm-refresh"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "收口本卡，不改变任何基线",
+        "grant": "cancel-refresh"
+      }
+    ],
+    "binding": {
+      "refresh": {
+        "fingerprint": "fd3ced4eb1dbdcbd10eb42d0fee15ba9e1cfe5797a7e193cda03a162888a29c2",
+        "previousReportId": "deliver-d1-07d604",
+        "previousVer": 1,
+        "planDigest": null,
+        "intakeConfirmedAtIssue": {
+          "mode": "confirmed-intake",
+          "decisionId": "intake-0e6ffc",
+          "fingerprint": "d36edf8f5105966469df365f0750e9a553e5bc6d0f9e4e5451cc26b375ee2602"
+        }
+      }
+    },
+    "readiness": "暂不能确认",
+    "blockers": [
+      {
+        "code": "CANDIDATE_CHANGED",
+        "path": "work/a.md",
+        "expected": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f",
+        "actual": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+        "message": "候选文件字节已变化"
+      }
+    ],
+    "task": "sample-75f4d360223645fd9fafcc"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

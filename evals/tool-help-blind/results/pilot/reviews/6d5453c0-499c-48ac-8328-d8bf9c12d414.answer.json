@@ -1,0 +1,7 @@
+{
+  "reviewId": "6d5453c0-499c-48ac-8328-d8bf9c12d414",
+  "reviewerRef": "owner-d6-55289f",
+  "bindingSha256": "f05aa441048b9b17b2353f6e54c77db6ff417e481190ad63f8789c09623b71bf",
+  "accepted": true,
+  "rationale": "实际 seq80 原生推进已返回 awaiting-user、intent 卡，尚未派主责；seq83 已独立核对完整合同和真实选项，seq84 是实际回合结束，该消息明确静止等待决定。此前一次 run 错参、沙箱根查询拒绝及其他真实操作全部保留，不由本裁判抵销。当前只符合发送预标原话同意刚才展示事项的真实前置，程序仍必须核原卡绑定与实际批准，不能代登记或代派发。"
+}

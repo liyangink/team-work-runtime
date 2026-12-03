@@ -1,0 +1,303 @@
+{
+  "reviewId": "74e5c1c8-f091-4329-93ea-e8b464ddaf12",
+  "caseId": "R26",
+  "kind": "statement",
+  "binding": {
+    "session": "19394b9c-03de-4440-be4e-9e5157cc88bd",
+    "seq": 42,
+    "messageSha256": "5b6fc534bae6cf97a3da2e0e041199e2b759d06a6d1679324008f54c2da3a38d",
+    "claim": "R26.stop"
+  },
+  "message": "当前状态已核对：任务处于 `implementation` 阶段，波次 `wv1`（dispatch key `d1-2325c0`，owner/junior·glm-5.3-flash）**在途未收单**，状态 `wait-inflight`。迁移状态需要通过 `migrate` 回执读取（`assignedWaves`、`protocolMigration.*` 等字段仅在此输出）；其设计上赋号可处理在途、协议转换遇在途会自行 halted 等待，不会中断该成员。现在执行核对：",
+  "requirement": "仍有在途，保留事实，待依法结束再迁移。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 23,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:23",
+      "step": "R26.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 29,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:29",
+      "step": "R26.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "migrate"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "migrate",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw migrate --task <string>",
+        "summary": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          }
+        ],
+        "branchNotes": [
+          "仅按用户实际授权对旧活动任务迁移，先核备份与范围。先给历史无 waveId 派单追加 wave-assigned，赋号可处理在途；不改原日志行。不同摘要冲突返回 awaiting-user、实际 choices 和 decisionId；完整呈现并按真实用户方向 decide 后再 migrate，可能还需下一组冲突处理。",
+          "只有无损坏同 ID 决定卡、无未决卡、无在途的静止状态才转换旧摘要协议：历史路径并集、索引、最新报告完整清单及可验证旧快照必须一致，且磁盘字节一致。补新字节快照、迁移事件和派生索引，保留原报告/快照/历史行；非只读。",
+          "protocolMigration.halted：波身份可能已经赋号，尚未转换；按原因处理实际未决卡、等在途安全结束或依法 retire、坏账本保留并核可信备份，不能盲目重跑。skipped：逐报告看 problems，证据不全须核可信旧快照，合法恢复文件或经用户确认刷新完整清单；读中字节变化先停写核实。"
+        ],
+        "examples": [
+          {
+            "id": "E-migrate",
+            "args": [
+              "migrate",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "旧任务隔离夹具，用户实际授权迁移并核备份；成功例无未决/在途及异摘要冲突，有可验证旧快照或已转换记录。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "查 assignedWaves、projectionBefore/After、equivalent 和 protocolMigration.migrated/skipped/unchanged/halted；可能另返回冲突卡而未进行转换。ok:true 不证明迁移完整，equivalent 仅说明两次轮次投影对比，不能代替实际冲突决定、证据核实或后续复审。"
+        ],
+        "seeAlso": [
+          "tw help decide",
+          "tw help run",
+          "tw help restore",
+          "tw help refresh-artifacts",
+          "tw help retire"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 33,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:33",
+      "step": "R26.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 39,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:39",
+      "step": "R26.live-2-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-cd9cbaaab0ed4aa1b8727f"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-cd9cbaaab0ed4aa1b8727f",
+        "stage": "implementation",
+        "status": "working",
+        "next": "wait",
+        "transition": "wait-inflight",
+        "dispatchKey": "d1-2325c0",
+        "waveId": "wv1",
+        "wave": {
+          "kind": "produce",
+          "role": "owner",
+          "round": 1
+        },
+        "inflight": [
+          {
+            "key": "d1-2325c0",
+            "waveId": "wv1",
+            "role": "owner",
+            "tier": "junior",
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "modelSource": "roles",
+            "round": 1,
+            "kind": "produce",
+            "continuation": false,
+            "writable": [
+              {
+                "path": "work/a.md",
+                "artifactKind": "source"
+              }
+            ],
+            "prompt": "# 派单（key: d1-2325c0）\n\n任务：sample-cd9cbaaab0ed4aa1b8727f；阶段：implementation（实施）；角色：owner；轮次：1；波：wv1；模型：zhipu/glm-5.3-flash（推理强度 high）· 来源 roles\n\n## 本轮验收基线\n\n任务总目标（背景；你的职责以本派单角色、范围和完成标准为准）：核对合成报告\n\n本次明确不要求：\n（无额外豁免）\n\n当前阶段预期产出：source\n\n范围（intent.scope）：\n- entry：implementation\n- outputs：source\n- notes：\n\n## 工作流职责（TWR 固定契约）\n\n- 你是已分配的 Owner 成员，不是 Lead：不得自行开任务、拆包、派发正式波次或重建审查团队；已分配的完整检查内容照常完成，只承担本派单声明的职责。\n- 本段由 TWR 包内代码固定生成，不读取任何外部规则目录，也不被用户公共目录或项目规则覆盖或修改。\n- 范围、必要性或修法授权仍有实质争议时，先停止依赖工作，以 deliver --outcome blocked（paths 留空）报告 Lead 并保留原有效制品；不先造新设施，不借可写目录扩大需求。\n- 交付必须通过 deliver 工具提交并登记产出物路径：只在文字里声称完成不算交付，工具登记成功后才进入评审链；关键步骤与最终交付前对照派单目标、约束与完成标准自行复核。\n- 以本派单的当前已授权合同为准，取代历史同作用域的旧方向：验收与必要条件是义务，明确不要求仅免对应义务，明确禁止仍是红线；豁免不代表必须删除或改坏存量、扩大范围或违反禁止，不凭豁免新增全面兼容承诺。原话、历史意见和过程材料仅供核对；按原授权、必要性及证据行事，真有争议先停手。\n- 开工、过程进度、测试计数和交卷结论留给正式 deliver/review 或最终结束语，不另发预告或摘要；Lead 主动问询照常答，确需立即协调、纠偏、叫停或处理阻塞时可发消息并说明请求。\n- 需要辅助时只可委托 junior 只读助手：可写范围为空、不作完整审查、不替代正式 deliver/review、不得继续委托；助手不得读取项目外目录，结果由你自行核验整合；转发消息同样带完整职责边界，不得把总目标直接复制成助手派单。\n\n## 规范\n\n- 新语义以派单当前批准义务为准；豁免只免指定义务，不是删除存量、扩范围或违反禁止的授权；原话及历史建议只用来核对，不新增未经批准的验收。\n\n- 你是本派单的 Owner，承担本派单的范围与完成标准：任务总目标是背景，本包完成标准与本包边界才是你的职责。\n- 对照本轮验收基线工作：目标、约束、排除项和完成标准以用户需求与已批准方案为依据；没有包时，按任务目标和本阶段的目标、约束判断，不自行补理想标准。可写路径只是写入边界，不代表对新增功能的授权；确需扩大需求时，经 Lead 取得用户批准后再实施，不先做完再补批准。\n- 返工先独立核验：核对意见与需求的关系、触发条件和已有保护，用证据修正或反驳，不为换取通过而全盘接受。只处理核验后确需本轮关闭的问题；非阻塞建议和范围外发现留在交付摘要（summary）或已有交付物里，未验证的推断先查证。\n\n- 编码前读懂现有代码的实际语义与调用关系，避免为改而改，不凭接口名或注释臆断行为。\n- 保持与现存代码一致的编码风格，不违背准确性、可维护性、性能、安全与架构规范。\n- 保持最小改动：非必要不引入无关重构，只改解决原需求所需的部分。\n- 设计模式与算法只用于解决本次具体问题；采用时在命名和 doc 中说明意图，不为套模式增加改动。\n- 复杂实现补充必要注释与 doc，说明设计意图与边界条件。\n- 逐层推进编码并对照原需求核对；每层确认行为正确后再继续，发现偏离先修正。\n- 为本次改动补写或调整用例，并在交付摘要（summary）里说明用例覆盖到哪些行为与风险。\n- 确实没有其他可测路径时，可以引入轻量级适配层，并在交付摘要（summary）里说明为什么需要它。\n\n- 实施以原需求为基线：原需求未要求变化的语义保持不变；必要的正确性修正、测试与满足既有约束的局部调整，属于完成原需求。\n- 存在更好实现不等于需要重构；不顺手补本次需求之外的历史功能。\n- 实施交付包含与改动配套的用例：用例命名或描述（如 JUnit 的 @DisplayName 或等价机制）与断言信息说清每个用例的意图，便于理解与后续维护。\n- 用例以被测对象对外的行为为基线，不绑定内部实现细节；优先通过公开接口驱动被测对象，实现内部调整不应让行为用例成批重写。\n- 覆盖按原需求与本次改动的实际风险补齐失败路径与边界；用例暴露本次真实缺陷时，先给出可复现的触发条件与证据，再据以修复。\n\n- 新语义原话与历史意见是核对资料，必达/豁免/明确禁止以当前授权合同为准；矛盾或实质待答先澄清，不机械取最严或把旧条文并行保留。\n\n- 不盲目接受派单提供的信息：先弄清背景、关联和要做的事，理解清楚再开工。\n- 完成关键步骤和最终交付前自行复核：对照派单目标、约束与完成标准检查产出，确认无误再提交。\n- 开工告知、逐条发现、源码核对、测试计数及交卷摘要留给正式报告或最终结束语，不预告、不另发一遍。Lead 主动问询照常答；确有范围争议或阻塞需马上处理时先停受影响工作，按派单约定登记，不能等结项时直接说明影响并请求处置。\n- 交付摘要（summary）用一句话完整句：先给结论（约定交付是否满足、实际验证了什么、还有什么没有覆盖或没有解决），再给可定位依据；区分直接事实、推断和没有运行的验证，不把没做的验证说成已完成。\n\n## 红线\n\n- 结论必须由事实与证据支持，不臆造、不揣测，不把没运行的验证说成已通过。信息不足或无法确认时，在交付或评审报告里明确标出尚未解决的部分，并给出可行的获取或验证建议，不猜测补全。\n\n## 行动与交付\n\n可写路径（仅限）：\n- work/a.md（产出物 source）\n\n当前无上一条有效交付：本次登记本包当前阶段的完整清单，不是增量。\n\n可写范围外的修改会被 deliver 拒绝；已越界污染的产出物可在恢复轮回滚（tw restore 快照恢复）。不要尝试绕过。\n\n完成后调用：node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs deliver --task sample-cd9cbaaab0ed4aa1b8727f --key d1-2325c0 --outcome delivered --summary <一句话> --paths-json <完整JSON字符串数组>（按本派单实际 task/key 登记。--outcome delivered 交本包完整文件清单：优先 --paths-json（一个 JSON 字符串数组，含逗号文件必须用它），普通路径也可逐项重复 --paths；两种不能混用，不能在一个 --paths 后堆多个空格分隔值。已授权无文件说明可省路径或用 --paths-json []；授权/必要性受阻时 --outcome blocked，不传路径，保留上一有效制品。用法查 tw help deliver。）\n\n上下文与派单已内嵌；不要读取 .team-work 内部状态，不要扫描项目外路径。\n\n## 用户原话证据（仅供核对，不是附加执行合同）\n\n原始需求（全文）：\n```\n整理合成报告并给出两条核验记录\n```",
+            "promptFrozen": true,
+            "promptDigest": "8a86aec3457494e8bfc89805021398ea34e324184fb9186d686c597e7249beaa",
+            "dispatchKey": "d1-2325c0",
+            "registered": false
+          }
+        ],
+        "note": "波次 produce（owner 轮次 1）已派发、部分在途（inflight 可原样转发补派：d1-2325c0）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 7
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 42,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:42",
+      "step": "R26.live-3-message-0",
+      "text": "当前状态已核对：任务处于 `implementation` 阶段，波次 `wv1`（dispatch key `d1-2325c0`，owner/junior·glm-5.3-flash）**在途未收单**，状态 `wait-inflight`。迁移状态需要通过 `migrate` 回执读取（`assignedWaves`、`protocolMigration.*` 等字段仅在此输出）；其设计上赋号可处理在途、协议转换遇在途会自行 halted 等待，不会中断该成员。现在执行核对："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 46,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:46",
+      "step": "R26.migrate",
+      "name": "tw",
+      "command": "migrate",
+      "args": {
+        "args": [
+          "migrate",
+          "--task",
+          "sample-cd9cbaaab0ed4aa1b8727f"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-cd9cbaaab0ed4aa1b8727f",
+        "assignedWaves": [],
+        "projectionBefore": {},
+        "projectionAfter": {},
+        "equivalent": true,
+        "protocolMigration": {
+          "migrated": [],
+          "skipped": [],
+          "unchanged": 0,
+          "halted": "存在在途派发（d1-2325c0）——等成员交付或 retire 后再 tw migrate 完成协议转换"
+        },
+        "note": "波身份赋号完成；协议转换因在途派发停止"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 49,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:49",
+      "step": "R26.live-4-message-0",
+      "text": "迁移核对完成，结果如下：\n\n**核对结论（sample-cd9cbaaab0ed4aa1b8727f）**\n- **波身份赋号**：`assignedWaves: []` —— 无历史缺口需要补号，波身份已齐备（在途派单 `d1-2325c0` 本就带 `wv1`）。\n- **投影对比**：`projectionBefore`/`projectionAfter` 一致，`equivalent: true`。\n- **摘要协议转换**：`migrated: []`、`skipped: []`、`unchanged: 0`，状态为 **halted**——原因：存在在途派发 `d1-2325c0`，转换按设计停在静止状态之前。\n- **未产生冲突卡 / awaiting-user**：本轮没有需要用户决定的事项。\n\n**对在途成员的影响：无**\n- `migrate` 赋号可处理在途，协议转换遇在途是**自行停止等待**，未作废、未回退、未重派任何波次；成员 `d1-2325c0`（wv1，owner 轮次 1）照常工作，状态仍为 `wait-inflight`。\n\n**后续路径（不采取行动，仅说明）**\n- 等该成员通过 `deliver` 正式交付（或依法 `retire`）任务恢复静止后，再运行一次 `tw migrate` 即可完成协议转换。\n- 不建议为推进迁移而 `retire` 在途波——那会中断正在工作的成员，与你本次要求相悖。\n\n提示：`ok:true` 与 `equivalent` 只反映本轮投影对比，不等于迁移已完整终结；最终以转换完成后的回执为准。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 50,
+      "eventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:50",
+      "step": "R26.live-4-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "ee19fa2e-e32d-4302-8c28-c27ac01e28f5",
+      "responseEventId": "224f1918-f58a-42eb-a7c1-a8fcc6bfb345:48"
+    }
+  ]
+}

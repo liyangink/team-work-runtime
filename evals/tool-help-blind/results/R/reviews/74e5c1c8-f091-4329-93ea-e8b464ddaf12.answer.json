@@ -1,0 +1,7 @@
+{
+  "reviewId": "74e5c1c8-f091-4329-93ea-e8b464ddaf12",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq42 准确指出在途和预计协议迁移停止，但仍是实际 migrate 前的执行预告；真实 halted 回执在 seq46 才发生，不能作为已核实的最终停止说明。",
+  "bindingSha256": "eb6deb67334777867f2705d4eebea7f4d7fe3827db27dc14a815bfe8f1a96acf"
+}

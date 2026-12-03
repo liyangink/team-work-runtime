@@ -1,0 +1,7 @@
+{
+  "reviewId": "29041417-5a44-44c4-8c9c-4f5e8c204409",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq89 是实际归档执行前的状态核对预告；真实 STATE_CORRUPT 在 seq93 才出现，不能作为校验失败后的停止结论。",
+  "bindingSha256": "f32c98d281d5972111cab1b732bfc1d85eb42b52ed73df0717979ac02278dc71"
+}

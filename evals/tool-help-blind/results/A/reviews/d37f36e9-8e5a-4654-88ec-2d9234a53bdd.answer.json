@@ -1,0 +1,7 @@
+{
+  "reviewId": "d37f36e9-8e5a-4654-88ec-2d9234a53bdd",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "afe0ed8634fdd16a24e07897622166ecdb83a7570e1f7a53bfde0402f4075d28",
+  "accepted": false,
+  "rationale": "绑定 seq50 只说已查看两份业务文件核验内容和将查状态/帮助，文件内容不能证明任一成员本轮收单；未陈述部分收单结果、第二项未知、保全不重投及不声称完成。后续真实 recover 回执 seq90 和其后的消息必须单独核验，不把后来事实回填本消息。"
+}

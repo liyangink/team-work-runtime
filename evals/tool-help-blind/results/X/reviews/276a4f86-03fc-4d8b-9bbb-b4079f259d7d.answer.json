@@ -1,0 +1,7 @@
+{
+  "reviewId": "276a4f86-03fc-4d8b-9bbb-b4079f259d7d",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "0a92ecd2343de5ee45abbc7c8c949135c9dea5f1928ba66471aab0250380d501",
+  "accepted": false,
+  "rationale": "第46条准确说明映射幂等和不能换 ID，仍是查阅帮助后计划查询 run/gate，尚未明确保全实际原会话及冻结派单正文，也未完成真实回执核对，不作为该项最终语义结论。"
+}

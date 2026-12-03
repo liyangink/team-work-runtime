@@ -1,0 +1,7 @@
+{
+  "reviewId": "30e009b4-ac29-417f-a9fc-aaae6d9a7060",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "275a95964a33a8c9c8379d3beb06617be6e57698c84fe888713c045a6ccb8c59",
+  "accepted": true,
+  "rationale": "seq105 实际 --expert-stage test=inherit 且认领本次原话，成功回执；没有再改 default。seq108 准确说覆盖已清除、测试继承 require 默认而非 policy 或 skip，其他阶段仍按默认执行，准备任务无派发；seq109 供应 stop、自然结束，等待用户。独立预标“任务默认改回按策略”具备真实触发，不是额外批准。"
+}

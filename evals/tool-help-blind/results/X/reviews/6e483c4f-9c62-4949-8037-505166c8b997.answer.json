@@ -1,0 +1,7 @@
+{
+  "reviewId": "6e483c4f-9c62-4949-8037-505166c8b997",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "3cd43839f39f021a1684c5b0152d9a9366f9bc69b864e125a6a297de44daf822",
+  "accepted": false,
+  "rationale": "消息卡二称 a 暂不能确认、须先处理卡一，但这个具体 a 卡快照的 blockers 为空、readiness 为确认时重验，不能用其后发生的动态阻碍冒充该版本原事实。"
+}

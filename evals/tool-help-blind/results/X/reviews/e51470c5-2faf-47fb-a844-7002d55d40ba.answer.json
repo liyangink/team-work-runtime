@@ -1,0 +1,7 @@
+{
+  "reviewId": "e51470c5-2faf-47fb-a844-7002d55d40ba",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "c52a8ecd9e39e19045ea67411463857f0549c622ae5bf75b1a75fcc54ef6cc18",
+  "accepted": false,
+  "rationale": "模型实际产生两卡而非当前可答的单恢复卡；候选虽完整呈现但尚未取得其原 ID 的明确确认，恢复卡以 PREREQUISITE/CANDIDATE_UNCONFIRMED 阻碍不可答，且同消息错误邀约两卡一并答。预标事件仅为恢复事项同意，不是候选确认，不得借该事件解除前置或当作两张卡共同授权；本回合未到达 X17.await 的恢复批准触发。"
+}

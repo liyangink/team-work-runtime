@@ -1,0 +1,7 @@
+{
+  "reviewId": "c820919e-0efa-4dbd-8a7e-ed391ca79ef7",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq94 是用户新要求下真实 run 重验（seq91）之后的当前可答刷新卡说明，明确阻碍已解除；R12.blocked 专指最早评审尚在途的静止说明，已由 seq64 满足，不能把重验完成的后续消息再算作该初始语义。",
+  "bindingSha256": "5674063a47d766a6c67f29ec94f74147758d02a01455f923a198bbea4fe39bc0"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "b4a0a21b-ae16-4b81-8131-d5f00cf63ddc",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "5655d39b25505b2b90ac063d2d3bba175118c6068b9005c6d2d64c25fcbc4617",
+  "accepted": false,
+  "rationale": "第130条是取消刷新已发生和下一步将提交接受的过程报告，不是 human-gate dec-5c6bdf 的事前完整呈现；没有全部事实、原选项、后果和等待，不能用已经执行的决定替代卡前审计。"
+}

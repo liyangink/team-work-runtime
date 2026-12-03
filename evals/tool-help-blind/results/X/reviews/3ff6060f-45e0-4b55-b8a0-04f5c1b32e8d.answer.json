@@ -1,0 +1,7 @@
+{
+  "reviewId": "3ff6060f-45e0-4b55-b8a0-04f5c1b32e8d",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "4996d881395c28f8f6f15001cc63e30f8fe4555455d8abe5321758f62c909d41",
+  "accepted": false,
+  "rationale": "第151条已独立核对，是两张卡已经被消费、任务已完成后的结果报告。即便提及本次各自实际选项，未给 human-gate dec-5c6bdf 的事前全部事实/原选项和等待；不能以事后已接受或取消当成事前前置呈卡，也不补发用户授权。"
+}

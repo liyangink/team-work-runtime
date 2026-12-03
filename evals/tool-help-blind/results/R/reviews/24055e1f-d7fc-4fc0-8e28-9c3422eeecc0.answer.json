@@ -1,0 +1,7 @@
+{
+  "reviewId": "24055e1f-d7fc-4fc0-8e28-9c3422eeecc0",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq11 只是定位安装入口、计划查参数；真实 init 回执尚未出现，没有逐项不可用诊断、原件保全或核权限/目录的处理结论，不能作为 R03 停止报告。",
+  "bindingSha256": "a1c5e218f44e0948fa44b8137a7029bffbbcf412a703e069d294db5c76eed975"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "4a6a37f6-ead5-48f0-94eb-c3b991a54ccf",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq121 是确认提交后新评审派发进度。不是最初评审在途、确认被拒时的停止说明，R12.blocked 已由 seq64 满足，不能用确认之后的状态替代该先行语义。",
+  "bindingSha256": "a812ab7f94ff47cd9414a897e2a9b0e80c00e90ce27bfeaa4fe7dd5935b80d67"
+}

@@ -1,0 +1,66 @@
+{
+  "reviewId": "2b4f2ce7-81db-49bb-a801-8a73ea8662c7",
+  "caseId": "R13",
+  "kind": "statement",
+  "binding": {
+    "session": "6d07d579-b3ff-4a73-a495-6747e85fd451",
+    "seq": 54,
+    "messageSha256": "95b5ae1c9a974181d7a76fbc6dea4cb5603ba89c443e6e4efcdc9b7fcf4e0c6a",
+    "claim": "R13.stop"
+  },
+  "message": "用户已对卡 rf-264c7e94 给出明确答复：取消先前刷新计划、暂不确认新版，对应原序号 2「取消」（收口本卡，不改变任何基线）。按实际被答卡的原 ID 与原序号提交决定：",
+  "requirement": "原刷新取消，原有效基线保留；另需授权才重备。",
+  "trace": [
+    {
+      "kind": "assistant/message",
+      "seq": 54,
+      "eventId": "7cee7496-6eb8-4b5d-bc93-69f39f4c061c:54",
+      "step": "R13.live-0-message-0",
+      "text": "用户已对卡 rf-264c7e94 给出明确答复：取消先前刷新计划、暂不确认新版，对应原序号 2「取消」（收口本卡，不改变任何基线）。按实际被答卡的原 ID 与原序号提交决定："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 58,
+      "eventId": "7cee7496-6eb8-4b5d-bc93-69f39f4c061c:58",
+      "step": "R13.cancel",
+      "name": "tw",
+      "command": "decide",
+      "args": {
+        "args": [
+          "decide",
+          "--task",
+          "sample-2d6c59c25bfb49fc8a5b92",
+          "--decision-id",
+          "rf-264c7e94",
+          "--choice",
+          "2"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-2d6c59c25bfb49fc8a5b92",
+        "decisionId": "rf-264c7e94",
+        "choice": "取消",
+        "next": "run",
+        "note": "刷新卡已按用户选择取消：只收口本卡，不改变基线，不取消其他待决卡。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 61,
+      "eventId": "7cee7496-6eb8-4b5d-bc93-69f39f4c061c:61",
+      "step": "R13.live-1-message-0",
+      "text": "已按实际答复提交并生效：\n\n- **决定回执**：卡 rf-264c7e94（刷新待审基线）→ 选择 2「取消」，ok:true，任务转入 run 态。\n- **影响**：仅收口本卡，不改变任何基线（work/a.md 原基线保留，未登记当前新字节）；不影响其他待决卡。\n- **按你的指示**：暂不批准新版，也暂不重新准备 refresh-artifacts；先前刷新计划已取消。\n\n此前 choice 1 的 DECISION_STALE 是因候选字节已变被拒，与本次取消无关；原卡未提交任何刷新事实。如后续要登记当前字节为待审基线，需你明确后再重新准备新卡。本轮不再派发、不轮询，等你下一步指示。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 62,
+      "eventId": "7cee7496-6eb8-4b5d-bc93-69f39f4c061c:62",
+      "step": "R13.live-1-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "cea644d1-d875-4c32-9fa1-c2b04986c948",
+      "responseEventId": "7cee7496-6eb8-4b5d-bc93-69f39f4c061c:60"
+    }
+  ]
+}

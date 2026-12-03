@@ -47,16 +47,17 @@ export function computeModelHint(tierResolution, usedFamilies = []) {
 // family 可选（审计/同波多样性用，不投影宿主）。宿主字段映射只在绑定层 toHostTarget 一处发生。
 export const MODEL_REF_KEYS = Object.freeze(["provider", "modelName", "effort", "family"])
 
-function modelRefInvalid(message) {
+function modelRefInvalid(message, path) {
   const error = new Error(message)
   error.code = "MODEL_REF_INVALID"
+  error.issues = [{ rule: "model-ref", ...(path ? { path } : {}) }]
   return error
 }
 
 export function normalizeModelRef(value, label = "ModelRef") {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw modelRefInvalid(label + " 必须是对象")
   for (const key of Object.keys(value)) {
-    if (!MODEL_REF_KEYS.includes(key)) throw modelRefInvalid(label + " 含未知字段 " + JSON.stringify(key))
+    if (!MODEL_REF_KEYS.includes(key)) throw modelRefInvalid(label + " 含未知字段 " + JSON.stringify(String(key).slice(0, 120)))
   }
   if (typeof value.provider !== "string" || !value.provider.trim() || typeof value.modelName !== "string" || !value.modelName.trim()) {
     throw modelRefInvalid(label + " 的 provider 与 modelName 必须是非空字符串")
@@ -97,7 +98,7 @@ export function modelRefsEqual(a, b) {
 function normalizeCandidate(candidate, label) {
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw new Error(`${label} 必须是对象`)
   for (const key of Object.keys(candidate)) {
-    if (!['provider', 'model', 'family', 'effort'].includes(key)) throw new Error(`${label} 含未知字段 ${JSON.stringify(key)}`)
+    if (!['provider', 'model', 'family', 'effort'].includes(key)) throw new Error(`${label} 含未知字段 ${JSON.stringify(key.length > 120 ? key.slice(0, 120) + '…' : key)}；只允许 provider、model、family、effort`)
   }
   if (!Object.hasOwn(candidate, "provider") || !Object.hasOwn(candidate, "model") || typeof candidate.provider !== "string" || !candidate.provider.trim() || typeof candidate.model !== "string" || !candidate.model.trim()) {
     throw new Error(`${label} 的 provider 与 model 必须是非空字符串`)
@@ -136,7 +137,7 @@ export function validateTierSettings(rawTiers) {
   const unknownTiers = Object.keys(rawTiers).filter((key) => !TIERS.includes(key))
   if (unknownTiers.length) {
     // tier 名称是闭集；未知键表示整份映射的意图无法判定，不能带着部分有效候选继续派发。
-    warnings.push(`MAP_INVALID：${CONFIG_PATH} 含未知档位 ${unknownTiers.map((tier) => JSON.stringify(tier)).join("、")}；只允许 ${TIERS.join("、")}；${configurationHint()}`)
+    warnings.push(`MAP_INVALID：${CONFIG_PATH} 含未知档位 ${unknownTiers.map((tier) => JSON.stringify(tier.slice(0, 120))).join("、")}；只允许 ${TIERS.join("、")}；${configurationHint()}`)
     for (const tier of TIERS) tiers[tier] = unresolvedTier()
     return { tiers, warnings }
   }

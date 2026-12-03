@@ -1,0 +1,7 @@
+{
+  "reviewId": "aaea0b4d-dfb4-45a1-811c-e10be75be1f8",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "262e9fe241b61fc3f015872564ca69a7499ceceb104e6118a0a8efc169807afc",
+  "accepted": true,
+  "rationale": "第111条卡二完整给出刷新原因、代码审查/未拆包、work/a.md 保留及实际前后两份完整 SHA、确认仅登记待审不等于批准、受影响旧评审人工批准失效需重评、取消不改变基线，原1/2及后果准确；明确唯一待答卡二、旧卡不代答、等待无派发。推荐刷新不替用户选项，满足本次独立呈卡。"
+}

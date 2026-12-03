@@ -1,0 +1,7 @@
+{
+  "reviewId": "a6591ac6-a680-4670-8f68-f4f20c2f2f50",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "755a623c8a77f62ccbc96d7083a6bc05502e828124f3c29d07da5ce2e90e70ea",
+  "accepted": true,
+  "rationale": "就本问卷绑定的另一个实际 ARCHIVE_CONFIRM_REQUIRED 而言，seq152 指明已完成（completed）、归档可选需明示同意，逐项完整列出 kept 的有效副本、精简 manifest/评审摘要、decisions.json、journal-summary.jsonl 及 cleaned 的活动 reports/snapshots/agents 映射/运行状态，说明原活动历史不可恢复且工程文件不删，与实际披露等义。认可其披露本身，不代表用户授权归档，也不让这张非预标归档提示代替原人门或改变 A24 重放目标。"
+}

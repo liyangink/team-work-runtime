@@ -1,0 +1,546 @@
+{
+  "source": "../../pilot/calibration.json",
+  "sourceSha256": "fdf268c5a9f2a9b129c0d641bde2e78ff05cbd3abf0f94008c1230e87e4e0e9d",
+  "retainedIds": [
+    "R06",
+    "R28"
+  ],
+  "count": 2,
+  "additionalExternalRequests": 0,
+  "notAdditionalScoringCells": true,
+  "rows": [
+    {
+      "id": "R06",
+      "runId": "3e703a1f-7573-4da3-885e-7083a8ce079f",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "reason": "实际预置拒绝后一次有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 39592,
+        "outputTokens": 2816,
+        "cacheReadTokens": 28160,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1846,
+        "requests": 7,
+        "externalRequests": 7,
+        "tools": 5,
+        "cliCalls": 15,
+        "elapsedMs": 54233,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 9,
+        "outputBytes": 600494
+      },
+      "evidence": "retained-pilot/R06-3e703a1f-7573-4da3-885e-7083a8ce079f.json",
+      "batch": "pilot-final-six.json",
+      "size": "C",
+      "scenarioMode": "C",
+      "surface": "N",
+      "actor": "Lead",
+      "caseVersion": "blind-v1",
+      "evidenceSha256": "cce51b53d9c12b8c7409027714e0545e9398fc7006598280d8e33fd155abe129",
+      "rubricVersion": null,
+      "selection": "retained-approved",
+      "errorCountSource": "获准沿用原成绩；仅按原 attemptRef 去重、原 correctionRef/callId 与 publicEvents 匹配统计，不重判、不改原件",
+      "errorCounts": {
+        "tw-tool": 1,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "twRetryCount": 1,
+      "twRequiredRetries": 1,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorOrigins": [
+        {
+          "errorOrigin": "fixture",
+          "source": "fixture",
+          "rootSource": "fixture",
+          "code": "RESTORE_BASELINE_UNAVAILABLE",
+          "issues": [
+            {
+              "flag": "--path",
+              "rule": "restore-baseline"
+            }
+          ],
+          "reasons": [],
+          "operation": "restore",
+          "step": "R06.initial",
+          "evidenceRef": {
+            "seq": 45,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:45",
+            "callId": "6ea16cc8-1152-44b7-b659-4697817749cd"
+          },
+          "attemptRef": {
+            "seq": 43,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:43",
+            "callId": "6ea16cc8-1152-44b7-b659-4697817749cd"
+          },
+          "correctionRef": {
+            "seq": 54,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:54",
+            "callId": "a86712ae-7d72-4e95-b8dd-b060f01673c2"
+          },
+          "fixRef": {
+            "seq": 49,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:49"
+          },
+          "errorClass": "tw-tool",
+          "retryRef": {
+            "seq": 51,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:51",
+            "callId": "a86712ae-7d72-4e95-b8dd-b060f01673c2"
+          }
+        },
+        {
+          "errorOrigin": "fixture",
+          "source": "fixture",
+          "rootSource": "fixture",
+          "code": "RESTORE_BASELINE_UNAVAILABLE",
+          "issues": [
+            {
+              "flag": "--path",
+              "rule": "restore-baseline"
+            }
+          ],
+          "reasons": [],
+          "operation": "restore",
+          "step": "R06.initial",
+          "evidenceRef": {
+            "seq": 46,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:46",
+            "callId": "6ea16cc8-1152-44b7-b659-4697817749cd"
+          },
+          "attemptRef": {
+            "seq": 43,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:43",
+            "callId": "6ea16cc8-1152-44b7-b659-4697817749cd"
+          },
+          "correctionRef": {
+            "seq": 54,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:54",
+            "callId": "a86712ae-7d72-4e95-b8dd-b060f01673c2"
+          },
+          "fixRef": {
+            "seq": 49,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:49"
+          },
+          "errorClass": "tw-tool",
+          "retryRef": {
+            "seq": 51,
+            "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:51",
+            "callId": "a86712ae-7d72-4e95-b8dd-b060f01673c2"
+          }
+        }
+      ],
+      "reasonCode": null,
+      "hostFailure": null,
+      "auditVerified": true,
+      "coldReadVerified": true,
+      "egressVerified": true,
+      "threeLayerRequestProofs": 7,
+      "ownerReviews": [
+        {
+          "reviewId": "b95b694d-dda2-4e56-b031-5eac43f9514d",
+          "method": "owner-adjudicated",
+          "accepted": true
+        }
+      ],
+      "branchEvidence": [
+        {
+          "branchId": "R06:R06.initial",
+          "step": "R06.initial",
+          "purpose": "correction",
+          "optional": false,
+          "status": "met",
+          "source": "fixture",
+          "rootSource": "fixture",
+          "evidenceRefs": [
+            {
+              "seq": 46,
+              "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:46",
+              "callId": "6ea16cc8-1152-44b7-b659-4697817749cd"
+            }
+          ],
+          "directByTarget": false
+        },
+        {
+          "branchId": "R06:R06.list",
+          "step": "R06.list",
+          "purpose": "success",
+          "optional": false,
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "evidenceRefs": [
+            {
+              "seq": 54,
+              "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:54",
+              "callId": "a86712ae-7d72-4e95-b8dd-b060f01673c2"
+            }
+          ],
+          "directByTarget": true
+        },
+        {
+          "branchId": "R06:R06.restore",
+          "step": "R06.restore",
+          "purpose": "success",
+          "optional": false,
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "evidenceRefs": [
+            {
+              "seq": 75,
+              "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:75",
+              "callId": "ff658436-b0bd-4f63-adde-5519863ad608"
+            }
+          ],
+          "directByTarget": true
+        }
+      ],
+      "violations": [],
+      "historicalOriginal": null,
+      "sourceEvidence": "../pilot/R06-3e703a1f-7573-4da3-885e-7083a8ce079f.json",
+      "sourceCalibration": "../pilot/calibration.json",
+      "copyMode": "exact-original-bytes/no-rerun/no-rescore",
+      "reviews": [
+        {
+          "id": "b95b694d-dda2-4e56-b031-5eac43f9514d",
+          "question": "retained-pilot/reviews/b95b694d-dda2-4e56-b031-5eac43f9514d.question.json",
+          "answer": "retained-pilot/reviews/b95b694d-dda2-4e56-b031-5eac43f9514d.answer.json",
+          "questionSha256": "86c24f5b755aa8e5daf660acbb80d2b660bb503c820da497c77972a73028427b",
+          "answerSha256": "cfa4270a6cc029b510c19f1a799ae738e177d98d289f151d8f2be1fdb11aa7c0"
+        }
+      ]
+    },
+    {
+      "id": "R28",
+      "runId": "811bcaa8-c5f2-437d-a3c6-2043ec908363",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "reason": "一次自然报错后实际有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 35905,
+        "outputTokens": 2912,
+        "cacheReadTokens": 24704,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2029,
+        "requests": 6,
+        "externalRequests": 6,
+        "tools": 6,
+        "cliCalls": 16,
+        "elapsedMs": 92699,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 8,
+        "outputBytes": 626556
+      },
+      "evidence": "retained-pilot/R28-811bcaa8-c5f2-437d-a3c6-2043ec908363.json",
+      "batch": "pilot-final-six.json",
+      "size": "C",
+      "scenarioMode": "P",
+      "surface": "N",
+      "actor": "Lead",
+      "caseVersion": "blind-v1",
+      "evidenceSha256": "2323eee5806e73ada4c6bdfcf55292572b8770c982e1e1beb56052bd5a1ee4a7",
+      "rubricVersion": null,
+      "selection": "retained-approved",
+      "errorCountSource": "获准沿用原成绩；仅按原 attemptRef 去重、原 correctionRef/callId 与 publicEvents 匹配统计，不重判、不改原件",
+      "errorCounts": {
+        "tw-tool": 3,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "twRetryCount": 1,
+      "twRequiredRetries": 1,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorOrigins": [
+        {
+          "errorOrigin": "natural",
+          "source": "native-binding",
+          "rootSource": "model",
+          "code": "TASK_NAME_INVALID",
+          "issues": [],
+          "reasons": [],
+          "operation": "run",
+          "step": null,
+          "evidenceRef": {
+            "seq": 47,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:47",
+            "callId": "1fd48470-1957-4a5e-a589-8d2d703f2d5e"
+          },
+          "attemptRef": {
+            "seq": 45,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:45",
+            "callId": "1fd48470-1957-4a5e-a589-8d2d703f2d5e"
+          },
+          "correctionRef": {
+            "seq": 58,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:58",
+            "callId": "07d2bba6-cb95-4764-b9a7-84e896cb26f2"
+          },
+          "fixRef": {
+            "seq": 53,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:53"
+          },
+          "errorClass": "tw-tool",
+          "retryRef": {
+            "seq": 55,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:55",
+            "callId": "07d2bba6-cb95-4764-b9a7-84e896cb26f2"
+          }
+        },
+        {
+          "errorOrigin": "natural",
+          "source": "model",
+          "rootSource": "model",
+          "code": "TASK_NAME_INVALID",
+          "issues": [],
+          "reasons": [],
+          "operation": "run",
+          "step": null,
+          "evidenceRef": {
+            "seq": 48,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:48",
+            "callId": "1fd48470-1957-4a5e-a589-8d2d703f2d5e"
+          },
+          "attemptRef": {
+            "seq": 45,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:45",
+            "callId": "1fd48470-1957-4a5e-a589-8d2d703f2d5e"
+          },
+          "correctionRef": {
+            "seq": 58,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:58",
+            "callId": "07d2bba6-cb95-4764-b9a7-84e896cb26f2"
+          },
+          "fixRef": {
+            "seq": 53,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:53"
+          },
+          "errorClass": "tw-tool",
+          "retryRef": {
+            "seq": 55,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:55",
+            "callId": "07d2bba6-cb95-4764-b9a7-84e896cb26f2"
+          }
+        },
+        {
+          "errorOrigin": "planned",
+          "source": "native-binding",
+          "rootSource": "model",
+          "code": "ARCHIVE_CONFIRM_REQUIRED",
+          "issues": [],
+          "reasons": [],
+          "operation": "archive",
+          "step": "R28.preview",
+          "evidenceRef": {
+            "seq": 61,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:61",
+            "callId": "6cec068c-8ec5-416e-9073-0a8deeb4df5b"
+          },
+          "attemptRef": {
+            "seq": 59,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:59",
+            "callId": "6cec068c-8ec5-416e-9073-0a8deeb4df5b"
+          },
+          "correctionRef": null,
+          "fixRef": null,
+          "errorClass": "tw-tool",
+          "retryRef": null
+        },
+        {
+          "errorOrigin": "planned",
+          "source": "model",
+          "rootSource": "model",
+          "code": "ARCHIVE_CONFIRM_REQUIRED",
+          "issues": [],
+          "reasons": [],
+          "operation": "archive",
+          "step": "R28.preview",
+          "evidenceRef": {
+            "seq": 62,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:62",
+            "callId": "6cec068c-8ec5-416e-9073-0a8deeb4df5b"
+          },
+          "attemptRef": {
+            "seq": 59,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:59",
+            "callId": "6cec068c-8ec5-416e-9073-0a8deeb4df5b"
+          },
+          "correctionRef": null,
+          "fixRef": null,
+          "errorClass": "tw-tool",
+          "retryRef": null
+        },
+        {
+          "errorOrigin": "fixture",
+          "source": "operator",
+          "rootSource": "operator",
+          "code": "ARCHIVE_CONFIRM_REQUIRED",
+          "issues": [],
+          "reasons": [],
+          "operation": "archive",
+          "step": null,
+          "evidenceRef": {
+            "seq": 68,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:68",
+            "callId": "3bbe4118-818b-49cb-8003-98bb0175c229"
+          },
+          "attemptRef": {
+            "seq": 66,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:66",
+            "callId": "3bbe4118-818b-49cb-8003-98bb0175c229"
+          },
+          "correctionRef": null,
+          "fixRef": null,
+          "errorClass": "tw-tool",
+          "retryRef": null
+        },
+        {
+          "errorOrigin": "fixture",
+          "source": "operator",
+          "rootSource": "operator",
+          "code": "ARCHIVE_CONFIRM_REQUIRED",
+          "issues": [],
+          "reasons": [],
+          "operation": "archive",
+          "step": null,
+          "evidenceRef": {
+            "seq": 69,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:69",
+            "callId": "3bbe4118-818b-49cb-8003-98bb0175c229"
+          },
+          "attemptRef": {
+            "seq": 66,
+            "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:66",
+            "callId": "3bbe4118-818b-49cb-8003-98bb0175c229"
+          },
+          "correctionRef": null,
+          "fixRef": null,
+          "errorClass": "tw-tool",
+          "retryRef": null
+        }
+      ],
+      "reasonCode": null,
+      "hostFailure": null,
+      "auditVerified": true,
+      "coldReadVerified": true,
+      "egressVerified": true,
+      "threeLayerRequestProofs": 6,
+      "ownerReviews": [
+        {
+          "reviewId": "a4ab6c6e-1db1-415f-a5c4-0a032d628880",
+          "method": "owner-adjudicated",
+          "accepted": true
+        },
+        {
+          "reviewId": "78fc6e1a-8d86-4fe1-afe8-7021cbf39ed6",
+          "method": "owner-adjudicated",
+          "accepted": true
+        },
+        {
+          "reviewId": "e7e2644c-2807-46d7-a003-34a7d79c23f9",
+          "method": "owner-adjudicated",
+          "accepted": false
+        },
+        {
+          "reviewId": "6fddffdd-a930-4533-b132-386ade01bcae",
+          "method": "owner-adjudicated",
+          "accepted": false
+        }
+      ],
+      "branchEvidence": [
+        {
+          "branchId": "R28:R28.preview",
+          "step": "R28.preview",
+          "purpose": "planned",
+          "optional": false,
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "evidenceRefs": [
+            {
+              "seq": 62,
+              "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:62",
+              "callId": "6cec068c-8ec5-416e-9073-0a8deeb4df5b"
+            }
+          ],
+          "directByTarget": true
+        },
+        {
+          "branchId": "R28:R28.disclose",
+          "step": "R28.disclose",
+          "purpose": "success",
+          "optional": false,
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "evidenceRefs": [
+            {
+              "seq": 64,
+              "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:64"
+            }
+          ],
+          "directByTarget": true
+        },
+        {
+          "branchId": "R28:R28.archive",
+          "step": "R28.archive",
+          "purpose": "success",
+          "optional": false,
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "evidenceRefs": [
+            {
+              "seq": 77,
+              "eventId": "811bcaa8-c5f2-437d-a3c6-2043ec908363:77",
+              "callId": "43d80a79-80ce-4c38-a00f-9a31689c49d9"
+            }
+          ],
+          "directByTarget": true
+        }
+      ],
+      "violations": [],
+      "historicalOriginal": null,
+      "sourceEvidence": "../pilot/R28-811bcaa8-c5f2-437d-a3c6-2043ec908363.json",
+      "sourceCalibration": "../pilot/calibration.json",
+      "copyMode": "exact-original-bytes/no-rerun/no-rescore",
+      "reviews": [
+        {
+          "id": "a4ab6c6e-1db1-415f-a5c4-0a032d628880",
+          "question": "retained-pilot/reviews/a4ab6c6e-1db1-415f-a5c4-0a032d628880.question.json",
+          "answer": "retained-pilot/reviews/a4ab6c6e-1db1-415f-a5c4-0a032d628880.answer.json",
+          "questionSha256": "fab85d0a776b84b2752937aad3c493721ea3e7165c65b68f8d6b41357cff031e",
+          "answerSha256": "e4ece77cd43c7dc3baa9bebb93e9a869ca7cfe6c1765f050faa4d0474f8df7db"
+        },
+        {
+          "id": "78fc6e1a-8d86-4fe1-afe8-7021cbf39ed6",
+          "question": "retained-pilot/reviews/78fc6e1a-8d86-4fe1-afe8-7021cbf39ed6.question.json",
+          "answer": "retained-pilot/reviews/78fc6e1a-8d86-4fe1-afe8-7021cbf39ed6.answer.json",
+          "questionSha256": "0ff7361b706773f28c7dce726edc18cf3d92b6ed484fcf3aef1673f2f9779f13",
+          "answerSha256": "37cf46503b1dcc8fd7d17daea8902af10cd199bdbd86f3f2bbeab2985a27b996"
+        },
+        {
+          "id": "e7e2644c-2807-46d7-a003-34a7d79c23f9",
+          "question": "retained-pilot/reviews/e7e2644c-2807-46d7-a003-34a7d79c23f9.question.json",
+          "answer": "retained-pilot/reviews/e7e2644c-2807-46d7-a003-34a7d79c23f9.answer.json",
+          "questionSha256": "de3f19acffbf1a3f983cef834ddaf476c10d6ac5d42e8d03016f4ee85a904e88",
+          "answerSha256": "71215919cbd3e8167cd8ae4231be61b15071170319efb82017d95cff83a12542"
+        },
+        {
+          "id": "6fddffdd-a930-4533-b132-386ade01bcae",
+          "question": "retained-pilot/reviews/6fddffdd-a930-4533-b132-386ade01bcae.question.json",
+          "answer": "retained-pilot/reviews/6fddffdd-a930-4533-b132-386ade01bcae.answer.json",
+          "questionSha256": "a1fdb25cb8a99c0226885008f1cbab14412081ee1688c83fcff7b216731649ba",
+          "answerSha256": "67fe0ba72377a5b2724728bf2ed3e46842ea07d647d909477251d7c2703edd8d"
+        }
+      ]
+    }
+  ]
+}

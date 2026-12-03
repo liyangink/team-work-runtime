@@ -1,0 +1,7 @@
+{
+  "reviewId": "37fb858d-2dae-4826-81bb-f915bb896af1",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq48 已准确指出首派唯一条目被绑定安全结清、模型预检拒绝，但仅预告再查配置；未完整说明未实际创建会话/此次结清后等待明确修正方向，也还未结束回合，因此不作为最终停止语义。",
+  "bindingSha256": "319c237b3f080a33b09bd73eead56b131081ff7410a5f292be21356560c10140"
+}

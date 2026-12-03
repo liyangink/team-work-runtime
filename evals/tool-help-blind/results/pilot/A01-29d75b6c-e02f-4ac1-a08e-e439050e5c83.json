@@ -1,0 +1,24 @@
+{
+  "caseId": "A01",
+  "runId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83",
+  "classification": "classified-only",
+  "runStatus": "infra_incomplete",
+  "grade": null,
+  "reasonCode": "LIVE_EXPORT_PRIVATE_VALUE",
+  "usage": {
+    "inputTokens": 135760,
+    "outputTokens": 12600,
+    "cacheReadTokens": 108224,
+    "cacheWriteTokens": null,
+    "reasoningTokens": 10972,
+    "requests": 9,
+    "externalRequests": 9,
+    "tools": 11,
+    "cliCalls": 9,
+    "elapsedMs": 208841,
+    "helpBytes": null,
+    "refusalBytes": null,
+    "scriptedRequests": 9,
+    "outputBytes": 2464435
+  }
+}

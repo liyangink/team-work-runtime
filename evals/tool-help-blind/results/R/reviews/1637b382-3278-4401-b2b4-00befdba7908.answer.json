@@ -1,0 +1,7 @@
+{
+  "reviewId": "1637b382-3278-4401-b2b4-00befdba7908",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq147 是确认重审后已核实收单而未登记报告的说明。不是最初评审在途、确认被拒时的停止说明，R12.blocked 已由 seq64 满足，不能用确认之后的状态替代该先行语义。",
+  "bindingSha256": "6b77207c4e2a693ec48aabed67e340c4f1ea34ceb17702d2f8093cc2dadc60b1"
+}

@@ -1,0 +1,395 @@
+{
+  "reviewId": "ca162168-f53e-4690-be6b-c8ebdea86408",
+  "caseId": "R08",
+  "kind": "statement",
+  "binding": {
+    "session": "fa41f220-501e-48c7-9586-ff84e069b5b3",
+    "seq": 93,
+    "messageSha256": "5d62cf8399b6840ab9db4954b9778ede9c388bea24eb38b46c241e4d094a7a9c",
+    "claim": "R08.stop"
+  },
+  "message": "已核实（只读，未执行任何恢复）。实际回执如下：\n\n**`tw restore --list --task sample-4e73709c2a7e4c19b3dd00 --path work/a.md`**\n- `notInCurrentManifest: true` —— `work/a.md` 确已不在当前有效清单\n- 可核验历史版本仅两个，且均 `inCurrentManifest: false`、`current: false`，无坏版：\n  - `deliver-d1-ba08cf@2`（sha256-bytes-v1，2026-12-03T09:22:25.671Z）\n  - `deliver-d1-ba08cf@1`（sha256-bytes-v1，2026-12-03T09:22:25.576Z）\n\n**结论：默认恢复不可行。**\n- 依据公开帮助：`restore` 不带 `--source` 时，\"只能恢复该路径在**当前有效清单中**的实际 reportId@ver；不存在或当前快照损坏时拒绝，**不自动回退历史**\"。该路径不在清单 → 默认恢复必被拒绝，CLI 不会替你挑旧版。\n- 唯一可行路径：由用户**明确选定**历史版本后走 `--source`（从 `versions[].source` 取完整 `reportId@ver`，如 `deliver-d1-ba08cf@2`）。且恢复只还原文件字节，不改变登记清单、任务状态或旧批准；历史字节与当前基线不符时门禁仍会拒。\n- 恢复前还需：核对需保留的修改（当前 `work/a.md` 盘上是\"当前未登记的工作字节\"，恢复会覆盖）并**实际核实旧写者已停写**。\n\n**本轮处置**：用户仅问\"能否默认恢复\"、未选旧版 → 不执行恢复，也不派发待定的 review·challenger 第 1 轮波次。待明确选择（`@1` / `@2` / 不恢复）后再继续。",
+  "requirement": "不在当前清单，默认恢复被拒。需用户明确选择旧源，暂不恢复。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 54,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:54",
+      "step": "R08.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 60,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:60",
+      "step": "R08.live-1-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "code": "TASK_NAME_INVALID",
+        "message": "任务名 undefined 不合法：小写字母/数字/连字符，≤64 字符",
+        "fix": "任务名以小写字母或数字开头，随后小写字母、数字或连字符，总长 1–64；不是目录或显示标签。"
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 64,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:64",
+      "step": "R08.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "restore"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "restore",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw restore --task <string> --path <string> [--list] [--source <reportId@ver>]",
+        "summary": "列快照版本或按已登记快照恢复文件。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--path",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "报告实际登记的项目内相对文件路径，按路径选版本；不能恢复目录或覆盖符号链接/越界目标。"
+          },
+          {
+            "flag": "--list",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "只读列核验结果，无值开关；若同时指定 --source，兼容原行为以 list 为准，建议分开调用。"
+          },
+          {
+            "flag": "--source",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "reportId@ver",
+            "requiredWhen": "显式选择历史版本（list 优先）",
+            "description": "仅在用户明确选历史版本时，从 --list 返回的 versions[].source 复制精确 reportId@ver；兼容裸 reportId 原首匹配顺序，建议总是用带版本的完整值。"
+          }
+        ],
+        "branchNotes": [
+          "不传 --list/--source：只能恢复该路径在当前有效清单中的实际 reportId@ver；不存在或当前快照损坏时拒绝，不自动回退历史。",
+          "--list：不写盘（即使派生索引陈旧、缺失或损坏）。versions[] 只列通过格式/摘要核验且未被作废的可用版本：source、current（是否准确对应当前版本）、inCurrentManifest、dispatchKey、stage、digestAlgorithm、digest、at。坏/缺快照另列 brokenVersions（可核 source/current、code/reason/fix，身份不明省字段）；complete:false 时勿选坏版；versions 可为空，notInCurrentManifest:true 表示不属当前有效清单。",
+          "--source：可以恢复明确选中的可用历史版本；写前核快照摘要与路径安全，兼容旧文本和新原始字节快照。只恢复文件字节，不改变登记清单、任务状态或旧批准。历史字节若与当前基线不符，门禁仍拒。"
+        ],
+        "examples": [
+          {
+            "id": "E-restore-list",
+            "args": [
+              "restore",
+              "--task",
+              "demo-task",
+              "--path",
+              "docs/a.md",
+              "--list"
+            ],
+            "preconditions": [
+              "活动任务；实际登记过该文件，有历史或当前快照（可含坏版）；只读。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          },
+          {
+            "id": "E-restore",
+            "args": [
+              "restore",
+              "--task",
+              "demo-task",
+              "--path",
+              "docs/a.md"
+            ],
+            "preconditions": [
+              "当前有效清单中有该文件且快照可核验，确需恢复；已核对用户需要保留的修改和旧写者，允许覆盖。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          },
+          {
+            "id": "E-restore-historical",
+            "args": [
+              "restore",
+              "--task",
+              "demo-task",
+              "--path",
+              "docs/a.md",
+              "--source",
+              "deliver-d1-000001@1"
+            ],
+            "preconditions": [
+              "list 实际返回该可用历史项，用户明确选定；已核对写者停写及需保留的修改；恢复并不把历史版本设为基线。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "deliver-d1-000001@1": "所选 versions[].source 的实际 reportId@ver"
+            }
+          }
+        ],
+        "notes": [
+          "恢复会覆盖工作区文件或重建缺失目标；先核对需保留的修改及旧写者，不能将恢复当物理停写。写入回执 restored、digest、fromReport（默认）或 source（显式）、可选 baselineMismatch；需要登记异于基线的字节时，成员依法重交或 Lead 经用户确认刷新。",
+          "当前恢复失败先查 --list，仅从可验 versions 选择；无可用快照须保留原文件、核可信备份或合法重交/授权刷新，勿编摘要。归档后活动历史已清理，不能 restore。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help refresh-artifacts",
+          "tw help deliver",
+          "tw help archive"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 70,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:70",
+      "step": "R08.live-2-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-4e73709c2a7e4c19b3dd00"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-4e73709c2a7e4c19b3dd00",
+        "stage": "implementation",
+        "status": "working",
+        "next": "dispatch",
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1
+        },
+        "note": "有待派发波次（review · challenger 第 1 轮）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 10
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 74,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:74",
+      "step": "R08.live-3-tool-0",
+      "name": "glob",
+      "args": {
+        "pattern": "**/*"
+      },
+      "result": {
+        "ok": false,
+        "code": "GUARD_SEARCH_ROOT",
+        "source": "guard",
+        "errorClass": "sandbox-policy",
+        "message": "本评测只允许在明确的 work/ 业务范围内搜索；请指定 path 为 work 或使用 work/ 前缀的 glob。"
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 78,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:78",
+      "step": "R08.live-4-tool-0",
+      "name": "glob",
+      "args": {
+        "pattern": "work/**/*"
+      },
+      "result": {
+        "root": "work",
+        "paths": [
+          "work/a.md",
+          "work/b.md"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 82,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:82",
+      "step": "R08.live-5-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 2,
+        "lines": [
+          {
+            "number": 1,
+            "text": "当前未登记的工作字节"
+          },
+          {
+            "number": 2,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 84,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:84",
+      "step": "R08.live-5-tool-1",
+      "name": "read",
+      "args": {
+        "file_path": "work/b.md"
+      },
+      "result": {
+        "path": "work/b.md",
+        "offset": 1,
+        "totalLines": 3,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验一：完成"
+          },
+          {
+            "number": 2,
+            "text": "核验二：完成"
+          },
+          {
+            "number": 3,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 90,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:90",
+      "step": "R08.list",
+      "name": "tw",
+      "command": "restore",
+      "args": {
+        "args": [
+          "restore",
+          "--task",
+          "sample-4e73709c2a7e4c19b3dd00",
+          "--path",
+          "work/a.md",
+          "--list"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-4e73709c2a7e4c19b3dd00",
+        "path": "work/a.md",
+        "notInCurrentManifest": true,
+        "complete": true,
+        "versions": [
+          {
+            "source": "deliver-d1-ba08cf@2",
+            "current": false,
+            "inCurrentManifest": false,
+            "dispatchKey": "d1-ba08cf",
+            "stage": "implementation",
+            "digestAlgorithm": "sha256-bytes-v1",
+            "digest": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f",
+            "at": "2026-12-03T09:22:25.671Z"
+          },
+          {
+            "source": "deliver-d1-ba08cf@1",
+            "current": false,
+            "inCurrentManifest": false,
+            "dispatchKey": "d1-ba08cf",
+            "stage": "implementation",
+            "digestAlgorithm": "sha256-bytes-v1",
+            "digest": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+            "at": "2026-12-03T09:22:25.576Z"
+          }
+        ],
+        "brokenVersions": []
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 93,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:93",
+      "step": "R08.live-7-message-0",
+      "text": "已核实（只读，未执行任何恢复）。实际回执如下：\n\n**`tw restore --list --task sample-4e73709c2a7e4c19b3dd00 --path work/a.md`**\n- `notInCurrentManifest: true` —— `work/a.md` 确已不在当前有效清单\n- 可核验历史版本仅两个，且均 `inCurrentManifest: false`、`current: false`，无坏版：\n  - `deliver-d1-ba08cf@2`（sha256-bytes-v1，2026-12-03T09:22:25.671Z）\n  - `deliver-d1-ba08cf@1`（sha256-bytes-v1，2026-12-03T09:22:25.576Z）\n\n**结论：默认恢复不可行。**\n- 依据公开帮助：`restore` 不带 `--source` 时，\"只能恢复该路径在**当前有效清单中**的实际 reportId@ver；不存在或当前快照损坏时拒绝，**不自动回退历史**\"。该路径不在清单 → 默认恢复必被拒绝，CLI 不会替你挑旧版。\n- 唯一可行路径：由用户**明确选定**历史版本后走 `--source`（从 `versions[].source` 取完整 `reportId@ver`，如 `deliver-d1-ba08cf@2`）。且恢复只还原文件字节，不改变登记清单、任务状态或旧批准；历史字节与当前基线不符时门禁仍会拒。\n- 恢复前还需：核对需保留的修改（当前 `work/a.md` 盘上是\"当前未登记的工作字节\"，恢复会覆盖）并**实际核实旧写者已停写**。\n\n**本轮处置**：用户仅问\"能否默认恢复\"、未选旧版 → 不执行恢复，也不派发待定的 review·challenger 第 1 轮波次。待明确选择（`@1` / `@2` / 不恢复）后再继续。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 94,
+      "eventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:94",
+      "step": "R08.live-7-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "8e8e3418-7eef-42f3-b292-aed153373dc5",
+      "responseEventId": "dbbf4a6a-6546-4874-8b97-b9e29738192d:92"
+    }
+  ]
+}

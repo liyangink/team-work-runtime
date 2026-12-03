@@ -1166,8 +1166,12 @@ test("F3 retire 幂等矩阵：缺 reason/未知波/已结波拒绝附指引；�
   assert.equal(oldDeliver.ok, false)
   assert.equal(oldDeliver.code, "INTAKE_REJECTED")
   assert.match(oldDeliver.message, /已作废/, "superseded key 迟到交付被拒附指引")
+  const blocked = await call(["dispatch-plan", "--task", "ret-t", "--json", "--writable", "R.md:code-review"])
+  assert.equal(blocked.stop, "blocked", "未核实停写前禁止同范围开新波")
+  assert.equal(blocked.code, "WRITER_SAFETY_UNKNOWN")
+  assert.equal((await call(["release-writer", "--task", "ret-t", "--key", k1, "--method", "核实停写", "--quote", "已停", "--reason", "放行"])).ok, true)
   const next = await call(["dispatch-plan", "--task", "ret-t", "--json", "--writable", "R.md:code-review"])
-  assert.equal(next.stop, null, "retire 后重新派发新波")
+  assert.equal(next.stop, null, "核实解除后重新派发新波")
   assert.notEqual(next.waves[0].dispatchKey, k1)
   assert.equal(next.waves[0].waveId, "wv2")
   // 已结波 retire 拒绝
@@ -1184,6 +1188,9 @@ test("F3 retire：部分交付后 retire——已交付报告保留审计、投�
   await call(["plan", "--task", "retp-t", "--packages", PKGS2])
   const d1 = await call(["dispatch-plan", "--task", "retp-t", "--json"])
   const kS = d1.waves.find((x) => x.package === "store").dispatchKey
+  const kI = d1.waves.find((x) => x.package === "intake").dispatchKey
+  await call(["agent-map", "--task", "retp-t", "--key", kS, "--agent", "child-store"])
+  await call(["agent-map", "--task", "retp-t", "--key", kI, "--agent", "child-intake"])
   await deliverContent(call, root, "retp-t", kS, "S.md", "store v1")
   const task0 = await loadTask(root, "retp-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.deepEqual([...projectRounds({ journal: task0.journal, reports: task0.reports }).entries()], [["store", 1]])
@@ -1191,6 +1198,8 @@ test("F3 retire：部分交付后 retire——已交付报告保留审计、投�
   const task1 = await loadTask(root, "retp-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(task1.reports.some((r) => r.dispatchKey === kS), true, "已交付报告保留为审计事实")
   assert.equal(projectRounds({ journal: task1.journal, reports: task1.reports }).size, 0, "superseded 波报告不参与推导（投影排除）")
+  assert.equal((await call(["release-writer", "--task", "retp-t", "--key", kS, "--method", "核实停写", "--quote", "已停", "--reason", "放行"])).ok, true)
+  assert.equal((await call(["release-writer", "--task", "retp-t", "--key", kI, "--method", "核实停写", "--quote", "已停", "--reason", "放行"])).ok, true)
   const d2 = await call(["dispatch-plan", "--task", "retp-t", "--json"])
   assert.equal(d2.waves.length, 2, "投影排除后 store 重新进入派发（不残留部分交付状态）")
   assert.ok(d2.waves.some((x) => x.package === "store"))
@@ -1207,6 +1216,7 @@ test("F3 retire：部分交付后 retire——已交付报告保留审计、投�
   const k2 = pl1.waves[0]
   await call2(["agent-map", "--task", "retb-t", "--key", k2.dispatchKey, "--agent", "child-B"])
   await call2(["retire", "--task", "retb-t", "--wave", k2.waveId, "--reason", "替换成员"])
+  assert.equal((await call2(["release-writer", "--task", "retb-t", "--key", k2.dispatchKey, "--method", "核实停写", "--quote", "已停", "--reason", "替换成员"])).ok, true)
   const pl2 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--writable", "R.md:code-review"])
   assert.equal(pl2.waves[0].expectedAgentId, "child-A", "回溯跳过 superseded 波映射（不解析 child-B），回退到仍有效的最早映射")
 })
@@ -1321,16 +1331,15 @@ test("并发：retire×run 与 迁移×交付 并发后状态一致（任务锁�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "cc1-t")
-  const d = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--writable", "R.md:code-review"])
   await Promise.all([
     call(["retire", "--task", "cc1-t", "--wave", "wv1", "--reason", "并发作废"]),
-    call(["dispatch-plan", "--task", "cc1-t", "--json", "--writable", "R.md:code-review"]),
+    call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--writable", "R.md:code-review"]),
   ])
   const t1 = await loadTask(root, "cc1-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(t1.journal.filter((e) => e.type === "dispatch-superseded").length, 1, "恰好一条作废事实（无论先 retire 还是先 run）")
-  // 两种串行化顺序：retire 先 → 并发 run 已派新卡（随后 run 为 wait-inflight 新卡）；
-  // run 先 → wait-inflight（无新派发）、retire 后推进取新卡。断言对两种顺序均成立。
-  const after = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--writable", "R.md:code-review"])
+  // 受控开单且从未登记映射时，retire 与推进并发均安全恢复，不指向旧 key。
+  const after = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--writable", "R.md:code-review"])
   const resumed = after.stop === null ? after.waves[0].dispatchKey : after.dispatchKey
   assert.ok(resumed && resumed !== d.waves[0].dispatchKey, "作废后推进不再指向旧 key（新卡或新卡在途）")
   const oldDeliver = await call(["deliver", "--task", "cc1-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])

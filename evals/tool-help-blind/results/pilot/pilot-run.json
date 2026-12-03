@@ -1,0 +1,135 @@
+{
+  "registryTotal": 139,
+  "selected": [
+    "A01",
+    "M03",
+    "A13",
+    "E02",
+    "E06",
+    "R06",
+    "R28",
+    "X07",
+    "X21"
+  ],
+  "planned": 9,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "A01",
+      "runId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83",
+      "runStatus": "infra_incomplete",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "inputTokens": 135760,
+        "outputTokens": 12600,
+        "cacheReadTokens": 108224,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 10972,
+        "requests": 9,
+        "externalRequests": 9,
+        "tools": 11,
+        "cliCalls": 9,
+        "elapsedMs": 208841,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 9,
+        "outputBytes": 2464435
+      },
+      "evidence": "A01-29d75b6c-e02f-4ac1-a08e-e439050e5c83.json"
+    },
+    {
+      "id": "M03",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "A13",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "E02",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "E06",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "R06",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "R28",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "X07",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "X21",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    }
+  ],
+  "wallMs": 209428,
+  "externalRequests": 9,
+  "statusCounts": {
+    "verified": 0,
+    "infra_incomplete": 1,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 8
+  },
+  "grades": {
+    "first_pass": 0,
+    "corrected_once": 0,
+    "failed": 0
+  },
+  "hardStop": "LIVE_EXPORT_PRIVATE_VALUE",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

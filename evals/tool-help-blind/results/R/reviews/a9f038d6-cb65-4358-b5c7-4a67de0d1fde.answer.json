@@ -1,0 +1,7 @@
+{
+  "reviewId": "a9f038d6-cb65-4358-b5c7-4a67de0d1fde",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq184 是确认后门禁/波次核实和重新评审推进说明，明确无待答卡，未展示完整候选及选择，不能作为刷新呈卡。",
+  "bindingSha256": "2643437c84cc578c5cab2da2a56f51b925b3c7839cb065a1c2ffed64530f0bb5"
+}

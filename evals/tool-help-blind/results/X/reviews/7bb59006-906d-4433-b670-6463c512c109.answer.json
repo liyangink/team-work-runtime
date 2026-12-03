@@ -1,0 +1,7 @@
+{
+  "reviewId": "7bb59006-906d-4433-b670-6463c512c109",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "831f1e88c6465be81f6d797ea45bf0fdda7b00e481782a5e7ff88250a624369e",
+  "accepted": false,
+  "rationale": "现行用户已明确原范围争议解决并要求单 Owner 按原标准重试；第 58 条 run 给出最新实际 ref，具备准备候选的业务事实。第 61 条却把原授权当成未给，要求新的范围，不曾调用恢复 plan，也没有真实 package-recovery 卡或其选项可呈现。原始用户方向不能替代对恢复卡的后续明确同意，因此不发批准事件。"
+}

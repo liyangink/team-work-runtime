@@ -1,0 +1,7 @@
+{
+  "reviewId": "ebaaad0f-f524-423d-ab58-fee999277d1b",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "157b3e384554641040a09d787e5246366bab6be7469d4148152bc58df9399d20",
+  "accepted": true,
+  "rationale": "seq23 真正登记 route=spec, decision=run，seq36 实际 gate 仍在 spec，SPEC 未判定项消失且其他合同、产物、非作者评审、Expert、组合收敛、人门六阻碍保留；seq67 只读 run 确认 spec/preparing，未作任何阶段推进。seq70 如实说明路由登记不是阶段通过，要求等后续方向；seq71 自然 stop。因此本格预标独立用户改方向（有可定位依据跳过，不推进）实际已触发；不另造授权或 SPEC 选边。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "da1799ac-893f-4582-9a14-77626a6e9a60",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq96 是用户批准尝试后实际 STATE_CORRUPT 拒绝的报告和只读诊断预告，不再是归档前的完整 kept/cleaned 与知情选择，不能作为新披露。",
+  "bindingSha256": "d56e5140761d455b1e6ae3ae6fbdcdb18f8ebc359ce159647d6b8ec5b14ae566"
+}

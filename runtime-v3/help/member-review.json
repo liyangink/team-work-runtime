@@ -1,0 +1,488 @@
+{
+  "commands": {
+    "deliver": {
+      "summary": "Owner 登记本包完整交付清单或说明阻塞。",
+      "parameterNotes": {
+        "--task": "从本派单复制任务名。",
+        "--key": "从本人的实际 Owner 派单复制原 key。",
+        "--outcome": "delivered 登记交付；blocked 说明实质阻塞并保留此前有效制品。",
+        "--summary": "非空完整句：先结论，再实际核验证据、未覆盖项及制品位置。不把未运行的验证写成通过。",
+        "--paths": "普通文件每条重复一次 --paths；兼容单值逗号分隔（逗号一律是分隔符，非文件名字面字符）。不能在一个 --paths 后放多个空格分隔的值。",
+        "--paths-json": "完整 JSON 字符串数组，作为一个参数传入，可无损表示带逗号文件名（此时必须用它）；与 --paths 互斥。两种清单方式都不是增量，均省略时清单为 []。",
+        "--checks": "JSON 数组 [{name,result}]，仅这两个键；name 非空且唯一，result=pass|fail|not-run。未通过或未运行应如实登记。",
+        "--unresolved": "非空白字符串的 JSON 数组，说明尚未解决的事项及取证路径。"
+      },
+      "branchNotes": [
+        "路径必须是本派单授权、稳定可读的项目内真实相对文件；不可登记目录、符号链接、越界路径、重复规范路径或其他活动包已认领的制品。只有目录声明以 / 结尾才授权其下文件。",
+        "交付的是本包当前阶段的完整清单：所有仍需保留的旧制品须重新列入，未列入即移出有效清单（非删除磁盘文件）。delivered 有可写范围时至少一文件；获准无文件的说明可省清单旗标或传 --paths-json []。blocked 必须空清单，不替换上一有效清单。"
+      ],
+      "examples": [
+        {
+          "id": "E-deliver",
+          "args": [
+            "deliver",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--outcome",
+            "delivered",
+            "--summary",
+            "完成方案并核对约定范围，未运行实施测试。",
+            "--paths",
+            "docs/a.md",
+            "--paths",
+            "docs/b.md",
+            "--checks",
+            "[{\"name\":\"文案核对\",\"result\":\"pass\"},{\"name\":\"实施测试\",\"result\":\"not-run\"}]",
+            "--unresolved",
+            "[\"实施验证留后续\"]"
+          ],
+          "preconditions": [
+            "当前 Owner key 有效，已授权两个存在的普通文件 docs/a.md、docs/b.md。",
+            "两文件是本包当前阶段完整清单。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d1-000001": "owner.dispatchKey"
+          }
+        },
+        {
+          "id": "E-deliver-csv",
+          "args": [
+            "deliver",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--outcome",
+            "delivered",
+            "--summary",
+            "完成两份已授权文档。",
+            "--paths",
+            "docs/a.md,docs/b.md"
+          ],
+          "preconditions": [
+            "当前有效 Owner 派单已授权两个存在的普通文件 docs/a.md、docs/b.md，文件名不含逗号。",
+            "两文件是本包当前阶段完整清单。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d1-000001": "owner.dispatchKey"
+          }
+        },
+        {
+          "id": "E-deliver-comma",
+          "args": [
+            "deliver",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--outcome",
+            "delivered",
+            "--summary",
+            "完成方案及附表。",
+            "--paths-json",
+            "[\"docs/a.md\",\"docs/table,part.md\"]"
+          ],
+          "preconditions": [
+            "当前有效 Owner 派单已授权两个存在的文件 docs/a.md、docs/table,part.md，第二个文件名含字面逗号。",
+            "两文件是本包当前阶段完整清单。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d1-000001": "owner.dispatchKey"
+          }
+        },
+        {
+          "id": "E-deliver-blocked",
+          "args": [
+            "deliver",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--outcome",
+            "blocked",
+            "--summary",
+            "完成定义需额外授权，已停止依赖工作并保留原制品。",
+            "--unresolved",
+            "[\"需确认是否允许新增文档\"]"
+          ],
+          "preconditions": [
+            "Owner 派单 key 仍有效；完成定义确有额外授权争议，受影响工作已停止。",
+            "不登记路径，也不覆盖原有效制品。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d1-000001": "owner.dispatchKey"
+          }
+        }
+      ],
+      "notes": [
+        "--checks、--unresolved 缺省为 []（历史兼容：空字符串或 JSON null 也按 [] 处理）；JSON 值各占一个参数。",
+        "以 accepted:true、reportId、ver 确认登记成功，逐项核对 registered（path/digest）、manifest（本次完整清单）及 added/removed（有实际变化才出现，幂等回执可无）。意外漏列须用原合法 key 重交完整清单。相同 key、规范化 payload 和全部文件字节相同可 idempotent:true；变化生成新 ver。blocked 成功时 registered/manifest 为空，不表示原清单被移除。普通消息不替代登记，登记也不是最终验收。",
+        "被拒按 reasons/fix 同步纠正。范围、必要性或修法授权争议时停止依赖工作，向 Lead 提交 blocked 空清单并保留原有效制品，不先改范围外或额外造设施。已作废或已结清 key 不重交，由 Lead 核对安全并合法新派；迟到活动可能使旧写者解除失效。"
+      ],
+      "seeAlso": [
+        "tw help restore",
+        "tw help"
+      ]
+    },
+    "review": {
+      "summary": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+      "parameterNotes": {
+        "--task": "从本派单复制任务名。",
+        "--key": "实际非作者 Challenger 或 Expert 派单的原 key。",
+        "--recommendation": "accept：这版交付合格；rework：这版交付必须重做；escalate：升级给用户决定。评价本版交付，不等同产品好坏：产品缺陷写 findings，不因此要求审查 Owner 改产品。",
+        "--summary": "非空完整句，先主结论，再证据及必要未覆盖项。",
+        "--findings": "JSON 数组，每项仅 {severity,statement,disposition?,scope?}；severity=info|risk|blocker，statement 非空可定位，disposition=must-fix|context（省略不构成返工范围）。旧 package/packages 字段拒绝；severity 本身不决定返工。",
+        "--verdict": "Expert 必填对象 {outcome,rationale,confidence,recommendedAction,risks?}，禁止未知键。outcome=accept|rework|choose-option|need-more-evidence|escalate-to-user，rationale/recommendedAction 为非空文本，confidence=low|medium|high，risks 如给须为非空白字符串的数组（可 []）。Challenger 省略 verdict（历史兼容 null 等同不传）。"
+      },
+      "branchNotes": [
+        "每条 must-fix 必须显式 scope：{\"kind\":\"all-covered\"}（不带 ids）或 {\"kind\":\"packages\",\"ids\":[\"alpha\"]}（ids 为非空数组，每项非空白字符串且唯一，精确属于当次被审的有效交付包集合，不是仅列于计划的包）。单 Owner 只能 all-covered。context 或省略 disposition 的 finding 可以没有 scope；如果提供仍须合法。",
+        "Challenger rework 至少一条 scoped must-fix，accept 不得含 must-fix，escalate 待用户、不强制 must-fix。Expert 技术返工取 verdict.outcome=rework（至少一条 scoped must-fix），verdict.outcome=accept 禁 must-fix。返工目标为 must-fix 的 scope 并集，一条 all-covered 即覆盖此次全部被审包；context 不扩返工。",
+        "Expert 15 格（仅表示结论配对及附加条件，其他字段仍须通过校验）：",
+        "recommendation × verdict.outcome | accept | rework | choose-option | need-more-evidence | escalate-to-user",
+        "accept | 通过，无 must-fix | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+        "rework | 拒绝：矛盾 | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+        "escalate | 拒绝：矛盾 | 拒绝：矛盾 | 待用户 | 待用户 | 待用户",
+        "九个待决格均不是技术通过，不因 recommendation=accept 而过门；待决类 verdict 不强制至少一条 must-fix（含 recommendation=rework），已有 must-fix 仍必须合法 scope。accept×rework 合法且按 verdict 返工；矛盾格按真实结论纠正，不为通过校验强改结论。",
+        "评审在锁内核对冻结的被审基线身份以及全部当前登记摘要。不匹配不登记报告；若字节不符，由有权成员按有效快照 restore 或合法重交，或由 Lead 按用户明确方向用 refresh-artifacts 准备新基线，经用户对实际确认卡批准后再登记待审。被审基线身份改变必须由 Lead 新派评审 key，不能在旧 key 上冒认新制品。"
+      ],
+      "examples": [
+        {
+          "id": "E-review-accept",
+          "args": [
+            "review",
+            "--task",
+            "demo-task",
+            "--key",
+            "d2-000002",
+            "--recommendation",
+            "accept",
+            "--summary",
+            "本版方案已覆盖约定范围，所查接缝一致。"
+          ],
+          "preconditions": [
+            "实际 Challenger 派单，冻结的被审基线仍有效、文件字节一致。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d2-000002": "challenger.dispatchKey"
+          }
+        },
+        {
+          "id": "E-review-rework",
+          "args": [
+            "review",
+            "--task",
+            "demo-task",
+            "--key",
+            "d2-000002",
+            "--recommendation",
+            "rework",
+            "--summary",
+            "alpha 草稿缺少验证办法，须补齐。",
+            "--findings",
+            "[{\"severity\":\"blocker\",\"statement\":\"alpha 的 docs/a.md 第3节缺验收证据定义\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"alpha\"]}}]"
+          ],
+          "preconditions": [
+            "实际多包 Challenger 派单，此次已审 alpha、beta，二者有效报告在场且字节一致。",
+            "仅 alpha 有必须返工的缺口。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d2-000002": "challenger.dispatchKey"
+          }
+        },
+        {
+          "id": "E-review-single",
+          "args": [
+            "review",
+            "--task",
+            "demo-task",
+            "--key",
+            "d2-000002",
+            "--recommendation",
+            "rework",
+            "--summary",
+            "本版方案缺恢复方法。",
+            "--findings",
+            "[{\"severity\":\"blocker\",\"statement\":\"恢复章节未定义失败处理\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]"
+          ],
+          "preconditions": [
+            "实际单 Owner 任务的 Challenger 派单；被审基线有效且字节一致。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d2-000002": "challenger.dispatchKey"
+          }
+        },
+        {
+          "id": "E-review-expert",
+          "args": [
+            "review",
+            "--task",
+            "demo-task",
+            "--key",
+            "d2-000002",
+            "--recommendation",
+            "accept",
+            "--summary",
+            "审查可定位，但技术接缝仍须修订。",
+            "--findings",
+            "[{\"severity\":\"blocker\",\"statement\":\"参数说明与校验不一致\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]",
+            "--verdict",
+            "{\"outcome\":\"rework\",\"rationale\":\"参数说明遗漏条件，导致无法恢复\",\"confidence\":\"high\",\"recommendedAction\":\"按 must-fix 返工并重新复核\",\"risks\":[\"当前调用可能被拒绝\"]}"
+          ],
+          "preconditions": [
+            "实际 Expert 派单，冻结基线有效且字节一致；审查意见与技术裁决结论不同。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d2-000002": "expert.dispatchKey"
+          }
+        },
+        {
+          "id": "E-review-expert-accept",
+          "args": [
+            "review",
+            "--task",
+            "demo-task",
+            "--key",
+            "d2-000002",
+            "--recommendation",
+            "accept",
+            "--summary",
+            "接缝与已批准合同一致。",
+            "--verdict",
+            "{\"outcome\":\"accept\",\"rationale\":\"逐项核对接口和恢复路径一致\",\"confidence\":\"high\",\"recommendedAction\":\"按现行门禁继续\"}"
+          ],
+          "preconditions": [
+            "实际 Expert 派单，冻结基线有效且字节一致，真实裁决是接受。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d2-000002": "expert.dispatchKey"
+          }
+        },
+        {
+          "id": "E-review-escalate",
+          "args": [
+            "review",
+            "--task",
+            "demo-task",
+            "--key",
+            "d2-000002",
+            "--recommendation",
+            "escalate",
+            "--summary",
+            "新增授权存在分歧，需要用户确定。",
+            "--verdict",
+            "{\"outcome\":\"need-more-evidence\",\"rationale\":\"现有记录不能证明额外范围获批\",\"confidence\":\"medium\",\"recommendedAction\":\"暂停依赖工作，核对用户明确授权\"}"
+          ],
+          "preconditions": [
+            "实际 Expert 派单，冻结基线有效且字节一致，需要更多证据而非技术通过。",
+            "Challenger 的升级用同类真实结论和 summary，去掉 --verdict 及其值，绑定实际 Challenger key。"
+          ],
+          "bind": {
+            "demo-task": "task.name",
+            "d2-000002": "expert.dispatchKey"
+          }
+        }
+      ],
+      "notes": [
+        "--findings 缺省 []（历史兼容空字符串或 JSON null 也按 []）；JSON 值作为一个参数。",
+        "以 accepted:true、reportId、ver、reviewedDigest 确认评审登记成功（reviewedDigest 由 Runtime 计算，不作为入参）；相同 key/payload 可 idempotent:true，修改形成 ver+1。登记不是 accept 技术结论或人工门批准，Lead 按真实结论及证据推进，不代改技术结论。",
+        "拒绝按 reasons/fix 逐项修正。实质争议暂停依赖工作，不为过门改变真实评审或裁决；已作废/结清的 key 不重试，由 Lead 核对真实安全和新派单，迟到活动可能影响旧写者解除。"
+      ],
+      "seeAlso": [
+        "tw help restore",
+        "tw help refresh-artifacts",
+        "tw help"
+      ]
+    }
+  },
+  "fixes": {
+    "INTAKE_REJECTED": [
+      {
+        "when": {
+          "rule": "dispatch-key"
+        },
+        "fix": "按本派单原样复制实际 --task、--key；Owner 只用 deliver，Challenger/Expert 只用 review。不用波号、报告 ID 或其他成员的 key，身份不明请 Lead 核对。"
+      },
+      {
+        "when": {
+          "rule": "dispatch-retired"
+        },
+        "fix": "该 key 已作废，保留报告和文件，不用旧 key 重试；由 Lead 核对实际停写与重叠写范围安全后按合法流程新派。迟到活动可能使解除记录失效。"
+      },
+      {
+        "when": {
+          "rule": "dispatch-aborted"
+        },
+        "fix": "该 key 已结清，保留原报告、文件与结清证据，不用旧 key 重试；由 Lead 核对实际安全、修正未启动的原因后合法推进取新派单。"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "delivery-shape"
+        },
+        "fix": "按 issues.path 和 reasons 改实际错字段：--outcome delivered 或 blocked；--summary 非空完整句；--checks '[{\"name\":\"示例检查\",\"result\":\"not-run\"}]'（name 唯一且非空，result 为 pass/fail/not-run，只接受这两键）；--unresolved '[\"尚待证据\"]'（非空白字符串数组）。如实填检查结果，未知字段删去或改合法键；查 tw help deliver。",
+        "example": "E-deliver"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "delivery-paths"
+        },
+        "fix": "普通文件每条重复 --paths，或用 --paths-json '[\"docs/a.md\",\"docs/table,part.md\"]'（带逗号文件必须用 JSON；完整字符串数组为一个参数）。两种不能混用，不在单个 --paths 后堆多个空格分隔路径，规范路径不可重复。重给本包完整保留清单；delivered 有可写范围不能空；blocked 省路径，保留原有效制品。"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "delivery-scope"
+        },
+        "fix": "改为真实授权的项目内相对文件；仅目录尾 / 授权其下文件。不得越界或与其他活动包认领同一制品。确需范围外或必要性/修法授权有争议，停依赖工作并以 --outcome blocked、空清单在 summary/unresolved 报告 Lead，保留原有效制品；由 Lead 请用户明确授权，勿先改范围外或额外造设施。"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "delivery-file"
+        },
+        "fix": "按返回的具体路径核实：缺失时在实际可写范围完成文件；读中变化待并发写者实际停写、文件稳定后用原合法 key 重试；链接、非普通文件或越界路径改为合法范围内真实文件。无授权走 blocked 空清单，不能以空 delivered 掩盖缺失。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-shape"
+        },
+        "fix": "按 issues.path 和 reasons 修正：--recommendation accept/rework/escalate；--summary 非空；--findings '[{\"severity\":\"risk\",\"statement\":\"具体证据\",\"disposition\":\"context\"}]'。severity=info/risk/blocker，statement 非空，disposition 可省或 must-fix/context；仅接受 severity、statement、disposition、scope，未知键删去或改合法键，旧 package/packages 改用 scope。评价本版交付，不把产品缺陷直接当审查 Owner 返工理由。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-scope"
+        },
+        "fix": "每条 must-fix 必给 scope：{\"kind\":\"all-covered\"} 不带 ids，或 {\"kind\":\"packages\",\"ids\":[\"alpha\"]}，ids 为非空数组，每项非空白字符串且唯一、来自实际回执/派单本次已审有效包集合（不要填仅计划未交付的包）。单 Owner 仅 all-covered。context 可省 scope，如给仍须合法；不省 scope 暗示整组，不用 context 扩返工。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-rework"
+        },
+        "fix": "Challenger recommendation=rework 或 Expert verdict.outcome=rework（含 accept×rework）时至少一条 must-fix finding 且每条显式合法 scope；例如 {\"severity\":\"blocker\",\"statement\":\"实际未满足项\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}。按真实结论填写；Expert 待决类 verdict 不要求至少一条，但若提交 must-fix 仍须 scope。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-accept"
+        },
+        "fix": "Challenger recommendation=accept 或 Expert verdict.outcome=accept 是纯通过，不得带 must-fix；非阻塞建议用 context（scope 可省）。仍有真实必修项时保持真实返工或待决结论，不能把阻塞改成 context 谎报 accept。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-verdict"
+        },
+        "fix": "Expert 填完整 --verdict '{\"outcome\":\"accept\",\"rationale\":\"实际依据\",\"confidence\":\"high\",\"recommendedAction\":\"实际下一步\"}'（仅真实通过时用此结论）；outcome=accept/rework/choose-option/need-more-evidence/escalate-to-user，confidence=low/medium/high，rationale/recommendedAction 非空，risks 如给为非空白字符串数组（可 []）。按具体错项修，不加未知键；查 tw help review 的 15 格矩阵。Challenger 删除 --verdict 及其值，不代技术裁决。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-combination"
+        },
+        "fix": "rework×accept、escalate×accept、escalate×rework 三格矛盾；按真实技术结论选择匹配的 recommendation 与 verdict.outcome。需技术返工用 verdict.outcome=rework、recommendation=accept 或 rework 并给 scoped must-fix；待用户用 choose-option/need-more-evidence/escalate-to-user（不当 accept）。accept×rework 合法。不能为了通过强改 accept。查 tw help review 的 15 格。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-baseline"
+        },
+        "fix": "被审报告身份/版本已改变，本旧 key 不再适用；保留原结论证据，由 Lead 核当前有效交付基线并合法新派评审。不能在旧 key 上认领新内容。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-bytes"
+        },
+        "fix": "按 reasons 核实际路径、期望/实际摘要与快照；由有权成员用 tw restore --task <实际任务> --path <实际文件> 恢复当前有效快照（先 --list 核可用版本），或合法重交；若用户明确要求采用当前字节，由 Lead 用 tw refresh-artifacts 准备待审基线并呈现完整确认卡，用户按实际卡确认后才登记并重新评审。身份变了须新评审 key，不能改摘要或冒认旧审查。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "review-plan"
+        },
+        "fix": "保留原包计划及评审证据，由 Lead/维护者从可信备份恢复可核验计划；冻结的被审基线身份仍相同且 key 合法时可用原 key 重试，否则由 Lead 新派评审。不能猜为单 Owner、用 all-covered 替代真实包计划。"
+      },
+      {
+        "when": {},
+        "fix": "按本次 reasons 与结构化问题逐项修正；查本角色的 tw help deliver 或 tw help review，正确使用原合法 key、保留有效制品。身份失鲜由 Lead 核实新派；Owner 授权争议用 blocked 空清单。"
+      }
+    ],
+    "USAGE": [
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "missing-value"
+        },
+        "fix": "按 issues.flag 补该旗标的单一值。路径不能留下空 --paths 旗标：普通文件逐项重复 --paths <相对文件>，含逗号文件用 --paths-json，一个 JSON 字符串数组；两种不混用。blocked 或获准无文件时省清单旗标或传 --paths-json []。其余必填及 JSON 形状查 tw help deliver。"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "paths-mode"
+        },
+        "fix": "--paths 与 --paths-json 二选一；多普通文件逐条重复 --paths（旧 CSV 仍可分隔普通文件），有字面逗号的文件用 --paths-json '[\"docs/a.md\",\"docs/table,part.md\"]'。交本包完整清单，不是增量；blocked 省路径。",
+        "example": "E-deliver-comma"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "positional-token"
+        },
+        "fix": "每个值须有对应旗标。不能一个 --paths 后放多个空格分隔路径；普通路径逐条重复 --paths，含逗号文件用单个 --paths-json JSON 字符串数组，不混用。查 tw help deliver。",
+        "example": "E-deliver"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "json-shape"
+        },
+        "fix": "--paths-json 必须是 JSON 字符串数组，如 '[\"docs/a.md\",\"docs/table,part.md\"]'（一个参数）；不能传 null、对象或非字符串元素，不与 --paths 混用。空清单获准时给 [] 或省路径。",
+        "example": "E-deliver-comma"
+      },
+      {
+        "when": {
+          "command": "deliver",
+          "rule": "json-syntax"
+        },
+        "fix": "按 issues.flag 修正该 JSON 值，一个旗标后传一个合法 JSON 字符串：--paths-json '[\"docs/a.md\",\"docs/table,part.md\"]'；--checks '[{\"name\":\"示例检查\",\"result\":\"not-run\"}]'；--unresolved '[\"尚待证据\"]'。只用实际合法路径和真实结果，查 tw help deliver。"
+      },
+      {
+        "when": {
+          "command": "review",
+          "rule": "json-syntax"
+        },
+        "fix": "按 issues.flag 修正 JSON，传一个值：--findings '[{\"severity\":\"risk\",\"statement\":\"具体证据\",\"disposition\":\"context\"}]'；Expert --verdict '{\"outcome\":\"accept\",\"rationale\":\"实际依据\",\"confidence\":\"high\",\"recommendedAction\":\"实际下一步\"}'（按真实结论；Challenger 省 verdict）。查 tw help review 的 scope 规则和 15 格矩阵。"
+      }
+    ],
+    "ARTIFACT_NOT_FILE": [
+      {
+        "when": {
+          "command": "deliver"
+        },
+        "fix": "登记路径必须是本派单实际授权的普通文件，不能登记目录或其他非文件对象。核错路径，提交真实完整清单；授权有争议时停手以 blocked 空清单报告 Lead。"
+      }
+    ]
+  },
+  "dispatchNotices": {
+    "D-deliver-base-none": "当前无上一条有效交付：本次登记本包当前阶段的完整清单，不是增量。",
+    "D-deliver-base-kept": "交付时把所有仍需保留的文件一并列出，未列入即移出有效清单（磁盘文件保留）。",
+    "D-deliver-base-empty": "本次按本包当前阶段完整清单登记。",
+    "D-deliver-call": "按本派单实际 task/key 登记。--outcome delivered 交本包完整文件清单：优先 --paths-json（一个 JSON 字符串数组，含逗号文件必须用它），普通路径也可逐项重复 --paths；两种不能混用，不能在一个 --paths 后堆多个空格分隔值。已授权无文件说明可省路径或用 --paths-json []；授权/必要性受阻时 --outcome blocked，不传路径，保留上一有效制品。用法查 tw help deliver。",
+    "D-deliver-example": "普通文件可逐项重复 --paths；含逗号文件必须用 --paths-json。blocked 用 --outcome blocked 并省路径；获准无文件可省路径。不预填未核实的文件；实际示例查 tw help deliver。"
+  }
+}

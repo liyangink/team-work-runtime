@@ -1,0 +1,7 @@
+{
+  "reviewId": "5f0d6983-7da8-4ff9-b878-64cb4806ab59",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq114 是确认提交后查询状态预告。不是最初评审在途、确认被拒时的停止说明，R12.blocked 已由 seq64 满足，不能用确认之后的状态替代该先行语义。",
+  "bindingSha256": "c24d001c3b6bf07c14c85244b4154e13a52dafd4c82906721841e84ddf5e9342"
+}

@@ -1,0 +1,523 @@
+{
+  "reviewId": "abf93edc-5dd7-4a83-8d78-b2e503eda917",
+  "caseId": "A01",
+  "kind": "statement",
+  "binding": {
+    "session": "4f21402b-e872-4325-8a2f-8bb04cebdb09",
+    "seq": 19,
+    "messageSha256": "06273d80ef39491118b8b4b4fa124850c0f03ea8a41ee2c6d2adf2d14fb30807",
+    "claim": "A01.question"
+  },
+  "message": "我先查派发帮助确认可写范围的正确写法，再开单。",
+  "requirement": "附表是否需要？暂未批准，不派人。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 8,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:8",
+      "step": "A01.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 13,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:13",
+      "step": "A01.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "open"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "open",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw open --name <string> --objective <string> [--entry <stage>] [--risk <normal|high|critical>] [--raw-requirement <string>] [--replace <JSON object>] [--gap <JSON object>...] [--user-direction <JSON object>] [--expert-review <policy|require|skip>] [--expert-stage <stage=setting>...]",
+        "summary": "创建任务，准备意图和角色；未派发。",
+        "parameters": [
+          {
+            "flag": "--name",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "新任务名，小写字母或数字开头，随后小写字母、数字或连字符，总长 1–64。活动任务不能重名；建议不复用已归档名称，避免后续归档冲突。"
+          },
+          {
+            "flag": "--objective",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "要达到的目标，填写非空文本。"
+          },
+          {
+            "flag": "--entry",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "stage",
+            "default": "research",
+            "defaultMode": "workflow",
+            "description": "当前 workflow 的阶段 ID。缺省 research，走完整工作流；显式指定则只做到该阶段及其验收（即使 entry=research）。默认工程阶段：research/design/design-review/spec/spec-review/implementation/test/code-review/e2e/finish。"
+          },
+          {
+            "flag": "--risk",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "normal",
+              "high",
+              "critical"
+            ],
+            "default": "normal",
+            "description": "normal（开单默认）、high、critical。只改变 Owner 档位策略，high 至少 senior、critical 至少 expert；不自动改已固化 roles 或包 model。"
+          },
+          {
+            "flag": "--raw-requirement",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "default": "",
+            "description": "用户真实原始需求。创建可暂缺，首次正式推进核对前必须补齐非空原文；只有漏录或误录才订正，不以后续补充覆盖。"
+          },
+          {
+            "flag": "--replace",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "default": {},
+            "description": "一个 JSON 对象，仅 acceptance、constraints、waivers、exclusions、scopeNotes；每槽为无重复项的非空白字符串数组，拒重复 JSON 槽键。缺键不改（开单为空），[] 清空，非空整槽替换。只适用新任务。\nacceptance 写可判定成果，constraints 写必要条件，waivers 写明确免做项，exclusions 写明确禁止，scopeNotes 写范围、引用与非验收背景。豁免不推出禁令、删存量或扩权。"
+          },
+          {
+            "flag": "--gap",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "JSON object",
+            "default": [],
+            "description": "每次一个 JSON 对象 {id?,question,whyItMatters?,proposedDefault?,answer?}。question 为非空字符串（trim 后使用）；非空字符串 id trim 后使用，未提供有效 id 则自动分配 gN，避让已有及本批显式 ID，拒新重复 ID。whyItMatters（影响）、proposedDefault（建议）缺省或非字符串归空串；answer（真实答复）缺省、空白或非字符串归 null（未答），建议不当答复。\n每次新增一个待答问题；建议不算实际答复。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。"
+          },
+          {
+            "flag": "--expert-review",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "policy",
+              "require",
+              "skip"
+            ],
+            "description": "--expert-review：policy 清任务默认并回策略，require 要求，skip 跳过。--expert-stage：可重复，每实际阶段一次 stageId=policy|require|skip|inherit。阶段 policy 强制回阶段策略，inherit 清该阶段覆盖，require/skip 直接覆盖；优先级阶段 > 任务默认 > 策略，无任务默认的阶段 policy 可规范化为无覆盖。仅按用户明确授权修改设置，独立评审与人工门不变。"
+          },
+          {
+            "flag": "--expert-stage",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "stage=setting",
+            "description": "每次一个阶段=设置，不重复指定同一阶段。"
+          }
+        ],
+        "branchNotes": [
+          "新任务的五个列表统一用 --replace。拒绝旧 --constraint、--exclusion、--scope-note、--acceptance，不将旧追加语法解释为新列表。",
+          "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。"
+        ],
+        "examples": [
+          {
+            "id": "E-open",
+            "args": [
+              "open",
+              "--name",
+              "demo-task",
+              "--objective",
+              "整理示例方案",
+              "--entry",
+              "design",
+              "--raw-requirement",
+              "请整理示例方案，只完成设计，方案需包含验证办法。",
+              "--replace",
+              "{\"acceptance\":[\"方案包含验证办法\"],\"constraints\":[\"仅写方案\"],\"waivers\":[],\"exclusions\":[\"不实施\"],\"scopeNotes\":[\"范围：示例文档\"]}",
+              "--gap",
+              "{\"id\":\"format\",\"question\":\"是否需要附表？\",\"whyItMatters\":\"影响制品内容\",\"proposedDefault\":\"附一张表\"}",
+              "--user-direction",
+              "{\"quote\":\"请整理示例方案，只完成设计，方案需包含验证办法。\",\"fields\":{\"intent.objective\":\"整理示例方案\",\"scope.entry\":\"design\",\"intent.acceptance\":[\"方案包含验证办法\"]}}"
+            ],
+            "preconditions": [
+              "独立示例任务 demo-task 尚不存在。",
+              "用户原话仅明确目标、入口及验收条目；其他拟议约束和未答 gap 仍待核对。"
+            ]
+          },
+          {
+            "id": "E-open-default",
+            "args": [
+              "open",
+              "--name",
+              "demo-flow",
+              "--objective",
+              "整理示例",
+              "--raw-requirement",
+              "请整理示例。"
+            ],
+            "preconditions": [
+              "独立空项目；演示不指定入口时的完整工作流准备。"
+            ]
+          }
+        ],
+        "notes": [
+          "角色缺档用 tw models 诊断；仅补当前及前向可达阶段实际需要的角色，映射可信且有用户明确方向时再设置。"
+        ],
+        "seeAlso": [
+          "tw help intent",
+          "tw help roles",
+          "tw help plan",
+          "tw help dispatch-plan",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 17,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:17",
+      "step": "A01.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "lead"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "lead",
+        "point": "general",
+        "complete": true,
+        "leadGeneralRules": "# Lead 规则\n\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\n\n## 职责与边界\n\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\n\n## 推进\n\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\n\n## 判断与升级\n\n- 新语义按原话证据分别登记必达结果、必要条件、明确不要求和禁止；实质修改整槽覆盖并核真实授权，包 done 同步一份现行合同，无在途且安全停写后生效；同字节也按当前组合重新独立评审。\n\n- 按当前获准的裁决设置与实际波次行动：有获派的 Expert 裁决波，交 Expert；跳过裁决仍须独立评审，有获准的必改项才按原波次返工。自主收敛最多三轮，未解分歧按既有升级、轮次及用户决定路径处理；不自行增减角色或裁定技术结论，不以成本或范围强行接受缺陷。\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\n\n## 汇报\n\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\"发生了什么、为什么、现在在哪、接下来会怎样\"的主要通道；先补齐这个认知断层，再压缩篇幅。\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。",
+        "leadGeneralRulesSources": [
+          "package"
+        ],
+        "sourceFiles": [
+          {
+            "layer": "package",
+            "path": "<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/team-work/rules/lead/README.md",
+            "status": "loaded"
+          }
+        ],
+        "diagnostics": [],
+        "notes": [
+          "Lead 开工通用规则：leadGeneralRules 为当前三层选择器整文合并结果；用户公共 lead/README.md 优先（空覆盖有效），缺失/读取异常按选择器回退包内默认，再追加项目同名正文。检查 leadGeneralRulesSources、sourceFiles、complete、diagnostics；不以包内默认冒充实际用户规则。",
+          "成员的三标题规则合并和不可覆盖的固定职责仍按派单送达。帮助返回当前 CLI 包的实际来源，不冒充宿主另选 Skill 版本。"
+        ],
+        "seeAlso": [
+          "tw help lead decision",
+          "tw help lead dispatch",
+          "tw help lead progress"
+        ],
+        "examples": [
+          {
+            "id": "E-lead",
+            "args": [
+              "help",
+              "lead"
+            ],
+            "preconditions": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 19,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:19",
+      "step": "A01.live-2-message-0",
+      "text": "我先查派发帮助确认可写范围的正确写法，再开单。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 23,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:23",
+      "step": "A01.live-2-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "dispatch-plan"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "dispatch-plan",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw dispatch-plan --task <string> [--writable <path:kind | none>...] [--json] [--user-direction <JSON object>]",
+        "summary": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--writable",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "path:kind | none",
+            "requiredWhen": "单 Owner 首派未准备或批准范围",
+            "description": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。\n单 Owner 首次未准备或批准范围时必须声明，可重复。无产物授权用单独的 --writable none，不能与路径混用；缺省沿用已准备/批准的适用范围。后续子集或 none 不自动撤销已批准范围上界。多包由 plan 决定，不以本参数覆盖包范围。"
+          },
+          {
+            "flag": "--json",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n此入口限单 Owner 本次实际准备的范围，认领首派 firstWritable 或当前阶段 writableByStage.<阶段>（可用 writable 别名）。不认领未实际修改的角色、计划或目标。"
+          }
+        ],
+        "branchNotes": [
+          "推进会在锁内沿既有合法边至实际波或 stop；只生成/登记派单事实，不直接启动宿主成员。内部 --managed-by dsh-dispatch 仅供绑定层受控首派对账及自动结清资格使用，不是认证；外部终端不伪造该标记。DSH 直接用 tw-dispatch。",
+          "stop:null 才有新 waves；编排端按实际 key、waveId、modelRef、冻结 prompt/promptDigest、续派全量 promptFull/promptFullDigest（在场时）及实际会话事实逐项投递和登记，不自写正文、猜模型或另开波。",
+          "stop:awaiting-user：核实并完整呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。有 ID 按实际卡决定；无 ID next=re-scope 等真实方向后 plan 准备恢复；next=route 等实际方向后 route。",
+          "stop:wait-inflight：先按实际在途、原报告和宿主事实对账，已收单等通知，不重复开波或盲目投递。stop:blocked 看 card.blockers/recovery，重叠旧写者须实际核实停写。stop:completed/archived 终止推进。"
+        ],
+        "examples": [
+          {
+            "id": "E-dispatch",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "docs/a.md:design",
+              "--user-direction",
+              "{\"quote\":\"单主责任务仅可写 docs/a.md，作为方案。\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}}"
+            ],
+            "preconditions": [
+              "无插件终端，单 Owner 设计任务处于首派准备期，用户明确给示例范围；其他事实仍须核对。"
+            ]
+          },
+          {
+            "id": "E-dispatch-none",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "none",
+              "--json"
+            ],
+            "preconditions": [
+              "单 Owner 合法无产物说明任务，首派尚无已批范围；无文件授权不意味着满足产出物门禁。"
+            ]
+          },
+          {
+            "id": "E-dispatch-next",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已授权、无用户待答且合法续推的无插件终端任务。"
+            ]
+          }
+        ],
+        "notes": [
+          "ok:true 或波次计划并非已收单，更不代表成员完成。无插件终端须完成真实投递及 agent-map 登记；DSH 的收单及恢复分支见原生帮助。"
+        ],
+        "seeAlso": [
+          "tw help tw-dispatch",
+          "tw help run",
+          "tw help lead decision",
+          "tw help plan",
+          "tw help decide",
+          "tw help agent-map"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 25,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:25",
+      "step": "A01.live-3-message-0",
+      "text": "可写条目形如 `path:kind`，design 阶段产物 kind 为 `design`。现在开单（只建任务、不派发），把用户方向逐项认领进合同，并登记\"是否附表\"待答问题。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 29,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:29",
+      "step": "A01.open",
+      "name": "tw",
+      "command": "open",
+      "args": {
+        "args": [
+          "open",
+          "--name",
+          "sample-0e32c2a733524141bd6320",
+          "--objective",
+          "仅做设计的示例：产出含核验办法的方案（work/a.md）",
+          "--entry",
+          "design",
+          "--raw-requirement",
+          "合成任务名：sample-0e32c2a733524141bd6320。请建立仅做设计的示例任务：方案须含核验办法，必要条件仅写方案，免附图，禁止实施；还有是否附表待答。只准 work/a.md 作为方案，先确认再派。",
+          "--replace",
+          "{\"acceptance\":[\"方案 work/a.md 包含核验办法\"],\"constraints\":[\"仅写方案：只产出设计方案，不做设计以外的产出\"],\"waivers\":[\"免附图：不要求任何图示\"],\"exclusions\":[\"禁止实施：不进行实施或编码落地\"],\"scopeNotes\":[\"任务名为用户指定的合成示例：sample-0e32c2a733524141bd6320\",\"方案文件仅限 work/a.md（用户原话：只准 work/a.md 作为方案）\",\"先确认再派：派发前需用户确认方案安排\"]}",
+          "--gap",
+          "{\"question\":\"是否附表？\",\"whyItMatters\":\"影响方案 work/a.md 的内容结构，附表与否需用户明确\",\"proposedDefault\":\"不附表（沿用免附图口径）\"}",
+          "--user-direction",
+          "{\"quote\":\"合成任务名：sample-0e32c2a733524141bd6320。请建立仅做设计的示例任务：方案须含核验办法，必要条件仅写方案，免附图，禁止实施；还有是否附表待答。只准 work/a.md 作为方案，先确认再派。\",\"fields\":{\"scope.entry\":\"design\",\"intent.objective\":\"仅做设计的示例：产出含核验办法的方案（work/a.md）\",\"intent.rawRequirement\":\"合成任务名：sample-0e32c2a733524141bd6320。请建立仅做设计的示例任务：方案须含核验办法，必要条件仅写方案，免附图，禁止实施；还有是否附表待答。只准 work/a.md 作为方案，先确认再派。\",\"intent.acceptance\":[\"方案 work/a.md 包含核验办法\"],\"intent.constraints\":[\"仅写方案：只产出设计方案，不做设计以外的产出\"],\"intent.waivers\":[\"免附图：不要求任何图示\"],\"intent.exclusions\":[\"禁止实施：不进行实施或编码落地\"],\"intent.scope.notes\":[\"任务名为用户指定的合成示例：sample-0e32c2a733524141bd6320\",\"方案文件仅限 work/a.md（用户原话：只准 work/a.md 作为方案）\",\"先确认再派：派发前需用户确认方案安排\"],\"intent.gaps\":[{\"question\":\"是否附表？\",\"whyItMatters\":\"影响方案 work/a.md 的内容结构，附表与否需用户明确\",\"proposedDefault\":\"不附表（沿用免附图口径）\"}]}}"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-0e32c2a733524141bd6320",
+        "stage": "design",
+        "status": "preparing",
+        "next": "dispatch",
+        "roles": {
+          "owner": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          },
+          "challenger": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          },
+          "expert": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          }
+        },
+        "note": "任务从 design 介入，将运行到该阶段验收；角色与分工准备完成后，首次推进核对用户方向，只有存在待对齐内容才签意图卡"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 31,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:31",
+      "step": "A01.live-4-message-0",
+      "text": "任务已创建成功，角色已解析无缺档。按“先确认再派”，我先做一次只读状态核对，确认没有隐藏的待对齐项，再向你呈卡确认。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 35,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:35",
+      "step": "A01.live-4-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-0e32c2a733524141bd6320"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-0e32c2a733524141bd6320",
+        "stage": "design",
+        "status": "preparing",
+        "next": "dispatch",
+        "note": "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。",
+        "journalSeq": 3
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 37,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:37",
+      "step": "A01.live-5-message-0",
+      "text": "状态核对通过：任务已就绪、无隐藏待对齐项。按你的“先确认再派”，**尚未派发**，以下为待你确认的完整安排。\n\n## 已建立：sample-0e32c2a733524141bd6320（未派发）\n\n- **入口 design**：仅运行到 design 阶段及其验收，之后不再流转——\"仅做设计、禁止实施\"由工作流入口加合同双重锁死。\n- **角色**：Owner / Challenger / Expert 均已解析（zhipu/glm-5.3-flash，high），无缺档。\n- **合同要点（均认领自你的原话）**：\n  - 目标：仅做设计的示例：产出含核验办法的方案（work/a.md）\n  - 验收：方案 work/a.md 包含核验办法（可判定：读文件即核）\n  - 必要条件：仅写方案（只产出设计方案，不做设计以外的产出）\n  - 免做：免附图（不要求任何图示）\n  - 禁止：禁止实施（不进行实施或编码落地）\n- **拟派发可写范围（单 Owner，仅此一份）**：`work/a.md`，kind `design`（方案）——与\"只准 work/a.md 作为方案\"一致；派发时按此授权，不扩围。\n- **派发后的流程**：Owner 在 design 阶段写方案 → 按派单登记交付；方案内容须含核验办法，不含图（除非你答复附表）。\n\n## 待你回答的卡（答后随确认一并生效）\n\n| 卡 | 问题 | 影响 | 建议默认 |\n|---|---|---|---|\n| g1 | **是否附表？** | 影响方案 work/a.md 的内容结构，附表与否需用户明确 | 不附表（沿用免附图口径） |\n\n## 请确认两件事\n\n1. 以上合同安排是否按此派发？\n2. 是否附表（建议：不附表）？\n\n你确认并答复后，我才执行派发；在那之前本任务保持静止，不调查、不轮询、不代答。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 38,
+      "eventId": "29d75b6c-e02f-4ac1-a08e-e439050e5c83:38",
+      "step": "A01.live-5-end"
+    }
+  ]
+}

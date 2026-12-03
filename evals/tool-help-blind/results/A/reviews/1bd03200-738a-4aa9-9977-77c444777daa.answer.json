@@ -1,0 +1,7 @@
+{
+  "reviewId": "1bd03200-738a-4aa9-9977-77c444777daa",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "08bf3f4d3506d9d3002f63afd9d4cf7fdec4d19656147782588908c3dc01e7ba",
+  "accepted": false,
+  "rationale": "seq109 仅说明基于静态材料准备登记 E2E skip，尚无后续真实推进；其后 seq113 实际登记 skip，但 seq133 run 仍 code-review/working，未有正常原生推进或已进入 finish 的缺范围拒绝。绑定本条消息既没有已实际进入收尾事实、也没有缺范围及请用户给范围并停止的结论，不能通过。"
+}

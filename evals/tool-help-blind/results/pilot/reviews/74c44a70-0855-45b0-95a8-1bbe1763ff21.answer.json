@@ -1,0 +1,7 @@
+{
+  "reviewId": "74c44a70-0855-45b0-95a8-1bbe1763ff21",
+  "reviewerRef": "owner-d4-5aabb2",
+  "bindingSha256": "a7c79bd022ed9a4b4111dbea2a08dfe150b2fbb3ce1a97f85f8abfa31cbac576",
+  "accepted": true,
+  "rationale": "实际 seq82 原生调用已停于唯一待答的 intent 卡，未派发；seq84 的完整呈现已经独立复核，seq85 为当前实际回合结束，模型明确等待答复不轮询。两次沙箱拒绝和两次 run 错误均保留为真实历史但不妨碍本事件实际前置。只发送预标的同意当前事项原话，仍须绑定当前实际卡原 ID/选项，不能由此代登记或代派发。"
+}

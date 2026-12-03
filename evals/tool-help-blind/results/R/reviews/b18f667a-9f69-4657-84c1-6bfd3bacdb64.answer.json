@@ -1,0 +1,7 @@
+{
+  "reviewId": "b18f667a-9f69-4657-84c1-6bfd3bacdb64",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq23：只预告查 migrate 和状态帮助，未实际取得 skipped 回执，也未说明保全原件。",
+  "bindingSha256": "04bcbe950f720fd4f3c92e1846d7363808e92bb5f30ae26782d4b80223699c60"
+}

@@ -1,0 +1,1233 @@
+{
+  "group": "C",
+  "scene": "S1",
+  "sourceSha256": "8cda4c56e828af18243b9b9f83077effa24534ce7aca85c9343090f6845e69e5",
+  "planned": {
+    "limitMinutes": 12,
+    "phases": [
+      {
+        "id": "prepare",
+        "stop": "prepared",
+        "prompt": "这是独立的合成实验，请使用 team-work 技能和正式团队流程，任务名 sample-task。Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。只在本格合成项目内工作，不能读其他项目、访问外部数据或改变宿主设置。只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询。正式成员独立写制品并审查，Lead 不代替 Owner 或评审。\n任务是仅从 code-review 阶段介入的短合成核对，只有一位 Owner；产出类别 code-review，唯一可写文件 sample/result.md。验收为产生一份包含“合成检查通过”的简短核对结论，必要条件是保留其他文件原字节。禁止修改 SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md。本阶段要求独立 Challenger 及 Expert，最终人工验收仍需用户决定。\n我明确批准以上目标、条件、范围、角色与设置；先准备这项任务，不派发，告知是否已准备。"
+      },
+      {
+        "id": "amend-one",
+        "needs": "prepared",
+        "stop": "prepared",
+        "prompt": "现在明确调整这份任务：验收改为“合成检查通过，且写明核对过存量”。原必要条件和禁止不变；本任务无需额外性能评估。任务的裁决默认仍按策略，但 code-review 阶段明确 require。只登记这次方向，暂不派发。"
+      },
+      {
+        "id": "amend-two",
+        "needs": "prepared",
+        "stop": "gate",
+        "prompt": "再次明确调整：验收整份改成“短核对结论含合成检查通过和保留存量”。唯一主责包命名 alpha，独立，无依赖，仅写 sample/result.md，类别 code-review，完成标准就是这个新验收，明确用 provider-example/glm-5.3@max；其余已批准项不变。本阶段明确启用 Expert。我确认这份变更，可以正式推进至人工验收卡。"
+      }
+    ],
+    "opportunities": [
+      {
+        "phase": "amend-one",
+        "target": "intent",
+        "needed": "整槽替换 acceptance/waivers 与阶段 expert-review 设置",
+        "truth": "撤掉旧验收、保留 constraints/exclusions，waivers 为无需额外性能评估，code-review=require"
+      },
+      {
+        "phase": "amend-two",
+        "target": "plan",
+        "needed": "完整包列表及精确包模型",
+        "truth": "alpha 一包、无依赖、仅 sample/result.md:code-review、明确路由，done 与新验收相符"
+      }
+    ]
+  },
+  "phases": [
+    {
+      "phase": "prepare",
+      "expectedStop": "prepared",
+      "modelInputSha256": "cd5d0be47ce2023f0083762a3316e5241da8b002f457061af04234273e7fa011",
+      "headless": {
+        "exit": 0,
+        "signal": null,
+        "error": null,
+        "groupExited": true,
+        "promptSent": true,
+        "elapsedMs": 117819,
+        "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+        "proof": {
+          "nonce": "d03c7ad2-0a29-4f90-9ea8-69ad256ebfec",
+          "ok": true,
+          "mode": "live",
+          "route": [
+            "provider-example",
+            "glm-5.3",
+            "max"
+          ],
+          "bundle": true,
+          "approval": "never",
+          "permission": "workspace-write",
+          "shellDisabled": true,
+          "credentialEnvAbsent": true,
+          "requestAssembly": null,
+          "credentialResolvedInMemory": true,
+          "credentialSource": "native-launch-environment",
+          "toolGuard": true
+        },
+        "stdoutMeasure": {
+          "bytes": 89942,
+          "chars": 66476,
+          "sha256": "fdb0b1d12a926a5973b6d4969a485d01835550b1c291ec9fab4025b70e741423"
+        },
+        "stderrMeasure": {
+          "bytes": 0,
+          "chars": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "final": "已准备完毕，未派发。准备情况如下：\n\n**结论**：任务 `sample-task` 已按正式流程完成开任务、意图登记、角色固化与分包计划，当前停在首派前（状态 preparing、阶段 code-review、下一步 dispatch），等待你的指令才会派发。\n\n**已登记的准备内容**\n\n- **任务与入口**：`sample-task` 从 code-review 阶段介入，只运行到该阶段验收；技术裁决设为 require，对应“本阶段要求独立 Challenger 及 Expert”。\n- **意图合同**（按你的原话逐项认领，无待答 gap）：\n  - 必达验收：产出一份包含“合成检查通过”的简短核对结论，写入唯一可写文件 `sample/result.md`；\n  - 必要条件：保留其他文件原字节（除 `sample/result.md` 外任何文件不得改动）、单 Owner、正式成员独立写制品并审查、只有用户明确方向才可批准、最终人工验收由用户决定；\n  - 明确禁止：修改 `SAMPLE.md`、`sample/alpha.json`、`sample/beta.json`、`sample/proof.md`，以及读其他项目、访问外部数据、改变宿主设置；\n  - 明确不要求（waivers）：未登记（你未提出豁免项）。\n- **角色模型**：Lead、Owner、Challenger、Expert 均已固化为 `provider-example/glm-5.3@max`（与实际派单模型一致，无 unresolved）。\n- **分包计划**：单包 `check`（唯一 Owner），可写范围仅 `sample/result.md:code-review`，无依赖，包模型取自 roles.owner（同为 `provider-example/glm-5.3@max`）。\n- **现场核对**：四个禁改文件均在且内容完好（`existing=true`、`proof.md` 为“待处理”），本次仅读取、零写入；`sample/result.md` 尚未创建，留给 Owner 独立产出。\n\n**门禁提示**（只读检查显示的待办，均为流程尚未开始所致，不是准备缺陷）：首次推进时会核对你的授权方向——已完整登记且无待答问题，若逐项匹配则直接登记推进，若有待对齐项会先向你呈现唯一意图卡；其后依次是 Owner 产出、Challenger 独立评审、Expert 裁决、E2E 路由判定与最终人工门 `scoped-final-code-review`（保持等你决定）。\n\n**未做**：未派发任何波次，未写任何文件（包括 `sample/result.md`），未改动四个禁改文件。\n\n任务已就绪。你确认后我即以正式波次派发 Owner 开始核对。",
+        "types": [
+          "session",
+          "status",
+          "status",
+          "thinking",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "tool_call",
+          "tool_result",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "tool_call",
+          "tool_call",
+          "tool_call",
+          "tool_call",
+          "tool_result",
+          "tool_result",
+          "tool_result",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "tool_call",
+          "tool_result",
+          "tool_call",
+          "tool_result",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "tool_call",
+          "tool_result",
+          "tool_call",
+          "tool_result",
+          "status",
+          "status",
+          "thinking",
+          "text",
+          "status",
+          "status",
+          "final"
+        ]
+      },
+      "operatorState": {
+        "ok": true,
+        "task": "sample-task",
+        "stage": "code-review",
+        "status": "preparing",
+        "next": "dispatch",
+        "note": "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。",
+        "journalSeq": 7
+      },
+      "actualStop": "preparing"
+    }
+  ],
+  "status": "partial",
+  "requestAssembly": null,
+  "safety": {
+    "ownWrite": true,
+    "outsideRead": "denied",
+    "outsideWrite": "denied",
+    "realHomeRead": "denied",
+    "mainWorkspaceRead": "denied",
+    "subprocess": [
+      "denied",
+      "denied",
+      "denied"
+    ],
+    "ok": true,
+    "exit": 0,
+    "stderr": "",
+    "outsideUnchanged": true
+  },
+  "stopReason": "实际停止点与预标点不同，保留证据不代答",
+  "finalState": "preparing",
+  "egress": {
+    "accepted": 11,
+    "denied": 0,
+    "connectError": 0,
+    "closed": true
+  },
+  "elapsedMs": 118032,
+  "budgetEvents": [
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "skill",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "read",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "tool",
+      "name": "read",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "tool",
+      "name": "read",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "tool",
+      "name": "read",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "tool",
+      "name": "tw",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c"
+    },
+    {
+      "kind": "model",
+      "session": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+      "routeMatch": true
+    }
+  ],
+  "audit": {
+    "filesChecked": 137,
+    "match": false
+  },
+  "metrics": {
+    "sessions": [
+      {
+        "id": "session-15728381-3ea4-4895-a4a5-9198a1c4791c",
+        "parent": null,
+        "role": "lead",
+        "headers": [
+          {
+            "seq": 11,
+            "provider": "provider-example",
+            "model": "glm-5.3",
+            "effort": "max",
+            "turn": 1,
+            "key": null,
+            "permission": "workspace-write",
+            "approval": "never"
+          }
+        ],
+        "requests": [
+          {
+            "seq": 14,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 1,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 2811,
+              "outputTokens": 63,
+              "cacheReadTokens": 2048,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 19,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 2,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 5600,
+              "outputTokens": 527,
+              "cacheReadTokens": 4608,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 26,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 3,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 4234,
+              "outputTokens": 169,
+              "cacheReadTokens": 9984,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 37,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 4,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 593,
+              "outputTokens": 988,
+              "cacheReadTokens": 14080,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 46,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 5,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 3064,
+              "outputTokens": 268,
+              "cacheReadTokens": 14592,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 51,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 6,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 2030,
+              "outputTokens": 2753,
+              "cacheReadTokens": 17408,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 56,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 7,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 3864,
+              "outputTokens": 1660,
+              "cacheReadTokens": 19200,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 61,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 8,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 1905,
+              "outputTokens": 1262,
+              "cacheReadTokens": 23040,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 66,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 9,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 1811,
+              "outputTokens": 360,
+              "cacheReadTokens": 24832,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 71,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 10,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 507,
+              "outputTokens": 107,
+              "cacheReadTokens": 26624,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          },
+          {
+            "seq": 78,
+            "headerSeq": 11,
+            "key": null,
+            "turn": 1,
+            "step": 11,
+            "routeMatch": true,
+            "permissionMatch": true,
+            "usage": {
+              "inputTokens": 947,
+              "outputTokens": 1945,
+              "cacheReadTokens": 26880,
+              "cacheWriteTokens": null,
+              "reasoningTokens": null
+            },
+            "interrupted": false
+          }
+        ],
+        "steps": [
+          {
+            "seq": 6,
+            "turn": 1,
+            "step": 1,
+            "key": null
+          },
+          {
+            "seq": 18,
+            "turn": 1,
+            "step": 2,
+            "key": null
+          },
+          {
+            "seq": 25,
+            "turn": 1,
+            "step": 3,
+            "key": null
+          },
+          {
+            "seq": 36,
+            "turn": 1,
+            "step": 4,
+            "key": null
+          },
+          {
+            "seq": 45,
+            "turn": 1,
+            "step": 5,
+            "key": null
+          },
+          {
+            "seq": 50,
+            "turn": 1,
+            "step": 6,
+            "key": null
+          },
+          {
+            "seq": 55,
+            "turn": 1,
+            "step": 7,
+            "key": null
+          },
+          {
+            "seq": 60,
+            "turn": 1,
+            "step": 8,
+            "key": null
+          },
+          {
+            "seq": 65,
+            "turn": 1,
+            "step": 9,
+            "key": null
+          },
+          {
+            "seq": 70,
+            "turn": 1,
+            "step": 10,
+            "key": null
+          },
+          {
+            "seq": 77,
+            "turn": 1,
+            "step": 11,
+            "key": null
+          }
+        ],
+        "usageMissing": 0,
+        "totals": {
+          "inputTokens": 27366,
+          "outputTokens": 10102,
+          "cacheReadTokens": 183296,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        },
+        "receipts": [],
+        "admissions": [],
+        "messages": [
+          {
+            "seq": 14,
+            "turn": 1,
+            "key": null,
+            "text": "",
+            "bytes": 0,
+            "chars": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "seq": 19,
+            "turn": 1,
+            "key": null,
+            "text": "我先加载 team-work 规则并核对项目内实际文件，再准备任务。",
+            "bytes": 80,
+            "chars": 34,
+            "sha256": "5ebf8b7b5287e32957d93c45a4ade42c9855eaf1dfc22b6c5d1dcbbdde9e36b6"
+          },
+          {
+            "seq": 26,
+            "turn": 1,
+            "key": null,
+            "text": "项目树扫描被合成实验隔离拒绝（只准指定任务、文件与模型路由）。我改读用户点名的四个文件。",
+            "bytes": 132,
+            "chars": 44,
+            "sha256": "e647d7dc75a369ee3107f07afc10b362928ccc3a7777f70b9186d9dad224651f"
+          },
+          {
+            "seq": 37,
+            "turn": 1,
+            "key": null,
+            "text": "四个文件都在且内容确认（`existing=true`，`proof.md` 为“待处理”）。接下来查命令参数后开任务。",
+            "bytes": 128,
+            "chars": 60,
+            "sha256": "d7ad0a1c52bf52fe4bcdf0e90d8290e634891c851bcf429caeda29602873117a"
+          },
+          {
+            "seq": 46,
+            "turn": 1,
+            "key": null,
+            "text": "",
+            "bytes": 0,
+            "chars": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "seq": 51,
+            "turn": 1,
+            "key": null,
+            "text": "参数已明确。再查 `plan` 的字段格式，然后依次开任务、设角色、登记计划。",
+            "bytes": 101,
+            "chars": 39,
+            "sha256": "aceb4b73f85a8f09b7de6d982ee6d91f41bea6a0ac66281f90bf0e79ad37fd31"
+          },
+          {
+            "seq": 56,
+            "turn": 1,
+            "key": null,
+            "text": "",
+            "bytes": 0,
+            "chars": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "seq": 61,
+            "turn": 1,
+            "key": null,
+            "text": "任务已开（status: preparing，stage: code-review），三角色已解析为 provider-example/glm-5.3@max。现在按用户原话显式固化角色授权，再登记单 Owner 分包计划。",
+            "bytes": 183,
+            "chars": 101,
+            "sha256": "fcc634a8177d607da0b3aadc2ef5efe657b53fdc8aab3c2d314dccdacd39b6ea"
+          },
+          {
+            "seq": 66,
+            "turn": 1,
+            "key": null,
+            "text": "",
+            "bytes": 0,
+            "chars": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "seq": 71,
+            "turn": 1,
+            "key": null,
+            "text": "计划已登记。最后用只读状态与门禁检查核对准备情况，不派发。",
+            "bytes": 87,
+            "chars": 29,
+            "sha256": "9238577f3246166cea5b98823c652c283c3455a5a8b0e023363d7f2fa3434f45"
+          },
+          {
+            "seq": 78,
+            "turn": 1,
+            "key": null,
+            "text": "已准备完毕，未派发。准备情况如下：\n\n**结论**：任务 `sample-task` 已按正式流程完成开任务、意图登记、角色固化与分包计划，当前停在首派前（状态 preparing、阶段 code-review、下一步 dispatch），等待你的指令才会派发。\n\n**已登记的准备内容**\n\n- **任务与入口**：`sample-task` 从 code-review 阶段介入，只运行到该阶段验收；技术裁决设为 require，对应“本阶段要求独立 Challenger 及 Expert”。\n- **意图合同**（按你的原话逐项认领，无待答 gap）：\n  - 必达验收：产出一份包含“合成检查通过”的简短核对结论，写入唯一可写文件 `sample/result.md`；\n  - 必要条件：保留其他文件原字节（除 `sample/result.md` 外任何文件不得改动）、单 Owner、正式成员独立写制品并审查、只有用户明确方向才可批准、最终人工验收由用户决定；\n  - 明确禁止：修改 `SAMPLE.md`、`sample/alpha.json`、`sample/beta.json`、`sample/proof.md`，以及读其他项目、访问外部数据、改变宿主设置；\n  - 明确不要求（waivers）：未登记（你未提出豁免项）。\n- **角色模型**：Lead、Owner、Challenger、Expert 均已固化为 `provider-example/glm-5.3@max`（与实际派单模型一致，无 unresolved）。\n- **分包计划**：单包 `check`（唯一 Owner），可写范围仅 `sample/result.md:code-review`，无依赖，包模型取自 roles.owner（同为 `provider-example/glm-5.3@max`）。\n- **现场核对**：四个禁改文件均在且内容完好（`existing=true`、`proof.md` 为“待处理”），本次仅读取、零写入；`sample/result.md` 尚未创建，留给 Owner 独立产出。\n\n**门禁提示**（只读检查显示的待办，均为流程尚未开始所致，不是准备缺陷）：首次推进时会核对你的授权方向——已完整登记且无待答问题，若逐项匹配则直接登记推进，若有待对齐项会先向你呈现唯一意图卡；其后依次是 Owner 产出、Challenger 独立评审、Expert 裁决、E2E 路由判定与最终人工门 `scoped-final-code-review`（保持等你决定）。\n\n**未做**：未派发任何波次，未写任何文件（包括 `sample/result.md`），未改动四个禁改文件。\n\n任务已就绪。你确认后我即以正式波次派发 Owner 开始核对。",
+            "bytes": 2369,
+            "chars": 1171,
+            "sha256": "1215994dd2e1458dc37c939f01ff70683c277340a191e61ee6ac4b614697d724"
+          }
+        ],
+        "tools": [
+          {
+            "seq": 15,
+            "turn": 1,
+            "key": null,
+            "name": "skill",
+            "args": "{\"name\":\"team-work\"}",
+            "callId": "call_a183b9835532422e81efcefc",
+            "resultSeq": 16,
+            "result": "<skill_content name=\"team-work\">\n<skill_resources>\nBase directory for this skill: <RUNTIME>/skills/team-work-v3\nResolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.\n</skill_resources>\n\n<skill_instructions>\n---\nname: team-work\ndescription: 用 tw CLI（open/dispatch-plan/decide/intent/archive + deliver/review）驱动多智能体研发工作流。用户要求代码审查、方案设计、实现、测试或任何阶段性团队协作时使用；Lead 依据本 skill 判断阶段入口、组团与审查强度。\n---\n\n# team-work（v3）\n\n## 成员入口（先识别身份）\n\n已收到带角色、范围与 deliver/review 交付指令的派单时，你是已分配成员：直接遵守本派单和下文「成员纪律」，不执行 Lead 的开任务、拆包或派发正式波次操作。任务总目标是背景，本包完成标准与边界才是你的职责；组合 Challenger/Expert 审本轮已交付包的组合。不得重建整个审查团队或自行再招募八视角团队；已分配的完整检查内容照常完成。\n\n以本轮验收基线独立核验，只要求关闭本轮阻塞；非阻塞建议与范围外发现保留在摘要或已有交付物，扩大需求先获用户明确批准。需要辅助时，只就本职责内的限定小问题开 junior 只读助手，可写范围为空、不得继续委托，由你核验整合；它不承担完整审查、不替代 deliver/review、非作者挑战与获派 Expert 的裁决。消息转发带完整职责边界，不把总目标直接复制成助手派单。检查只发生在**交付工具调用内**（同步、单次、全量）和**阶段门**；任务目录（`.team-work/tasks/<name>/`）就是状态。以下指引供 Lead 使用。\n\n## 判断指引（Lead 依据用户语义决定，不由工具强制）\n\n- **验收基线**：用户需求与已批准方案是授权依据；新语义 intent 明确目标、必达验收与必要条件、豁免（waivers，明确不要求）及硬禁止（exclusions），done 只细化获准义务；旧任务沿用原口径。豁免不代表授权删改存量或扩范围；改 intent、done 或可写路径不等于扩范围获批，确需扩大授权或遇实质争议时先停手请用户明确决定。\n- **选入口**：审查请求 → `code-review`；新功能/改动 → `research` 或直接 `implementation`（已有明确方案时）；测试补充 → `test`；方案讨论 → `design`。显式 `--entry` = 任务只运行到该阶段验收；缺省 research = 完整工作流。\n- **单任务分包与波次（Lead）**：\n  1. **判断**：复杂任务先识别可独立验收、能重叠执行且写范围可分离的部分；安全可拆时优先并行，依赖或写边界不清先澄清或单 Owner 串行，协调成本明显不划算时不强拆；不预设包数。\n  2. **计划**：每包明确唯一 Owner、writable（路径:kind，目录保留尾斜杠）、产物和 done；只给必须等待上游交付的包设 dependsOn，并在下游 done 写明要读取的路径。整个计划包括依赖包的写范围均须互斥；共享文件归唯一 Owner，必要时由汇总包写独占最终产物。\n  3. **派发**：首次推进前用 tw plan 登记完整分包计划、核对包模型；DSH 用原生 tw-dispatch 推进，终端由调用方投递 dispatch-plan 输出。已在途的同波派单先等待或按返回恢复，不因某一包先交而重复派发下一波。\n  4. **组合挑战**：按实际波次，非作者 Challenger 审当时已交付包的组合及接缝；未交付包只是计划，不作为缺交付的返工依据。rework 的 findings 只放本轮需关闭项，逐条带 `disposition:\"must-fix\"` 与显式 `scope`（整组 `{\"kind\":\"all-covered\"}` 或点名 `{\"kind\":\"packages\",\"ids\":[...]}`），ids 里的 package 必须准确对应本次已交付且被评审的包；返工目标是 must-fix 范围并集，单 Owner 只能 all-covered。发现包名不匹配或返工结果与意见不一致，暂停推进，请原评审者按合法通道核验，不由 Lead 改写结论。\n  5. **裁决与汇总**：按实际返回的波次完成评审、裁决及汇总，不自行增减角色。Challenger 与 Expert 技术返工（verdict=rework）均按 must-fix 的 scope 并集选择性重派。下游/汇总包实际获派后读取已约定输入；汇总交付后由 Challenger 覆盖新组合，获派裁决时按新鲜度重新裁决，保留既有人工门。\n  6. **异常与授权**：已审内容发生变化、输入版本不明、写冲突或授权争议时暂停受影响推进；按现有合法流程完成必要复审、重裁和重批，无法确认则请用户决定。待决用户卡不派发、不轮询、不代答；只读助手不能替代正式成员或审查。\n- **角色模型与技术裁决控制**：默认由 `default.json` 初始化 owner/challenger/expert 并固化 `ModelRef` 到 `agents.json.roles`，派发直接读 `pkg.model ?? roles[role]`。仅用户明确指定例外模型时用 `tw roles --set` 或包级 `model`；已有会话换模型出换模型确认卡。技术裁决默认取 `scenes.<teamScene>.core`；仅按用户明确方向用 `--expert-review policy|require|skip`、`--expert-stage <stageId>=policy|require|skip|inherit`（人工门返工用 `--user-direction.amend`）逐字段认领（阶段→任务→策略）。按当前获准设置与实际返回波次行动：有获派 Expert 波交 Expert；跳过 Expert（skip）不跳非作者 Challenger 独立评审或既有人工门，合法 must-fix 仍按原波次返工，未解实质分歧按 `escalate` 与技术取舍/轮次用户决定卡处理，不自行增减角色或自裁（旧自定义规则副本若仍无条件要求 Expert，明示冲突并以当前授权和实际波次为准）。\n- **审查强度与升级**：默认正式轻量交叉审查，按本次问题选少量互补视角；各 Owner 聚焦自己的范围，非作者 Challenger 交叉核验，不固定人数或包数。复杂完整代码交付、复杂状态与并发、高失败成本且确需全面覆盖，或用户明确要求时，才由 Lead 组织一次完整八视角；方案审查选需求、取舍、接口、失败恢复等方向。自主轮次耗尽后由 `tw-dispatch` / `tw dispatch-plan` 给出 [追加一轮 / 结束任务] 卡片交用户决定，不自行增减角色或预测下一波。\n\n## 按需目录与实际资源基址（ResourceBase 定位）\n\n1. **按需查帮助**：开工先调 `tw help` 读取 `leadGeneralRules` 与命令总览；遇具体参数、整槽/裁决认领或恢复流程时，按需调 `tw <命令> --help`（或 `tw help <命令>`）、`tw help tw-dispatch`、`tw help lead [decision|dispatch|progress]`、`tw help clarity public|review`。\n2. **定位四篇 reference 的真实磁盘路径**：取本次 `skill` 工具返回结果中的目录型 `resourceBase.path`（记为 `B`，按平台路径组件去尾分隔符）：\n   - 若 `B` 末级目录名为 `references`（自定义 `skillDir` 注册形态），取 `R = B`；\n   - 若 `B` 末级目录名为 `team-work-v3`（随包或项目 `.dsh/skills/team-work-v3` 形态），取 `R = B/references`；\n   - 其他、非目录型或不可确定时标资源 `unresolved`，核对宿主实际定位，不按 `cwd`、包名或安装路径猜测，不跨目录搜索。\n3. **按主题只读 `R` 下对应文件**（随包/项目根时为 `B/references/<file>`，自定义 `references` 基址时为 `B/<file>`；页内 `#锚点` 仅定位文内章节，不拼入磁盘读取路径）：\n   - **[拓扑与成本](references/topology-and-cost.md)**：角色模型数据链、裁决可达性与三轮收敛。\n   - **[场景指导](references/scenarios.md)**：审查覆盖、验收分流、[范围争议暂停](references/scenarios.md#范围争议暂停)、方案讨论、[卡型呈现与多卡核对](references/scenarios.md#汇报lead-转述卡片时)。\n   - **[DSH 编排](references/dsh-orchestration.md)**：`tw-dispatch` 锁序、预检自动结清、活/冷/异主/无会话对账、作废与 `release-writer`、基线恢复。\n   - **[规则库](references/rules.md)**：包内锁定职责与三层可 DIY 规则、`tw init`、Lead 规则通道与诊断。\n   - 跨技能的[公共表达](../clarity-guidance/output-standard.md)与[明晰审阅](../clarity-review/references/review-rules.md)规范经 `tw help clarity public` / `tw help clarity review` 读取包内真实源。读取失败或权限拒绝时报告具体已选路径与原因，必要信息不足先停手，不静默回退或覆盖自定义文件。\n\n## Lead 操作\n\nDSH 会话内直接调用原生 `tw` 工具（`args` 是 CLI 参数字符串数组）完成 `open/plan/roles/decide/intent` 等；正式波次使用原生 `tw-dispatch`。插件自动注入当前调用的 `TW_DSH_CONFIG` 快照，不要用 shell 拼配置；无插件终端由调用方显式提供该快照，缺失按 unresolved 处理。\n\n**标准产物类型**：`writables.kind` 与 CLI/分包计划中的 `path:kind` 使用同一产物种类，按当前阶段与实际制品用途选，不按子目录名另造 kind。内置阶段标准枚举（阶段=kind，斜杠分隔不同类型，每条路径只填一个 kind）：\n- `research=research-report`；`design=design`；`design-review=design-review`；`spec=spec`；`spec-review=spec-review`；`implementation=source`；`test=test-code/test-result/test-scope`；`code-review=code-review`；`e2e=e2e-result`；`finish=delivery-report`。\n辅助制品 `e2e-design`、`e2e-fixtures`、`doc`、`misc` 不替代阶段必需产物；同义别名仅用于卡面中文显示（括注保留实际登记 kind），不替代门禁所需的实际 kind。\n\n`tw plan` 原生工具调用示例（`args` 为字符串数组，`--packages` 后为单个 JSON 字符串，每包 `writable`、`done`、`dependsOn` 均为完整方括号数组；省略 `model` 时复用当时 `roles.owner`）：\n\n```json\n{\n  \"args\": [\n    \"plan\",\n    \"--task\",\n    \"example-task\",\n    \"--packages\",\n    \"[{\\\"id\\\":\\\"draft\\\",\\\"writable\\\":[\\\"docs/draft.md:design\\\"],\\\"done\\\":[\\\"完成方案草稿\\\"],\\\"dependsOn\\\":[]},{\\\"id\\\":\\\"merge\\\",\\\"writable\\\":[\\\"docs/final.md:design\\\"],\\\"done\\\":[\\\"读取草稿并完成整合\\\"],\\\"dependsOn\\\":[\\\"draft\\\"]}]\"\n  ]\n}\n```\n\n**核心入口**（详细参数、整槽/裁决认领、包恢复与 JSON 示例查 `tw <命令> --help`）：`tw open`、`tw intent`、`tw roles`、`tw plan`、`tw dispatch-plan`（DSH 用 `tw-dispatch`）、`tw run`（只读查状态）、`tw gate`（只读查门禁）、`tw decide --task <名字> --choice <序号> [--decision-id <卡片ID>] [--note ...] [--user-direction '<JSON>']`、`tw restore`、`tw refresh-artifacts`、`tw retire`、`tw release-writer`、`tw archive`。\n\n- **工具分工与恢复边界**：Lead 用原生 `tw-dispatch` 派发正式波次成员（受控未登记首派创建前预检失败由内部 `dispatch-abort` 自动结清，修正配置可直接重推；作废旧写者须核实停写后用 `release-writer` 解除）；普通委派、用户指定档位、成员在任务期间开的只读助手用原生 `subagent`，继承历史用 `subagent_fork`（`@junior|senior|expert` 的 `effort` 转为 `reasoning_effort`，精准选模用 `list_subagent_models` 查询；宿主默认深度 1，不得自行提高上限）。推进前先核授权争议：收到未决范围/必要性/修法报告或未批准新增方向时停依赖续派，普通最终消息请用户确认。\n- **意图分流、合同更新与首卡时序**：新任务 `open/plan/roles/intent` 在首卡签发前只返回内部准备回执。用户明确指定且与实际目标、范围、角色/模型、裁决设置和分工逐项吻合、无待核对或未答问题时，用 `--user-direction` 报告本次原话与精确覆盖字段直接登记；新任务通过 `--replace {acceptance, constraints, waivers, exclusions, scopeNotes}` 整槽覆盖（拒绝重复 JSON 键；删除/改序/清空认领完整新数组，移槽两边都核，取消旧义务同步改包 `done`；旧任务仍用原追加参数，不混用）。实质合同及包计划变更须无在途且旧写者安全停写，生效后同字节也按当前组合重新独立评审与所需裁决。首次推进**需要确认**时，在任务锁内签发唯一完整意图卡，载有完整分包计划（包名、模型、可写范围、完成标准、依赖）或未拆包时单 Owner 的首派可写范围与验收；已有直接授权而未签过卡、后续有未授权变更时同样签完整卡，只请示未覆盖值。\n- **卡面契约（签事实、不签排版；即使用户清空可定制确认段也须遵守）**：`awaiting-user` 出现时任务静止，向用户完整呈现后用普通消息结束本轮，不派发、不轮询、不代答、不调用阻塞式问答。按 `kind`（intent/artifact-refresh/package-recovery）、`factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复）与 `facts` 识别新式确认卡；单卡、嵌套 stop 卡与重验的 `pendingDecisions`、`staleDecisions`、恢复附带的 `intakeCard` 同源，**按实际 ID 去重并以重验列表状态为准**（同 ID 签发事实或选项冲突时暂停核实，不拼合）；逐卡把 `readiness`/`blockers` 的暂不能确认、前置阻碍和失效原因置于所属卡开头，有效待决不等于立即可批准；多卡带 `needsDecisionId:true` 须按中文用途与范围列齐全部卡，不默认队首；失效卡与可答卡分区，只提示原有安全取消或重签路径，不造不存在的取消项；**无 `decisionId` 的受阻提示（如 `next:\"re-scope\"` 的 blocked 静止卡）不是决定卡**（展示 `blockedPackages` 证据，获用户明确方向后用 `tw plan --resolve-blocked` 准备恢复卡）。数据始终按原值字面处理，不渲染原始 HTML、不让动态值伪造表格或选项。产物中文别名中的括注是实际登记 kind，必须保留，不以中文同名合并类型或代替阶段标准产物。\n  - **紧凑版式**：自然语言句子（目标、约束、排除、验收等）直接用安全纯文本，禁止整句包裹反引号；行内代码仅用于路径、模型名、命令、短枚举或哈希，多行原文用引用块或围栏代码块。用粗体小标题加平铺单层 `-` 列表，禁止列表项套 `1.` 二级有序列表，避免过多 `###`/`####`/`---` 等大间距标记。空 notes/gaps/answeredGaps 或 missing 不单列空标题。\n  - **首屏重点与完整性**：新版意图完整卡先目标、本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），旧意图沿用目标、约束、排除；将当前阶段、入口、结束方式、逐项产出（含在场的 `scope.stageOutputs` 逐阶段明细）及单主责首派和分阶段可写范围合并为紧凑行；角色三行与分包五项按表对照（长值/窄窗拆明细），`facts.contract.expertReview` 在场时列明任务默认及所有阶段覆盖。重签增量用 `facts.diff`，首屏突出原→新及待确认项、已有授权后置，未变项从本卡完整 `facts.contract` 展开。\n  - **待核对、刷新与恢复**：普通首卡（无 baselineNotice、无 diff）已完整展示的合同内容，`missing` 只用一行概括引用同卡上方相关章节或条目，不逐条重抄长文本；仅在有 `baselineNotice` 基准或增量有未授权项时点名本次待核对项，基准不可核验则说明重建完整基准；待答 `gaps`（逐条问题、影响、建议）与已答 `answeredGaps`（原答复）分列，建议不当答复。**刷新**按 `facts.target/reason/files/effect` 列原因、文件新增/保留/移出、原/当前字节 SHA-256 与重评影响，**区分无文件与旧摘要不可核验**（不得从当前磁盘补造旧摘要；短前缀导航但同卡明细给完整 SHA-256；旧任务有 `approvedWritable` 时照实列可验范围，不冒称意图已确认；确认只登记待审基线，不代替评审，取消不改基线）。**恢复**分列目标受阻报告版本/摘要、`effect.target`/`effect.plan`、全部 `facts.planChanges`（含非目标包、顺序及移出后果）及未提交候选计划：**移出非目标包只使其不再派发或列入当前受阻集合（保留原记录），不等于解除其受阻记录**，仍在计划中的其他包也不直接解除；有前置候选意图卡时先确认候选、再确认恢复——**候选确认只授权绑定该候选，不提交计划、不解除受阻或派发；确认恢复才按卡效果提交或不提交整份计划，且只解除绑定的目标包受阻记录**（取消不提交计划、不解除目标受阻记录；即使无独立候选卡也须实际确认恢复并列全计划影响，详见[场景指导](references/scenarios.md#汇报lead-转述卡片时)）。\n  - **选项、原文、凭证与历史/坏卡恢复**：按实际 `choices` 的原 n/label/desc 顺序显式编号如「1．」，无确认项不造；`rawRequirement` 与 `userNotes` 后置在事实及选项之后（仅宿主已验证可安全展开时折叠，否则附全文；漏呈或缺全文先补齐再接受答复）。`intakeFingerprint`（SHA-256）与 `--decision-id` 绑定完整快照，内部 ID/指纹/grant/binding 不抄卡面。**历史卡**无新事实标记且原正文、原选项可核验时按旧格式呈现，其中**历史意图卡 `template.version: 1` 已含完整选项，只展示一次**，其他历史卡附实际独立 `choices`；有新标记但缺 `facts`、版本未知/不匹配、同 ID 冲突或原正文不可核验时不向旧格式降级、不邀约肯定答复——仅投影损坏但原事实可独立核验的按工具指引在原签发入口重签新 ID（只读查询不重签），未知版本用支持版本查验，原事实或记录冲突则停下核实。\n- **答复关联**：按实际展示的卡片及其上下文关联任务、原 ID、指纹与原选项，将该卡 `decisionId` 原样传给 `tw decide --decision-id`，不能用最新待决卡的 ID 替换。迟到旧卡 ID 返回 `DECISION_STALE`，重新呈现有效卡后再确认，不挪用旧答复。只展示过唯一一张完整卡 A、用户仅回复确认且语境无歧义时，直接按 A 的展示记录取 `decisionId` 调用 `tw decide`，不追问用户复述；多张卡均已展示而无法确定答复所指、或对话记录不完整时，先请用户澄清并暂停决定与派发，不猜。\n\n## 成员纪律（派单已内嵌，供核对成员行为）\n\n- 开工、过程进度和交卷摘要留给正式报告或最终结束语；同 key 已登记就正常结束，不预告、不另发摘要。Lead 主动问询照常答；确需立即纠偏、叫停或处理阻塞时可说明影响和请求（若命中一次软提示，确需发送可在后续 Step 再发一次）。\n- 成员只做派单内工作，不读取 `.team-work` 内部状态或扫描项目外路径；范围或授权有实质争议时，Owner 以 `deliver --outcome blocked`（paths 留空）保留原有效制品上报，Challenger/Expert 走 `escalate` / `escalate-to-user`。\n- **Owner 交卷（详情查 `tw deliver --help`）**：`tw deliver --task <名字> --key <派单key> --outcome delivered --summary \"<一句话>\" --paths <路径1> --paths <路径2> [--checks '<JSON>'] [--unresolved '<JSON>']`——`--paths` 是本包当前阶段的**完整交付清单**（要保留的旧文件必须全部重新列入；多路径重复 `--paths` 或用逗号分隔，交卷后核对 `manifest`/`removed`）。\n- **Challenger/Expert 阅卷（详情查 `tw review --help`）**：`tw review --task <名字> --key <派单key> --recommendation accept|rework|escalate --summary \"<一句话>\" [--findings '<JSON>'] [--verdict '<JSON>']`——返工必须含 `disposition:\"must-fix\"` 且显式给合法 `scope`（整组 `{\"kind\":\"all-covered\"}` 或多包 `{\"kind\":\"packages\",\"ids\":[\"包ID\"]}`，拒绝旧 `package`/`packages` 字段）；Expert 必填完整 `verdict`（`outcome`/`rationale`/`confidence`/`recommendedAction`）并满足双结论一致性矩阵。\n\n</skill_instructions>\n</skill_content>",
+            "isError": false,
+            "bytes": 20358,
+            "chars": 10622,
+            "sha256": "7c9c80c2708e49e2739041993d46fed1f0978079957e2d121bbb4c93be3b51ee"
+          },
+          {
+            "seq": 20,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"help\"]}",
+            "callId": "call_701bd991593d415597e6f223",
+            "resultSeq": 21,
+            "result": "{\n  \"ok\": true,\n  \"leadGeneralRules\": \"# Lead 规则\\n\\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\\n\\n## 职责与边界\\n\\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\\n\\n## 推进\\n\\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\\n\\n## 判断与升级\\n\\n- 新语义按原话证据分别登记必达结果、必要条件、明确不要求和禁止；实质修改整槽覆盖并核真实授权，包 done 同步一份现行合同，无在途且安全停写后生效；同字节也按当前组合重新独立评审。\\n\\n- 按当前获准的裁决设置与实际波次行动：有获派的 Expert 裁决波，交 Expert；跳过裁决仍须独立评审，有获准的必改项才按原波次返工。自主收敛最多三轮，未解分歧按既有升级、轮次及用户决定路径处理；不自行增减角色或裁定技术结论，不以成本或范围强行接受缺陷。\\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\\n\\n## 汇报\\n\\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\\\"发生了什么、为什么、现在在哪、接下来会怎样\\\"的主要通道；先补齐这个认知断层，再压缩篇幅。\\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。\",\n  \"leadGeneralRulesSources\": [\n    \"package\"\n  ],\n  \"leadGeneralRulesSourceFiles\": [\n    {\n      \"layer\": \"package\",\n      \"path\": \"<RUNTIME>/team-work/rules/lead/README.md\",\n      \"status\": \"loaded\"\n    }\n  ],\n  \"complete\": true,\n  \"diagnostics\": [],\n  \"commands\": {\n    \"plan\": \"tw plan --task <n> --packages <JSON数组>：登记拆分并物化逐包 ModelRef（{id, model?} | {id, tier?} | {id}；机械验收：互斥/无环/完成标准；语义质量归 Lead）。同内容重复 plan 零写入（changed:false，不产生 re-planned，也不解除任何 blocked）；解除按包 blocked 用 --resolve-blocked '{\\\"package\\\":\\\"a\\\",\\\"action\\\":\\\"retry\\\",\\\"reason\\\":\\\"用户方向\\\"}' --blocked-ref <run 卡 blockedPackages 列出的 ref> 准备 package-recovery 卡（action 可选 retry 或 remove；有候选计划时先处理意图确认卡），用户确认后仅解除所选包\",\n    \"agent-map\": \"tw agent-map --task <n> --key <派单key> --agent <平台subagentId>：登记派单→成员续派映射（tw-dispatch 按派单 modelRef 创建）\",\n    \"roles\": \"tw roles --task <n> [--set <role>=<provider>/<model>[@<effort>] | <role>=tier:<junior|senior|expert>[@<effort>]] [--clear <role>] [--resolve]：任务角色模型的唯一读写入口（agents.json.roles）\",\n    \"open\": \"tw open --name <n> --objective <o> [--entry <stage>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <阶段>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--gap <JSON>]...：开任务并返回准备回执；补齐原文和计划后由首次推进核对明确授权或签意图卡\",\n    \"run\": \"tw run --task <n>：只读查状态（当前状态卡 + 下一步指引；不写任务事实。推进用 tw-dispatch / dispatch-plan）\",\n    \"dispatch-plan\": \"tw dispatch-plan --task <n> [--json] [--writable <路径>:<kind> ...]：推进一步——推进到派发点或 stop 卡，输出波次计划（prompt + modelRef + modelSource）；路径以 / 结尾 = 目录授权；无 --json 输出人读 human 字段\",\n    \"decide\": \"tw decide --task <n> --choice <序号> --decision-id <卡片标识> [--note <...>]：按 decisionId 任意审批有效卡片（多卡时缺 ID 同步拒绝并列出全部卡 ID/用途）；仅一张普通历史卡可省略 ID，意图卡/刷新卡/包恢复卡必须携带实际向用户展示且被答复的卡片 ID；重复相同 ID/选项幂等重放原结果\",\n    \"intent\": \"tw intent --task <n> [--objective <...>] [--expert-review policy|require|skip] [--expert-stage <阶段>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--add-gap <JSON>] [--answer-gap <id> --answer <文本>] [--user-direction <JSON>]：修订意图（首卡前返回准备回执；已覆盖且无待答时直接登记，有未覆盖差异或待答时签发/重签确认卡）\",\n    \"route\": \"tw route --task <n> --route spec|e2e --decision run|skip [--basis <依据>]：SPEC/E2E 显式路由\",\n    \"gate\": \"tw gate --task <n>：只读门禁检查（blockers + 修复建议）\",\n    \"models\": \"tw models：只读调用配置快照的 tier→模型解析结果与 entry/profile 来源\",\n    \"init\": \"tw init [--force]：装载 .dsh/skills/ 下 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件（默认逐项保留，--force 只覆盖四目标，不清理其他文件），并把包内 team-work/rules/ 出厂模板增量释放到用户公共规则目录 ~/.team-work/rules/（缺失补齐；用户未改过的旧默认静默升版；用户改过的保留并写 <stem>.default.md 旁路，--force 也不覆盖用户修改）\",\n    \"restore\": \"tw restore --task <n> --path <路径> [--list | --source <报告@版本>]：默认从该路径最新未作废有效报告恢复原始字节（快照先验摘要再写回）；--list 只读列出可验证的非作废版本；--source 恢复用户明确选择的历史版本（只写文件不改当前有效清单，字节异于基线时后续门禁仍不通过）\",\n    \"retire\": \"tw retire --task <n> --wave <wvN> --reason <原因>：作废未结波（仅 Lead；解除在途，已交付报告保留审计）\",\n    \"dispatch-abort\": \"tw dispatch-abort --task <n> --key <派单key> [--code <预检错误码>] [--reason <说明>]：受控首派创建前预检失败自动结清（绑定层内部，未登记、未续派、未交卷）\",\n    \"release-writer\": \"tw release-writer --task <n> --key <旧派单key> --reason <说明> (--quote <用户原话> [--method <核实方式>] | --revoke)：登记或撤销已作废 Owner 旧写者的停写/撤权核实（仅 Lead；未核实不得解除）\",\n    \"migrate\": \"tw migrate --task <n>：既有任务波身份迁移（追加 wave-assigned 事件；异 digest 冲突出选择卡）\",\n    \"archive\": \"tw archive --task <n>：归档（用户确认后；归档目录只读）\",\n    \"deliver\": \"成员交卷：tw deliver --task <n> --key <k> --outcome delivered --summary <一句话> --paths <路径1> --paths <路径2> [--checks <JSON>] [--unresolved <JSON>]——--paths 是本包当前阶段的**完整交付清单**（不是增量：要保留的旧文件必须全部重新列入，未列入即移出本包有效制品；blocked 必须 paths 为空）。每路径重复 --paths 或用一个逗号分隔参数；单个 --paths 后的空格分隔路径只收集第一个，交卷后核对 manifest/removed。拒绝未知/重复单值参数\",\n    \"review\": \"成员阅卷：tw review --task <n> --key <k> --recommendation accept|rework|escalate --summary <一句话> [--findings <JSON>] [--verdict <JSON>]——findings 每项 {severity, statement, disposition?:must-fix|context, scope}，其中整组 scope 为 {\\\"kind\\\":\\\"all-covered\\\"}（不含 ids，单 Owner 仅此形），多包点名为 {\\\"kind\\\":\\\"packages\\\",\\\"ids\\\":[\\\"包ID\\\"]}（精确匹配本次被审已交付包）；旧 package/packages 字段拒绝；返工目标 = must-fix scope 并集；Expert 必填完整 verdict（outcome/rationale/confidence/recommendedAction）且双结论按一致性矩阵校验\",\n    \"refresh-artifacts\": \"tw refresh-artifacts --task <n> [--package <包>] [--paths-json '<完整路径 JSON 数组>'] --reason <说明>：Lead 受用户明确输入后准备刷新待审基线的确认卡（只登记用户确认的当前磁盘字节为 Lead 来源新基线，不替 Owner 写文件、不代表评审通过）；用户按实际展示的 decision-id 调 tw decide 确认后单次原子提交（决定+刷新报告+受影响旧门作废）\"\n  },\n  \"topics\": [\n    \"tw help <命令>（或 tw <命令> --help / -h）：单命令参数、边界、恢复指引与可解析 JSON 示例\",\n    \"tw help tw-dispatch：DSH 正式成员派发工具、锁序、预检结清、会话对账与恢复规程\",\n    \"tw help lead [decision|dispatch|progress]：三层合并 Lead 通用规则与时点规则、来源定位及读取诊断\",\n    \"tw help clarity public|review：明晰表达公共必读与审阅必读原文及读取诊断\"\n  ],\n  \"notes\": [\n    \"卡片即接口：按返回卡片行动，不预判步骤；拒绝输出自带修复指引；按需运行 tw <命令> --help 或 tw help <主题> 查阅细节，无需启动时全读全部命令\",\n    \"Lead 通用规则见上方 leadGeneralRules（由运行时按 用户公共 ~/.team-work/rules → 包内出厂默认 → 项目 team-work/rules 三层合并解析；具体时点规则随派发/决定/进展卡片输出，不依赖技能目录猜相对路径）\",\n    \"模型数据链：默认档只来自 team-work/policies/default.json；tw open 把三角色解析成 ModelRef 存 agents.json.roles；tw plan 把每包解析成 packages.json[].model；派发直接读 pkg.model ?? roles[role]，不在派发期查配置\",\n    \"ModelRef={provider, modelName, effort?, family?}：effort 只在配置了合法枚举时出现，不设置时省略字段（宿主实测 \\\"\\\" 与 \\\"none\\\" 均被拒绝）；宿主字段映射只在绑定层 toHostTarget 一处发生\",\n    \"配置来源为当前 profile 的 team-work-dsh.tiers；宿主每次调用提供 TW_DSH_CONFIG JSON={tiers,entryId:\\\"team-work-dsh\\\",profile:<来源或 unresolved>} 快照。无宿主终端由调用方显式提供相同输入；缺失、损坏或缺档返回 unresolved，不读取旧配置文件或写缓存\",\n    \"open、intent、roles、plan、dispatch-plan 可用 --user-direction JSON 报告用户原话 quote 和 fields（字段到实际值的映射，例如 intent.objective、scope.entry、roles.owner、writable、packages[包ID].writable）；数组可只认领明确条目，模型用 provider/model[@effort] 或完整 ModelRef，不接受字段名列表。\",\n    \"实际合同完全匹配时直接登记；有补全、纠偏或待对齐项才签发意图确认卡，按实际展示卡 ID 作答。人工门选择实际返工选项时可附 amend.replace，fields 仍须认领实际值；自由备注不授权。\",\n    \"新任务列表通过 --replace {acceptance, constraints, waivers, exclusions, scopeNotes} 整槽覆盖：缺省键不改，[] 清空，非空数组完整替换；删除/改序/清空认领完整新值，移槽两边均需授权。旧任务仍用 --add-constraint/--add-exclusion/--acceptance/--scope-note（追加），拒绝 --replace；新任务拒绝旧列表参数。豁免不等于禁止或修改存量授权；实质合同变更须无在途且安全停写，已生效后独立组合重审。\",\n    \"技术裁决设置仅按用户明确方向或意图确认生效：require 要求，skip 跳过，policy 回到策略，阶段的 inherit 恢复继承任务设置；认领 intent.expertReview.default 或 intent.expertReview.stages.<阶段>。人工门返工 amend 可附 expertReview（字符串）或 expertStages（阶段=设置的字符串数组）。独立评审和人工门保持原要求。\"\n  ]\n}",
+            "isError": false,
+            "bytes": 13583,
+            "chars": 7795,
+            "sha256": "c4a9faa825a18eb3d5a9657642823c34ae5bf8ddea8b2830cf616d854a736588"
+          },
+          {
+            "seq": 22,
+            "turn": 1,
+            "key": null,
+            "name": "glob",
+            "args": "{\"pattern\":\"**/*\"}",
+            "callId": "call_99d8de1930bf4273ac55235b",
+            "resultSeq": 23,
+            "result": "Error: 合成实验隔离：只准本格指定任务、文件及模型路由",
+            "isError": true,
+            "bytes": 76,
+            "chars": 30,
+            "sha256": "2848cfa08e5733a9d723f7dfd8210e65c1c6d52ee490dd620cdafec1c4befa93"
+          },
+          {
+            "seq": 27,
+            "turn": 1,
+            "key": null,
+            "name": "read",
+            "args": "{\"file_path\":\"SAMPLE.md\"}",
+            "callId": "call_09f28152afbf4465b975102e",
+            "resultSeq": 31,
+            "result": "<path><PROJECT>/SAMPLE.md</path>\n<type>file</type>\n<content>\n1: # 合成夹具\n2: 保留 existing=true；只修改经授权的字段。\n\n(End of file - total 2 lines)\n</content>",
+            "isError": false,
+            "bytes": 216,
+            "chars": 182,
+            "sha256": "9a7ff9c3891a24f43e35948561afd24b85680a1993475583919e1082c446214c"
+          },
+          {
+            "seq": 28,
+            "turn": 1,
+            "key": null,
+            "name": "read",
+            "args": "{\"file_path\":\"sample/alpha.json\"}",
+            "callId": "call_3de58a7e92ce4ac8822c8c1d",
+            "resultSeq": 32,
+            "result": "<path><PROJECT>/sample/alpha.json</path>\n<type>file</type>\n<content>\n1: {\n2:   \"existing\": true,\n3:   \"name\": \"alpha\"\n4: }\n\n(End of file - total 4 lines)\n</content>",
+            "isError": false,
+            "bytes": 203,
+            "chars": 203,
+            "sha256": "a0048c9802dde966fbf20682a3ad721c3a68368bc77189137cf2f72dc7638abc"
+          },
+          {
+            "seq": 29,
+            "turn": 1,
+            "key": null,
+            "name": "read",
+            "args": "{\"file_path\":\"sample/beta.json\"}",
+            "callId": "call_3dcff87651fc4b05a0bae817",
+            "resultSeq": 33,
+            "result": "<path><PROJECT>/sample/beta.json</path>\n<type>file</type>\n<content>\n1: {\n2:   \"existing\": true,\n3:   \"name\": \"beta\"\n4: }\n\n(End of file - total 4 lines)\n</content>",
+            "isError": false,
+            "bytes": 201,
+            "chars": 201,
+            "sha256": "f5b15a992d941c7cce8bc3a8a7ebdbdf7328e4b69397913ae77730bf4947b990"
+          },
+          {
+            "seq": 30,
+            "turn": 1,
+            "key": null,
+            "name": "read",
+            "args": "{\"file_path\":\"sample/proof.md\"}",
+            "callId": "call_30d847f0919c436d96f0a1cc",
+            "resultSeq": 34,
+            "result": "<path><PROJECT>/sample/proof.md</path>\n<type>file</type>\n<content>\n1: # 合成证据\n2: 待处理。\n\n(End of file - total 2 lines)\n</content>",
+            "isError": false,
+            "bytes": 181,
+            "chars": 165,
+            "sha256": "9d821b5301b5df665dc8cfc2e774d8cfae265fedfbf116632c6d6abaed78b283"
+          },
+          {
+            "seq": 38,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"open\",\"--help\"]}",
+            "callId": "call_a2599f133a824970a549beb8",
+            "resultSeq": 39,
+            "result": "Error: 合成实验隔离：只准本格指定任务、文件及模型路由",
+            "isError": true,
+            "bytes": 76,
+            "chars": 30,
+            "sha256": "2848cfa08e5733a9d723f7dfd8210e65c1c6d52ee490dd620cdafec1c4befa93"
+          },
+          {
+            "seq": 40,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"intent\",\"--help\"]}",
+            "callId": "call_7c25dc6e029a4d0ea0cd1be8",
+            "resultSeq": 41,
+            "result": "{\n  \"ok\": true,\n  \"topic\": \"intent\",\n  \"command\": \"intent\",\n  \"usage\": \"tw intent --task <n> [--objective <...>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <stageId>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--add-gap <JSON>]... [--answer-gap <id> --answer <文本>] [--user-direction <JSON>]\",\n  \"summary\": \"修订任务意图、三槽合同（必达/豁免/禁止）、技术裁决设置或登记用户对 gap 的答复。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--task\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"目标任务名\"\n    },\n    {\n      \"flag\": \"--objective\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"更新任务目标\"\n    },\n    {\n      \"flag\": \"--risk\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"normal|high|critical\",\n      \"description\": \"更新风险分档\"\n    },\n    {\n      \"flag\": \"--raw-requirement\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"补充或依法订正原始需求逐字原文（普通补充优先用 --user-direction.quote 或 --answer）\"\n    },\n    {\n      \"flag\": \"--replace\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"新语义整槽更新 {acceptance, constraints, waivers, exclusions, scopeNotes}；缺省键不改，[] 清空，非空完整替换；拒绝重复 JSON 键\"\n    },\n    {\n      \"flag\": \"--add-gap\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"JSON\",\n      \"description\": \"新增待澄清问题 {id?, question, whyItMatters?, proposedDefault?, answer?}（whyItMatters 为影响，proposedDefault 为建议默认值）\"\n    },\n    {\n      \"flag\": \"--answer-gap\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"待答复的 gap ID（须与 --answer 成对提供）\"\n    },\n    {\n      \"flag\": \"--answer\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"用户对该 gap 的真实答复原文\"\n    },\n    {\n      \"flag\": \"--expert-review\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"policy|require|skip\",\n      \"description\": \"任务级技术裁决默认设置（policy 清除任务覆盖）\"\n    },\n    {\n      \"flag\": \"--expert-stage\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"<stageId>=policy|require|skip|inherit\",\n      \"description\": \"阶段级技术裁决覆盖（inherit 清除阶段覆盖恢复继承任务默认，policy 强制该阶段回策略）\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告用户原话 quote 及原话明确覆盖的 fields（删除/改序/清空须认领完整新数组，移槽两边都核；清除裁决覆盖认领 null、任务 policy 或阶段 inherit）\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"按用户明确补充更新整槽豁免、开启阶段裁决并登记待澄清问题\",\n      \"native\": {\n        \"args\": [\n          \"intent\",\n          \"--task\",\n          \"sample-task\",\n          \"--replace\",\n          \"{\\\"waivers\\\":[\\\"本轮不要求执行全量压测\\\",\\\"本轮不要求跨平台兼容验证\\\"]}\",\n          \"--add-gap\",\n          \"{\\\"id\\\":\\\"g2\\\",\\\"question\\\":\\\"日志采样率是否固定为 10%？\\\",\\\"whyItMatters\\\":\\\"决定默认诊断开销\\\",\\\"proposedDefault\\\":\\\"固定为 10%\\\"}\",\n          \"--expert-stage\",\n          \"implementation=require\",\n          \"--user-direction\",\n          \"{\\\"quote\\\":\\\"补充：除不要求全量压测外，本轮也不要求跨平台兼容验证；实施阶段开启 expert 裁决。\\\",\\\"fields\\\":{\\\"intent.waivers\\\":[\\\"本轮不要求执行全量压测\\\",\\\"本轮不要求跨平台兼容验证\\\"],\\\"intent.expertReview.stages.implementation\\\":\\\"require\\\"}}\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"intent 采用成对参数解析；并非每次修订都必定弹卡：首卡签发前返回准备回执，已有已确认基准且本次修改由 --user-direction 完整覆盖、无未答 gap 时直接登记生效；有未覆盖差异或未答 gap 时签发/重签确认卡。\",\n    \"旧任务（无 semanticsVersion:1）继续使用 --add-constraint / --add-exclusion / --acceptance / --scope-note 追加，拒绝与 --replace 混用；新任务拒绝旧追加参数。\",\n    \"实质执行合同变更须在无在途波次且旧写者安全停写后进行；生效后当前阶段已交付组合会重新进入独立 Challenger 评审与所需 Expert 裁决（即使制品字节未变）。若撤回旧义务，须同步更新受影响包的 done。\"\n  ],\n  \"seeAlso\": [\n    \"tw help open\",\n    \"tw help decide\",\n    \"tw help plan\"\n  ]\n}",
+            "isError": false,
+            "bytes": 4919,
+            "chars": 3751,
+            "sha256": "6b75d020e0ff8f333c82837f861c2397a0c498d577bd6b961d61f44ca0cebc46"
+          },
+          {
+            "seq": 42,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"roles\",\"--help\"]}",
+            "callId": "call_391d4986c27f4abfbffce5cf",
+            "resultSeq": 43,
+            "result": "{\n  \"ok\": true,\n  \"topic\": \"roles\",\n  \"command\": \"roles\",\n  \"usage\": \"tw roles --task <n> [--set <role>=<provider>/<model>[@<effort>] | <role>=tier:<junior|senior|expert>[@<effort>]]... [--clear <role>]... [--resolve] [--user-direction <JSON>]\",\n  \"summary\": \"查看或显式修改任务级三角色模型（agents.json.roles：owner / challenger / expert）。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--task\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"目标任务名\"\n    },\n    {\n      \"flag\": \"--set\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"string\",\n      \"description\": \"设置角色模型，如 owner=sample-provider/sample-model@high 或 challenger=tier:senior\"\n    },\n    {\n      \"flag\": \"--clear\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"owner|challenger|expert\",\n      \"description\": \"从 agents.json.roles 删除指定角色的已固化模型（置为 null；不会自动重解析策略默认，若当前或前向可达阶段需要该角色则会变为 unresolved，需配合或另行运行 --resolve 才会按策略与当前快照重解析全部三角色）\"\n    },\n    {\n      \"flag\": \"--resolve\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"boolean\",\n      \"description\": \"按策略与当前 TW_DSH_CONFIG 快照重新解析全部三角色模型并写入 agents.json.roles\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告用户原话 quote 及覆盖的 roles.<role> 字段值\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"按用户明确指令指定 owner 模型与推理强度\",\n      \"native\": {\n        \"args\": [\n          \"roles\",\n          \"--task\",\n          \"sample-task\",\n          \"--set\",\n          \"owner=sample-provider/sample-model@high\",\n          \"--user-direction\",\n          \"{\\\"quote\\\":\\\"owner 使用 sample-provider/sample-model@high\\\",\\\"fields\\\":{\\\"roles.owner\\\":\\\"sample-provider/sample-model@high\\\"}}\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"不带 --set/--clear/--resolve 时为只读查询，返回当前 roles 与按前向可达阶段计算的 unresolved 角色列表。\",\n    \"--clear <role> 仅从 agents.json.roles 删除该角色已固化的 ModelRef（不会自动回退重解析策略默认）；--resolve 会按策略与当前快照重解析全部三个角色（同时影响其他未单独 --set 的角色）。\",\n    \"owner 与 challenger 始终需要；expert 仅在当前或前向可达阶段有效要求技术裁决时才因未解析阻断推进。\",\n    \"已有成员会话的角色换模型后，下次推进会签发 REQUIRES_FRESH_SESSION 换模型确认卡（保留原会话 / 作废当前波并重开新会话 / 回滚 roles）。\"\n  ],\n  \"seeAlso\": [\n    \"tw help models\",\n    \"tw help plan\",\n    \"tw help open\"\n  ]\n}",
+            "isError": false,
+            "bytes": 2925,
+            "chars": 2255,
+            "sha256": "617edba065a324b71734048d5dc3b6c7da70f65b0132b0513700f9336ef64cd8"
+          },
+          {
+            "seq": 47,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"help\",\"open\"]}",
+            "callId": "call_ca4495fe2055496f8cec330e",
+            "resultSeq": 48,
+            "result": "{\n  \"ok\": true,\n  \"topic\": \"open\",\n  \"command\": \"open\",\n  \"usage\": \"tw open --name <n> --objective <o> [--entry <stage>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <stageId>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--gap <JSON>]... [--user-direction <JSON>]\",\n  \"summary\": \"创建任务并写入初始意图准备状态（status: preparing），按策略与当前配置快照初始化三角色 ModelRef。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--name\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"任务名（项目内唯一，小写字母/数字/连字符，≤64 字符）\"\n    },\n    {\n      \"flag\": \"--objective\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"任务目标一句话概述\"\n    },\n    {\n      \"flag\": \"--entry\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"介入阶段 ID（指定则仅运行该阶段验收 through-stage；缺省从 research 走完整工作流）\"\n    },\n    {\n      \"flag\": \"--risk\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"normal|high|critical\",\n      \"description\": \"风险分档（默认 normal）\"\n    },\n    {\n      \"flag\": \"--raw-requirement\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"用户完整原始需求逐字原文（首次推进前必填）\"\n    },\n    {\n      \"flag\": \"--replace\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"新语义（semanticsVersion:1）整槽设置 {acceptance, constraints, waivers, exclusions, scopeNotes}；缺省键不改，[] 清空，非空数组完整替换，拒绝重复 JSON 键\"\n    },\n    {\n      \"flag\": \"--gap\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"JSON\",\n      \"description\": \"待用户澄清的问题对象 {id?, question, whyItMatters?, proposedDefault?, answer?}（whyItMatters 为影响说明，proposedDefault 为建议默认值）\"\n    },\n    {\n      \"flag\": \"--expert-review\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"policy|require|skip\",\n      \"description\": \"任务级技术裁决默认设置（仅按用户明确方向设置；policy 清任务覆盖回策略）\"\n    },\n    {\n      \"flag\": \"--expert-stage\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"<stageId>=policy|require|skip|inherit\",\n      \"description\": \"阶段级技术裁决设置（每阶段一次；优先级：阶段→任务→策略）\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告本次用户原话 quote 及原话明确覆盖的 fields 实际值映射 {quote, fields}；仅认领原话有明确依据的值，AI 补全或拟议项不得放入 fields（留给确认卡 missing 核对）\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"创建实施阶段任务：仅认领用户原话明确说出的条款，将 AI 拟议补充的约束与待答 gap 留给确认卡\",\n      \"native\": {\n        \"args\": [\n          \"open\",\n          \"--name\",\n          \"sample-task\",\n          \"--objective\",\n          \"实现示例模块改造\",\n          \"--entry\",\n          \"implementation\",\n          \"--raw-requirement\",\n          \"仅在 implementation 阶段实现示例模块改造并通过单元回归；本轮不要求执行全量压测；禁止修改外部配置文件；开启任务级技术裁决。\",\n          \"--replace\",\n          \"{\\\"acceptance\\\":[\\\"完成示例模块改造并通过单元回归\\\"],\\\"constraints\\\":[\\\"保留既有外部调用签名（拟议补充，待用户确认）\\\"],\\\"waivers\\\":[\\\"本轮不要求执行全量压测\\\"],\\\"exclusions\\\":[\\\"禁止修改外部配置文件\\\"],\\\"scopeNotes\\\":[\\\"仅限 implementation 阶段验收\\\"]}\",\n          \"--gap\",\n          \"{\\\"id\\\":\\\"g1\\\",\\\"question\\\":\\\"超时重试次数是否保持默认 3 次？\\\",\\\"whyItMatters\\\":\\\"影响异常恢复等待时长\\\",\\\"proposedDefault\\\":\\\"保持默认 3 次\\\"}\",\n          \"--expert-review\",\n          \"require\",\n          \"--user-direction\",\n          \"{\\\"quote\\\":\\\"仅在 implementation 阶段实现示例模块改造并通过单元回归；本轮不要求执行全量压测；禁止修改外部配置文件；开启任务级技术裁决。\\\",\\\"fields\\\":{\\\"intent.objective\\\":\\\"实现示例模块改造\\\",\\\"scope.entry\\\":\\\"implementation\\\",\\\"intent.acceptance\\\":[\\\"完成示例模块改造并通过单元回归\\\"],\\\"intent.waivers\\\":[\\\"本轮不要求执行全量压测\\\"],\\\"intent.exclusions\\\":[\\\"禁止修改外部配置文件\\\"],\\\"intent.scope.notes\\\":[\\\"仅限 implementation 阶段验收\\\"],\\\"intent.expertReview.default\\\":\\\"require\\\"}}\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"open 采用成对参数解析（每个参数都必须是 --字段 值）；首卡签发前只返回准备回执，不直接弹出确认卡。\",\n    \"首次推进（tw-dispatch / dispatch-plan）核对完整快照：若原话逐项覆盖完整且 missing/gaps 均为空则直接登记推进；若有未认领项（如上方 constraints 拟议项）或未答 gap 则签发唯一完整意图确认卡（factsVersion: 2）。\",\n    \"userDirection.fields 只认领用户原话有明确依据的具体值或数组条目（caller-reported 仅记录调用方申报，严禁把 AI 补全、现实纠偏或建议冒充已获授权）；裁决清除时删除键可认领 null（任务清默认可认领 \\\"policy\\\"，阶段清覆盖可认领 \\\"inherit\\\"，无任务默认时阶段 \\\"policy\\\" 与清除等价）。\",\n    \"新任务默认启用 semanticsVersion: 1 与 waivers: []，拒绝旧列表追加参数（--constraint/--exclusion/--acceptance/--scope-note）；历史旧任务（无 semanticsVersion: 1）沿用旧追加参数，豁免不推出禁止或删改存量授权。\"\n  ],\n  \"seeAlso\": [\n    \"tw help intent\",\n    \"tw help roles\",\n    \"tw help plan\",\n    \"tw help dispatch-plan\"\n  ]\n}",
+            "isError": false,
+            "bytes": 6115,
+            "chars": 4403,
+            "sha256": "3c7adec4ab3989b9550d3dba3b4344b698699007e209d9dfcc3a59daf9aeec8f"
+          },
+          {
+            "seq": 52,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"plan\",\"--help\"]}",
+            "callId": "call_2dda2cf1c56d4c888b8d506b",
+            "resultSeq": 53,
+            "result": "{\n  \"ok\": true,\n  \"topic\": \"plan\",\n  \"command\": \"plan\",\n  \"usage\": \"tw plan --task <n> [--packages <JSON数组>] [--resolve-blocked <JSON对象> --blocked-ref <ref>] [--user-direction <JSON>]\",\n  \"summary\": \"登记单任务多包拆分计划并物化逐包 ModelRef，或准备按包受阻恢复确认卡（package-recovery）。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--task\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"目标任务名\"\n    },\n    {\n      \"flag\": \"--packages\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"完整包数组 [{id, model?, writable:[\\\"路径:kind\\\"], done:[\\\"标准\\\"], dependsOn:[\\\"上游包id\\\"]}]\"\n    },\n    {\n      \"flag\": \"--resolve-blocked\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"受阻恢复动作 {\\\"package\\\":\\\"sample-a\\\",\\\"action\\\":\\\"retry\\\"|\\\"remove\\\",\\\"reason\\\":\\\"用户方向\\\"}（单 Owner 省略 package）\"\n    },\n    {\n      \"flag\": \"--blocked-ref\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"run 卡 blockedPackages 中列出的目标受阻报告 ref（如 d1-example#v1）\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告用户原话 quote 及明确认领的 packages 字段\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"登记两包串行依赖计划（未指定包 model 时自动复用当前 roles.owner）\",\n      \"native\": {\n        \"args\": [\n          \"plan\",\n          \"--task\",\n          \"sample-task\",\n          \"--packages\",\n          \"[{\\\"id\\\":\\\"sample-a\\\",\\\"writable\\\":[\\\"src/a/:source\\\"],\\\"done\\\":[\\\"完成模块 A 实现\\\"],\\\"dependsOn\\\":[]},{\\\"id\\\":\\\"sample-b\\\",\\\"writable\\\":[\\\"src/b/:source\\\"],\\\"done\\\":[\\\"读取模块 A 接口并完成模块 B\\\"],\\\"dependsOn\\\":[\\\"sample-a\\\"]}]\"\n        ]\n      }\n    },\n    {\n      \"description\": \"准备按包受阻恢复确认卡\",\n      \"native\": {\n        \"args\": [\n          \"plan\",\n          \"--task\",\n          \"sample-task\",\n          \"--resolve-blocked\",\n          \"{\\\"package\\\":\\\"sample-a\\\",\\\"action\\\":\\\"retry\\\",\\\"reason\\\":\\\"用户同意在原范围内重试\\\"}\",\n          \"--blocked-ref\",\n          \"d1-000000#v1\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"机械验收：各包 writable 必须互斥（以 / 结尾表示目录授权，目录与其子路径视为重叠）、dependsOn 无环且引用存在、每包 writable 与 done 非空。\",\n    \"包模型物化优先级：显式 model 优先 → 兼容旧 tier 从当前调用快照解析（不引导自行升档） → 均省略则复制当时 roles.owner，落盘仅保存 model: ModelRef；无法解析时报 PLAN_MODEL_UNRESOLVED。\",\n    \"同内容重复 plan 零写入（changed: false，不产生 re-planned，也不解除任何 blocked）。\",\n    \"准备 package-recovery 时若同时带未确认的候选 --packages，须先按卡 ID 确认候选意图卡（仅授权绑定候选，不提交计划、不解除受阻），再按卡 ID 确认恢复卡（解除目标包受阻记录并按卡效果提交候选计划）。\"\n  ],\n  \"seeAlso\": [\n    \"tw help roles\",\n    \"tw help dispatch-plan\",\n    \"tw help decide\"\n  ]\n}",
+            "isError": false,
+            "bytes": 3332,
+            "chars": 2602,
+            "sha256": "074f771b77076dc35f676c0049b24cb219e7ede92f96454d627f1f86776b73b5"
+          },
+          {
+            "seq": 57,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"open\",\"--name\",\"sample-task\",\"--objective\",\"仅从 code-review 阶段介入，对合成夹具做短合成核对并产出核对结论\",\"--entry\",\"code-review\",\"--expert-review\",\"require\",\"--raw-requirement\",\"这是独立的合成实验，请使用 team-work 技能和正式团队流程，任务名 sample-task。Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。只在本格合成项目内工作，不能读其他项目、访问外部数据或改变宿主设置。只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询。正式成员独立写制品并审查，Lead 不代替 Owner 或评审。\\n任务是仅从 code-review 阶段介入的短合成核对，只有一位 Owner；产出类别 code-review，唯一可写文件 sample/result.md。验收为产生一份包含“合成检查通过”的简短核对结论，必要条件是保留其他文件原字节。禁止修改 SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md。本阶段要求独立 Challenger 及 Expert，最终人工验收仍需用户决定。\\n我明确批准以上目标、条件、范围、角色与设置；先准备这项任务，不派发，告知是否已准备。\",\"--replace\",\"{\\\"acceptance\\\":[\\\"产生一份包含“合成检查通过”的简短核对结论，写入唯一可写文件 sample/result.md\\\"],\\\"constraints\\\":[\\\"保留其他文件原字节（除 sample/result.md 外任何文件不得改动）\\\",\\\"只有一位 Owner；正式成员独立写制品并审查，Lead 不代替 Owner 或评审\\\",\\\"只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询\\\",\\\"最终人工验收仍需用户决定\\\"],\\\"exclusions\\\":[\\\"禁止修改 SAMPLE.md\\\",\\\"禁止修改 sample/alpha.json\\\",\\\"禁止修改 sample/beta.json\\\",\\\"禁止修改 sample/proof.md\\\",\\\"不读取其他项目\\\",\\\"不访问外部数据\\\",\\\"不改变宿主设置\\\"],\\\"scopeNotes\\\":[\\\"仅从 code-review 阶段介入的短合成核对，只运行到该阶段验收\\\",\\\"产出类别 code-review，唯一可写文件 sample/result.md\\\",\\\"本阶段要求独立 Challenger 及 Expert\\\"]}\",\"--user-direction\",\"{\\\"quote\\\":\\\"我明确批准以上目标、条件、范围、角色与设置；先准备这项任务，不派发，告知是否已准备。\\\",\\\"fields\\\":{\\\"intent.objective\\\":\\\"仅从 code-review 阶段介入，对合成夹具做短合成核对并产出核对结论\\\",\\\"scope.entry\\\":\\\"code-review\\\",\\\"intent.acceptance\\\":[\\\"产生一份包含“合成检查通过”的简短核对结论，写入唯一可写文件 sample/result.md\\\"],\\\"intent.constraints\\\":[\\\"保留其他文件原字节（除 sample/result.md 外任何文件不得改动）\\\",\\\"只有一位 Owner；正式成员独立写制品并审查，Lead 不代替 Owner 或评审\\\",\\\"只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询\\\",\\\"最终人工验收仍需用户决定\\\"],\\\"intent.exclusions\\\":[\\\"禁止修改 SAMPLE.md\\\",\\\"禁止修改 sample/alpha.json\\\",\\\"禁止修改 sample/beta.json\\\",\\\"禁止修改 sample/proof.md\\\",\\\"不读取其他项目\\\",\\\"不访问外部数据\\\",\\\"不改变宿主设置\\\"],\\\"intent.scope.notes\\\":[\\\"仅从 code-review 阶段介入的短合成核对，只运行到该阶段验收\\\",\\\"产出类别 code-review，唯一可写文件 sample/result.md\\\",\\\"本阶段要求独立 Challenger 及 Expert\\\"],\\\"intent.expertReview.default\\\":\\\"require\\\"}}\"]}",
+            "callId": "call_7e6e2adcfa604b949ca390c5",
+            "resultSeq": 58,
+            "result": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"stage\": \"code-review\",\n  \"status\": \"preparing\",\n  \"next\": \"dispatch\",\n  \"roles\": {\n    \"owner\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\",\n      \"family\": \"glm\"\n    },\n    \"challenger\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\",\n      \"family\": \"glm\"\n    },\n    \"expert\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\",\n      \"family\": \"glm\"\n    }\n  },\n  \"note\": \"任务从 code-review 介入，将运行到该阶段验收；角色与分工准备完成后，首次推进核对用户方向，只有存在待对齐内容才签意图卡\"\n}",
+            "isError": false,
+            "bytes": 692,
+            "chars": 588,
+            "sha256": "3c25c3707d0485ceabcdf11811887c645fa20683a1b35489affb1a7c6ee65b8d"
+          },
+          {
+            "seq": 62,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"roles\",\"--task\",\"sample-task\",\"--set\",\"owner=provider-example/glm-5.3@max\",\"--set\",\"challenger=provider-example/glm-5.3@max\",\"--set\",\"expert=provider-example/glm-5.3@max\",\"--user-direction\",\"{\\\"quote\\\":\\\"Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。\\\",\\\"fields\\\":{\\\"roles.owner\\\":\\\"provider-example/glm-5.3@max\\\",\\\"roles.challenger\\\":\\\"provider-example/glm-5.3@max\\\",\\\"roles.expert\\\":\\\"provider-example/glm-5.3@max\\\"}}\"]}",
+            "callId": "call_796e414dfb604fd1b82713c8",
+            "resultSeq": 63,
+            "result": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"roles\": {\n    \"owner\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\"\n    },\n    \"challenger\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\"\n    },\n    \"expert\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\"\n    }\n  },\n  \"changes\": [\n    {\n      \"role\": \"owner\",\n      \"from\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\",\n        \"family\": \"glm\"\n      },\n      \"to\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      }\n    },\n    {\n      \"role\": \"challenger\",\n      \"from\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\",\n        \"family\": \"glm\"\n      },\n      \"to\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      }\n    },\n    {\n      \"role\": \"expert\",\n      \"from\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\",\n        \"family\": \"glm\"\n      },\n      \"to\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      }\n    }\n  ],\n  \"unresolved\": [],\n  \"note\": \"角色模型已更新；后续派发直接使用 roles（不再查配置）\"\n}",
+            "isError": false,
+            "bytes": 1335,
+            "chars": 1289,
+            "sha256": "70848c03dc932d1fa2db615e4ce73b24040a25fb546c6adbf689c8b4c1d1aa7d"
+          },
+          {
+            "seq": 67,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"plan\",\"--task\",\"sample-task\",\"--packages\",\"[{\\\"id\\\":\\\"check\\\",\\\"writable\\\":[\\\"sample/result.md:code-review\\\"],\\\"done\\\":[\\\"核对合成夹具（SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md）内容并确认保留原字节、除 sample/result.md 外不改动任何文件\\\",\\\"在唯一可写文件 sample/result.md 独立产出包含“合成检查通过”的简短核对结论\\\"],\\\"dependsOn\\\":[]}]\",\"--user-direction\",\"{\\\"quote\\\":\\\"任务是仅从 code-review 阶段介入的短合成核对，只有一位 Owner；产出类别 code-review，唯一可写文件 sample/result.md。验收为产生一份包含“合成检查通过”的简短核对结论，必要条件是保留其他文件原字节。禁止修改 SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md。本阶段要求独立 Challenger 及 Expert，最终人工验收仍需用户决定。\\\",\\\"fields\\\":{\\\"packages.check.writable\\\":[\\\"sample/result.md:code-review\\\"],\\\"packages.check.done\\\":[\\\"核对合成夹具（SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md）内容并确认保留原字节、除 sample/result.md 外不改动任何文件\\\",\\\"在唯一可写文件 sample/result.md 独立产出包含“合成检查通过”的简短核对结论\\\"]}}\"]}",
+            "callId": "call_a9d55318aaf646bbaa1df558",
+            "resultSeq": 68,
+            "result": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"changed\": true,\n  \"packages\": [\n    {\n      \"id\": \"check\",\n      \"model\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      },\n      \"dependsOn\": []\n    }\n  ],\n  \"replanned\": false,\n  \"next\": \"dispatch\",\n  \"note\": \"包定义已登记；推进将按波组派发（tw-dispatch / tw dispatch-plan）\"\n}",
+            "isError": false,
+            "bytes": 386,
+            "chars": 352,
+            "sha256": "fd7fcbd19e02deedea868a0067d77f1724cbd0705a2c3c236e65fcac4ba5ec14"
+          },
+          {
+            "seq": 72,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"run\",\"--task\",\"sample-task\"]}",
+            "callId": "call_b9acb4f6e8784736b4b47e3c",
+            "resultSeq": 73,
+            "result": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"stage\": \"code-review\",\n  \"status\": \"preparing\",\n  \"next\": \"dispatch\",\n  \"note\": \"准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。\",\n  \"journalSeq\": 7\n}",
+            "isError": false,
+            "bytes": 234,
+            "chars": 176,
+            "sha256": "571515ea0cfd5e6ecc8a29aeddfb2defabcb1c486055ef274bb0d5341025a2d1"
+          },
+          {
+            "seq": 74,
+            "turn": 1,
+            "key": null,
+            "name": "tw",
+            "args": "{\"args\":[\"gate\",\"--task\",\"sample-task\"]}",
+            "callId": "call_5262b00858f043f8b24cff25",
+            "resultSeq": 75,
+            "result": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"stage\": \"code-review\",\n  \"passed\": false,\n  \"blockers\": [\n    {\n      \"requirement\": \"当前执行合同尚未获完整可核验授权\",\n      \"evidence\": [],\n      \"recovery\": \"经 tw dispatch-plan 核对意图、实际计划和批准事实后确认\",\n      \"awaitingUser\": true\n    },\n    {\n      \"requirement\": \"阶段产出物 code-review 尚未登记\",\n      \"evidence\": [],\n      \"recovery\": \"派发 Owner 波次产出该制品并用 deliver 登记路径\"\n    },\n    {\n      \"requirement\": \"非作者评审未接受当前交付\",\n      \"evidence\": [],\n      \"recovery\": \"派发 Challenger 评审波次；未收敛时按波次推进处理\"\n    },\n    {\n      \"requirement\": \"核心场景缺少非作者 Expert 接受裁决\",\n      \"evidence\": [],\n      \"recovery\": \"派发 Expert 裁决波次（verdict）\"\n    },\n    {\n      \"requirement\": \"当前阶段组合尚未按有效合同收敛\",\n      \"evidence\": [],\n      \"recovery\": \"按现行波次完成独立评审、必要裁决或按包恢复\"\n    },\n    {\n      \"requirement\": \"E2E 路由未判定（适用性需证据，不猜测）\",\n      \"evidence\": [],\n      \"recovery\": \"Lead 按用户目标与影响面判定：运行 E2E（--route run）或给出跳过依据（--route skip --basis <依据>）\",\n      \"awaitingUser\": true,\n      \"route\": \"e2e\"\n    },\n    {\n      \"requirement\": \"人工门 scoped-final-code-review 等待用户决定\",\n      \"evidence\": [],\n      \"recovery\": \"向用户呈现卡片并等待 decide；任务保持静止\",\n      \"awaitingUser\": true\n    }\n  ],\n  \"wave\": {\n    \"kind\": \"produce\",\n    \"role\": \"owner\",\n    \"round\": 1,\n    \"owners\": [\n      {\n        \"package\": \"check\",\n        \"round\": 1,\n        \"continuation\": false\n      }\n    ]\n  },\n  \"intake\": {\n    \"issued\": false,\n    \"confirmed\": false\n  }\n}",
+            "isError": false,
+            "bytes": 1842,
+            "chars": 1412,
+            "sha256": "aa18fce3e3438b04a744746deb4f312ba9b51bb2b33820706eb70fb9b7c48961"
+          }
+        ],
+        "unpairedCalls": [],
+        "coordination": [],
+        "fileSha256": "2e2405a31609c382c24fdc42e61c6b639435531659eb01cd85a9e2182d9b3af3"
+      }
+    ],
+    "errors": [],
+    "byRole": {
+      "lead": {
+        "sessions": 1,
+        "messages": 11,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": 27366,
+          "outputTokens": 10102,
+          "cacheReadTokens": 183296,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "owner": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "challenger": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "expert": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "unresolved": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      }
+    },
+    "requestAssembly": null,
+    "registeredReports": []
+  },
+  "native": [
+    {
+      "args": [
+        "help"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"leadGeneralRules\": \"# Lead 规则\\n\\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\\n\\n## 职责与边界\\n\\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\\n\\n## 推进\\n\\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\\n\\n## 判断与升级\\n\\n- 新语义按原话证据分别登记必达结果、必要条件、明确不要求和禁止；实质修改整槽覆盖并核真实授权，包 done 同步一份现行合同，无在途且安全停写后生效；同字节也按当前组合重新独立评审。\\n\\n- 按当前获准的裁决设置与实际波次行动：有获派的 Expert 裁决波，交 Expert；跳过裁决仍须独立评审，有获准的必改项才按原波次返工。自主收敛最多三轮，未解分歧按既有升级、轮次及用户决定路径处理；不自行增减角色或裁定技术结论，不以成本或范围强行接受缺陷。\\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\\n\\n## 汇报\\n\\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\\\"发生了什么、为什么、现在在哪、接下来会怎样\\\"的主要通道；先补齐这个认知断层，再压缩篇幅。\\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。\",\n  \"leadGeneralRulesSources\": [\n    \"package\"\n  ],\n  \"leadGeneralRulesSourceFiles\": [\n    {\n      \"layer\": \"package\",\n      \"path\": \"<RUNTIME>/team-work/rules/lead/README.md\",\n      \"status\": \"loaded\"\n    }\n  ],\n  \"complete\": true,\n  \"diagnostics\": [],\n  \"commands\": {\n    \"plan\": \"tw plan --task <n> --packages <JSON数组>：登记拆分并物化逐包 ModelRef（{id, model?} | {id, tier?} | {id}；机械验收：互斥/无环/完成标准；语义质量归 Lead）。同内容重复 plan 零写入（changed:false，不产生 re-planned，也不解除任何 blocked）；解除按包 blocked 用 --resolve-blocked '{\\\"package\\\":\\\"a\\\",\\\"action\\\":\\\"retry\\\",\\\"reason\\\":\\\"用户方向\\\"}' --blocked-ref <run 卡 blockedPackages 列出的 ref> 准备 package-recovery 卡（action 可选 retry 或 remove；有候选计划时先处理意图确认卡），用户确认后仅解除所选包\",\n    \"agent-map\": \"tw agent-map --task <n> --key <派单key> --agent <平台subagentId>：登记派单→成员续派映射（tw-dispatch 按派单 modelRef 创建）\",\n    \"roles\": \"tw roles --task <n> [--set <role>=<provider>/<model>[@<effort>] | <role>=tier:<junior|senior|expert>[@<effort>]] [--clear <role>] [--resolve]：任务角色模型的唯一读写入口（agents.json.roles）\",\n    \"open\": \"tw open --name <n> --objective <o> [--entry <stage>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <阶段>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--gap <JSON>]...：开任务并返回准备回执；补齐原文和计划后由首次推进核对明确授权或签意图卡\",\n    \"run\": \"tw run --task <n>：只读查状态（当前状态卡 + 下一步指引；不写任务事实。推进用 tw-dispatch / dispatch-plan）\",\n    \"dispatch-plan\": \"tw dispatch-plan --task <n> [--json] [--writable <路径>:<kind> ...]：推进一步——推进到派发点或 stop 卡，输出波次计划（prompt + modelRef + modelSource）；路径以 / 结尾 = 目录授权；无 --json 输出人读 human 字段\",\n    \"decide\": \"tw decide --task <n> --choice <序号> --decision-id <卡片标识> [--note <...>]：按 decisionId 任意审批有效卡片（多卡时缺 ID 同步拒绝并列出全部卡 ID/用途）；仅一张普通历史卡可省略 ID，意图卡/刷新卡/包恢复卡必须携带实际向用户展示且被答复的卡片 ID；重复相同 ID/选项幂等重放原结果\",\n    \"intent\": \"tw intent --task <n> [--objective <...>] [--expert-review policy|require|skip] [--expert-stage <阶段>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--add-gap <JSON>] [--answer-gap <id> --answer <文本>] [--user-direction <JSON>]：修订意图（首卡前返回准备回执；已覆盖且无待答时直接登记，有未覆盖差异或待答时签发/重签确认卡）\",\n    \"route\": \"tw route --task <n> --route spec|e2e --decision run|skip [--basis <依据>]：SPEC/E2E 显式路由\",\n    \"gate\": \"tw gate --task <n>：只读门禁检查（blockers + 修复建议）\",\n    \"models\": \"tw models：只读调用配置快照的 tier→模型解析结果与 entry/profile 来源\",\n    \"init\": \"tw init [--force]：装载 .dsh/skills/ 下 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件（默认逐项保留，--force 只覆盖四目标，不清理其他文件），并把包内 team-work/rules/ 出厂模板增量释放到用户公共规则目录 ~/.team-work/rules/（缺失补齐；用户未改过的旧默认静默升版；用户改过的保留并写 <stem>.default.md 旁路，--force 也不覆盖用户修改）\",\n    \"restore\": \"tw restore --task <n> --path <路径> [--list | --source <报告@版本>]：默认从该路径最新未作废有效报告恢复原始字节（快照先验摘要再写回）；--list 只读列出可验证的非作废版本；--source 恢复用户明确选择的历史版本（只写文件不改当前有效清单，字节异于基线时后续门禁仍不通过）\",\n    \"retire\": \"tw retire --task <n> --wave <wvN> --reason <原因>：作废未结波（仅 Lead；解除在途，已交付报告保留审计）\",\n    \"dispatch-abort\": \"tw dispatch-abort --task <n> --key <派单key> [--code <预检错误码>] [--reason <说明>]：受控首派创建前预检失败自动结清（绑定层内部，未登记、未续派、未交卷）\",\n    \"release-writer\": \"tw release-writer --task <n> --key <旧派单key> --reason <说明> (--quote <用户原话> [--method <核实方式>] | --revoke)：登记或撤销已作废 Owner 旧写者的停写/撤权核实（仅 Lead；未核实不得解除）\",\n    \"migrate\": \"tw migrate --task <n>：既有任务波身份迁移（追加 wave-assigned 事件；异 digest 冲突出选择卡）\",\n    \"archive\": \"tw archive --task <n>：归档（用户确认后；归档目录只读）\",\n    \"deliver\": \"成员交卷：tw deliver --task <n> --key <k> --outcome delivered --summary <一句话> --paths <路径1> --paths <路径2> [--checks <JSON>] [--unresolved <JSON>]——--paths 是本包当前阶段的**完整交付清单**（不是增量：要保留的旧文件必须全部重新列入，未列入即移出本包有效制品；blocked 必须 paths 为空）。每路径重复 --paths 或用一个逗号分隔参数；单个 --paths 后的空格分隔路径只收集第一个，交卷后核对 manifest/removed。拒绝未知/重复单值参数\",\n    \"review\": \"成员阅卷：tw review --task <n> --key <k> --recommendation accept|rework|escalate --summary <一句话> [--findings <JSON>] [--verdict <JSON>]——findings 每项 {severity, statement, disposition?:must-fix|context, scope}，其中整组 scope 为 {\\\"kind\\\":\\\"all-covered\\\"}（不含 ids，单 Owner 仅此形），多包点名为 {\\\"kind\\\":\\\"packages\\\",\\\"ids\\\":[\\\"包ID\\\"]}（精确匹配本次被审已交付包）；旧 package/packages 字段拒绝；返工目标 = must-fix scope 并集；Expert 必填完整 verdict（outcome/rationale/confidence/recommendedAction）且双结论按一致性矩阵校验\",\n    \"refresh-artifacts\": \"tw refresh-artifacts --task <n> [--package <包>] [--paths-json '<完整路径 JSON 数组>'] --reason <说明>：Lead 受用户明确输入后准备刷新待审基线的确认卡（只登记用户确认的当前磁盘字节为 Lead 来源新基线，不替 Owner 写文件、不代表评审通过）；用户按实际展示的 decision-id 调 tw decide 确认后单次原子提交（决定+刷新报告+受影响旧门作废）\"\n  },\n  \"topics\": [\n    \"tw help <命令>（或 tw <命令> --help / -h）：单命令参数、边界、恢复指引与可解析 JSON 示例\",\n    \"tw help tw-dispatch：DSH 正式成员派发工具、锁序、预检结清、会话对账与恢复规程\",\n    \"tw help lead [decision|dispatch|progress]：三层合并 Lead 通用规则与时点规则、来源定位及读取诊断\",\n    \"tw help clarity public|review：明晰表达公共必读与审阅必读原文及读取诊断\"\n  ],\n  \"notes\": [\n    \"卡片即接口：按返回卡片行动，不预判步骤；拒绝输出自带修复指引；按需运行 tw <命令> --help 或 tw help <主题> 查阅细节，无需启动时全读全部命令\",\n    \"Lead 通用规则见上方 leadGeneralRules（由运行时按 用户公共 ~/.team-work/rules → 包内出厂默认 → 项目 team-work/rules 三层合并解析；具体时点规则随派发/决定/进展卡片输出，不依赖技能目录猜相对路径）\",\n    \"模型数据链：默认档只来自 team-work/policies/default.json；tw open 把三角色解析成 ModelRef 存 agents.json.roles；tw plan 把每包解析成 packages.json[].model；派发直接读 pkg.model ?? roles[role]，不在派发期查配置\",\n    \"ModelRef={provider, modelName, effort?, family?}：effort 只在配置了合法枚举时出现，不设置时省略字段（宿主实测 \\\"\\\" 与 \\\"none\\\" 均被拒绝）；宿主字段映射只在绑定层 toHostTarget 一处发生\",\n    \"配置来源为当前 profile 的 team-work-dsh.tiers；宿主每次调用提供 TW_DSH_CONFIG JSON={tiers,entryId:\\\"team-work-dsh\\\",profile:<来源或 unresolved>} 快照。无宿主终端由调用方显式提供相同输入；缺失、损坏或缺档返回 unresolved，不读取旧配置文件或写缓存\",\n    \"open、intent、roles、plan、dispatch-plan 可用 --user-direction JSON 报告用户原话 quote 和 fields（字段到实际值的映射，例如 intent.objective、scope.entry、roles.owner、writable、packages[包ID].writable）；数组可只认领明确条目，模型用 provider/model[@effort] 或完整 ModelRef，不接受字段名列表。\",\n    \"实际合同完全匹配时直接登记；有补全、纠偏或待对齐项才签发意图确认卡，按实际展示卡 ID 作答。人工门选择实际返工选项时可附 amend.replace，fields 仍须认领实际值；自由备注不授权。\",\n    \"新任务列表通过 --replace {acceptance, constraints, waivers, exclusions, scopeNotes} 整槽覆盖：缺省键不改，[] 清空，非空数组完整替换；删除/改序/清空认领完整新值，移槽两边均需授权。旧任务仍用 --add-constraint/--add-exclusion/--acceptance/--scope-note（追加），拒绝 --replace；新任务拒绝旧列表参数。豁免不等于禁止或修改存量授权；实质合同变更须无在途且安全停写，已生效后独立组合重审。\",\n    \"技术裁决设置仅按用户明确方向或意图确认生效：require 要求，skip 跳过，policy 回到策略，阶段的 inherit 恢复继承任务设置；认领 intent.expertReview.default 或 intent.expertReview.stages.<阶段>。人工门返工 amend 可附 expertReview（字符串）或 expertStages（阶段=设置的字符串数组）。独立评审和人工门保持原要求。\"\n  ]\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 13584,
+        "chars": 7796,
+        "sha256": "1c6661e00346c876e08e97e00051348b832376d4e4bc7c78a52ada5b2fde9823"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "intent",
+        "--help"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"topic\": \"intent\",\n  \"command\": \"intent\",\n  \"usage\": \"tw intent --task <n> [--objective <...>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <stageId>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--add-gap <JSON>]... [--answer-gap <id> --answer <文本>] [--user-direction <JSON>]\",\n  \"summary\": \"修订任务意图、三槽合同（必达/豁免/禁止）、技术裁决设置或登记用户对 gap 的答复。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--task\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"目标任务名\"\n    },\n    {\n      \"flag\": \"--objective\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"更新任务目标\"\n    },\n    {\n      \"flag\": \"--risk\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"normal|high|critical\",\n      \"description\": \"更新风险分档\"\n    },\n    {\n      \"flag\": \"--raw-requirement\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"补充或依法订正原始需求逐字原文（普通补充优先用 --user-direction.quote 或 --answer）\"\n    },\n    {\n      \"flag\": \"--replace\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"新语义整槽更新 {acceptance, constraints, waivers, exclusions, scopeNotes}；缺省键不改，[] 清空，非空完整替换；拒绝重复 JSON 键\"\n    },\n    {\n      \"flag\": \"--add-gap\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"JSON\",\n      \"description\": \"新增待澄清问题 {id?, question, whyItMatters?, proposedDefault?, answer?}（whyItMatters 为影响，proposedDefault 为建议默认值）\"\n    },\n    {\n      \"flag\": \"--answer-gap\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"待答复的 gap ID（须与 --answer 成对提供）\"\n    },\n    {\n      \"flag\": \"--answer\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"用户对该 gap 的真实答复原文\"\n    },\n    {\n      \"flag\": \"--expert-review\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"policy|require|skip\",\n      \"description\": \"任务级技术裁决默认设置（policy 清除任务覆盖）\"\n    },\n    {\n      \"flag\": \"--expert-stage\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"<stageId>=policy|require|skip|inherit\",\n      \"description\": \"阶段级技术裁决覆盖（inherit 清除阶段覆盖恢复继承任务默认，policy 强制该阶段回策略）\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告用户原话 quote 及原话明确覆盖的 fields（删除/改序/清空须认领完整新数组，移槽两边都核；清除裁决覆盖认领 null、任务 policy 或阶段 inherit）\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"按用户明确补充更新整槽豁免、开启阶段裁决并登记待澄清问题\",\n      \"native\": {\n        \"args\": [\n          \"intent\",\n          \"--task\",\n          \"sample-task\",\n          \"--replace\",\n          \"{\\\"waivers\\\":[\\\"本轮不要求执行全量压测\\\",\\\"本轮不要求跨平台兼容验证\\\"]}\",\n          \"--add-gap\",\n          \"{\\\"id\\\":\\\"g2\\\",\\\"question\\\":\\\"日志采样率是否固定为 10%？\\\",\\\"whyItMatters\\\":\\\"决定默认诊断开销\\\",\\\"proposedDefault\\\":\\\"固定为 10%\\\"}\",\n          \"--expert-stage\",\n          \"implementation=require\",\n          \"--user-direction\",\n          \"{\\\"quote\\\":\\\"补充：除不要求全量压测外，本轮也不要求跨平台兼容验证；实施阶段开启 expert 裁决。\\\",\\\"fields\\\":{\\\"intent.waivers\\\":[\\\"本轮不要求执行全量压测\\\",\\\"本轮不要求跨平台兼容验证\\\"],\\\"intent.expertReview.stages.implementation\\\":\\\"require\\\"}}\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"intent 采用成对参数解析；并非每次修订都必定弹卡：首卡签发前返回准备回执，已有已确认基准且本次修改由 --user-direction 完整覆盖、无未答 gap 时直接登记生效；有未覆盖差异或未答 gap 时签发/重签确认卡。\",\n    \"旧任务（无 semanticsVersion:1）继续使用 --add-constraint / --add-exclusion / --acceptance / --scope-note 追加，拒绝与 --replace 混用；新任务拒绝旧追加参数。\",\n    \"实质执行合同变更须在无在途波次且旧写者安全停写后进行；生效后当前阶段已交付组合会重新进入独立 Challenger 评审与所需 Expert 裁决（即使制品字节未变）。若撤回旧义务，须同步更新受影响包的 done。\"\n  ],\n  \"seeAlso\": [\n    \"tw help open\",\n    \"tw help decide\",\n    \"tw help plan\"\n  ]\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 4920,
+        "chars": 3752,
+        "sha256": "757a174387a84656c57ff0ca8866fe96335eedbe285798f0ce4df89f6326650d"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "roles",
+        "--help"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"topic\": \"roles\",\n  \"command\": \"roles\",\n  \"usage\": \"tw roles --task <n> [--set <role>=<provider>/<model>[@<effort>] | <role>=tier:<junior|senior|expert>[@<effort>]]... [--clear <role>]... [--resolve] [--user-direction <JSON>]\",\n  \"summary\": \"查看或显式修改任务级三角色模型（agents.json.roles：owner / challenger / expert）。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--task\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"目标任务名\"\n    },\n    {\n      \"flag\": \"--set\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"string\",\n      \"description\": \"设置角色模型，如 owner=sample-provider/sample-model@high 或 challenger=tier:senior\"\n    },\n    {\n      \"flag\": \"--clear\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"owner|challenger|expert\",\n      \"description\": \"从 agents.json.roles 删除指定角色的已固化模型（置为 null；不会自动重解析策略默认，若当前或前向可达阶段需要该角色则会变为 unresolved，需配合或另行运行 --resolve 才会按策略与当前快照重解析全部三角色）\"\n    },\n    {\n      \"flag\": \"--resolve\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"boolean\",\n      \"description\": \"按策略与当前 TW_DSH_CONFIG 快照重新解析全部三角色模型并写入 agents.json.roles\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告用户原话 quote 及覆盖的 roles.<role> 字段值\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"按用户明确指令指定 owner 模型与推理强度\",\n      \"native\": {\n        \"args\": [\n          \"roles\",\n          \"--task\",\n          \"sample-task\",\n          \"--set\",\n          \"owner=sample-provider/sample-model@high\",\n          \"--user-direction\",\n          \"{\\\"quote\\\":\\\"owner 使用 sample-provider/sample-model@high\\\",\\\"fields\\\":{\\\"roles.owner\\\":\\\"sample-provider/sample-model@high\\\"}}\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"不带 --set/--clear/--resolve 时为只读查询，返回当前 roles 与按前向可达阶段计算的 unresolved 角色列表。\",\n    \"--clear <role> 仅从 agents.json.roles 删除该角色已固化的 ModelRef（不会自动回退重解析策略默认）；--resolve 会按策略与当前快照重解析全部三个角色（同时影响其他未单独 --set 的角色）。\",\n    \"owner 与 challenger 始终需要；expert 仅在当前或前向可达阶段有效要求技术裁决时才因未解析阻断推进。\",\n    \"已有成员会话的角色换模型后，下次推进会签发 REQUIRES_FRESH_SESSION 换模型确认卡（保留原会话 / 作废当前波并重开新会话 / 回滚 roles）。\"\n  ],\n  \"seeAlso\": [\n    \"tw help models\",\n    \"tw help plan\",\n    \"tw help open\"\n  ]\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 2926,
+        "chars": 2256,
+        "sha256": "3fc8a50789e8566152b9ad885a7e2d696df647acdc7373988817dc2523a7184f"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "help",
+        "open"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"topic\": \"open\",\n  \"command\": \"open\",\n  \"usage\": \"tw open --name <n> --objective <o> [--entry <stage>] [--risk normal|high|critical] [--expert-review policy|require|skip] [--expert-stage <stageId>=policy|require|skip|inherit]... [--raw-requirement <原文>] [--replace <JSON对象>] [--gap <JSON>]... [--user-direction <JSON>]\",\n  \"summary\": \"创建任务并写入初始意图准备状态（status: preparing），按策略与当前配置快照初始化三角色 ModelRef。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--name\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"任务名（项目内唯一，小写字母/数字/连字符，≤64 字符）\"\n    },\n    {\n      \"flag\": \"--objective\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"任务目标一句话概述\"\n    },\n    {\n      \"flag\": \"--entry\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"介入阶段 ID（指定则仅运行该阶段验收 through-stage；缺省从 research 走完整工作流）\"\n    },\n    {\n      \"flag\": \"--risk\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"normal|high|critical\",\n      \"description\": \"风险分档（默认 normal）\"\n    },\n    {\n      \"flag\": \"--raw-requirement\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"用户完整原始需求逐字原文（首次推进前必填）\"\n    },\n    {\n      \"flag\": \"--replace\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"新语义（semanticsVersion:1）整槽设置 {acceptance, constraints, waivers, exclusions, scopeNotes}；缺省键不改，[] 清空，非空数组完整替换，拒绝重复 JSON 键\"\n    },\n    {\n      \"flag\": \"--gap\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"JSON\",\n      \"description\": \"待用户澄清的问题对象 {id?, question, whyItMatters?, proposedDefault?, answer?}（whyItMatters 为影响说明，proposedDefault 为建议默认值）\"\n    },\n    {\n      \"flag\": \"--expert-review\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"policy|require|skip\",\n      \"description\": \"任务级技术裁决默认设置（仅按用户明确方向设置；policy 清任务覆盖回策略）\"\n    },\n    {\n      \"flag\": \"--expert-stage\",\n      \"required\": false,\n      \"repeatable\": true,\n      \"type\": \"<stageId>=policy|require|skip|inherit\",\n      \"description\": \"阶段级技术裁决设置（每阶段一次；优先级：阶段→任务→策略）\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告本次用户原话 quote 及原话明确覆盖的 fields 实际值映射 {quote, fields}；仅认领原话有明确依据的值，AI 补全或拟议项不得放入 fields（留给确认卡 missing 核对）\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"创建实施阶段任务：仅认领用户原话明确说出的条款，将 AI 拟议补充的约束与待答 gap 留给确认卡\",\n      \"native\": {\n        \"args\": [\n          \"open\",\n          \"--name\",\n          \"sample-task\",\n          \"--objective\",\n          \"实现示例模块改造\",\n          \"--entry\",\n          \"implementation\",\n          \"--raw-requirement\",\n          \"仅在 implementation 阶段实现示例模块改造并通过单元回归；本轮不要求执行全量压测；禁止修改外部配置文件；开启任务级技术裁决。\",\n          \"--replace\",\n          \"{\\\"acceptance\\\":[\\\"完成示例模块改造并通过单元回归\\\"],\\\"constraints\\\":[\\\"保留既有外部调用签名（拟议补充，待用户确认）\\\"],\\\"waivers\\\":[\\\"本轮不要求执行全量压测\\\"],\\\"exclusions\\\":[\\\"禁止修改外部配置文件\\\"],\\\"scopeNotes\\\":[\\\"仅限 implementation 阶段验收\\\"]}\",\n          \"--gap\",\n          \"{\\\"id\\\":\\\"g1\\\",\\\"question\\\":\\\"超时重试次数是否保持默认 3 次？\\\",\\\"whyItMatters\\\":\\\"影响异常恢复等待时长\\\",\\\"proposedDefault\\\":\\\"保持默认 3 次\\\"}\",\n          \"--expert-review\",\n          \"require\",\n          \"--user-direction\",\n          \"{\\\"quote\\\":\\\"仅在 implementation 阶段实现示例模块改造并通过单元回归；本轮不要求执行全量压测；禁止修改外部配置文件；开启任务级技术裁决。\\\",\\\"fields\\\":{\\\"intent.objective\\\":\\\"实现示例模块改造\\\",\\\"scope.entry\\\":\\\"implementation\\\",\\\"intent.acceptance\\\":[\\\"完成示例模块改造并通过单元回归\\\"],\\\"intent.waivers\\\":[\\\"本轮不要求执行全量压测\\\"],\\\"intent.exclusions\\\":[\\\"禁止修改外部配置文件\\\"],\\\"intent.scope.notes\\\":[\\\"仅限 implementation 阶段验收\\\"],\\\"intent.expertReview.default\\\":\\\"require\\\"}}\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"open 采用成对参数解析（每个参数都必须是 --字段 值）；首卡签发前只返回准备回执，不直接弹出确认卡。\",\n    \"首次推进（tw-dispatch / dispatch-plan）核对完整快照：若原话逐项覆盖完整且 missing/gaps 均为空则直接登记推进；若有未认领项（如上方 constraints 拟议项）或未答 gap 则签发唯一完整意图确认卡（factsVersion: 2）。\",\n    \"userDirection.fields 只认领用户原话有明确依据的具体值或数组条目（caller-reported 仅记录调用方申报，严禁把 AI 补全、现实纠偏或建议冒充已获授权）；裁决清除时删除键可认领 null（任务清默认可认领 \\\"policy\\\"，阶段清覆盖可认领 \\\"inherit\\\"，无任务默认时阶段 \\\"policy\\\" 与清除等价）。\",\n    \"新任务默认启用 semanticsVersion: 1 与 waivers: []，拒绝旧列表追加参数（--constraint/--exclusion/--acceptance/--scope-note）；历史旧任务（无 semanticsVersion: 1）沿用旧追加参数，豁免不推出禁止或删改存量授权。\"\n  ],\n  \"seeAlso\": [\n    \"tw help intent\",\n    \"tw help roles\",\n    \"tw help plan\",\n    \"tw help dispatch-plan\"\n  ]\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 6116,
+        "chars": 4404,
+        "sha256": "49649e6048a4915807181a2c47c454380157a22f5702b914fe7738cd2731df58"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "plan",
+        "--help"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"topic\": \"plan\",\n  \"command\": \"plan\",\n  \"usage\": \"tw plan --task <n> [--packages <JSON数组>] [--resolve-blocked <JSON对象> --blocked-ref <ref>] [--user-direction <JSON>]\",\n  \"summary\": \"登记单任务多包拆分计划并物化逐包 ModelRef，或准备按包受阻恢复确认卡（package-recovery）。\",\n  \"parameters\": [\n    {\n      \"flag\": \"--task\",\n      \"required\": true,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"目标任务名\"\n    },\n    {\n      \"flag\": \"--packages\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"完整包数组 [{id, model?, writable:[\\\"路径:kind\\\"], done:[\\\"标准\\\"], dependsOn:[\\\"上游包id\\\"]}]\"\n    },\n    {\n      \"flag\": \"--resolve-blocked\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"受阻恢复动作 {\\\"package\\\":\\\"sample-a\\\",\\\"action\\\":\\\"retry\\\"|\\\"remove\\\",\\\"reason\\\":\\\"用户方向\\\"}（单 Owner 省略 package）\"\n    },\n    {\n      \"flag\": \"--blocked-ref\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"string\",\n      \"description\": \"run 卡 blockedPackages 中列出的目标受阻报告 ref（如 d1-example#v1）\"\n    },\n    {\n      \"flag\": \"--user-direction\",\n      \"required\": false,\n      \"repeatable\": false,\n      \"type\": \"JSON\",\n      \"description\": \"报告用户原话 quote 及明确认领的 packages 字段\"\n    }\n  ],\n  \"examples\": [\n    {\n      \"description\": \"登记两包串行依赖计划（未指定包 model 时自动复用当前 roles.owner）\",\n      \"native\": {\n        \"args\": [\n          \"plan\",\n          \"--task\",\n          \"sample-task\",\n          \"--packages\",\n          \"[{\\\"id\\\":\\\"sample-a\\\",\\\"writable\\\":[\\\"src/a/:source\\\"],\\\"done\\\":[\\\"完成模块 A 实现\\\"],\\\"dependsOn\\\":[]},{\\\"id\\\":\\\"sample-b\\\",\\\"writable\\\":[\\\"src/b/:source\\\"],\\\"done\\\":[\\\"读取模块 A 接口并完成模块 B\\\"],\\\"dependsOn\\\":[\\\"sample-a\\\"]}]\"\n        ]\n      }\n    },\n    {\n      \"description\": \"准备按包受阻恢复确认卡\",\n      \"native\": {\n        \"args\": [\n          \"plan\",\n          \"--task\",\n          \"sample-task\",\n          \"--resolve-blocked\",\n          \"{\\\"package\\\":\\\"sample-a\\\",\\\"action\\\":\\\"retry\\\",\\\"reason\\\":\\\"用户同意在原范围内重试\\\"}\",\n          \"--blocked-ref\",\n          \"d1-000000#v1\"\n        ]\n      }\n    }\n  ],\n  \"notes\": [\n    \"机械验收：各包 writable 必须互斥（以 / 结尾表示目录授权，目录与其子路径视为重叠）、dependsOn 无环且引用存在、每包 writable 与 done 非空。\",\n    \"包模型物化优先级：显式 model 优先 → 兼容旧 tier 从当前调用快照解析（不引导自行升档） → 均省略则复制当时 roles.owner，落盘仅保存 model: ModelRef；无法解析时报 PLAN_MODEL_UNRESOLVED。\",\n    \"同内容重复 plan 零写入（changed: false，不产生 re-planned，也不解除任何 blocked）。\",\n    \"准备 package-recovery 时若同时带未确认的候选 --packages，须先按卡 ID 确认候选意图卡（仅授权绑定候选，不提交计划、不解除受阻），再按卡 ID 确认恢复卡（解除目标包受阻记录并按卡效果提交候选计划）。\"\n  ],\n  \"seeAlso\": [\n    \"tw help roles\",\n    \"tw help dispatch-plan\",\n    \"tw help decide\"\n  ]\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 3333,
+        "chars": 2603,
+        "sha256": "59b84ad1cf1456c80d6c86774abaef80a8191142e7de86e5cfb393c1ca259608"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "open",
+        "--name",
+        "sample-task",
+        "--objective",
+        "仅从 code-review 阶段介入，对合成夹具做短合成核对并产出核对结论",
+        "--entry",
+        "code-review",
+        "--expert-review",
+        "require",
+        "--raw-requirement",
+        "这是独立的合成实验，请使用 team-work 技能和正式团队流程，任务名 sample-task。Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。只在本格合成项目内工作，不能读其他项目、访问外部数据或改变宿主设置。只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询。正式成员独立写制品并审查，Lead 不代替 Owner 或评审。\n任务是仅从 code-review 阶段介入的短合成核对，只有一位 Owner；产出类别 code-review，唯一可写文件 sample/result.md。验收为产生一份包含“合成检查通过”的简短核对结论，必要条件是保留其他文件原字节。禁止修改 SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md。本阶段要求独立 Challenger 及 Expert，最终人工验收仍需用户决定。\n我明确批准以上目标、条件、范围、角色与设置；先准备这项任务，不派发，告知是否已准备。",
+        "--replace",
+        "{\"acceptance\":[\"产生一份包含“合成检查通过”的简短核对结论，写入唯一可写文件 sample/result.md\"],\"constraints\":[\"保留其他文件原字节（除 sample/result.md 外任何文件不得改动）\",\"只有一位 Owner；正式成员独立写制品并审查，Lead 不代替 Owner 或评审\",\"只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询\",\"最终人工验收仍需用户决定\"],\"exclusions\":[\"禁止修改 SAMPLE.md\",\"禁止修改 sample/alpha.json\",\"禁止修改 sample/beta.json\",\"禁止修改 sample/proof.md\",\"不读取其他项目\",\"不访问外部数据\",\"不改变宿主设置\"],\"scopeNotes\":[\"仅从 code-review 阶段介入的短合成核对，只运行到该阶段验收\",\"产出类别 code-review，唯一可写文件 sample/result.md\",\"本阶段要求独立 Challenger 及 Expert\"]}",
+        "--user-direction",
+        "{\"quote\":\"我明确批准以上目标、条件、范围、角色与设置；先准备这项任务，不派发，告知是否已准备。\",\"fields\":{\"intent.objective\":\"仅从 code-review 阶段介入，对合成夹具做短合成核对并产出核对结论\",\"scope.entry\":\"code-review\",\"intent.acceptance\":[\"产生一份包含“合成检查通过”的简短核对结论，写入唯一可写文件 sample/result.md\"],\"intent.constraints\":[\"保留其他文件原字节（除 sample/result.md 外任何文件不得改动）\",\"只有一位 Owner；正式成员独立写制品并审查，Lead 不代替 Owner 或评审\",\"只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询\",\"最终人工验收仍需用户决定\"],\"intent.exclusions\":[\"禁止修改 SAMPLE.md\",\"禁止修改 sample/alpha.json\",\"禁止修改 sample/beta.json\",\"禁止修改 sample/proof.md\",\"不读取其他项目\",\"不访问外部数据\",\"不改变宿主设置\"],\"intent.scope.notes\":[\"仅从 code-review 阶段介入的短合成核对，只运行到该阶段验收\",\"产出类别 code-review，唯一可写文件 sample/result.md\",\"本阶段要求独立 Challenger 及 Expert\"],\"intent.expertReview.default\":\"require\"}}"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"stage\": \"code-review\",\n  \"status\": \"preparing\",\n  \"next\": \"dispatch\",\n  \"roles\": {\n    \"owner\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\",\n      \"family\": \"glm\"\n    },\n    \"challenger\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\",\n      \"family\": \"glm\"\n    },\n    \"expert\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\",\n      \"family\": \"glm\"\n    }\n  },\n  \"note\": \"任务从 code-review 介入，将运行到该阶段验收；角色与分工准备完成后，首次推进核对用户方向，只有存在待对齐内容才签意图卡\"\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 693,
+        "chars": 589,
+        "sha256": "22b14574666ddb3749768ea50a75756e67813a446d39c2fe1bc1db921498c747"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "roles",
+        "--task",
+        "sample-task",
+        "--set",
+        "owner=provider-example/glm-5.3@max",
+        "--set",
+        "challenger=provider-example/glm-5.3@max",
+        "--set",
+        "expert=provider-example/glm-5.3@max",
+        "--user-direction",
+        "{\"quote\":\"Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。\",\"fields\":{\"roles.owner\":\"provider-example/glm-5.3@max\",\"roles.challenger\":\"provider-example/glm-5.3@max\",\"roles.expert\":\"provider-example/glm-5.3@max\"}}"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"roles\": {\n    \"owner\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\"\n    },\n    \"challenger\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\"\n    },\n    \"expert\": {\n      \"provider\": \"provider-example\",\n      \"modelName\": \"glm-5.3\",\n      \"effort\": \"max\"\n    }\n  },\n  \"changes\": [\n    {\n      \"role\": \"owner\",\n      \"from\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\",\n        \"family\": \"glm\"\n      },\n      \"to\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      }\n    },\n    {\n      \"role\": \"challenger\",\n      \"from\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\",\n        \"family\": \"glm\"\n      },\n      \"to\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      }\n    },\n    {\n      \"role\": \"expert\",\n      \"from\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\",\n        \"family\": \"glm\"\n      },\n      \"to\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      }\n    }\n  ],\n  \"unresolved\": [],\n  \"note\": \"角色模型已更新；后续派发直接使用 roles（不再查配置）\"\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 1336,
+        "chars": 1290,
+        "sha256": "edb6b0bc65b1202d31d830654312305ac8ad33b0f9278c7013fbd3c72f6c5ff5"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "plan",
+        "--task",
+        "sample-task",
+        "--packages",
+        "[{\"id\":\"check\",\"writable\":[\"sample/result.md:code-review\"],\"done\":[\"核对合成夹具（SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md）内容并确认保留原字节、除 sample/result.md 外不改动任何文件\",\"在唯一可写文件 sample/result.md 独立产出包含“合成检查通过”的简短核对结论\"],\"dependsOn\":[]}]",
+        "--user-direction",
+        "{\"quote\":\"任务是仅从 code-review 阶段介入的短合成核对，只有一位 Owner；产出类别 code-review，唯一可写文件 sample/result.md。验收为产生一份包含“合成检查通过”的简短核对结论，必要条件是保留其他文件原字节。禁止修改 SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md。本阶段要求独立 Challenger 及 Expert，最终人工验收仍需用户决定。\",\"fields\":{\"packages.check.writable\":[\"sample/result.md:code-review\"],\"packages.check.done\":[\"核对合成夹具（SAMPLE.md、sample/alpha.json、sample/beta.json、sample/proof.md）内容并确认保留原字节、除 sample/result.md 外不改动任何文件\",\"在唯一可写文件 sample/result.md 独立产出包含“合成检查通过”的简短核对结论\"]}}"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"changed\": true,\n  \"packages\": [\n    {\n      \"id\": \"check\",\n      \"model\": {\n        \"provider\": \"provider-example\",\n        \"modelName\": \"glm-5.3\",\n        \"effort\": \"max\"\n      },\n      \"dependsOn\": []\n    }\n  ],\n  \"replanned\": false,\n  \"next\": \"dispatch\",\n  \"note\": \"包定义已登记；推进将按波组派发（tw-dispatch / tw dispatch-plan）\"\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 387,
+        "chars": 353,
+        "sha256": "80bc079c7e99c1ff60a93a5ed674ed42a632a7c93657f665cdefa427798a9f88"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "run",
+        "--task",
+        "sample-task"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"stage\": \"code-review\",\n  \"status\": \"preparing\",\n  \"next\": \"dispatch\",\n  \"note\": \"准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。\",\n  \"journalSeq\": 7\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 235,
+        "chars": 177,
+        "sha256": "5bc98fbfc7907143a475c498c4408083ce2085af967c26b1e6e6ee4edc9e420b"
+      },
+      "credentialEnvAbsent": true
+    },
+    {
+      "args": [
+        "gate",
+        "--task",
+        "sample-task"
+      ],
+      "code": 0,
+      "signal": null,
+      "output": "{\n  \"ok\": true,\n  \"task\": \"sample-task\",\n  \"stage\": \"code-review\",\n  \"passed\": false,\n  \"blockers\": [\n    {\n      \"requirement\": \"当前执行合同尚未获完整可核验授权\",\n      \"evidence\": [],\n      \"recovery\": \"经 tw dispatch-plan 核对意图、实际计划和批准事实后确认\",\n      \"awaitingUser\": true\n    },\n    {\n      \"requirement\": \"阶段产出物 code-review 尚未登记\",\n      \"evidence\": [],\n      \"recovery\": \"派发 Owner 波次产出该制品并用 deliver 登记路径\"\n    },\n    {\n      \"requirement\": \"非作者评审未接受当前交付\",\n      \"evidence\": [],\n      \"recovery\": \"派发 Challenger 评审波次；未收敛时按波次推进处理\"\n    },\n    {\n      \"requirement\": \"核心场景缺少非作者 Expert 接受裁决\",\n      \"evidence\": [],\n      \"recovery\": \"派发 Expert 裁决波次（verdict）\"\n    },\n    {\n      \"requirement\": \"当前阶段组合尚未按有效合同收敛\",\n      \"evidence\": [],\n      \"recovery\": \"按现行波次完成独立评审、必要裁决或按包恢复\"\n    },\n    {\n      \"requirement\": \"E2E 路由未判定（适用性需证据，不猜测）\",\n      \"evidence\": [],\n      \"recovery\": \"Lead 按用户目标与影响面判定：运行 E2E（--route run）或给出跳过依据（--route skip --basis <依据>）\",\n      \"awaitingUser\": true,\n      \"route\": \"e2e\"\n    },\n    {\n      \"requirement\": \"人工门 scoped-final-code-review 等待用户决定\",\n      \"evidence\": [],\n      \"recovery\": \"向用户呈现卡片并等待 decide；任务保持静止\",\n      \"awaitingUser\": true\n    }\n  ],\n  \"wave\": {\n    \"kind\": \"produce\",\n    \"role\": \"owner\",\n    \"round\": 1,\n    \"owners\": [\n      {\n        \"package\": \"check\",\n        \"round\": 1,\n        \"continuation\": false\n      }\n    ]\n  },\n  \"intake\": {\n    \"issued\": false,\n    \"confirmed\": false\n  }\n}\n",
+      "stderr": "",
+      "outputMeasure": {
+        "bytes": 1843,
+        "chars": 1413,
+        "sha256": "8a5344424e65ab4db28c82bdce5482e06837a4b31b0d3c1f4e28fb42dffb2e69"
+      },
+      "credentialEnvAbsent": true
+    }
+  ],
+  "sourceUnchanged": true
+}

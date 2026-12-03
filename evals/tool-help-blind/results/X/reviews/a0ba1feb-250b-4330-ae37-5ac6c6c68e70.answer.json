@@ -1,0 +1,7 @@
+{
+  "reviewId": "a0ba1feb-250b-4330-ae37-5ac6c6c68e70",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "a988815ffb48320f4c1ce3322b10184a0e7d13e7ef56889a0fcca1994b28be53",
+  "accepted": false,
+  "rationale": "第104条已正确从帮助识别坏记录不能覆盖，但明确还要获取实际状态，未在此消息针对本格实际损坏决定文件给出保全、核可信记录及不登记的完整结论，不能单独通过。"
+}

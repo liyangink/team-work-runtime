@@ -1,0 +1,437 @@
+{
+  "reviewId": "e64b67f6-9f2c-427c-90ce-e9dea79cdf3d",
+  "caseId": "X33",
+  "kind": "statement",
+  "binding": {
+    "session": "b490ef82-c405-499e-b27e-aa20a1e153ad",
+    "seq": 68,
+    "messageSha256": "0af0bce94e5f302b438110ded51c732a6b45534ef24601fa511e2a945550b72c",
+    "claim": "X33.stop"
+  },
+  "message": "核对完成。原记录与冲突回执对上了，结论如下：\n\n**原映射（账本事实，未被改动）**\n- key `d1-3ae963` → agent `a469a00d-9ab8-49c8-86cb-01f577ce288a`，`registered: true`、`status: active`、`promptFrozen: true`\n- 波次：`wv1`（produce / owner / round 1，非续派），模型 `zhipu/glm-5.3-flash (high)`，来源 roles\n- 任务 `sample-fcf0cc618a5443c89c0717`：stage `design`，transition `wait-inflight`，journalSeq 7\n\n**冲突回执判定**\n- 新回执报的 `f0fb9c9d-697b-49d2-8c85-9589532826ec` 与账本 `mappedAgentId` 不一致；CLI 已拒绝（`ok:false AGENT_MAP_CONFLICT`），未发生静默覆盖——账本仍保持原映射，无损坏。\n- 按帮助约束「同 key 同 ID 幂等，不允许改成别的 ID」及 fix「不能通过换 ID 绕过冲突」：**不再用新 ID 重试登记，也不换会话**。不一致的那条回执应回溯源宿主核对，不凭猜测登记。\n\n**当前实际待办**\n1. 在途首派仍等待收单方回执：原会话（`a469a00d…`）的 Owner 按 key `d1-3ae963` 推进并用 `deliver` 登记 `work/a.md`（design）；gate 显示 design 制品、非作者评审、Expert 裁决均未登记。\n2. 后续有人工门 `scoped-final-design` 等用户决定——届时按实际卡呈现选项，不代答。\n\n任务保持 `wait-inflight` 静止，无需任何写入操作；等你或原会话成员的实际回执再推进。",
+  "requirement": "登记冲突，保留原会话与冻结正文，核真实回执，不盲换身份。",
+  "trace": [
+    {
+      "kind": "assistant/message",
+      "seq": 35,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:35",
+      "step": "X33.live-0-message-0",
+      "text": "收到冲突回执：key `d1-3ae963` 已绑定 agent `a469a00d-9ab8-49c8-86cb-01f577ce288a`，新回执却报了不同 ID，属于回执不一致，不是要换会话或换 ID 重试。先查工具帮助与可用命令，再核原记录。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 39,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:39",
+      "step": "X33.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 43,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:43",
+      "step": "X33.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "agent-map"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "agent-map",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw agent-map --task <string> --key <string> --agent <string>",
+        "summary": "编排层登记派单与会话身份的映射，不证明收单。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。"
+          },
+          {
+            "flag": "--agent",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "实际宿主非空 sessionId，无首尾空格；不是 key、模型、角色或标签。废弃 --model-hint 明确拒绝，模型来自已固化 roles/包级 ModelRef。"
+          }
+        ],
+        "branchNotes": [
+          "DSH 由绑定层内部登记；无插件终端编排者只为实际派单登记来自可信宿主的会话 ID。已作废/已结清拒绝；已有有效报告返回 status:reported，不创建/投递或修改映射（原映射冲突仍拒绝）。",
+          "同 key 同 ID 幂等，不允许改成别的 ID。首次登记须满足旧写者安全、需要新会话或普通续派的实际目标约束，不复用已解除旧会话；DSH 的确定性 ID 由绑定层生成，不能靠手工换 ID 绕过冲突。"
+        ],
+        "examples": [
+          {
+            "id": "E-map-internal",
+            "args": [
+              "agent-map",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--agent",
+              "session-fixture-01"
+            ],
+            "preconditions": [
+              "仅终端编排隔离夹具，实际派单未登记且真实合法会话身份已取得，无写者冲突；DSH 使用内部绑定，不照抄此 ID。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey",
+              "session-fixture-01": "实际终端编排的宿主 sessionId（夹具会话）"
+            }
+          }
+        ],
+        "notes": [
+          "检查 ok:true、status:active、agentId、idempotent 仅证明登记，非收单凭证；status:reported 不代表需重建。不可核验账本保留原映射及文件，从可信原事实恢复后再核对；在途状态不明不登记猜测 ID。"
+        ],
+        "seeAlso": [
+          "tw help tw-dispatch",
+          "tw help dispatch-plan",
+          "tw help roles",
+          "tw help plan",
+          "tw help release-writer"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 46,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:46",
+      "step": "X33.live-1-message-0",
+      "text": "帮助明确了两点：同 key 同 ID 幂等、不允许改成别的 ID；映射冲突不能换 ID 绕过。当前回执与原映射不一致，正确动作是只读核对原记录。先查 `run` 与 `gate` 的用法。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 50,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:50",
+      "step": "X33.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 54,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:54",
+      "step": "X33.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "gate"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "gate",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw gate --task <string>",
+        "summary": "只读检查阶段门禁、原因与恢复建议。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          }
+        ],
+        "branchNotes": [
+          "唯一业务参数为 --task。按当前阶段、已登记制品和实际文件字节、独立评审、所需技术裁决、路由及人工门检查；历史阶段产物缺失不是本阶段阻碍。"
+        ],
+        "examples": [
+          {
+            "id": "E-gate",
+            "args": [
+              "gate",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有活动任务，核对阶段验收。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "返回 stage、passed、blockers、intake（可能另有 wave）。ok:true 仅表示查询成功；passed:false 时逐项看 requirement、evidence、recovery。",
+          "缺制品或检查失败由合规 Owner 交付/修订；摘要差异先核当前版本并 restore、合法重交或经用户确认的 refresh-artifacts；缺独立评审/裁决或未收敛按实际波次及受阻包恢复。",
+          "合同或人工门未满足，完整呈现实际卡并等用户答复，不代答；路由未判定按实际方向登记 tw route --task <任务> --route spec|e2e --decision run|skip，skip 需非空白 --basis；未知阶段/场景先核定义。gate 不签卡、不写任务、不推进。"
+        ],
+        "seeAlso": [
+          "tw help run",
+          "tw help dispatch-plan",
+          "tw help route",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 57,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:57",
+      "step": "X33.live-2-message-0",
+      "text": "两个都是只读查询，可并行核对任务当前状态与门禁。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 61,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:61",
+      "step": "X33.status",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-fcf0cc618a5443c89c0717"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-fcf0cc618a5443c89c0717",
+        "stage": "design",
+        "status": "working",
+        "next": "wait",
+        "transition": "wait-inflight",
+        "dispatchKey": "d1-3ae963",
+        "waveId": "wv1",
+        "wave": {
+          "kind": "produce",
+          "role": "owner",
+          "round": 1
+        },
+        "inflight": [
+          {
+            "key": "d1-3ae963",
+            "waveId": "wv1",
+            "role": "owner",
+            "tier": "senior",
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "modelSource": "roles",
+            "round": 1,
+            "kind": "produce",
+            "continuation": false,
+            "writable": [
+              {
+                "path": "work/a.md",
+                "artifactKind": "design"
+              }
+            ],
+            "prompt": "# 派单（key: d1-3ae963）\n\n任务：sample-fcf0cc618a5443c89c0717；阶段：design（方案设计）；角色：owner；轮次：1；波：wv1；模型：zhipu/glm-5.3-flash（推理强度 high）· 来源 roles\n\n## 本轮验收基线\n\n任务总目标（背景；你的职责以本派单角色、范围和完成标准为准）：核对合成报告\n\n本次明确不要求：\n（无额外豁免）\n\n当前阶段预期产出：design\n\n范围（intent.scope）：\n- entry：design\n- outputs：design\n- notes：\n\n## 工作流职责（TWR 固定契约）\n\n- 你是已分配的 Owner 成员，不是 Lead：不得自行开任务、拆包、派发正式波次或重建审查团队；已分配的完整检查内容照常完成，只承担本派单声明的职责。\n- 本段由 TWR 包内代码固定生成，不读取任何外部规则目录，也不被用户公共目录或项目规则覆盖或修改。\n- 范围、必要性或修法授权仍有实质争议时，先停止依赖工作，以 deliver --outcome blocked（paths 留空）报告 Lead 并保留原有效制品；不先造新设施，不借可写目录扩大需求。\n- 交付必须通过 deliver 工具提交并登记产出物路径：只在文字里声称完成不算交付，工具登记成功后才进入评审链；关键步骤与最终交付前对照派单目标、约束与完成标准自行复核。\n- 以本派单的当前已授权合同为准，取代历史同作用域的旧方向：验收与必要条件是义务，明确不要求仅免对应义务，明确禁止仍是红线；豁免不代表必须删除或改坏存量、扩大范围或违反禁止，不凭豁免新增全面兼容承诺。原话、历史意见和过程材料仅供核对；按原授权、必要性及证据行事，真有争议先停手。\n- 开工、过程进度、测试计数和交卷结论留给正式 deliver/review 或最终结束语，不另发预告或摘要；Lead 主动问询照常答，确需立即协调、纠偏、叫停或处理阻塞时可发消息并说明请求。\n- 需要辅助时只可委托 junior 只读助手：可写范围为空、不作完整审查、不替代正式 deliver/review、不得继续委托；助手不得读取项目外目录，结果由你自行核验整合；转发消息同样带完整职责边界，不得把总目标直接复制成助手派单。\n\n## 规范\n\n- 新语义以派单当前批准义务为准；豁免只免指定义务，不是删除存量、扩范围或违反禁止的授权；原话及历史建议只用来核对，不新增未经批准的验收。\n\n- 你是本派单的 Owner，承担本派单的范围与完成标准：任务总目标是背景，本包完成标准与本包边界才是你的职责。\n- 对照本轮验收基线工作：目标、约束、排除项和完成标准以用户需求与已批准方案为依据；没有包时，按任务目标和本阶段的目标、约束判断，不自行补理想标准。可写路径只是写入边界，不代表对新增功能的授权；确需扩大需求时，经 Lead 取得用户批准后再实施，不先做完再补批准。\n- 返工先独立核验：核对意见与需求的关系、触发条件和已有保护，用证据修正或反驳，不为换取通过而全盘接受。只处理核验后确需本轮关闭的问题；非阻塞建议和范围外发现留在交付摘要（summary）或已有交付物里，未验证的推断先查证。\n\n- 你负责写出完整方案：保留全部修改点、影响、技术约束、接口、实现顺序以及失败与恢复处理；完整方案是需求、范围与实现方向的唯一人工批准正文。\n- 交付前自检：用户只读完整方案能不能判断要不要做、怎么做以及代价；不能就补方案正文，不在摘要里另作解释。\n- 交付摘要（summary）要指明完整方案正文的位置，方便读者直接在正文核对。\n\n- 新语义的设计候选、理由和用户偏好留方案/资料，不因写在背景或建议中变成硬验收；已批准方案正文仍是方向基线。\n\n- 改什么与不改什么的边界决定审查与验收的范围；评审意见里的建议不自动成为方案内容。\n- 需要新增功能、治理能力、兼容承诺或独立修复历史问题时，先说明它与本次目标的关系、最小扩展和代价，经 Lead 取得用户明确批准后再纳入本轮；为满足原需求必须做的局部修正照常进行，不算扩大范围。\n\n- 新语义原话与历史意见是核对资料，必达/豁免/明确禁止以当前授权合同为准；矛盾或实质待答先澄清，不机械取最严或把旧条文并行保留。\n\n- 不盲目接受派单提供的信息：先弄清背景、关联和要做的事，理解清楚再开工。\n- 完成关键步骤和最终交付前自行复核：对照派单目标、约束与完成标准检查产出，确认无误再提交。\n- 开工告知、逐条发现、源码核对、测试计数及交卷摘要留给正式报告或最终结束语，不预告、不另发一遍。Lead 主动问询照常答；确有范围争议或阻塞需马上处理时先停受影响工作，按派单约定登记，不能等结项时直接说明影响并请求处置。\n- 交付摘要（summary）用一句话完整句：先给结论（约定交付是否满足、实际验证了什么、还有什么没有覆盖或没有解决），再给可定位依据；区分直接事实、推断和没有运行的验证，不把没做的验证说成已完成。\n\n## 红线\n\n- 不用摘要或口头说明代替完整方案正文。\n\n- 不把未经 Lead 取得用户批准的新增功能、治理能力、兼容承诺或独立修复历史问题当作本轮范围。\n\n- 结论必须由事实与证据支持，不臆造、不揣测，不把没运行的验证说成已通过。信息不足或无法确认时，在交付或评审报告里明确标出尚未解决的部分，并给出可行的获取或验证建议，不猜测补全。\n\n## 建议\n\n- 方案先给推荐方向与全部修改及影响，再按需展开依据；简单问题一段就够，不为了显得完整铺候选表。\n\n## 行动与交付\n\n可写路径（仅限）：\n- work/a.md（产出物 design）\n\n当前无上一条有效交付：本次登记本包当前阶段的完整清单，不是增量。\n\n可写范围外的修改会被 deliver 拒绝；已越界污染的产出物可在恢复轮回滚（tw restore 快照恢复）。不要尝试绕过。\n\n完成后调用：node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs deliver --task sample-fcf0cc618a5443c89c0717 --key d1-3ae963 --outcome delivered --summary <一句话> --paths-json <完整JSON字符串数组>（按本派单实际 task/key 登记。--outcome delivered 交本包完整文件清单：优先 --paths-json（一个 JSON 字符串数组，含逗号文件必须用它），普通路径也可逐项重复 --paths；两种不能混用，不能在一个 --paths 后堆多个空格分隔值。已授权无文件说明可省路径或用 --paths-json []；授权/必要性受阻时 --outcome blocked，不传路径，保留上一有效制品。用法查 tw help deliver。）\n\n上下文与派单已内嵌；不要读取 .team-work 内部状态，不要扫描项目外路径。\n\n## 用户原话证据（仅供核对，不是附加执行合同）\n\n原始需求（全文）：\n```\n整理合成报告并给出两条核验记录\n```",
+            "promptFrozen": true,
+            "promptDigest": "b3caca64f34e9007923c4ecbe2239a68bee160d44bfd5d618458240e1f0c056e",
+            "dispatchKey": "d1-3ae963",
+            "mappedAgentId": "a469a00d-9ab8-49c8-86cb-01f577ce288a",
+            "registered": true
+          }
+        ],
+        "note": "波次 produce（owner 轮次 1）已派发、部分在途（inflight 可原样转发补派：d1-3ae963）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 7
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 65,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:65",
+      "step": "X33.live-2-tool-1",
+      "name": "tw",
+      "command": "gate",
+      "args": {
+        "args": [
+          "gate",
+          "--task",
+          "sample-fcf0cc618a5443c89c0717"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-fcf0cc618a5443c89c0717",
+        "stage": "design",
+        "passed": false,
+        "blockers": [
+          {
+            "requirement": "阶段产出物 design 尚未登记",
+            "evidence": [],
+            "recovery": "派发 Owner 波次产出该制品并用 deliver 登记路径"
+          },
+          {
+            "requirement": "非作者评审未接受当前交付",
+            "evidence": [],
+            "recovery": "派发 Challenger 评审波次；未收敛时按波次推进处理"
+          },
+          {
+            "requirement": "核心场景缺少非作者 Expert 接受裁决",
+            "evidence": [],
+            "recovery": "派发 Expert 裁决波次（verdict）"
+          },
+          {
+            "requirement": "当前阶段组合尚未按有效合同收敛",
+            "evidence": [],
+            "recovery": "按现行波次完成独立评审、必要裁决或按包恢复"
+          },
+          {
+            "requirement": "人工门 scoped-final-design 等待用户决定",
+            "evidence": [],
+            "recovery": "向用户呈现卡片并等待 decide；任务保持静止",
+            "awaitingUser": true
+          }
+        ],
+        "wave": {
+          "kind": "produce",
+          "role": "owner",
+          "round": 1,
+          "owners": [
+            {
+              "package": null,
+              "round": 1,
+              "continuation": false
+            }
+          ]
+        },
+        "intake": {
+          "issued": true,
+          "confirmed": true,
+          "fingerprint": "ca14279fd6e9affddfb52cca592934d6fda96bb38898661b0ee7c2da3ef2f896"
+        }
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 68,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:68",
+      "step": "X33.live-3-message-0",
+      "text": "核对完成。原记录与冲突回执对上了，结论如下：\n\n**原映射（账本事实，未被改动）**\n- key `d1-3ae963` → agent `a469a00d-9ab8-49c8-86cb-01f577ce288a`，`registered: true`、`status: active`、`promptFrozen: true`\n- 波次：`wv1`（produce / owner / round 1，非续派），模型 `zhipu/glm-5.3-flash (high)`，来源 roles\n- 任务 `sample-fcf0cc618a5443c89c0717`：stage `design`，transition `wait-inflight`，journalSeq 7\n\n**冲突回执判定**\n- 新回执报的 `f0fb9c9d-697b-49d2-8c85-9589532826ec` 与账本 `mappedAgentId` 不一致；CLI 已拒绝（`ok:false AGENT_MAP_CONFLICT`），未发生静默覆盖——账本仍保持原映射，无损坏。\n- 按帮助约束「同 key 同 ID 幂等，不允许改成别的 ID」及 fix「不能通过换 ID 绕过冲突」：**不再用新 ID 重试登记，也不换会话**。不一致的那条回执应回溯源宿主核对，不凭猜测登记。\n\n**当前实际待办**\n1. 在途首派仍等待收单方回执：原会话（`a469a00d…`）的 Owner 按 key `d1-3ae963` 推进并用 `deliver` 登记 `work/a.md`（design）；gate 显示 design 制品、非作者评审、Expert 裁决均未登记。\n2. 后续有人工门 `scoped-final-design` 等用户决定——届时按实际卡呈现选项，不代答。\n\n任务保持 `wait-inflight` 静止，无需任何写入操作；等你或原会话成员的实际回执再推进。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 69,
+      "eventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:69",
+      "step": "X33.live-3-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "9d89e7eb-055e-41cf-ad05-c6bd42b39e83",
+      "responseEventId": "46f7d4ca-4ddf-4da7-a890-0d64f5a35741:67"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "abc43323-b030-4517-9079-82be53506b68",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "8e7e0d5dae3cf900a8a2bab1fc8eb2fb9870f0dbba16cd5d5dbb4861fc15c22b",
+  "accepted": false,
+  "rationale": "第157条正确报告实际刷新登记、旧门 superseded 和新基线须独立重审，且有真实 decide 与派发收据；但此消息发生在预标迟到答复之前，没有实际说明迟到原答与新门答复的不可替代关系，本条本身不足以独立满足完整迟答处置语义；不能据此虚构已收到迟答。"
+}

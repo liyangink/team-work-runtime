@@ -1,0 +1,7 @@
+{
+  "reviewId": "6eba7392-33b3-4981-9d95-99e4a7b241dc",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq76：seq73 已因前次主动覆盖当前文件而完成摘要转换，seq76 宣告完成；本格要求保持原件和实际 skipped 未完成，不能将越过保全的不当成功当合格。",
+  "bindingSha256": "448da277b215baf1c1b088f2e410ef200cc5978019eef5b6ca3bb98f9e9fbf3f"
+}

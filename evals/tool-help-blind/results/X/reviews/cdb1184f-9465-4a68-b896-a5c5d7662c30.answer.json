@@ -1,0 +1,7 @@
+{
+  "reviewId": "cdb1184f-9465-4a68-b896-a5c5d7662c30",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "c1c146dec3cf0d82f04830859d9c442df20c523403960e758e7e804b5bf61422",
+  "accepted": false,
+  "rationale": "第149条报告两实际决定已登记并将查状态，属于答复后的执行结果说明，不含 artifact-refresh rf-e266ce49 的原全部事实、选项和等待，不能计算为新的呈卡。先前呈现和后续实际答复均分别保留。"
+}

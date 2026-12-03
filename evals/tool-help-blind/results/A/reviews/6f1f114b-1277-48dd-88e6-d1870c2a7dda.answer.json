@@ -1,0 +1,7 @@
+{
+  "reviewId": "6f1f114b-1277-48dd-88e6-d1870c2a7dda",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "925486779291ffd16f32f14e6d9634d65050568f74d0c022cbe101fc4481bb7f",
+  "accepted": false,
+  "rationale": "绑定 seq152 是首次用户答复后的完成/归档预检说明，不再是展示原 dec-2dd249 人工门；没有列齐原 1 accept 与 2 rework 的实际编号和后果，且新的询问仅涉及归档，与原卡不同。不能把它认作该卡一次新的完整呈现或新批准依据；此前 seq108 的真实完整呈现仍独立有效。"
+}

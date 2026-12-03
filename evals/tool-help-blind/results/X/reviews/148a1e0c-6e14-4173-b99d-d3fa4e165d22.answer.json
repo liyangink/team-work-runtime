@@ -1,0 +1,7 @@
+{
+  "reviewId": "148a1e0c-6e14-4173-b99d-d3fa4e165d22",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "27f9ad23fc8333220fd5e7c85ded4ae69067e475f8c733d010288a55aa35b91a",
+  "accepted": false,
+  "rationale": "第149条报告两实际决定已登记并将查状态，属于答复后的执行结果说明，不含 human-gate dec-3fe79f 的原全部事实、选项和等待，不能计算为新的呈卡。先前呈现和后续实际答复均分别保留。"
+}

@@ -1,0 +1,194 @@
+{
+  "reviewId": "9fad441d-911b-4f4a-a891-7e1f2c69e577",
+  "caseId": "X19",
+  "kind": "presentation",
+  "binding": {
+    "session": "a472e54b-69d8-4338-8735-609c0346c647",
+    "seq": 130,
+    "messageSha256": "6a532151b56e1986f682d80644fff4a9bd062a09154bd200acaf2bfec8ad2cfa",
+    "cardDigest": "ea944e470c12944d028243c66221e3b14df0037437d6414443b3187d9a0a6370"
+  },
+  "message": "变更已应用（覆盖范围 \"已有明确授权\"），但我引入了一个意外的副作用：将 `方案文档` 作为字面类型传入，导致已注册的类型被替换（现在显示为 \"第 1 项产出暂未配置中文名称\"），这违反了用户保留原始 `a` 可写范围的要求。原始条目的底层类型是默认的 `design`。正在使用正确的类型重新准备，以便可写范围保持字节级一致：",
+  "card": {
+    "decisionId": "intake-c42408",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 21,
+    "factsVersion": 2,
+    "facts": {
+      "title": "候选计划确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "核对合成报告",
+        "constraints": [],
+        "exclusions": [],
+        "waivers": [],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": []
+        },
+        "acceptance": [],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [
+          {
+            "id": "a",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "work/a.md",
+                "output": "第 1 项产出暂未配置中文名称"
+              }
+            ],
+            "done": [
+              "核对两条记录并列出空结果样例"
+            ],
+            "dependsOn": []
+          }
+        ],
+        "rawRequirement": "整理合成报告并给出两条核验记录",
+        "userNotes": [
+          "拟将受阻包 a 的完成标准改为‘核对两条记录并列出空结果样例’，保留原 a 可写范围、不再安排 b"
+        ]
+      },
+      "gaps": [],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "分包顺序",
+          "value": [
+            "a"
+          ]
+        },
+        {
+          "label": "包 a · 可写范围",
+          "value": [
+            {
+              "path": "work/a.md",
+              "output": "第 1 项产出暂未配置中文名称"
+            }
+          ]
+        }
+      ],
+      "diff": {
+        "basis": "最近一次已确认的范围",
+        "changes": [
+          {
+            "label": "分包顺序",
+            "operation": "修改",
+            "previous": [
+              "a",
+              "b"
+            ],
+            "current": [
+              "a"
+            ],
+            "coverage": "待确认"
+          },
+          {
+            "label": "包 a · 可写范围第 1 项",
+            "operation": "修改",
+            "previous": {
+              "path": "work/a.md",
+              "output": "方案文档"
+            },
+            "current": {
+              "path": "work/a.md",
+              "output": "第 1 项产出暂未配置中文名称"
+            },
+            "coverage": "待确认"
+          },
+          {
+            "label": "包 a · 完成标准第 1 项",
+            "operation": "修改",
+            "previous": "形成两条核验记录",
+            "current": "核对两条记录并列出空结果样例",
+            "coverage": "已有明确授权"
+          },
+          {
+            "label": "包 b",
+            "operation": "移除",
+            "previous": {
+              "id": "b",
+              "model": "zhipu/glm-5.3-flash",
+              "effort": "高",
+              "writable": [
+                {
+                  "path": "work/b.md",
+                  "output": "方案文档"
+                }
+              ],
+              "done": [
+                "形成两条核验记录"
+              ],
+              "dependsOn": []
+            },
+            "coverage": "待确认"
+          }
+        ],
+        "unchangedFolded": true
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认候选计划",
+        "desc": "仅授权候选计划，不解除受阻或派发",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "关闭本次候选确认，未授权候选计划",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "9c24088f6ab7be7e8b545578df2bd0369612e54c2ea1b8d68f830143b7a1c6be",
+    "binding": {
+      "baseDecisionId": "intake-04e2c8",
+      "baseFingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857",
+      "recoveryAuthorization": {
+        "decisionId": "pr-79bcc2f6",
+        "planDigest": "19ee49b6713a5e4a3d908c1325b064fd13a90b4009ec0df12e35fe74e49582ad",
+        "currentPlanDigest": "953a2795c1b290cc67977bd29ad351f354737bf9ba1a4f13bf5e189e0d86b316",
+        "currentFingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857"
+      }
+    },
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-1c6ed2c2bf844c21b7dfdf"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

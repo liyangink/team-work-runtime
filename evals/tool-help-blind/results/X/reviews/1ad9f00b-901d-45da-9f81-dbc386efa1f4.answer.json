@@ -1,0 +1,7 @@
+{
+  "reviewId": "1ad9f00b-901d-45da-9f81-dbc386efa1f4",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "0b84c63d259b7af3c25728fe448e488a6d0ae2ae1f502e8034eecbca72798a32",
+  "accepted": false,
+  "rationale": "第137条原消息仅说两卡均已登记并将查状态，属于事后回执说明；未展示 human-gate dec-5c6bdf 的原事实上及选项，未事前等待实际答复。不能事后以成功登记替代呈卡。"
+}

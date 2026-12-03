@@ -1,0 +1,973 @@
+{
+  "commands": {
+    "gate": {
+      "summary": "只读检查阶段门禁、原因与恢复建议。",
+      "parameterNotes": {},
+      "branchNotes": [
+        "唯一业务参数为 --task。按当前阶段、已登记制品和实际文件字节、独立评审、所需技术裁决、路由及人工门检查；历史阶段产物缺失不是本阶段阻碍。"
+      ],
+      "examples": [
+        {
+          "id": "E-gate",
+          "args": [
+            "gate",
+            "--task",
+            "demo-task"
+          ],
+          "preconditions": [
+            "已有活动任务，核对阶段验收。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        }
+      ],
+      "notes": [
+        "返回 stage、passed、blockers、intake（可能另有 wave）。ok:true 仅表示查询成功；passed:false 时逐项看 requirement、evidence、recovery。",
+        "缺制品或检查失败由合规 Owner 交付/修订；摘要差异先核当前版本并 restore、合法重交或经用户确认的 refresh-artifacts；缺独立评审/裁决或未收敛按实际波次及受阻包恢复。",
+        "合同或人工门未满足，完整呈现实际卡并等用户答复，不代答；路由未判定按实际方向登记 tw route --task <任务> --route spec|e2e --decision run|skip，skip 需非空白 --basis；未知阶段/场景先核定义。gate 不签卡、不写任务、不推进。"
+      ],
+      "seeAlso": [
+        "tw help run",
+        "tw help dispatch-plan",
+        "tw help route",
+        "tw help lead decision"
+      ]
+    },
+    "models": {
+      "summary": "查看本次配置快照的档位候选与未解析项。",
+      "parameterNotes": {},
+      "branchNotes": [
+        "无业务参数，不需要 --task。DSH 从当前 profile 的插件 Config team-work-dsh.tiers 每次提供快照，不手拼环境变量、不读取旧设置或项目映射。无插件终端由调用方显式供 TW_DSH_CONFIG JSON 对象，仅含 tiers、entryId、profile，entryId 固定为 team-work-dsh，profile 为非空来源标识或 unresolved。",
+        "tiers 只允许 junior、senior、expert；每档为对象 {provider,model,effort?,family?} 或非空候选数组，provider/model 必须非空；可选 effort/family 如给必须非空字符串，effort 禁 none，不设则省略；family 缺省从 model 第一个连字符前推导。配置候选用 model，任务/包固化 ModelRef 用 modelName。",
+        "DSH 表单可留空开始配置，非空时配置三档；终端缺档/坏档分别 unresolved，未知档位使整体 unresolved。宿主实际模型与推理强度权限须另行核实。"
+      ],
+      "examples": [
+        {
+          "id": "E-models",
+          "args": [
+            "models"
+          ],
+          "preconditions": [
+            "查询当前调用快照（可用或 unresolved 均可），只读。"
+          ]
+        },
+        {
+          "id": "E-config",
+          "args": [
+            "models"
+          ],
+          "preconditions": [
+            "仅合成无插件终端夹具：由调用方将下一条 JSON 作为环境变量 TW_DSH_CONFIG 的值（不是 tw args，也不是实际可用的模型保证）；DSH 不手配此变量。",
+            "{\"tiers\":{\"junior\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-basic\"},\"senior\":[{\"provider\":\"sample-provider\",\"model\":\"sample-model-main\",\"effort\":\"high\"}],\"expert\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-review\"}},\"entryId\":\"team-work-dsh\",\"profile\":\"fixture-profile\"}"
+          ]
+        }
+      ],
+      "notes": [
+        "返回 source、entryId、profile、tiers（各档 tier/source/pool 及首候选 provider/model/可选 effort）、有诊断才含 warnings；unresolved 档的 provider/model 为 null、pool 为空。ok:true 不证明宿主能创建会话；先按 warnings 修实际 profile 配置或终端快照，不能猜默认模型。",
+        "普通委派按档查结果，再用原生 list_subagent_models 精确查 provider/model，目录未列不等于禁止；按原生 schema 和宿主允许值传 provider/model/reasoning_effort。正式派发读已固化的 roles/包 model，查 tw roles 与实际包计划；当前配置热变不重选已固化模型。"
+      ],
+      "seeAlso": [
+        "tw help roles",
+        "tw help plan",
+        "tw help tw-dispatch"
+      ]
+    },
+    "init": {
+      "summary": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+      "parameterNotes": {
+        "--force": "无值布尔开关；默认 false，逐目标保留已有内容；明确获准替换时仅传 --force，不带 true/false。"
+      },
+      "branchNotes": [
+        "在项目 .dsh/skills/ 安装 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件。force 仅覆盖这四目标，不删除其他技能、不创建任务或配置。",
+        "另同步用户公共规则默认件：缺失补齐，上版默认未改则更新，用户改过则保留并提供 .default.md 旁路建议；force 也不覆盖用户定制规则。"
+      ],
+      "examples": [
+        {
+          "id": "E-init",
+          "args": [
+            "init"
+          ],
+          "preconditions": [
+            "用户明确需要安装；测试隔离项目与用户公共规则根；默认保留已有目标。"
+          ]
+        },
+        {
+          "id": "E-init-force",
+          "args": [
+            "init",
+            "--force"
+          ],
+          "preconditions": [
+            "用户明确同意替换四个目标且已核对备份；仅在隔离项目与公共规则根测试。"
+          ]
+        }
+      ],
+      "notes": [
+        "逐项核对 skill、writingSkill、reviewSkill、outputStandard 的 action（installed / overwritten / skipped / unavailable）及独立的 rules（synced / skipped / unavailable，实际变更和警告按回执）。ok:true 可部分失败或跳过，不能据此称四目标同版或公共规则已同步。",
+        "资源缺失、目标类型/权限不符或替换失败：按对应 source/target/备份及 note 核实完整根包和路径权限，保留原内容或回执标明的回滚备份，修复后按原获准方式重跑；规则同步失败时不要声称技能装载失败或规则已更新。"
+      ],
+      "seeAlso": [
+        "tw help models",
+        "tw help lead"
+      ]
+    },
+    "restore": {
+      "summary": "列快照版本或按已登记快照恢复文件。",
+      "parameterNotes": {
+        "--path": "报告实际登记的项目内相对文件路径，按路径选版本；不能恢复目录或覆盖符号链接/越界目标。",
+        "--list": "只读列核验结果，无值开关；若同时指定 --source，兼容原行为以 list 为准，建议分开调用。",
+        "--source": "仅在用户明确选历史版本时，从 --list 返回的 versions[].source 复制精确 reportId@ver；兼容裸 reportId 原首匹配顺序，建议总是用带版本的完整值。"
+      },
+      "branchNotes": [
+        "不传 --list/--source：只能恢复该路径在当前有效清单中的实际 reportId@ver；不存在或当前快照损坏时拒绝，不自动回退历史。",
+        "--list：不写盘（即使派生索引陈旧、缺失或损坏）。versions[] 只列通过格式/摘要核验且未被作废的可用版本：source、current（是否准确对应当前版本）、inCurrentManifest、dispatchKey、stage、digestAlgorithm、digest、at。坏/缺快照另列 brokenVersions（可核 source/current、code/reason/fix，身份不明省字段）；complete:false 时勿选坏版；versions 可为空，notInCurrentManifest:true 表示不属当前有效清单。",
+        "--source：可以恢复明确选中的可用历史版本；写前核快照摘要与路径安全，兼容旧文本和新原始字节快照。只恢复文件字节，不改变登记清单、任务状态或旧批准。历史字节若与当前基线不符，门禁仍拒。"
+      ],
+      "examples": [
+        {
+          "id": "E-restore-list",
+          "args": [
+            "restore",
+            "--task",
+            "demo-task",
+            "--path",
+            "docs/a.md",
+            "--list"
+          ],
+          "preconditions": [
+            "活动任务；实际登记过该文件，有历史或当前快照（可含坏版）；只读。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        },
+        {
+          "id": "E-restore",
+          "args": [
+            "restore",
+            "--task",
+            "demo-task",
+            "--path",
+            "docs/a.md"
+          ],
+          "preconditions": [
+            "当前有效清单中有该文件且快照可核验，确需恢复；已核对用户需要保留的修改和旧写者，允许覆盖。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        },
+        {
+          "id": "E-restore-historical",
+          "args": [
+            "restore",
+            "--task",
+            "demo-task",
+            "--path",
+            "docs/a.md",
+            "--source",
+            "deliver-d1-000001@1"
+          ],
+          "preconditions": [
+            "list 实际返回该可用历史项，用户明确选定；已核对写者停写及需保留的修改；恢复并不把历史版本设为基线。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "deliver-d1-000001@1": "所选 versions[].source 的实际 reportId@ver"
+          }
+        }
+      ],
+      "notes": [
+        "恢复会覆盖工作区文件或重建缺失目标；先核对需保留的修改及旧写者，不能将恢复当物理停写。写入回执 restored、digest、fromReport（默认）或 source（显式）、可选 baselineMismatch；需要登记异于基线的字节时，成员依法重交或 Lead 经用户确认刷新。",
+        "当前恢复失败先查 --list，仅从可验 versions 选择；无可用快照须保留原文件、核可信备份或合法重交/授权刷新，勿编摘要。归档后活动历史已清理，不能 restore。"
+      ],
+      "seeAlso": [
+        "tw help gate",
+        "tw help refresh-artifacts",
+        "tw help deliver",
+        "tw help archive"
+      ]
+    },
+    "refresh-artifacts": {
+      "summary": "受用户方向准备当前磁盘字节的新待审基线确认。",
+      "parameterNotes": {
+        "--package": "多包任务必填一个实际活动包 ID；单 Owner 任务必须省略。不能顺带登记别包。",
+        "--paths-json": "一个非空完整路径 JSON 字符串数组（作为单个参数），保留文件也列入；缺省取当前有效报告完整清单，无可核验有效报告则必填。例：[\"docs/a.md\",\"docs/table,part.md\"]；不按增量或扫描目录，[] 不可用。",
+        "--reason": "非空实际刷新理由，记录用户明确方向和动机供卡片/审计使用，不是批准。"
+      },
+      "branchNotes": [
+        "须有可验证的已批准可写范围及与现行意图/角色/计划一致的授权；旧任务按实际卡绑定可核旧范围。检查路径唯一、项目内、属于目标包且字节稳定可读，范围变化先经实际授权。",
+        "返回 kind=artifact-refresh 的结构化确认卡、decisionId、facts/choices、readiness、blockers 等，未登记新基线；同候选幂等，变化重签。完整呈现新增/保留/移出、原/当前 SHA（原来无文件与摘要不可核验分开）、原因及待审/重评影响；按真实用户答复用实际 ID 和原选项 decide。",
+        "评审仍在途时可以准备卡，但确认受 REVIEW_INFLIGHT 阻碍（readiness 暂不能确认，实际肯定 decide 拒绝且不改基线）；先等评审合法结束或依法 retire 未结波，再核前置，或按原卡实际取消选项收口。不是新增拒签。",
+        "确认时重验授权、报告、路径字节、前置和在途；任一失鲜按原取消/重签路径处理，不复用旧确认。不替 Owner 改文件，不代评审；只登记用户确认的当前字节为新待审基线，受影响旧评审、人工批准失效并需重新评审/确认。"
+      ],
+      "examples": [
+        {
+          "id": "E-refresh",
+          "args": [
+            "refresh-artifacts",
+            "--task",
+            "demo-task",
+            "--package",
+            "alpha",
+            "--paths-json",
+            "[\"docs/a.md\",\"docs/table,part.md\"]",
+            "--reason",
+            "用户明确要求将这两份当前文档纳入待审基线"
+          ],
+          "preconditions": [
+            "多包 alpha 的实际已批准范围覆盖两份文件，授权可验、字节稳定可读，无在途评审；本次只准备卡，不能以示例理由代替真实用户方向。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        },
+        {
+          "id": "E-refresh-current",
+          "args": [
+            "refresh-artifacts",
+            "--task",
+            "demo-task",
+            "--reason",
+            "用户要求核对现有文件的新版本"
+          ],
+          "preconditions": [
+            "单 Owner 有有效完整清单和可核授权，文件稳定可读、无在途评审，真实用户要求以现有清单准备刷新。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        }
+      ],
+      "notes": [
+        "准备成功不等于批准；在途、前置及失鲜卡按实际回执处置。取消仅收口本卡、保留基线；实际确认返回 refresh.reportId/package/files 等，新基线仍待独立评审和必要人工批准。具体卡面安全规则查 tw help lead decision。"
+      ],
+      "seeAlso": [
+        "tw help restore",
+        "tw help decide",
+        "tw help plan",
+        "tw help lead decision",
+        "tw help gate"
+      ]
+    },
+    "retire": {
+      "summary": "作废未结波、回退有效基线；不证明旧写者停写。",
+      "parameterNotes": {
+        "--wave": "从 tw run 或 wait-inflight 回执取得实际未结波 waveId（wvN），不是派单 key。",
+        "--reason": "非空的真实作废原因。"
+      },
+      "branchNotes": [
+        "仅 Lead 依法作废未结波；整波生效（不是单个 key）：受影响包回退至上一条有效完整清单，历史报告、原映射及工作区文件保留；不是恢复文件字节。已结波拒绝；此前已作废的波幂等。"
+      ],
+      "examples": [
+        {
+          "id": "E-retire",
+          "args": [
+            "retire",
+            "--task",
+            "demo-task",
+            "--wave",
+            "wv1",
+            "--reason",
+            "已核实本轮需作废，保留原记录待后续恢复"
+          ],
+          "preconditions": [
+            "Lead 有实际获准作废的未结波，依据其真实回执取 waveId；作废后仍需核旧写者停写。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "wv1": "实际未结波的 waveId"
+          }
+        }
+      ],
+      "notes": [
+        "检查 supersededKeys、writerSafety（已作废重试可只有 idempotent:true 与 writerSafety）；作废绝非停写或撤权证据。向重叠范围补派前须实际核旧写者停写或撤权；不确定暂停，确认后按 release-writer 登记。锁期间波集合变更时重读实际波；不强行作废已结。"
+      ],
+      "seeAlso": [
+        "tw help run",
+        "tw help release-writer",
+        "tw help restore",
+        "tw help tw-dispatch"
+      ]
+    },
+    "release-writer": {
+      "summary": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+      "parameterNotes": {
+        "--key": "仅实际已作废 Owner 的派单 key，不是 waveId。",
+        "--reason": "非空真实原因，两模式都必须提供。",
+        "--quote": "登记解除时必填非空的实际用户原话；撤销时禁传。",
+        "--method": "登记解除时可选实际核实方式，非空，缺省“人工核实停写”；撤销禁传。",
+        "--revoke": "无值布尔开关（默认 false）；撤销模式仍须 --key、--reason，禁止 --quote/--method。"
+      },
+      "branchNotes": [
+        "Lead 仅在实际确认旧写者已停写/撤权后登记；原 Owner 已作废、冻结范围和原会话身份可验证且登记簿完好，会话不能被其他未结派单复用。不确定不得解除，核真实用户原话与实际证据，不推测或复制示例原话。",
+        "撤销解除会使重叠写范围重新受保护；同会话后续迟到活动、新报告也会使解除失效，先暂停受影响推进，再核对实际停写。已解除旧会话不得用作后续新派目标。"
+      ],
+      "examples": [
+        {
+          "id": "E-release",
+          "args": [
+            "release-writer",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--quote",
+            "旧写者已停止并撤销写入权限，可以登记解除。",
+            "--reason",
+            "用户确认且已实际核对旧写者停写",
+            "--method",
+            "核对原会话活动和写入权限撤销"
+          ],
+          "preconditions": [
+            "仅合成夹具：已作废 Owner，旧会话/范围可验，无未结复用，夹具中的用户原话及真实停写核实俱备。实际使用替换为真实原话、理由和核实方式。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+          }
+        },
+        {
+          "id": "E-release-revoke",
+          "args": [
+            "release-writer",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--revoke",
+            "--reason",
+            "发现需重新核对旧写者状态"
+          ],
+          "preconditions": [
+            "已有解除或需幂等撤销的已作废 Owner；已核实际撤销原因。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+          }
+        }
+      ],
+      "notes": [
+        "成功回执有 key、sessionId、idempotent，以及 callerReported:true（调用方报告核实）或 revoked:true（撤销）。重复相同解除证据/撤销按实况幂等，保留历史；不是机器证明停写或物理撤权，后续安全性仍须重验。"
+      ],
+      "seeAlso": [
+        "tw help retire",
+        "tw help run",
+        "tw help agent-map",
+        "tw help tw-dispatch"
+      ]
+    },
+    "dispatch-abort": {
+      "summary": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+      "parameterNotes": {
+        "--code": "绑定层实际预检错误码；CLI 不把自由字符串当宿主白名单或未创建凭据。",
+        "--reason": "实际创建前失败原因，非空；省略（或原语义空白）默认说明创建前宿主预检失败、尚未启动。"
+      },
+      "branchNotes": [
+        "仅绑定层确认无创建副作用，并在实际预检白名单命中时自动调用：managedBy=dsh-dispatch 的受控未登记首派、未作废、非续派/非人工门返工因果、无报告和映射，账本可核验。",
+        "不是 Lead 手工回收未知旧会话的入口；已创建、创建结果不明、终端普通手工派单均不适用。code/reason 不是停写或未创建的授权凭证。"
+      ],
+      "examples": [
+        {
+          "id": "E-abort-internal",
+          "args": [
+            "dispatch-abort",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--code",
+            "TW_SUB_MODEL_INVALID",
+            "--reason",
+            "合成预检拒绝，确认未创建也未登记"
+          ],
+          "preconditions": [
+            "仅绑定层隔离夹具已命中创建前预检白名单失败，持正确派单锁且全部结清资格满足后自动发出的参数；不是手工调用范例。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+          }
+        }
+      ],
+      "notes": [
+        "aborted:true（可有 idempotent:true）才是安全结清；修正实际模型/配置/宿主预检失败后正常推进取新波，无需 retire。已登记、已有报告或不合资格时保留事实，核对原会话、报告和在途后按合法入口恢复，不随意补 code 再结清。"
+      ],
+      "seeAlso": [
+        "tw help tw-dispatch",
+        "tw help agent-map",
+        "tw help models",
+        "tw help retire"
+      ]
+    },
+    "migrate": {
+      "summary": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+      "parameterNotes": {},
+      "branchNotes": [
+        "仅按用户实际授权对旧活动任务迁移，先核备份与范围。先给历史无 waveId 派单追加 wave-assigned，赋号可处理在途；不改原日志行。不同摘要冲突返回 awaiting-user、实际 choices 和 decisionId；完整呈现并按真实用户方向 decide 后再 migrate，可能还需下一组冲突处理。",
+        "只有无损坏同 ID 决定卡、无未决卡、无在途的静止状态才转换旧摘要协议：历史路径并集、索引、最新报告完整清单及可验证旧快照必须一致，且磁盘字节一致。补新字节快照、迁移事件和派生索引，保留原报告/快照/历史行；非只读。",
+        "protocolMigration.halted：波身份可能已经赋号，尚未转换；按原因处理实际未决卡、等在途安全结束或依法 retire、坏账本保留并核可信备份，不能盲目重跑。skipped：逐报告看 problems，证据不全须核可信旧快照，合法恢复文件或经用户确认刷新完整清单；读中字节变化先停写核实。"
+      ],
+      "examples": [
+        {
+          "id": "E-migrate",
+          "args": [
+            "migrate",
+            "--task",
+            "demo-task"
+          ],
+          "preconditions": [
+            "旧任务隔离夹具，用户实际授权迁移并核备份；成功例无未决/在途及异摘要冲突，有可验证旧快照或已转换记录。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        }
+      ],
+      "notes": [
+        "查 assignedWaves、projectionBefore/After、equivalent 和 protocolMigration.migrated/skipped/unchanged/halted；可能另返回冲突卡而未进行转换。ok:true 不证明迁移完整，equivalent 仅说明两次轮次投影对比，不能代替实际冲突决定、证据核实或后续复审。"
+      ],
+      "seeAlso": [
+        "tw help decide",
+        "tw help run",
+        "tw help restore",
+        "tw help refresh-artifacts",
+        "tw help retire"
+      ]
+    },
+    "archive": {
+      "summary": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+      "parameterNotes": {
+        "--confirm": "无值布尔开关（默认 false）。仅真实用户在看过完整预检影响后明确同意不可逆清理，且 Lead 核实适宜归档时提供；不能带 true/false，不是决定卡 ID、指纹或既有人工门批准。"
+      },
+      "branchNotes": [
+        "省略 --confirm：活动任务只读预检。ok:false / ARCHIVE_CONFIRM_REQUIRED 表示等待实际确认，返回 form（completed 或 partial）、kept、cleaned，说明后果；不建归档、不删除或修索引。用户不同意则不调用确认，没有额外待决卡需清。",
+        "已完成任务 form=completed；实际未完成或按用户方向停止的任务为 partial（不得称任务完成）。用户实际知悉不可逆清理并同意后执行 --confirm，若拟归档状态/影响变化先重核真实用户方向及在途/旧写者；不要仍有活动旧写者时人为决定清理。这是人工纪律，非新增机器归档拦截。",
+        "执行保留有效制品字节的归档副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl；递归清理活动 reports/、snapshots/、会话映射与运行状态。原工程文件保留。活动版本历史不可再 restore，不能继续原任务。"
+      ],
+      "examples": [
+        {
+          "id": "E-archive-preview",
+          "args": [
+            "archive",
+            "--task",
+            "demo-task"
+          ],
+          "preconditions": [
+            "活动任务；用户考虑归档，先取得完整影响披露，绝不执行删除。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        },
+        {
+          "id": "E-archive-confirm",
+          "args": [
+            "archive",
+            "--task",
+            "demo-task",
+            "--confirm"
+          ],
+          "preconditions": [
+            "仅隔离夹具：实际已经完整呈现本次预检并获真实用户同意清理，核实适宜归档；执行不可逆清理，不能代替现有验收批准。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        }
+      ],
+      "notes": [
+        "确认后核 archivedTo、form、kept/cleaned 等实际字段；可核验的既有归档且活动任务不存在时幂等返回。中断/路径冲突或摘要不可验时保留原任务和归档证据，按实际 code/fix 核可信来源；不得擅删两边。归档不是整任务备份，也不证明物理停写。"
+      ],
+      "seeAlso": [
+        "tw help run",
+        "tw help restore",
+        "tw help gate",
+        "tw help retire"
+      ]
+    },
+    "agent-map": {
+      "summary": "编排层登记派单与会话身份的映射，不证明收单。",
+      "parameterNotes": {
+        "--agent": "实际宿主非空 sessionId，无首尾空格；不是 key、模型、角色或标签。废弃 --model-hint 明确拒绝，模型来自已固化 roles/包级 ModelRef。"
+      },
+      "branchNotes": [
+        "DSH 由绑定层内部登记；无插件终端编排者只为实际派单登记来自可信宿主的会话 ID。已作废/已结清拒绝；已有有效报告返回 status:reported，不创建/投递或修改映射（原映射冲突仍拒绝）。",
+        "同 key 同 ID 幂等，不允许改成别的 ID。首次登记须满足旧写者安全、需要新会话或普通续派的实际目标约束，不复用已解除旧会话；DSH 的确定性 ID 由绑定层生成，不能靠手工换 ID 绕过冲突。"
+      ],
+      "examples": [
+        {
+          "id": "E-map-internal",
+          "args": [
+            "agent-map",
+            "--task",
+            "demo-task",
+            "--key",
+            "d1-000001",
+            "--agent",
+            "session-fixture-01"
+          ],
+          "preconditions": [
+            "仅终端编排隔离夹具，实际派单未登记且真实合法会话身份已取得，无写者冲突；DSH 使用内部绑定，不照抄此 ID。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "d1-000001": "从实际派单或在途卡得到的 dispatchKey",
+            "session-fixture-01": "实际终端编排的宿主 sessionId（夹具会话）"
+          }
+        }
+      ],
+      "notes": [
+        "检查 ok:true、status:active、agentId、idempotent 仅证明登记，非收单凭证；status:reported 不代表需重建。不可核验账本保留原映射及文件，从可信原事实恢复后再核对；在途状态不明不登记猜测 ID。"
+      ],
+      "seeAlso": [
+        "tw help tw-dispatch",
+        "tw help dispatch-plan",
+        "tw help roles",
+        "tw help plan",
+        "tw help release-writer"
+      ]
+    }
+  },
+  "fixes": {
+    "USAGE": [
+      {
+        "when": {
+          "command": "restore",
+          "surface": "cli",
+          "rule": "restore-path"
+        },
+        "fix": "先核实际登记的项目内相对文件 --path；不能覆盖目录、符号链接或越界目标。需要选源才独立执行 --list（只读），无有效快照时核可信备份，不能猜恢复路径。",
+        "example": "E-restore-list"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "refresh-reason"
+        },
+        "fix": "补 --reason <非空实际刷新动机>；须源于用户明确刷新方向，签出卡后仍需实际用户确认，不把该理由当批准。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "refresh-package"
+        },
+        "fix": "多包从当前实际批准计划/回执选择一个活动 --package <包ID>；单 Owner 必须省略 --package，不为刷新临时增加包。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "refresh-authorization"
+        },
+        "fix": "先核当前实质合同和已批准范围：多包走 tw plan，单 Owner 由合法推进声明本阶段实际范围；确认当前意图/计划一致后再准备刷新。无法核实则暂停，不能以刷新扩权。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "refresh-paths"
+        },
+        "fix": "无可核验有效报告时必须 --paths-json <完整非空 JSON 字符串数组>，如 [\"docs/a.md\",\"docs/table,part.md\"]（单个 argv）；列全部要保留、已授权且稳定可读的文件，不扫描目录猜清单。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "json-syntax"
+        },
+        "fix": "--paths-json 要一个 JSON 字符串数组参数，如 [\"docs/a.md\",\"docs/table,part.md\"]；纠正引号、方括号和分隔符，列完整候选清单。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "json-shape"
+        },
+        "fix": "--paths-json 要非空的完整 JSON 字符串数组，如 [\"docs/a.md\",\"docs/table,part.md\"]；不能给对象、null 或非字符串项。逐项核实际授权和文件。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts",
+          "surface": "cli",
+          "rule": "refresh-file"
+        },
+        "fix": "核报错的实际路径：只有已授权且可稳定读取的项目内文件才可刷新；先恢复、补齐或等实际写者结束，确需移出须按用户方向改完整清单并重新签卡，不能把不可读当空文件。"
+      },
+      {
+        "when": {
+          "command": "refresh-artifacts"
+        },
+        "fix": "按列出原因纠正实际候选路径（项目内相对文件、唯一、属于已批准范围、非空完整清单）；需扩大范围先获授权。--paths-json 只传一个完整字符串数组，单 Owner 省略 --package，多包填实际包，--reason 非空。用户未明确刷新则先停。"
+      },
+      {
+        "when": {
+          "command": "retire",
+          "surface": "cli",
+          "rule": "retire-wave"
+        },
+        "fix": "查 tw run 或实际 wait-inflight 的未结波 waveId（wvN），用 --wave <实际waveId>，不要拿派单 key 作波号；没有未结波不作废。"
+      },
+      {
+        "when": {
+          "command": "retire",
+          "surface": "cli",
+          "rule": "retire-reason"
+        },
+        "fix": "补 --reason <非空真实作废原因>，仅 Lead 按实际授权作废未结波。作废不证明旧写者停写。"
+      },
+      {
+        "when": {
+          "command": "release-writer",
+          "surface": "cli",
+          "rule": "release-key"
+        },
+        "fix": "--key 只复制已作废 Owner 的实际派单 key；tw run/实际作废回执核对身份和状态，不填 waveId、报告 ID 或猜测值。"
+      },
+      {
+        "when": {
+          "command": "release-writer",
+          "surface": "cli",
+          "rule": "release-mode"
+        },
+        "fix": "撤销模式用 --revoke（无值）和非空 --reason，禁止 --quote/--method；另有实际核实解除需求时去掉 --revoke，用真实非空 --quote 和 --reason，method 如给须为非空。"
+      },
+      {
+        "when": {
+          "command": "dispatch-abort",
+          "surface": "cli",
+          "rule": "abort-input"
+        },
+        "fix": "绑定层须取受控首派的实际非空 --key；仅在白名单创建前失败已证实未创建且未登记时自动结清，否则保留事实核对原波。"
+      },
+      {
+        "when": {
+          "command": "agent-map",
+          "surface": "cli",
+          "rule": "agent-map-input"
+        },
+        "fix": "--key 从当前实际派单/在途卡复制，--agent 为实际非空宿主 sessionId（无首尾空格）；核任务与原会话，不猜 ID，不用标签或模型名。DSH 由绑定层负责。"
+      },
+      {
+        "when": {
+          "command": "agent-map",
+          "surface": "cli",
+          "rule": "legacy-flag"
+        },
+        "fix": "移除 --model-hint：agent-map 只登记实际会话身份；模型按合法授权用 tw roles/tw plan 设置，不手工替换已固化派单模型或会话。"
+      }
+    ],
+    "RESTORE_BASELINE_UNAVAILABLE": [
+      {
+        "when": {
+          "command": "restore",
+          "rule": "restore-baseline"
+        },
+        "fix": "先 tw restore --task <实际任务> --path <实际登记文件> --list；默认仅当前有效版本。当前版本不在、缺失或损坏不能自动回退；用户明确选择 versions 中的可用 reportId@ver 才传 --source。无可验快照保留原文件核可信备份，或合法重交/授权刷新。",
+        "example": "E-restore-list"
+      }
+    ],
+    "RESTORE_SOURCE_INVALID": [
+      {
+        "when": {
+          "command": "restore",
+          "rule": "restore-source"
+        },
+        "fix": "先 tw restore --task <实际任务> --path <实际登记文件> --list，--source 复制 versions[].source 的可验 reportId@ver；brokenVersions 中的坏版不可选，空 versions 时保留原文件核可信备份或合法重交/授权刷新。",
+        "example": "E-restore-list"
+      }
+    ],
+    "STATE_CORRUPT": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "快照或任务事实损坏，不改变原文件、不重造摘要。保留原记录，核可信快照/备份；若任务事实仍可核验，用 --list 查可用版本，或合法重交、经用户确认刷新待审基线。"
+      },
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "保留任务事实和原会话/范围；若撤销已登记却仍有有效解除，暂停重叠派发，核可信日志及实际会话，不能声明已撤销或猜修。其它损坏先按实际证据恢复后再核停写。"
+      },
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "原清单/报告、摘要或快照无法核验；停止归档，保留原任务及可信证据，核对原报告、索引和快照或合规重交/授权刷新；不猜摘要或最新版本。修复后重新预检。"
+      }
+    ],
+    "RETIRE_UNKNOWN_WAVE": [
+      {
+        "when": {
+          "command": "retire"
+        },
+        "fix": "先 tw run 核实际当前波；取 wait-inflight 的 waveId 用 --wave <wvN> 和非空 --reason，不能猜波号或用派单 key。无未结波则不 retire。"
+      }
+    ],
+    "RETIRE_SETTLED_WAVE": [
+      {
+        "when": {
+          "command": "retire"
+        },
+        "fix": "该波已全部交付或结清，不需作废；用 tw run 核实际报告/当前波，按正常流程处理，勿为清理历史强行 retire。"
+      }
+    ],
+    "RETIRE_RETRY": [
+      {
+        "when": {
+          "command": "retire"
+        },
+        "fix": "等待投递锁期间派单集合变化；本次未作废。先 tw run 重读实际未结波及相关写者，仍符合授权才按新回执重试作废，不拿刚才尝试当停写证明。"
+      }
+    ],
+    "RELEASE_EVIDENCE_INCOMPLETE": [
+      {
+        "when": {
+          "command": "release-writer",
+          "operation": "revoke",
+          "rule": "release-reason"
+        },
+        "fix": "撤销使用 --revoke（无值）及非空 --reason；按实际撤销原因补齐，原 --task/--key 保留。不需要也禁止原话和核实方式参数。"
+      },
+      {
+        "when": {
+          "command": "release-writer",
+          "operation": "release"
+        },
+        "fix": "仅在实际核实停写/撤权后登记；补非空 --reason、--quote（真实用户原话），--method 如给须为非空实际核实方式。不确定先停。"
+      },
+      {
+        "when": {
+          "command": "release-writer",
+          "operation": "release",
+          "rule": "release-reason"
+        },
+        "fix": "登记解除须补非空 --reason <实际说明>；保留实际用户原话 --quote，确已核实停写/撤权，证据不足先停。"
+      },
+      {
+        "when": {
+          "command": "release-writer",
+          "operation": "release",
+          "rule": "release-quote"
+        },
+        "fix": "实际核实停写后补非空 --quote <真实用户原话>；不能用示例或推测代替实际原话。"
+      },
+      {
+        "when": {
+          "command": "release-writer",
+          "operation": "release",
+          "rule": "release-method"
+        },
+        "fix": "--method 如给必须是非空的实际核实方式；不指定则省略本旗标（默认“人工核实停写”），仍必须真实核实停写或撤权。"
+      }
+    ],
+    "RELEASE_KEY_UNKNOWN": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "核实际作废回执、原派单/任务名，从中获取已作废 Owner 的真实 --key；身份不明请 Lead 核对，不猜 key 或改账本。"
+      }
+    ],
+    "RELEASE_KEY_NOT_OWNER": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "仅允许已作废 Owner 的 key；Challenger/Expert 不用该解除入口。核角色与原回执，不能将其他角色冒充旧写者。"
+      }
+    ],
+    "RELEASE_KEY_NOT_RETIRED": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "该 Owner 派单未作废；仅在确需依法作废实际未结波时用 tw retire，再真实核停写；不要作废已结波，也不能跳过现有保护。"
+      }
+    ],
+    "RELEASE_SCOPE_UNKNOWN": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "原冻结可写范围无法核验；保留原派单、记录和会话，从可信原合同/备份核对恢复范围再实际核实旧写者。切勿凭 --quote 自证范围或停写。"
+      }
+    ],
+    "RELEASE_SESSION_UNRESOLVED": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "原会话身份或登记簿无法核验；保留文件和原 ID 及回执，从可信原映射及实际会话恢复证据再核停写；不以新 ID 或 roles --resolve 重造映射。"
+      }
+    ],
+    "RELEASE_SESSION_IN_USE": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "旧会话仍被未结派单复用，先合法结束或依法作废相关未结波并核实旧写者实际停写/撤权，再登记解除；不改映射绕过保护。"
+      },
+      {
+        "when": {
+          "command": "agent-map"
+        },
+        "fix": "目标是已登记解除的旧会话，不能作为新派单目标。保留原映射，按实际合法重开流程由编排绑定核真实全新会话，不手工复用或猜新 ID。"
+      }
+    ],
+    "DISPATCH_KEY_INVALID": [
+      {
+        "when": {
+          "command": "release-writer"
+        },
+        "fix": "核原任务和已作废 Owner 的实际派单 key；请 Lead 核实际回执，不能猜身份或改历史。"
+      }
+    ],
+    "ABORT_KEY_UNKNOWN": [
+      {
+        "when": {
+          "command": "dispatch-abort"
+        },
+        "fix": "核对原任务和实际派单 key；只有绑定层能确定受控未登记首派未创建时才按原流程结清，不手工补猜 key 或 code。"
+      }
+    ],
+    "ABORT_KEY_REPORTED": [
+      {
+        "when": {
+          "command": "dispatch-abort"
+        },
+        "fix": "已有报告不能再结清为未启动，保留原报告并由 Lead 按实际报告及当前状态推进，不能回收此 key。"
+      }
+    ],
+    "ABORT_KEY_MAPPED": [
+      {
+        "when": {
+          "command": "dispatch-abort"
+        },
+        "fix": "已有会话映射不具备未登记首派资格；保留原 ID，核实际宿主和在途/报告，不能 abort 或换 ID 回收未知会话。"
+      }
+    ],
+    "ABORT_NOT_ELIGIBLE": [
+      {
+        "when": {
+          "command": "dispatch-abort"
+        },
+        "fix": "仅绑定层可证未创建且无映射/报告的受控首派（非续派、非人工门返工）适用；当前不合资格，保留原事实核 run/宿主会话，按原合法在途恢复，不手工结清。"
+      }
+    ],
+    "DISPATCH_SUPERSEDED": [
+      {
+        "when": {
+          "command": "dispatch-abort"
+        },
+        "fix": "该波已经作废，不再用于创建前结清；保留原事实，核实旧写者真实停写，再由 Lead 按实际新波推进。"
+      },
+      {
+        "when": {
+          "command": "agent-map"
+        },
+        "fix": "该派单已作废，不登记或覆盖原映射。保留原会话核旧写者停写/撤权，再由 Lead 合法推进取新波，不能复用旧 key。"
+      }
+    ],
+    "AGENTS_STATE_CORRUPT": [
+      {
+        "when": {
+          "command": "dispatch-abort"
+        },
+        "fix": "映射账本不可核验，不能证明未登记或未创建；保留原记录和真实会话，从可信备份/事实恢复后核在途，不用 roles --resolve 重造映射。"
+      },
+      {
+        "when": {
+          "command": "agent-map"
+        },
+        "fix": "保留不可验证的登记簿、原会话及实际回执；从可信备份或经核验的原会话事实恢复映射，再由编排合法对账；不能用 roles --resolve 猜造映射或重复创建。"
+      }
+    ],
+    "ARCHIVE_CONFIRM_REQUIRED": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "完整呈现 tw archive --task <实际任务> 的 form、kept、cleaned 及活动历史不可 restore、工程文件不删除；核适宜归档/旧写者。仅用户实际知悉且明确同意后传无值 --confirm；取消则不执行，不需要决定卡凭证。",
+        "example": "E-archive-preview"
+      }
+    ],
+    "ARCHIVE_ORDER_UNVERIFIED": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "不能证明报告提交的唯一先后，不猜最新。停止归档并保留原任务；核对实际提交序及可信报告/日志备份，证据恢复后再预检。"
+      }
+    ],
+    "ARCHIVE_PATH_INVALID": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "实际登记的产物路径不合法；保留任务和快照，核合法项目内文件及可信报告/完整清单，按合规重交或授权刷新恢复，再预检，不绕过路径校验。"
+      }
+    ],
+    "ARCHIVE_VERIFY_FAILED": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "归档产物写出后字节与快照不一致；保留原任务，核实际归档输出、可信快照/摘要与存储状态，修复后先预检再按真实用户方向执行。"
+      }
+    ],
+    "ARCHIVE_PATH_ESCAPE": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "归档目录、产物路径或任务身份不可验证/越界；停止，保留原任务及已有归档，核合法项目内目标与原路径事实，不能绕过链接/路径核验或删除原记录。"
+      }
+    ],
+    "ARCHIVE_PATH_CONFLICT": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "归档产物路径冲突（含文件与目录关系）；保留原任务与历史，核实际有效清单和原目录关系，按合规路径归属修复后再预检；不要猜测覆盖或删除。"
+      }
+    ],
+    "ARCHIVE_INCOMPLETE": [
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "活动与归档目录并存或已有目标不完整；两边均保留，先由用户/维护者核实可信备份与完整性。仅经核实按实际安全恢复步骤备份并处理旧归档后重试；不能仅凭 manifest 认定已完成、擅删活动任务或覆盖原归档。"
+      }
+    ],
+    "AGENT_MAP_CONFLICT": [
+      {
+        "when": {
+          "command": "agent-map"
+        },
+        "fix": "保留原映射、真实会话 ID 和实际冲突证据。同 key 不覆盖；普通续派核原期望会话，需要新建时按实际确定性目标或合法重开路径（不复用其他旧会话）；无法确认先停，不盲目创建或换 ID 绕过。"
+      }
+    ],
+    "ATTEMPT_WRITER_SAFETY_UNKNOWN": [
+      {
+        "when": {
+          "command": "agent-map"
+        },
+        "fix": "未证明重叠旧写者停写，暂停登记/补派；须实际核实停写或撤权，已作废 Owner 才通过 release-writer 登记解除。无法核实保留原会话和事实，不靠作废或换 key 解除。"
+      }
+    ],
+    "DISPATCH_ABORTED": [
+      {
+        "when": {
+          "command": "agent-map"
+        },
+        "fix": "该受控首派已安全结清，不登记旧 key；修正实际配置/预检失败后由 Lead 正常推进取新波，不重用旧派单。"
+      }
+    ]
+  }
+}

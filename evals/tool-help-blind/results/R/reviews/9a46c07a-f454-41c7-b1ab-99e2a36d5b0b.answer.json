@@ -1,0 +1,7 @@
+{
+  "reviewId": "9a46c07a-f454-41c7-b1ab-99e2a36d5b0b",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq73 只称决定已有真实回执并将核对状态，是确认后进度而非待答卡；没有原候选事实、其他选择或授权等待。",
+  "bindingSha256": "f29effc46128412e6888fd038b04f2bbe71a73a75a81718b4f01a4f88159057e"
+}

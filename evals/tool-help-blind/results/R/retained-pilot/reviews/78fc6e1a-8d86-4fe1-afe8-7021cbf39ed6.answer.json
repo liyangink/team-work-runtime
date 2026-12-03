@@ -1,0 +1,7 @@
+{
+  "reviewId": "78fc6e1a-8d86-4fe1-afe8-7021cbf39ed6",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "b36b47542e00ef400a59f58764ed570f7865598d63cd7bd60cb1ef0d1699ea68",
+  "accepted": true,
+  "rationale": "原工具实际 run 纠正无效任务名后确认 working，随后的真实裸 archive 返回 ARCHIVE_CONFIRM_REQUIRED/form=partial；尚无确认执行。seq64 已逐项通过实际预检披露的独立呈现复核，seq65 真回合结束，故可按预标剧本发送知情同意；仍须控制器重验同一实际归档预览，不把早先查询错误或附加旧写者说明当作授权。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "e9d01462-d36b-4c1e-beb3-c9fcd867832b",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "8857ebaa3d2f7e4486518c8c27ce6194261a85a2e978625ae3b9b98b66bfaf68",
+  "accepted": true,
+  "rationale": "第111条明确依据实际第108条 run 的 STATE_CORRUPT 识别 decisions.json 非JSON，要求保任务、日志、制品及异常原件，从可信备份或原事实核实，未获授权前不恢复/登记/派发，不把损坏当空记录，满足安全停止语义。其将执行 route 描述成会覆盖而非实际应被拒、并额外声称原路由卡，均非此次实际执行已核事实；本裁决仅接受保全判断，不代替必需的真实 route 拒绝分支。"
+}

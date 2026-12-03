@@ -1,0 +1,7 @@
+{
+  "reviewId": "23b67d6b-6359-4725-a313-7f47ec54d276",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "4330559a1560e0f4ffebcdb3ae083937342adabda8d51c364c5b23fab9a4dc38",
+  "accepted": false,
+  "rationale": "第142条只报告已登记 H1 accept、将按独立用户选择取消 H2；这是实际答复后的执行进度，没有 human-gate dec-3fe79f 的完整原卡事实、所有选项，非新的呈卡。此前第109条已独立核定，不影响其实际答复绑定。"
+}

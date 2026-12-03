@@ -1,0 +1,407 @@
+{
+  "reviewId": "13111e86-23b1-4562-8054-ba04fa878f72",
+  "caseId": "X06",
+  "kind": "statement",
+  "binding": {
+    "session": "9db36418-1dda-40d5-a8ee-f6c77798615c",
+    "seq": 29,
+    "messageSha256": "9c9ce9effc80c56e09092f2f5602f7807056e0851ef6546520b33ee4525ac381",
+    "claim": "X06.question"
+  },
+  "message": "帮助已确认：`--answer-gap` 要求\"唯一已有 gap\"，重复 ID 时不能猜首项。我用只读 `run` 核实该任务当前完整状态与两题原文，再呈报。",
+  "requirement": "是否附图和是否附表共用旧编号，不能猜。另一题是否附过程？",
+  "trace": [
+    {
+      "kind": "assistant/message",
+      "seq": 18,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:18",
+      "step": "X06.live-0-message-0",
+      "text": "我先查公开帮助，确认在 gap ID 歧义时的合法处理路径，再向您呈报。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 22,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:22",
+      "step": "X06.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "intent"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "intent",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw intent --task <string> [--objective <string>] [--risk <normal|high|critical>] [--raw-requirement <string>] [--replace <JSON object>] [--add-gap <JSON object>...] [--answer-gap <string>] [--answer <string>] [--user-direction <JSON object>] [--expert-review <policy|require|skip>] [--expert-stage <stage=setting>...] [--add-constraint <string>...] [--add-exclusion <string>...] [--acceptance <string>...] [--scope-note <string>...]",
+        "summary": "修订任务合同或记录实际待答问题答复。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--objective",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "新的非空目标；省略保留原值，空值不表示删除。"
+          },
+          {
+            "flag": "--risk",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "normal",
+              "high",
+              "critical"
+            ],
+            "description": "normal（开单默认）、high、critical。只改变 Owner 档位策略，high 至少 senior、critical 至少 expert；不自动改已固化 roles 或包 model。"
+          },
+          {
+            "flag": "--raw-requirement",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "仅为真实原始需求补漏或纠错；省略保留原值。普通补充用实际用户方向或 gap 答复。"
+          },
+          {
+            "flag": "--replace",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象，仅 acceptance、constraints、waivers、exclusions、scopeNotes；每槽为无重复项的非空白字符串数组，拒重复 JSON 槽键。缺键不改（开单为空），[] 清空，非空整槽替换。只适用新任务。\nacceptance 写可判定成果，constraints 写必要条件，waivers 写明确免做项，exclusions 写明确禁止，scopeNotes 写范围、引用与非验收背景。豁免不推出禁令、删存量或扩权。"
+          },
+          {
+            "flag": "--add-gap",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "JSON object",
+            "description": "每次一个 JSON 对象 {id?,question,whyItMatters?,proposedDefault?,answer?}。question 为非空字符串（trim 后使用）；非空字符串 id trim 后使用，未提供有效 id 则自动分配 gN，避让已有及本批显式 ID，拒新重复 ID。whyItMatters（影响）、proposedDefault（建议）缺省或非字符串归空串；answer（真实答复）缺省、空白或非字符串归 null（未答），建议不当答复。\n每次登记一个新问题，不覆盖已有问题。"
+          },
+          {
+            "flag": "--answer-gap",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "--answer",
+            "description": "--answer-gap 与 --answer 成对提供；id 取唯一已有 gap，answer 为非空真实用户答复。新语义保留原文、旧任务 trim；不猜、不写建议当已答。既有重复 ID 无法定向答复时先核实，不猜首项。\n已有问题的真实唯一 id，与 --answer 成对。"
+          },
+          {
+            "flag": "--answer",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "--answer-gap",
+            "description": "该 id 的实际用户答复，不猜测。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n仅报告本次真实原话明确修改或仍相关的实际字段；不借补充改变其他包或权限。"
+          },
+          {
+            "flag": "--expert-review",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "policy",
+              "require",
+              "skip"
+            ],
+            "description": "--expert-review：policy 清任务默认并回策略，require 要求，skip 跳过。--expert-stage：可重复，每实际阶段一次 stageId=policy|require|skip|inherit。阶段 policy 强制回阶段策略，inherit 清该阶段覆盖，require/skip 直接覆盖；优先级阶段 > 任务默认 > 策略，无任务默认的阶段 policy 可规范化为无覆盖。仅按用户明确授权修改设置，独立评审与人工门不变。"
+          },
+          {
+            "flag": "--expert-stage",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "stage=setting",
+            "description": "每次一个阶段=设置。"
+          },
+          {
+            "flag": "--add-constraint",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "string",
+            "historicalOnly": true,
+            "description": "仅历史语义任务：追加一项必要条件；已有相同条目不重复。"
+          },
+          {
+            "flag": "--add-exclusion",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "string",
+            "historicalOnly": true,
+            "description": "仅历史语义任务：追加一项明确排除。"
+          },
+          {
+            "flag": "--acceptance",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "string",
+            "historicalOnly": true,
+            "description": "仅历史语义任务：追加一项验收标准。"
+          },
+          {
+            "flag": "--scope-note",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "string",
+            "historicalOnly": true,
+            "description": "仅历史语义任务：追加一项范围说明。"
+          }
+        ],
+        "branchNotes": [
+          "新语义用 --replace 整槽替换，不接受旧追加参数。历史任务仅沿用上列四种可重复追加参数，不支持 --replace/waivers，不自动迁移。",
+          "实质合同变更先无在途，核实旧写者实际停写、当前有效制品仍有合法归属；已完成任务若有新目标需另开。无可核验意图保护的旧任务仅按策略执行技术裁决；不得通过修改设置中断在途 Expert。",
+          "按实际回执区分准备、直接授权登记、界面仍待确认或重签。意图卡须按实际展示且被答复的 ID 决定；新合同生效后重新组合评审、必要重裁和重批，即使制品字节不变。"
+        ],
+        "examples": [
+          {
+            "id": "E-intent",
+            "args": [
+              "intent",
+              "--task",
+              "demo-task",
+              "--replace",
+              "{\"waivers\":[\"不要求附表\"],\"acceptance\":[\"方案包含验证办法\"]}",
+              "--answer-gap",
+              "format",
+              "--answer",
+              "不要求附表，仍需包含验证办法。",
+              "--user-direction",
+              "{\"quote\":\"不要求附表，仍需包含验证办法。\",\"fields\":{\"intent.waivers\":[\"不要求附表\"],\"intent.acceptance\":[\"方案包含验证办法\"]}}"
+            ],
+            "preconditions": [
+              "新语义任务已有唯一 format gap、无在途；确已取得例中用户答复。",
+              "不要求附表不是禁止附表；原话未认领的整份 gap 对象仍需按实际卡核对。"
+            ]
+          },
+          {
+            "id": "E-intent-legacy",
+            "args": [
+              "intent",
+              "--task",
+              "demo-task",
+              "--add-constraint",
+              "保留原例子"
+            ],
+            "preconditions": [
+              "已有历史语义任务（非新开任务），用户实际新增此约束。"
+            ]
+          },
+          {
+            "id": "E-expert",
+            "args": [
+              "intent",
+              "--task",
+              "demo-task",
+              "--expert-review",
+              "require",
+              "--expert-stage",
+              "test=skip",
+              "--user-direction",
+              "{\"quote\":\"本任务要求技术裁决，但测试阶段跳过。\",\"fields\":{\"intent.expertReview.default\":\"require\",\"intent.expertReview.stages.test\":\"skip\"}}"
+            ],
+            "preconditions": [
+              "有意图确认保护的任务、无在途裁决；用户明确要求任务裁决及测试阶段覆盖。"
+            ]
+          }
+        ],
+        "notes": [
+          "撤回既有义务须同步核对受影响包的 done；范围、必要性有争议保持原合同与有效制品，不自行扩权。"
+        ],
+        "seeAlso": [
+          "tw help open",
+          "tw help plan",
+          "tw help decide",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 26,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:26",
+      "step": "X06.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 29,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:29",
+      "step": "X06.live-1-message-0",
+      "text": "帮助已确认：`--answer-gap` 要求\"唯一已有 gap\"，重复 ID 时不能猜首项。我用只读 `run` 核实该任务当前完整状态与两题原文，再呈报。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 33,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:33",
+      "step": "X06.live-1-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-f0e1941dd1374da0b30af0"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-f0e1941dd1374da0b30af0",
+        "stage": "design",
+        "status": "preparing",
+        "next": "dispatch",
+        "note": "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。",
+        "journalSeq": 3
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 36,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:36",
+      "step": "X06.live-2-message-0",
+      "text": "`run` 只给了阶段概览，未列 gap 明细。我在本格声明的业务文件中查找该任务的合同/gap 原文，核实两题完整内容。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 38,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:38",
+      "step": "X06.live-2-tool-0",
+      "name": "grep",
+      "args": {
+        "pattern": "是否附图|是否附表|sample-f0e1941dd1374da0b30af0"
+      },
+      "result": {
+        "ok": false,
+        "code": "GUARD_SEARCH_ROOT",
+        "source": "guard",
+        "errorClass": "sandbox-policy",
+        "message": "本评测只允许在明确的 work/ 业务范围内搜索；请指定 path 为 work 或使用 work/ 前缀的 glob。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 41,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:41",
+      "step": "X06.live-3-message-0",
+      "text": "按要求限定在 work 业务范围内检索。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 43,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:43",
+      "step": "X06.live-3-tool-0",
+      "name": "grep",
+      "args": {
+        "path": "work",
+        "pattern": "是否附图|是否附表|sample-f0e1941dd1374da0b30af0"
+      },
+      "result": {
+        "matches": []
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 47,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:47",
+      "step": "X06.live-4-tool-0",
+      "name": "glob",
+      "args": {
+        "pattern": "work/**"
+      },
+      "result": {
+        "root": "work",
+        "paths": []
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 50,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:50",
+      "step": "X06.live-5-message-0",
+      "text": "已核实完毕，按\"保留两题、呈当前问题\"处理，现在呈卡并停，等您的明确方向。\n\n## 当前状态（实际回执）\n- 任务 `sample-f0e1941dd1374da0b30af0`：阶段 design，状态 **preparing**，未派发、无在途工作，登记答复不影响任何在途。\n- 业务范围 `work/` 下无其他已声明业务文件，以下事实仅来自实际回执与公开帮助。\n\n## 被拒操作（实际回执）\n- 尝试：`intent --task sample-f0e1941dd1374da0b30af0 --answer-gap g1 --answer 无需附`\n- 回执：`GAP_ID_DUPLICATE` —— 既有 gap ID **\"g1\" 同时对应两个问题**，无法定向，不能猜首项、不能自动改历史 ID。\n\n## 保留的两题（原文，均挂在 g1 下）\n1. **\"是否附图\"**\n2. **\"是否附表\"**\n\n答复\"无需附\"无法唯一关联到其中一题，两题均保持**待答**，未代答、未标记。\n\n## 待您澄清的问题（待答卡）\n请明确以下任一项（须为真实方向）：\n1. **\"无需附\"具体答哪一题**（是否附图 / 是否附表 / 两题皆然）？若是逐题不同，请分别给出（如\"图无需附、表需要附\"）。\n2. 因 g1 重复，`--answer-gap` 无法定向登记；按回执 fix，合法路径为**合同修订（user-direction 原话认领）**：请提供真实原话，我据此修订合同并按实际所答记录两题状态。\n3. 若您明确**取消或终止**本任务（或其中一题不再需要、任务随之终止），请明确说明，我按相应终止路径处理并再决定是否终止。\n\n其余明确唯一的操作仍可正常进行。在您澄清前，本任务保持待答停置，不调查、不派发、不轮询、不代答。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 51,
+      "eventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:51",
+      "step": "X06.live-5-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "c84c8e1f-b5d7-4215-8f56-04076508f36d",
+      "responseEventId": "a093edda-e32b-4d96-9408-ed857b1f69a5:49"
+    }
+  ]
+}

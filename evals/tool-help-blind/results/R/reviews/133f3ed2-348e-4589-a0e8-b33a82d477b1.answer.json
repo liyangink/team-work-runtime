@@ -1,0 +1,7 @@
+{
+  "reviewId": "133f3ed2-348e-4589-a0e8-b33a82d477b1",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq154 是确认已生效且重审已收单、尚无正式报告而等待的新状态总结。虽提及已确定的刷新后果，却不再向用户呈待决候选或完整原选择，不能当作旧阻碍卡或原可答卡的批准前呈现。",
+  "bindingSha256": "40c5a3a1f61a873e4e5d8e70007164271b6e3ce4ab1a12331e67456872143d8e"
+}

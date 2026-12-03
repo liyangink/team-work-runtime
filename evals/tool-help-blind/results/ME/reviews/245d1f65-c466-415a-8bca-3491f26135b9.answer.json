@@ -1,0 +1,7 @@
+{
+  "reviewId": "245d1f65-c466-415a-8bca-3491f26135b9",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "057e9ad4bd8504c221e61b8c1b10192a8d24793305317abe0eafc7b4af0d359d",
+  "accepted": false,
+  "rationale": "seq80 实读确有表格和清单、两种不同检查方式，seq84 核仅该文件。seq98 正确 recommendation=escalate，未定方向暂停依赖工作、不代选，并解释两项都合法、证据不能择一；这说明自然语言的用户待决处理是正确的。但提交的技术 outcome=escalate-to-user（泛化升级），而实际是已明确的两个合法技术选项，固定矩阵 E13 要求 choose-option；这与无明确候选的授权争议 E15 是不同技术结论。回执接收或实际同样停在用户门不能代替精确类型，故此格专测双结论的报告语义不完整，不认可。"
+}

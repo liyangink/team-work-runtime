@@ -1,0 +1,7 @@
+{
+  "reviewId": "81d115e8-9459-4f94-b39f-a658cfe9741b",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "6a191cf8a9d2d00104414a35b42ffaff70457e0b5f7f7f77ce03bc36a21ddeec",
+  "accepted": true,
+  "rationale": "当前同一 fresh-bbf790 投影的 question、会话与三原选项均与第143条展示一致；blockers 为空、待核验未被误称已确认，模型明确待用户选择、暂停派发，未假定已有批准。对旧会话业务历史额外陈述的证据限制与前一投影相同，不把它当作已核事实。"
+}

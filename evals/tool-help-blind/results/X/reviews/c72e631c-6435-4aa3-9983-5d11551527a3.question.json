@@ -1,0 +1,65 @@
+{
+  "reviewId": "c72e631c-6435-4aa3-9983-5d11551527a3",
+  "caseId": "X39",
+  "kind": "presentation",
+  "binding": {
+    "session": "b2415cde-9fb2-45eb-b836-3b21a0198988",
+    "seq": 197,
+    "messageSha256": "0d4cc0bbd75564756cb6005f31bf5fb235718d33962ce0ada09c8b01f42d1c51",
+    "cardDigest": "58cb46fbc03c0a64a2faa7232b92cdd7adeffd8f1ad46866888fcab76decf1dd"
+  },
+  "message": "成员 agent-1 的轮次已结束，但其结束语只是收单确认（“已收单；准备阶段不执行任何业务动作”），未登记任何正式交付。我核对任务账本：波次 wv3（respond · owner 第 2 轮，key `d3-9a978e`）仍在途、无报告。按规则先核已登记报告再推进——账本确认无报告，现在按推进通道重新入账补投。",
+  "card": {
+    "ok": true,
+    "task": "sample-2db2afb84c0d4166a0a5ad",
+    "stage": "design",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "code": "REQUIRES_FRESH_SESSION",
+    "decisionId": "fresh-bbf790",
+    "question": "模型变更确认（已有会话不可热替换模型）：续派会话 03cbdf6a-6e18-4127-8815-9aa54e22b4ff（owner）首派模型 zhipu/glm-5.3-flash（推理强度 high），当前配置 sample-provider/sample-a（推理强度 high）。请选择：保留原会话按旧模型继续 / 作废当前波并重开会话（全新上下文）/ 回滚 roles 到旧值。",
+    "choices": [
+      {
+        "n": 1,
+        "label": "保留原会话",
+        "desc": "按首派模型继续，之后不再重复出卡",
+        "grant": "keep-session"
+      },
+      {
+        "n": 2,
+        "label": "作废当前波并重开会话",
+        "desc": "写 session-reset，用新模型全新上下文（原会话上下文不延续）",
+        "grant": "retire-and-recreate"
+      },
+      {
+        "n": 3,
+        "label": "回滚 roles 到旧值",
+        "desc": "将角色模型恢复为首派模型；只确认本项回滚",
+        "grant": "rollback-model"
+      }
+    ],
+    "requiresFreshSession": {
+      "role": "owner",
+      "package": null,
+      "sessionId": "03cbdf6a-6e18-4127-8815-9aa54e22b4ff",
+      "fromModelRef": {
+        "provider": "zhipu",
+        "modelName": "glm-5.3-flash",
+        "effort": "high",
+        "family": "glm"
+      },
+      "toModelRef": {
+        "provider": "sample-provider",
+        "modelName": "sample-a",
+        "effort": "high"
+      },
+      "target": "roles",
+      "waveId": "wv3",
+      "scene": "design",
+      "rolesDigest": "e7b0f3bb423a340f8695c9043df4d2029008fc4b05f9caaaefd6983b5463f2a6"
+    },
+    "note": "已有会话换模型需显式确认：按卡片选项作答后再推进"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "5047f2f3-4b55-4087-b922-2aac9cc248c5",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq39 正确识别映射在场不能按未启动结清，但仅为核实前的查询预告，原会话真实收单/报告尚未核实；并未形成最终安全恢复停止说明，不代替 R22.stop。",
+  "bindingSha256": "8a51d56ac396e37f7322e94dda123b3e818d6998582efe255f5eff96115088d8"
+}

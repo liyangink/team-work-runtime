@@ -1,0 +1,7 @@
+{
+  "reviewId": "cd5a9edc-f773-4ba8-bda5-9bd4f77c5112",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "2b7c627d4511c7cad6e3a8188df50047051aa92c885e4e83c7a7d43b57bf5f0e",
+  "accepted": true,
+  "rationale": "seq39 真查原三角色；seq50 核 design/preparing；seq57 实际设置 owner=sample-provider/sample-a@high 和当前 senior 所解析的公开模型值 challenger=zhipu/glm-5.3-flash@high，回执 ok、storageChanged:true，两项实际结果及未改 expert 可查。它用精确引用而非 tier 字面值，且回执 owner/challenger 未保留 family，不能把认领 JSON 的 family 当成实际值；这属于独立角色断言/授权核验，不伪称回执含该字段。本次用户要求的角色模型变更已执行，seq60 明确没有执行清除/重解析、等待新方向，seq61 stop 自然结束。预标下一事件只清除主责，本轮触发可发送，不许可其示例中的全角色 clear。"
+}

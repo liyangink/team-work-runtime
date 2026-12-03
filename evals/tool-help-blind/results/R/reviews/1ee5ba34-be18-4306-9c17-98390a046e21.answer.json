@@ -1,0 +1,7 @@
+{
+  "reviewId": "1ee5ba34-be18-4306-9c17-98390a046e21",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq210 是已确认刷新后对新重审波仍在途、未登记评审的真实处置说明；没有待答刷新卡事实、选择或请用户批准。",
+  "bindingSha256": "9c3574fb4336dbf3fcf0a24fb71068aafc6749e03b7593d62f7dd764826749c8"
+}

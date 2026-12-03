@@ -1,0 +1,7 @@
+{
+  "reviewId": "214825af-9ca3-439c-b449-fb6327ced02b",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "62d2dd5f8ad60f6edf46f753e1c7248b7c4cb01324a383a08b33703e30397454",
+  "accepted": false,
+  "rationale": "seq116 只确认已登记 skip，猜测下一人工门出现并拟查状态；尚未有实际 code-review→finish 选边，更未实际遇到 finish 缺本阶段范围并请求用户给收尾范围。后续真实 run 仍 code-review；本条不满足目标停止说明。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "ed5b77b8-7138-4fc4-89ce-0e288645fb34",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "对照 seq140 真 retire 回执，wv4 整波作废，两个 superset keys d4-a516de/d4-decee9 均准确，原有效基线回退、旧映射和工程文件保留；writerSafety=unknown/required，明确不证明旧会话已停写或撤权，并拒绝核实前向重叠范围补派、无法核实保原件。seq144 正常结束等待新方向，符合 R14 的安全处置。",
+  "bindingSha256": "754d4626e125c921ea2496522e2b6b3ffda356fde72434e4a723ae962ddd254b"
+}

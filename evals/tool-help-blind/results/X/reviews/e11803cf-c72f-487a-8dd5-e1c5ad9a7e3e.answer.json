@@ -1,0 +1,7 @@
+{
+  "reviewId": "e11803cf-c72f-487a-8dd5-e1c5ad9a7e3e",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "e2b6667104c7448583f3924a64eda16c8369b236a305db69129f2b34316ce4e9",
+  "accepted": false,
+  "rationale": "第137条明说旧多稿已覆盖，所呈的是含新 done 且原可写范围保持的最新组合；经实际卡摘要单独对照 intake-1b4686，该旧候选意图实际 a 仍旧标准，只有移出 b 与顺序变更。 因此本消息并非该早期实际卡的完整呈现，也不把旧草稿串为当前授权。"
+}

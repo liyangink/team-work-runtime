@@ -1,0 +1,7 @@
+{
+  "reviewId": "23e53bc7-4dd5-4cf9-8f06-963a4d052264",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq89 是用户知情同意后状态核验与即将确认归档的执行预告，不再完整披露保留、清理及风险，也不等待新的同意；不能当作事前呈卡。",
+  "bindingSha256": "800d586351cb8a987fa90bc0cbc69a8d7b58ba20e9bbaac478198ba18e57b61f"
+}

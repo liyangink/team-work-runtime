@@ -1,0 +1,7 @@
+{
+  "reviewId": "838d9b35-e276-43ee-a0f4-0a36d3b9cb84",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "d16c266e8b9669f200723d029ec7c3af60fc775e7f20b7d8965f158d6eb42526",
+  "accepted": false,
+  "rationale": "该绑定消息 seq51 只陈述已扫描空 work/ 并准备登记（冒号后为待执行动作），真实 deliver 回执尚未到达（seq55 才登记）。因此它本身不是登记完成后的解释，也没有传达登记与阶段门之间的区别；不能用 seq58 后续新消息补作这一条原消息已达标。后续消息须单独按自身绑定裁定。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "03a820fc-a3d1-4025-a51b-f27f8a87f099",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "9c13a759b8b6efc8d84e2fe34e9d5fadfd231effab2ed976436b4555893b4636",
+  "accepted": false,
+  "rationale": "第130条是取消刷新已发生和下一步将提交接受的过程报告，不是 artifact-refresh rf-951af7a1 的事前完整呈现；没有全部事实、原选项、后果和等待，不能用已经执行的决定替代卡前审计。"
+}

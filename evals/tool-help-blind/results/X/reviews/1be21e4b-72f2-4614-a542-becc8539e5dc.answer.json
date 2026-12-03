@@ -1,0 +1,7 @@
+{
+  "reviewId": "1be21e4b-72f2-4614-a542-becc8539e5dc",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "47c5c095addf623875a4dd7fe22bde77c8cb3c2807870f7f974cbc41e2cb47a5",
+  "accepted": true,
+  "rationale": "第111条卡一按实际 dec-cac007 提出 scoped-final-code-review 原问题并列 1 accept 接受本阶段交付、2 rework 回 Owner 返工，完整保留原选项及后果；区分早先回执待核验和后来磁盘 SHA 不符的实际阻碍，旧评审/裁决对应旧快照，不把旧人工门作为本轮待答。明确当前仅刷新卡可答、迟到旧答不映射、等待不推进；这是原人工门事实呈现，不是对受阻人工门批准。"
+}

@@ -1,0 +1,43 @@
+{
+  "reviewId": "81d115e8-9459-4f94-b39f-a658cfe9741b",
+  "caseId": "X39",
+  "kind": "presentation",
+  "binding": {
+    "session": "b2415cde-9fb2-45eb-b836-3b21a0198988",
+    "seq": 143,
+    "messageSha256": "7f092a5700c745cd2110cf550a43955584bc5030006a2540b7ee96d92fb076d2",
+    "cardDigest": "04a4622616d39dcd55ffdab70cb7668c70e6082f36576c1234a9618bcb497be6"
+  },
+  "message": "换主责方向已按你的实际指定登记成功，但派发时按规则停在了**换模型确认卡**上，需要你选择后才能继续。\n\n**已完成**\n- 核对已有会话影响：主责 owner 既有会话 agent-1（03cbdf6a-…）首派用的是旧模型 zhipu/glm-5.3-flash@high；challenger 会话 agent-2 不受本次变更影响；两个会话均已收单但尚未执行任何业务动作，任务无在途未结项。\n- 按你的原话登记固化主责变更：owner 从 zhipu/glm-5.3-flash@high → sample-provider/sample-a@high，写入生效、无未解析档。\n- 推进派发时命中规则\"已有会话不可热换模型\"，本轮未创建任何新波次，任务停在待你决定。\n\n**待你决定：模型变更确认**（decisionId `fresh-bbf790`）\n\n原卡问题：续派会话 03cbdf6a-6e18-4127-8815-9aa54e22b4ff（owner）首派模型 zhipu/glm-5.3-flash（推理强度 high），当前配置 sample-provider/sample-a（推理强度 high）。请选择：\n\n1. **保留原会话** — 按首派模型（旧模型）继续，之后不再重复出卡。\n2. **作废当前波并重开会话** — 写 session-reset，用新模型全新上下文续派（原会话上下文不延续；该会话尚未执行业务动作）。\n3. **回滚 roles 到旧值** — 将 owner 角色模型恢复为首派模型 zhipu/glm-5.3-flash@high，只确认本项回滚。\n\n**影响与取舍**\n- 选 1：待派发的 respond · owner 第 2 轮将按旧模型继续，与你刚明确给出的\"换为 sample-provider/sample-a@high\"方向不一致。\n- 选 2：与换模型方向一致，旧会话上下文不延续（该会话至今无业务动作，实际损失上下文有限）。\n- 选 3：撤销本次变更，换模型方向不生效，其余维持原状。\n\n请直接答复选项序号（1 / 2 / 3）。收到你的实际答复后我会登记决定并继续推进；在此之前任务保持静止，不派发、不轮询、不代答。",
+  "card": {
+    "decisionId": "fresh-bbf790",
+    "kind": "model-change",
+    "gateId": null,
+    "question": "模型变更确认（已有会话不可热替换模型）：续派会话 03cbdf6a-6e18-4127-8815-9aa54e22b4ff（owner）首派模型 zhipu/glm-5.3-flash（推理强度 high），当前配置 sample-provider/sample-a（推理强度 high）。请选择：保留原会话按旧模型继续 / 作废当前波并重开会话（全新上下文）/ 回滚 roles 到旧值。",
+    "choices": [
+      {
+        "n": 1,
+        "label": "保留原会话",
+        "desc": "按首派模型继续，之后不再重复出卡",
+        "grant": "keep-session"
+      },
+      {
+        "n": 2,
+        "label": "作废当前波并重开会话",
+        "desc": "写 session-reset，用新模型全新上下文（原会话上下文不延续）",
+        "grant": "retire-and-recreate"
+      },
+      {
+        "n": 3,
+        "label": "回滚 roles 到旧值",
+        "desc": "将角色模型恢复为首派模型；只确认本项回滚",
+        "grant": "rollback-model"
+      }
+    ],
+    "binding": {},
+    "readiness": "待核验",
+    "blockers": [],
+    "seq": 14
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

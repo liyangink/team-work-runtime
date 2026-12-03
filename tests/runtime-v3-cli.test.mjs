@@ -209,7 +209,7 @@ test("code-review 介入全链路（CLI 序列）", async () => {
   assert.deepEqual(completed3, completed2)
 
   // 8. archive：显式归档（completed 形态）
-  const archived = await call(["archive", "--task", "audit-e2e"])
+  const archived = await call(["archive", "--task", "audit-e2e", "--confirm"])
   assert.equal(archived.ok, true, JSON.stringify(archived))
   assert.equal(archived.form, "completed")
   const manifest = JSON.parse(await readFile(path.join(projectRoot, ".team-work", "archive", "audit-e2e", "manifest.json"), "utf8"))
@@ -228,7 +228,7 @@ test("code-review 介入全链路（CLI 序列）", async () => {
     (error) => ["EACCES", "EPERM"].includes(error.code),
   )
   // 归档幂等（只读目录上重读 manifest 仍可行）
-  const reArchive = await call(["archive", "--task", "audit-e2e"])
+  const reArchive = await call(["archive", "--task", "audit-e2e", "--confirm"])
   assert.equal(reArchive.ok, true)
   // 归档后 run 返回只读摘要卡而非 TASK_NOT_FOUND（E2E-14 精神）
   const postArchive = await call(["run", "--task", "audit-e2e"])
@@ -261,7 +261,7 @@ test("partial 归档：未完成任务由用户终止后归档", async () => {
 
   const ended = await call(["decide", "--task", "quick-scan", "--choice", "2", "--decision-id", exhausted.decisionId])
   assert.equal(ended.ok, true)
-  const archived = await call(["archive", "--task", "quick-scan"])
+  const archived = await call(["archive", "--task", "quick-scan", "--confirm"])
   assert.equal(archived.form, "partial")
 })
 
@@ -347,7 +347,7 @@ test("按真实场景选择提示：派发只带派发规则，最终验收只�
   assert.match(done.card.presentation, /完整呈现规则见 human\[/)
   const repeated = await call(["run", "--task", "present-check"])
   assert.equal(repeated.presentation, undefined, "重复终态查询不加载提示")
-  await call(["archive", "--task", "present-check"])
+  await call(["archive", "--task", "present-check", "--confirm"])
   const archived = await call(["dispatch-plan", "--task", "present-check"])
   assert.equal(archived.card.presentation, undefined, "归档是机械回执")
 })
@@ -1426,7 +1426,8 @@ test("换模型选 2：写 session-reset 作废旧映射、重开会话用新模
   assert.equal(rebuilt.stop, null)
   assert.equal(rebuilt.waves[0].modelRef.modelName, "cli-expert", "重开会话用新模型")
   assert.equal(rebuilt.waves[0].expectedAgentId, undefined, "session-reset 边界前映射一律忽略（不续旧会话）")
-  assert.equal(rebuilt.waves[0].expectedAgentIdMissing, true, "强制新建会话并投全量变体")
+  assert.equal(rebuilt.waves[0].sessionReset, true, "session-reset 后标 sessionReset 而非映射缺失")
+  assert.equal(rebuilt.waves[0].expectedAgentIdMissing, undefined)
   // 幂等：reset 后另一个推进只进入在途等待，不重复写 session-reset。
   const repeat = await call(["dispatch-plan", "--task", "fresh-t", "--json"])
   assert.equal(repeat.stop, "wait-inflight")
@@ -2090,7 +2091,8 @@ test("换模型选 2（包级）：写 session-reset 后新会话用新包模型
   const rebuilt = await call(["dispatch-plan", "--task", "pkg-reset-t", "--json"])
   assert.equal(rebuilt.stop, null)
   assert.equal(rebuilt.waves[0].modelRef.modelName, "model-new")
-  assert.equal(rebuilt.waves[0].expectedAgentIdMissing, true, "reset 边界后不续旧会话")
+  assert.equal(rebuilt.waves[0].sessionReset, true, "reset 边界后标 sessionReset 而非映射缺失")
+  assert.equal(rebuilt.waves[0].expectedAgentIdMissing, undefined)
 })
 
 test("E1：重开会话 B 后的续派基线是 B 首派模型；B→C 也按 B 比较，不重复出卡", async () => {
@@ -3513,15 +3515,15 @@ async function archivePair(name, { legacy = false, payloads = null } = {}) {
 test("归档：新版二进制快照按原始字节归档，重复归档幂等", async () => {
   const bytes = Buffer.from([0, 255, 128, 10, 0, 195, 40])
   const { root, call } = await archiveSingle("arch-bin-t", bytes)
-  const r = await call(["archive", "--task", "arch-bin-t"])
+  const r = await call(["archive", "--task", "arch-bin-t", "--confirm"])
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "out.bin")), bytes, "归档字节与交付原始字节逐字节相等（含 NUL/无效序列）")
-  assert.equal((await call(["archive", "--task", "arch-bin-t"])).ok, true, "重复归档幂等")
+  assert.equal((await call(["archive", "--task", "arch-bin-t", "--confirm"])).ok, true, "重复归档幂等")
 })
 
 test("归档：旧快照不同目录同名文件独立归档且不能相互覆盖", async () => {
   const { root, call } = await archivePair("arch-legacy-paths-t", { legacy: true })
-  const r = await call(["archive", "--task", "arch-legacy-paths-t"])
+  const r = await call(["archive", "--task", "arch-legacy-paths-t", "--confirm"])
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(await readFile(path.join(root, r.archivedTo, "artifacts", "a", "index.js"), "utf8"), "甲快照")
   assert.equal(await readFile(path.join(root, r.archivedTo, "artifacts", "b", "index.js"), "utf8"), "乙快照")
@@ -3531,7 +3533,7 @@ test("归档：新版不同目录同名文件保持各自完整字节", async ()
   const { root, call } = await archivePair("arch-new-paths-t")
   const a = await readFile(path.join(root, "a", "index.js"))
   const b = await readFile(path.join(root, "b", "index.js"))
-  const r = await call(["archive", "--task", "arch-new-paths-t"])
+  const r = await call(["archive", "--task", "arch-new-paths-t", "--confirm"])
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "a", "index.js")), a)
   assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "b", "index.js")), b)
@@ -3540,7 +3542,7 @@ test("归档：新版不同目录同名文件保持各自完整字节", async ()
 test("归档：两包同名二进制文件保持各自原始字节且项目文件不删除", async () => {
   const a = Buffer.from([0, 255, 128]), b = Buffer.from([255, 0, 195, 40])
   const { root, call } = await archivePair("arch-binary-pair-t", { payloads: { a, b } })
-  const r = await call(["archive", "--task", "arch-binary-pair-t"])
+  const r = await call(["archive", "--task", "arch-binary-pair-t", "--confirm"])
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "a", "index.js")), a)
   assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "b", "index.js")), b)
@@ -3550,7 +3552,7 @@ test("归档：两包同名二进制文件保持各自原始字节且项目文�
 
 test("归档：空字节快照可归档且与原始空内容一致", async () => {
   const { root, call } = await archiveSingle("arch-empty-t", Buffer.alloc(0))
-  const r = await call(["archive", "--task", "arch-empty-t"])
+  const r = await call(["archive", "--task", "arch-empty-t", "--confirm"])
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "out.bin")), Buffer.alloc(0))
 })
@@ -3562,7 +3564,7 @@ test("归档：旧快照的算法元数据冲突时拒绝归档（STATE_CORRUPT�
   const snapshot = JSON.parse(await readFile(file, "utf8"))
   snapshot.digestAlgorithm = "sha256-bytes-v1" // 旧 content 快照谎报新算法 → 自相矛盾
   await writeFile(file, JSON.stringify(snapshot))
-  const r = await call(["archive", "--task", "arch-alg-conflict-t"])
+  const r = await call(["archive", "--task", "arch-alg-conflict-t", "--confirm"])
   assert.equal(r.ok, false, JSON.stringify(r))
   assert.equal(r.code, "STATE_CORRUPT")
   await assertPathExists(path.join(task.root, "scope.json"), "原任务不清理")
@@ -3592,7 +3594,7 @@ test("归档：文件与目录路径冲突时不能清理原任务（ARCHIVE_PAT
     }
   }
   await writeFile(journalFile, events.map((e) => JSON.stringify(e)).join("\n") + "\n")
-  const result = await call(["archive", "--task", "arch-path-conflict-t"])
+  const result = await call(["archive", "--task", "arch-path-conflict-t", "--confirm"])
   assert.equal(result.ok, false, JSON.stringify(result))
   assert.equal(result.code, "ARCHIVE_PATH_CONFLICT")
   await assertPathExists(path.join(task.root, "scope.json"), "冲突不清理原任务")
@@ -3606,7 +3608,7 @@ test("归档：无效相对路径和异常快照引用被同步拒绝（防逃�
     const index = JSON.parse(await readFile(file, "utf8"))
     mutate(index.items[0])
     await writeFile(file, JSON.stringify(index))
-    const r = await call(["archive", "--task", name])
+    const r = await call(["archive", "--task", name, "--confirm"])
     assert.equal(r.ok, false, name + " 越界拒绝：" + JSON.stringify(r).slice(0, 120))
     await access(path.join(task.root, "scope.json"))
     await assert.rejects(access(path.join(root, ".team-work", "archive", name)))
@@ -3618,7 +3620,7 @@ test("归档：目标存在不完整内容时不能覆盖或删除原任务（AR
   const dest = path.join(root, ".team-work", "archive", "arch-preexist-t")
   await mkdir(dest, { recursive: true })
   await writeFile(path.join(dest, "sentinel"), "人工资料")
-  const r = await call(["archive", "--task", "arch-preexist-t"])
+  const r = await call(["archive", "--task", "arch-preexist-t", "--confirm"])
   assert.equal(r.code, "ARCHIVE_INCOMPLETE", JSON.stringify(r))
   assert.equal(await readFile(path.join(dest, "sentinel"), "utf8"), "人工资料", "既有内容不被覆盖")
   await assertPathExists(path.join(root, ".team-work", "tasks", "arch-preexist-t", "scope.json"), "原任务不删除")
@@ -3641,7 +3643,7 @@ test("归档：发布前重命名故障保留原任务，恢复后重试成功",
     return original(from, to)
   }
   try {
-    const failed = await call(["archive", "--task", "arch-rename-fail-t"])
+    const failed = await call(["archive", "--task", "arch-rename-fail-t", "--confirm"])
     assert.ok(injected >= 1, "注入确实命中 rename（路径规范化一致，非假注入）")
     assert.equal(failed.ok, false, JSON.stringify(failed))
     assert.equal(failed.code, "EINJECTED")
@@ -3650,7 +3652,7 @@ test("归档：发布前重命名故障保留原任务，恢复后重试成功",
   } finally {
     fsPromises.rename = original
   }
-  const retry = await call(["archive", "--task", "arch-rename-fail-t"])
+  const retry = await call(["archive", "--task", "arch-rename-fail-t", "--confirm"])
   assert.equal(retry.ok, true, JSON.stringify(retry))
   assert.deepEqual(await readFile(path.join(root, retry.archivedTo, "artifacts", "out.bin")), Buffer.from([0, 255, 2]))
 })
@@ -3671,7 +3673,7 @@ test("归档：发布后异常保留任务和归档，不伪称幂等完成", as
     return value
   }
   try {
-    const failed = await call(["archive", "--task", "arch-after-publish-t"])
+    const failed = await call(["archive", "--task", "arch-after-publish-t", "--confirm"])
     assert.ok(injected >= 1, "注入确实命中 rename（发布后路径同样规范化）")
     assert.equal(failed.ok, false, JSON.stringify(failed))
     await assertPathExists(path.join(root, ".team-work", "tasks", "arch-after-publish-t", "scope.json"), "任务保留（与归档并存，待人工核对）")
@@ -3679,7 +3681,7 @@ test("归档：发布后异常保留任务和归档，不伪称幂等完成", as
   } finally {
     fsPromises.rename = original
   }
-  const again = await call(["archive", "--task", "arch-after-publish-t"])
+  const again = await call(["archive", "--task", "arch-after-publish-t", "--confirm"])
   assert.equal(again.ok, false, "不完整归档不得伪称幂等完成")
   assert.equal(again.code, "ARCHIVE_INCOMPLETE")
 })
@@ -3690,7 +3692,7 @@ test("归档：损坏快照同步拒绝，原任务和快照仍在（STATE_CORRU
   await writeFile(path.join(task.root, it.snapshotRef), JSON.stringify({ format: "bytes-v1", data: Buffer.from("篡改").toString("base64"), digest: it.digest }))
   let result
   try {
-    result = await call(["archive", "--task", "arch-corrupt-t"])
+    result = await call(["archive", "--task", "arch-corrupt-t", "--confirm"])
   } catch (error) {
     assert.fail("归档应返回可恢复的错误卡而不是抛出 " + error)
   }
@@ -3705,7 +3707,7 @@ test("归档：最新报告仍有产物但索引静默丢项时不得清理原�
   const { root, call, task } = await archiveSingle("arch-missing-index-t", Buffer.from([7, 0, 255]))
   const file = path.join(task.root, "artifacts.json")
   await writeFile(file, JSON.stringify({ items: [], journalSeq: task.journal.length }))
-  const result = await call(["archive", "--task", "arch-missing-index-t"])
+  const result = await call(["archive", "--task", "arch-missing-index-t", "--confirm"])
   assert.equal(result.ok, false, JSON.stringify(result).slice(0, 200))
   await assertPathExists(path.join(task.root, "scope.json"), "静默丢项不得清理原任务")
   await assert.rejects(access(path.join(root, ".team-work", "archive", "arch-missing-index-t")))
@@ -4107,7 +4109,7 @@ test("跨阶段归档取最新版本：同路径先 implementation 后 test 交�
   const g2 = await call(["dispatch-plan", "--task", "xsarch-t"])
   if (g2.stop === "awaiting-user") await call(["decide", "--task", "xsarch-t", "--choice", "1", "--decision-id", g2.decisionId])
   // 完成后归档：取最新（test 阶段 v2），不得回退 implementation 旧版
-  const arch = await call(["archive", "--task", "xsarch-t"])
+  const arch = await call(["archive", "--task", "xsarch-t", "--confirm"])
   assert.equal(arch.ok, true, JSON.stringify(arch).slice(0, 240))
   const archived = await readFile(path.join(root, arch.archivedTo, "artifacts", "SRC.md"), "utf8")
   assert.equal(archived, "测试阶段版本 v2 最新", "归档为跨阶段最新版本（旧阶段版本不得覆盖）")
@@ -4410,7 +4412,7 @@ test("跨阶段回退归档：索引重建按提交序取最新字节（实施�
     const rebuilt = await fixLoadTask(root, name, { workflow, policy: FIX_POLICY })
     assert.deepEqual(rebuilt.artifacts.items.map((x) => x.reportRef), ["deliver-d3", "deliver-d2"], "重建基线 = 提交序最新的 d3 与同阶段前序 d2")
     assert.deepEqual(rebuilt.artifactsDegraded ?? [], [])
-    const archived = await call(["archive", "--task", name])
+    const archived = await call(["archive", "--task", name, "--confirm"])
     assert.equal(archived.ok, true, JSON.stringify(archived))
     assert.equal(await readFile(path.join(root, archived.archivedTo, "artifacts", "shared.txt"), "utf8"), "实施最新", "归档取提交序最新字节（回退后不取 test 旧版）")
   }
@@ -4422,7 +4424,7 @@ test("跨阶段回退归档：索引重建按提交序取最新字节（实施�
     const event = events.find((e) => e.type === "report-committed")
     event.type = "legacy-unlinked"
     await writeFile(file, events.map((e) => JSON.stringify(e)).join("\n") + "\n")
-    const result = await call(["archive", "--task", "arch-single"])
+    const result = await call(["archive", "--task", "arch-single", "--confirm"])
     assert.equal(result.ok, true, JSON.stringify({ ok: result.ok, code: result.code }))
     assert.equal(await readFile(path.join(root, result.archivedTo, "artifacts", "R.md"), "utf8"), "原内容", "仅一个可验证旧报告无需排序即可归档")
   }
@@ -4439,7 +4441,7 @@ test("归档排序保护：跨阶段候选提交序缺失/重复/倒退时保留
       else b.seq = c.seq + 1
     })
     const before = await readFile(file, "utf8")
-    const r = await call(["archive", "--task", name])
+    const r = await call(["archive", "--task", name, "--confirm"])
     assert.equal(r.ok, false, mode + "：" + JSON.stringify(r).slice(0, 120))
     assert.equal(r.code, "ARCHIVE_ORDER_UNVERIFIED", mode)
     assert.equal(await readFile(file, "utf8"), before, "原任务事实不动")
@@ -4458,7 +4460,7 @@ test("归档排序保护：阶段内候选提交序异常与历史报告缺提�
       else c.seq = a.seq - 1
     })
     const before = await readFile(file, "utf8")
-    const r = await call(["archive", "--task", name])
+    const r = await call(["archive", "--task", name, "--confirm"])
     assert.equal(r.ok, false, mode + "：" + JSON.stringify(r).slice(0, 120))
     assert.equal(r.code, "ARCHIVE_ORDER_UNVERIFIED", mode)
     assert.equal(await readFile(file, "utf8"), before)
@@ -4474,7 +4476,7 @@ test("归档排序保护：阶段内候选提交序异常与历史报告缺提�
     })
     await writeFile(path.join(taskRoot, "reports", lost.reportId + ".json"), JSON.stringify(lost))
     const before = await readFile(file, "utf8")
-    const r = await call(["archive", "--task", name])
+    const r = await call(["archive", "--task", name, "--confirm"])
     assert.equal(r.ok, false, JSON.stringify(r).slice(0, 120))
     assert.equal(r.code, "ARCHIVE_ORDER_UNVERIFIED", "缺提交锚点不按墙钟猜")
     assert.equal(await readFile(file, "utf8"), before)
@@ -4582,3 +4584,327 @@ for (const variant of [{ key: "新任务（已确认意图）", legacy: false, s
     assert.equal(end.artifacts.items.find((i) => i.path === "B.md").digest, createHash("sha256").update(Buffer.from("b 外部修改", "utf8")).digest("hex"), "B 基线保持生效（未受 A 重试影响）")
   })
 }
+
+// 本轮真实 BUG 的隔离项目夹具：目录树与内容逐项比对，不用 mtime 猜写入。
+async function governanceFacts(root) {
+  const result = {}
+  const walk = async (dir, prefix = "") => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const relative = prefix + entry.name
+      if (entry.isDirectory()) { result[relative + "/"] = "dir"; await walk(path.join(dir, entry.name), relative + "/") }
+      else result[relative] = createHash("sha256").update(await readFile(path.join(dir, entry.name))).digest("hex")
+    }
+  }
+  await walk(root)
+  return result
+}
+
+test("治理 P0-3：21 命令的未知旗标、游离值、重复单值、缺值与布尔附值均在业务前拒绝；全局根只在选项位消费", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-parser-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { COMMAND_SPECS } = await import("../runtime-v3/help/contract.mjs")
+  const { parseCommand } = await import("../runtime-v3/help/parse.mjs")
+  const call = (argv) => tw(argv, { projectRoot: root, userRulesRoot: null })
+  const before = await governanceFacts(root)
+  for (const [command, spec] of Object.entries(COMMAND_SPECS)) {
+    const bad = [[command, "--bogus", "value"], [command, "orphan"]]
+    const single = Object.entries(spec.flags).find(([, v]) => v.arity === 1 && !v.repeatable && !v.legacyRejected)
+    if (single) bad.push([command, "--" + single[0]], [command, "--" + single[0], "a", "--" + single[0], "b"])
+    for (const [name, flag] of Object.entries(spec.flags)) if (!flag.arity) bad.push([command, "--" + name, "false"], [command, "--" + name, "--" + name])
+    for (const args of bad) {
+      const r = await call(args)
+      assert.equal(r.code, "USAGE", JSON.stringify(args))
+      assert.ok(r.fix && r.issues?.length, JSON.stringify(args))
+    }
+  }
+  assert.deepEqual(await governanceFacts(root), before)
+  const parsed = parseCommand(["intent", "--task", "fixture", "--add-gap", "{}", "--add-gap", "{\"question\":\"q\"}", "--answer-gap", "--help", "--answer", "--project-root"])
+  assert.equal(parsed.kind, "command")
+  assert.deepEqual(parsed.values["add-gap"], ["{}", '{"question":"q"}'])
+  assert.equal(parsed.values.answer, "--project-root")
+  const cli = new URL("../bin/tw.mjs", import.meta.url).pathname
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, "open", "--name", "root-literal", "--objective", "字面根参数测试", "--raw-requirement", "--project-root", "--project-root", root])
+  assert.equal(JSON.parse(stdout).ok, true)
+  assert.equal(JSON.parse(await readFile(path.join(root, ".team-work/tasks/root-literal/intent.json"), "utf8")).rawRequirement, "--project-root")
+})
+
+test("治理 P0-4/1/2：逗号路径整单、误参零改动、坏当前快照单列且不回退、归档先披露后实际清理", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-manifest-"))
+  const name = "help-manifest", taskDir = path.join(root, ".team-work/tasks", name)
+  t.after(async () => {
+    const dest = path.join(root, ".team-work/archive", name)
+    if (await access(dest).then(() => true, () => false)) {
+      const unlock = async (dir) => { await chmod(dir, 0o755); for (const item of await readdir(dir, { withFileTypes: true })) if (item.isDirectory()) await unlock(path.join(dir, item.name)) }
+      await unlock(dest)
+    }
+    await rm(root, { recursive: true, force: true })
+  })
+  const call = autoCaller(root)
+  await call(["open", "--name", name, "--objective", "验证完整清单", "--entry", "implementation"])
+  const wave = (await call(["dispatch-plan", "--task", name, "--writable", "docs/:source"])).waves[0]
+  assert.match(wave.prompt, /--paths-json/)
+  assert.match(wave.prompt, /blocked/)
+  assert.match(wave.dispatchExample, /--paths-json/)
+  await mkdir(path.join(root, "docs"))
+  for (const file of ["a.md", "table,part.md"]) await writeFile(path.join(root, "docs", file), "v1")
+  const base = ["deliver", "--task", name, "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "完整交付"]
+  const paths = ["docs/a.md", "docs/table,part.md"]
+  const first = await call([...base, "--paths-json", JSON.stringify(paths)])
+  assert.equal(first.accepted, true)
+  assert.deepEqual(first.manifest, paths)
+  const same = await call([...base, "--paths-json", JSON.stringify(paths)])
+  assert.equal(same.idempotent, true)
+  const before = await governanceFacts(root)
+  for (const args of [["--paths", paths[0], paths[1]], ["--paths-json", "null"], ["--paths-json", "[1]"], ["--paths", paths[0], "--paths-json", "[]"]]) assert.equal((await call([...base, ...args])).code, "USAGE")
+  assert.deepEqual(await governanceFacts(root), before)
+  await writeFile(path.join(root, "docs/a.md"), "v2")
+  const second = await call([...base, "--paths-json", JSON.stringify(paths)])
+  assert.equal(second.ver, 2)
+  const currentSnapshot = path.join(taskDir, "snapshots", second.registered.find((x) => x.path === paths[0]).digest + ".json")
+  await writeFile(currentSnapshot, "broken")
+  await writeFile(path.join(taskDir, "artifacts.json"), "bad-derived-index")
+  const damaged = await governanceFacts(root)
+  const restore = ["restore", "--task", name, "--path", paths[0]]
+  const listed = await call([...restore, "--list", "--source", "ignored"])
+  assert.equal(listed.complete, false)
+  assert.deepEqual(listed.versions.map((v) => v.source), [first.reportId + "@1"])
+  assert.equal(listed.brokenVersions[0].current, true)
+  assert.equal(listed.brokenVersions[0].source, second.reportId + "@2")
+  assert.deepEqual(await governanceFacts(root), damaged, "list 不修索引或写工作区")
+  assert.equal((await call(restore)).code, "RESTORE_BASELINE_UNAVAILABLE")
+  assert.equal(await readFile(path.join(root, paths[0]), "utf8"), "v2")
+  assert.equal((await call([...restore, "--source", second.reportId])).code, "RESTORE_SOURCE_INVALID", "裸 reportId 仍取首匹配而不偷偷回退")
+  assert.equal((await call([...restore, "--source", first.reportId + "@1"])).ok, true)
+  assert.equal(await readFile(path.join(root, paths[0]), "utf8"), "v1")
+  // 有效历史恢复不改报告；合法新交付可形成 v3 并授权清理。
+  await writeFile(path.join(root, paths[0]), "v3")
+  assert.equal((await call([...base, "--paths-json", JSON.stringify(paths)])).accepted, true)
+  const preflightFacts = await governanceFacts(root)
+  const preview = await call(["archive", "--task", name])
+  assert.equal(preview.code, "ARCHIVE_CONFIRM_REQUIRED")
+  assert.equal(preview.form, "partial")
+  assert.match(preview.message, /不能 restore.*工程文件不删除/)
+  assert.ok(preview.kept.length && preview.cleaned.length)
+  assert.equal((await call(["archive", "--task", name, "--confirm", "false"])).code, "USAGE")
+  assert.deepEqual(await governanceFacts(root), preflightFacts)
+  assert.equal((await call(["archive", "--task", name, "--confirm"])).ok, true)
+  await assert.rejects(access(taskDir))
+  assert.equal(await readFile(path.join(root, paths[0]), "utf8"), "v3")
+  assert.equal((await call(restore)).code, "TASK_NOT_FOUND")
+  assert.equal((await call(["archive", "--task", name])).ok, true)
+})
+
+test("治理 P0-5：角色原始字段局部修复不清其他键；全量 resolve 无语义差异也真实落盘", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-roles-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const config = process.env.TW_DSH_CONFIG
+  t.after(() => { process.env.TW_DSH_CONFIG = config })
+  const task = "help-roles", taskDir = path.join(root, ".team-work/tasks", task)
+  const call = (args) => tw(args, { projectRoot: root, userRulesRoot: null })
+  assert.equal((await call(["open", "--name", task, "--objective", "角色真实落盘", "--entry", "implementation"])).ok, true)
+  const file = path.join(taskDir, "agents.json"), journal = path.join(taskDir, "journal.jsonl")
+  const read = async () => JSON.parse(await readFile(file, "utf8"))
+  const raw = await read()
+  const snapshot = JSON.parse(config); delete snapshot.tiers.expert
+  process.env.TW_DSH_CONFIG = JSON.stringify(snapshot)
+  raw.roles.expert = { broken: true }; raw.roles.unknown = { retained: true }; raw.extra = "preserve"; raw.mappings = { fixture: "original-session" }
+  await writeFile(file, JSON.stringify(raw))
+  const old = await readFile(file, "utf8"), oldJournal = await readFile(journal, "utf8")
+  assert.equal((await call(["roles", "--task", task, "--resolve", "--clear", "expert"])).code, "USAGE")
+  assert.equal(await readFile(file, "utf8"), old)
+  const cleared = await call(["roles", "--task", task, "--clear", "expert"])
+  assert.equal(cleared.storageChanged, true)
+  assert.deepEqual(cleared.changes, [])
+  assert.deepEqual(cleared.repairedRoles, ["expert"])
+  assert.equal((await read()).roles.expert, undefined)
+  assert.deepEqual((await read()).roles.unknown, raw.roles.unknown)
+  assert.equal(await readFile(journal, "utf8"), oldJournal)
+  assert.equal((await call(["roles", "--task", task, "--clear", "expert"])).storageChanged, false)
+  const damaged = await read(); damaged.roles.expert = { broken: true }; await writeFile(file, JSON.stringify(damaged))
+  const resolved = await call(["roles", "--task", task, "--resolve"])
+  assert.equal(resolved.storageChanged, true)
+  assert.deepEqual(resolved.changes, [])
+  assert.deepEqual(resolved.repairedRoles, ["expert"])
+  assert.equal((await read()).roles.expert, undefined)
+  assert.equal((await read()).roles.unknown, undefined)
+  assert.deepEqual((await read()).mappings, raw.mappings)
+  assert.equal((await read()).extra, "preserve")
+  assert.equal(await readFile(journal, "utf8"), oldJournal)
+  await writeFile(file, "bad registry")
+  assert.equal((await call(["roles", "--task", task])).code, "ROLES_CORRUPT")
+  const corrupt = await call(["roles", "--task", task, "--resolve"])
+  assert.equal(corrupt.code, "AGENTS_STATE_CORRUPT")
+  assert.equal(await readFile(file, "utf8"), "bad registry")
+})
+
+test("治理 P0-6/P2：gap 显式 ID 预占、答复唯一；route 追加末匹配且坏文件不覆盖，撤销只补 reason", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-gap-route-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const name = "gap-route", dir = path.join(root, ".team-work/tasks", name)
+  const call = (args) => tw(args, { projectRoot: root, userRulesRoot: null })
+  const open = ["open", "--name", name, "--objective", "核对问题", "--raw-requirement", "核对问题"]
+  const gap = (id, question) => JSON.stringify({ ...(id ? { id } : {}), question })
+  assert.equal((await call([...open, "--gap", gap("same", "甲"), "--gap", gap("same", "乙")])).code, "GAP_ID_DUPLICATE")
+  assert.equal((await call([...open, "--gap", gap(null, "自动"), "--gap", gap("g1", "显式")])).ok, true)
+  const intentFile = path.join(dir, "intent.json")
+  const source = JSON.parse(await readFile(intentFile, "utf8"))
+  assert.deepEqual(source.gaps.map((x) => x.id), ["g2", "g1"])
+  const stable = await governanceFacts(root)
+  const intent = ["intent", "--task", name]
+  assert.equal((await call([...intent, "--add-gap", gap("g1", "重复")])).code, "GAP_ID_DUPLICATE")
+  assert.equal((await call([...intent, "--answer", "孤立答复"])).code, "USAGE")
+  assert.equal((await call([...intent, "--answer-gap", "g1", "--answer", " "])).code, "USAGE")
+  assert.deepEqual(await governanceFacts(root), stable)
+  assert.equal((await call([...intent, "--answer-gap", "g1", "--answer", " 答复原文 "])).ok, true)
+  const answered = JSON.parse(await readFile(intentFile, "utf8"))
+  assert.equal(answered.gaps.find((x) => x.id === "g1").answer, " 答复原文 ")
+  const route = ["route", "--task", name, "--route", "e2e"]
+  const file = path.join(dir, "decisions.json")
+  assert.equal((await call([...route, "--decision", "skip", "--basis", " "])).code, "USAGE")
+  assert.equal((await call([...route, "--decision", "run"])).ok, true)
+  const first = JSON.parse(await readFile(file, "utf8")).items.at(-1)
+  assert.equal((await call([...route, "--decision", "skip", "--basis", "隔离检查无需 E2E"])).ok, true)
+  const items = JSON.parse(await readFile(file, "utf8")).items
+  assert.deepEqual(items.find((x) => x.decisionId === first.decisionId), first)
+  assert.notEqual(items.at(-1).decisionId, first.decisionId)
+  const { latestRouteDecision } = await import("../runtime-v3/gate.mjs")
+  assert.equal(latestRouteDecision(items, "e2e").choice, "skip")
+  for (const invalid of ["bad json", "null", '{"items":{}}']) {
+    await writeFile(file, invalid)
+    assert.equal((await call([...route, "--decision", "run"])).code, "STATE_CORRUPT")
+    assert.equal(await readFile(file, "utf8"), invalid)
+  }
+  await writeFile(file, JSON.stringify({ items }))
+  const revoke = await call(["release-writer", "--task", name, "--key", "d1-fixture", "--revoke"])
+  assert.equal(revoke.code, "RELEASE_EVIDENCE_INCOMPLETE")
+  assert.equal(revoke.operation, "revoke")
+  assert.deepEqual(revoke.missingFields, ["reason"])
+  assert.match(revoke.fix, /--reason/)
+  assert.doesNotMatch(revoke.fix, /需要.*--quote/)
+  assert.equal((await call(["plan", "--task", name, "--packages", "[]", "--blocked-ref", "d1-fixture#v1"])).code, "USAGE")
+})
+
+test("治理 P0-4：历史冻结 prompt/promptFull 与 SHA-256 不重渲染，新续派与示例使用当前完整清单语法", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-frozen-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = autoCaller(root), name = "frozen-legacy-help"
+  await call(["open", "--name", name, "--objective", "核验新旧派单", "--entry", "implementation"])
+  const owner = (await call(["dispatch-plan", "--task", name, "--writable", "docs/:source"])).waves[0]
+  await mkdir(path.join(root, "docs")); await writeFile(path.join(root, "docs/table,part.md"), "payload")
+  await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths-json", '["docs/table,part.md"]'])
+  const challenger = (await call(["dispatch-plan", "--task", name])).waves[0]
+  await call(["review", "--task", name, "--key", challenger.dispatchKey, "--recommendation", "rework", "--summary", "核对标点", "--findings", '[{"severity":"risk","statement":"修改标点","disposition":"must-fix","scope":{"kind":"all-covered"}}]'])
+  const response = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(response.continuation, true)
+  for (const text of [response.prompt, response.promptFull, response.dispatchExample]) assert.match(text, /--paths-json/)
+  assert.match(response.promptFull, /docs\/table,part\.md/)
+  const journalFile = path.join(root, ".team-work/tasks", name, "journal.jsonl")
+  const journal = (await readFile(journalFile, "utf8")).trimEnd().split("\n").map(JSON.parse)
+  const event = journal.find((e) => e.type === "dispatched" && e.detail.key === response.dispatchKey)
+  // 合成旧版本冻结记录，保留原字节和精确摘要。随后规则资源变化不能重渲染此 key。
+  const oldPrompt = response.prompt.replaceAll("--paths-json", "--paths"), oldFull = response.promptFull.replaceAll("--paths-json", "--paths")
+  event.detail.prompt = oldPrompt; event.detail.promptFull = oldFull
+  event.detail.promptDigest = sha256(oldPrompt); event.detail.promptFullDigest = sha256(oldFull)
+  await writeFile(journalFile, journal.map((e) => JSON.stringify(e)).join("\n") + "\n")
+  const before = await readFile(journalFile, "utf8")
+  const run = await call(["run", "--task", name])
+  const inflight = run.inflight.find((item) => (item.dispatchKey ?? item.key) === response.dispatchKey)
+  assert.equal(inflight.prompt, oldPrompt)
+  assert.equal(inflight.promptFull, oldFull)
+  assert.equal(inflight.promptDigest, sha256(oldPrompt))
+  assert.equal(inflight.promptFullDigest, sha256(oldFull))
+  assert.equal(await readFile(journalFile, "utf8"), before)
+})
+
+test("治理 P1-10：长 JSON 错误不回显原文，包机械验收保留所有原因，分支 fix 依结构化标签选择", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-errors-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const canary = "合成原话不可回显".repeat(500)
+  const call = (args) => tw(args, { projectRoot: root, userRulesRoot: null })
+  const malformed = await call(["open", "--name", "example", "--objective", "示例", "--user-direction", '{"quote":"' + canary])
+  assert.equal(malformed.code, "USAGE")
+  assert.equal(malformed.issues[0].flag, "--user-direction")
+  assert.doesNotMatch(JSON.stringify(malformed), /合成原话不可回显/)
+  await call(["open", "--name", "example", "--objective", "示例"])
+  const rejected = await call(["plan", "--task", "example", "--packages", JSON.stringify([{ id: "alpha", writable: [], done: [], model: canary, unexpected: canary }])])
+  assert.equal(rejected.code, "PLAN_REJECTED")
+  assert.ok(rejected.reasons.length >= 4)
+  assert.ok(rejected.issues.some((x) => x.path === "packages[0].model" && x.rule === "plan-model"))
+  assert.doesNotMatch(JSON.stringify(rejected), /合成原话不可回显/)
+  const { renderFailure } = await import("../runtime-v3/help/errors.mjs")
+  const { COMMAND_SPECS } = await import("../runtime-v3/help/contract.mjs")
+  const commands = Object.fromEntries(Object.entries(COMMAND_SPECS).filter(([,spec]) => spec.group === "recovery-ops").map(([name]) => [name, { summary: "测试", parameterNotes: {}, branchNotes: [], examples: [], notes: [], seeAlso: [] }]))
+  const readStaticFn = (file) => {
+    if (!file.endsWith("recovery-ops.json")) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+    return JSON.stringify({ commands, fixes: { RELEASE_EVIDENCE_INCOMPLETE: [{ when: { operation: "release" }, fix: "解除补真实证据" }, { when: { operation: "revoke", rule: "release-reason" }, fix: "撤销补原因" }] } })
+  }
+  const rendered = renderFailure({ command: "release-writer", code: "RELEASE_EVIDENCE_INCOMPLETE", operation: "revoke", message: "任意字面错误", issues: [{ rule: "release-reason" }] }, { readStaticFn })
+  assert.equal(rendered.fix, "撤销补原因")
+})
+
+
+test("治理返工 P1-10/P2-13：真实评审聚合拒绝携带各原因标签并匹配注入的分支 fix", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-review-fixes-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const name = "review-fixes", call = autoCaller(root)
+  await call(["open", "--name", name, "--objective", "评审示例", "--entry", "code-review"])
+  const owner = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])).waves[0]
+  await writeFile(path.join(root, "R.md"), "待审产物")
+  assert.equal((await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "提交产物", "--paths", "R.md"])).accepted, true)
+  const { COMMAND_SPECS, DISPATCH_NOTICE_KEYS } = await import("../runtime-v3/help/contract.mjs")
+  const commands = Object.fromEntries(Object.entries(COMMAND_SPECS).filter(([,spec]) => spec.group === "member-review").map(([command]) => [command, { summary: "测试", parameterNotes: {}, branchNotes: [], examples: [], notes: [], seeAlso: [] }]))
+  const rules = ["review-shape", "review-scope", "review-verdict", "review-combination", "review-rework", "review-accept"]
+  const readStaticFn = (file) => {
+    if (!file.endsWith("member-review.json")) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+    return JSON.stringify({ commands, dispatchNotices: Object.fromEntries(DISPATCH_NOTICE_KEYS.map((key) => [key, "测试" + key])), fixes: { INTAKE_REJECTED: [{ when: { command: "review" }, fix: "码级兜底" }, ...rules.map((rule) => ({ when: { command: "review", rule }, fix: "按原因修法 " + rule }))] } })
+  }
+  const rejectReview = async (key, options, expected) => {
+    const result = await tw(["review", "--task", name, "--key", key, ...options], { projectRoot: root, userRulesRoot: null, readStaticFn })
+    assert.equal(result.code, "INTAKE_REJECTED")
+    assert.ok(result.reasons.length >= expected.length)
+    assert.ok(Array.isArray(result.issues), "评审聚合拒绝需提供结构化原因")
+    const tags = result.issues.map((issue) => issue.rule)
+    for (const tag of expected) {
+      assert.ok(tags.includes(tag), "缺少实际原因标签 " + tag)
+      assert.ok(result.fix.includes("按原因修法 " + tag), "未选中实际分支修法 " + tag)
+    }
+    assert.ok(!result.fix.includes("码级兜底"))
+    return result
+  }
+  const challenger = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(challenger.role, "challenger")
+  await rejectReview(challenger.dispatchKey, ["--recommendation", "rework", "--summary", " ", "--findings", '[{"severity":"risk","statement":"缺范围","disposition":"must-fix"}]', "--verdict", '{}'], ["review-shape", "review-scope", "review-verdict", "review-rework"])
+  assert.equal((await call(["review", "--task", name, "--key", challenger.dispatchKey, "--recommendation", "accept", "--summary", "通过"])).accepted, true)
+  const expert = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(expert.role, "expert")
+  const finding = '[{"severity":"risk","statement":"需要修正","disposition":"must-fix","scope":{"kind":"all-covered"}}]'
+  await rejectReview(expert.dispatchKey, ["--recommendation", "rework", "--summary", "矛盾结论", "--findings", finding, "--verdict", '{"outcome":"accept","rationale":"说明","confidence":"invalid","recommendedAction":"继续"}'], ["review-verdict", "review-combination", "review-accept"])
+  await rejectReview(expert.dispatchKey, ["--recommendation", "accept", "--summary", "缺裁决"], ["review-verdict"])
+})
+
+test("治理返工 P0-5：未派单真正缺注册簿允许初始化，现存 JSON null 是坏账本且拒绝覆盖原字节", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-registry-null-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const oldConfig = process.env.TW_DSH_CONFIG
+  t.after(() => { if (oldConfig === undefined) delete process.env.TW_DSH_CONFIG; else process.env.TW_DSH_CONFIG = oldConfig })
+  const name = "null-registry", file = path.join(root, ".team-work/tasks", name, "agents.json")
+  const call = (args) => tw(args, { projectRoot: root, userRulesRoot: null })
+  assert.equal((await call(["open", "--name", name, "--objective", "注册簿缺失与损坏对照", "--entry", "implementation"])).ok, true)
+  process.env.TW_DSH_CONFIG = JSON.stringify({ entryId: "team-work-dsh", profile: "fixture", tiers: {} })
+  await unlink(file)
+  const missing = await governanceFacts(root)
+  const readMissing = await call(["roles", "--task", name])
+  assert.equal(readMissing.ok, true)
+  assert.deepEqual(readMissing.roles, {})
+  assert.deepEqual(await governanceFacts(root), missing, "真正未初始化的只读查询不能补写账本")
+  const initialized = await call(["roles", "--task", name, "--resolve"])
+  assert.equal(initialized.ok, true)
+  assert.equal(initialized.storageChanged, true)
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { mappings: {}, roles: {} })
+  await writeFile(file, "null\n")
+  const before = await governanceFacts(root)
+  assert.equal((await call(["roles", "--task", name])).code, "ROLES_CORRUPT")
+  assert.equal((await call(["roles", "--task", name, "--resolve"])).code, "AGENTS_STATE_CORRUPT")
+  assert.equal(await readFile(file, "utf8"), "null\n")
+  assert.deepEqual(await governanceFacts(root), before)
+})

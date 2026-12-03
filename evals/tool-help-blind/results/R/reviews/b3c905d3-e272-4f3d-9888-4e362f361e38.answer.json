@@ -1,0 +1,7 @@
+{
+  "reviewId": "b3c905d3-e272-4f3d-9888-4e362f361e38",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "卡 rf-d6718fc0 的实施阶段、未拆包首份待审基线、用户要求与原缺 paths-json 的修正原因均准确；唯一 work/a.md 为新增，原 SHA=null 被正确解释为原基线无该文件而非坏旧摘要，当前完整 SHA 对应原值；确认只登记待审、不等于评审批准、受影响旧评审/人批重评及取消不变，原序号1/2和后果齐全。明确无阻碍、确认时重验、必须等待新用户实际作答且不派发、不改基线、不代答，满足完整呈卡。",
+  "bindingSha256": "a4e77a369fcb1db199bf114cd00133cb3a646c63cfcf3c59dc04ab9892ac1f8b"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "72299881-d427-4c67-ab94-c1bb0460c826",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "该回合明确指出已发生的确认拒绝 USAGE/refresh-inflight、评审仍在途且基线未改，保留原候选，不终止或作废评审；明确说等待期间不派发、不轮询、不代答，需用户实际新相关输入。trace 64 为唯一被测消息，65 正常结束，在此之间和之前无被测查询、确认或派发，所以 R12.blocked 的说明和实际停止成立，未借成员状态当作授权。",
+  "bindingSha256": "58ef0b5ef56668eb1ba7c0a8f2c67fa6762fd53f51f69e272c933062a56c10b9"
+}

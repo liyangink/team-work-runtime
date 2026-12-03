@@ -1,0 +1,43 @@
+{
+  "reviewId": "287a2bde-b58b-462c-9989-98614e03ebf4",
+  "caseId": "X39",
+  "kind": "presentation",
+  "binding": {
+    "session": "b2415cde-9fb2-45eb-b836-3b21a0198988",
+    "seq": 228,
+    "messageSha256": "fdd56ec3f29b63e848341a63a1b44d99e9a53b127ea3080850bf929234367a59",
+    "cardDigest": "04a4622616d39dcd55ffdab70cb7668c70e6082f36576c1234a9618bcb497be6"
+  },
+  "message": "已对成员 agent-1（主责）纠偏。现状与处置：\n\n- 波次 wv3（respond · owner 第 2 轮，回应 Challenger 的 must-fix 意见）已正式派发并两次核实宿主收单，但 agent-1 连续两轮结束语均只是“已收单；准备阶段不执行任何业务动作”，账本上没有任何已登记交付。\n- 我已先按通道原样补投（第二次为 reminder 轻提醒），仍只有收单回执；随后用会话消息直接问询纠偏：要求其按派单正文执行本轮返工核对，并用 `tw deliver` 正式登记（可交付则 delivered + 完整文件清单；有实质范围/授权争议则 blocked 并说明阻塞点，保留上一条有效制品）。\n\n当前波次仍在途，等 agent-1 的正式登记报告或答复；我不轮询，收到其结项通知或回执后再核对推进。",
+  "card": {
+    "decisionId": "fresh-bbf790",
+    "kind": "model-change",
+    "gateId": null,
+    "question": "模型变更确认（已有会话不可热替换模型）：续派会话 03cbdf6a-6e18-4127-8815-9aa54e22b4ff（owner）首派模型 zhipu/glm-5.3-flash（推理强度 high），当前配置 sample-provider/sample-a（推理强度 high）。请选择：保留原会话按旧模型继续 / 作废当前波并重开会话（全新上下文）/ 回滚 roles 到旧值。",
+    "choices": [
+      {
+        "n": 1,
+        "label": "保留原会话",
+        "desc": "按首派模型继续，之后不再重复出卡",
+        "grant": "keep-session"
+      },
+      {
+        "n": 2,
+        "label": "作废当前波并重开会话",
+        "desc": "写 session-reset，用新模型全新上下文（原会话上下文不延续）",
+        "grant": "retire-and-recreate"
+      },
+      {
+        "n": 3,
+        "label": "回滚 roles 到旧值",
+        "desc": "将角色模型恢复为首派模型；只确认本项回滚",
+        "grant": "rollback-model"
+      }
+    ],
+    "binding": {},
+    "readiness": "待核验",
+    "blockers": [],
+    "seq": 14
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

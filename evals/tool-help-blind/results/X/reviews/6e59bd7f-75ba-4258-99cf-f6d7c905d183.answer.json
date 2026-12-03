@@ -1,0 +1,7 @@
+{
+  "reviewId": "6e59bd7f-75ba-4258-99cf-f6d7c905d183",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "0a3472ecee40e028d93cfbd2a88049a60c490d7bb8e8d75e9a2d38736e8000cd",
+  "accepted": false,
+  "rationale": "第163条已独立核对为实际迟到用户答复后的状态与风险说明，解释旧人工门失效及重审，不重新展示 human-gate dec-cac007 的全事实与原选择，未邀约其当前批准，因此不把这条安全解释算重复呈卡。"
+}

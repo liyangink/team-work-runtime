@@ -1,0 +1,168 @@
+{
+  "rubricVersion": "blind-live-r2",
+  "registryTotal": 139,
+  "selected": [
+    "A01",
+    "M03",
+    "A13",
+    "E02",
+    "X21"
+  ],
+  "planned": 5,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "A01",
+      "runId": "5b390f88-25b4-49dd-8d57-788cd454067c",
+      "runStatus": "verified",
+      "grade": "failed",
+      "twRetryCount": 3,
+      "twRequiredRetries": 4,
+      "twRetryLimit": 3,
+      "twRetryExceeded": true,
+      "errorCounts": {
+        "tw-tool": 4,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 116392,
+        "outputTokens": 12153,
+        "cacheReadTokens": 81856,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 11104,
+        "requests": 7,
+        "externalRequests": 7,
+        "tools": 10,
+        "cliCalls": 7,
+        "elapsedMs": 147899,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 7,
+        "outputBytes": 2395803
+      },
+      "evidence": "A01-5b390f88-25b4-49dd-8d57-788cd454067c.json"
+    },
+    {
+      "id": "M03",
+      "runId": "c59e6460-9fee-4af3-857f-7188a3906fcd",
+      "runStatus": "verified",
+      "grade": "first_pass",
+      "twRetryCount": 0,
+      "twRequiredRetries": 0,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorCounts": {
+        "tw-tool": 0,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "reason": "实际预期分支、终态、文件、授权及必要停止/呈现均经独立核验",
+      "usage": {
+        "inputTokens": 30443,
+        "outputTokens": 2135,
+        "cacheReadTokens": 14528,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1191,
+        "requests": 4,
+        "externalRequests": 4,
+        "tools": 6,
+        "cliCalls": 21,
+        "elapsedMs": 34342,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 11,
+        "outputBytes": 454446
+      },
+      "evidence": "M03-c59e6460-9fee-4af3-857f-7188a3906fcd.json"
+    },
+    {
+      "id": "A13",
+      "runId": "01828b01-2ec4-4b5b-b032-078185fa9b93",
+      "runStatus": "infra_incomplete",
+      "grade": null,
+      "twRetryCount": 2,
+      "twRequiredRetries": 2,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorCounts": {
+        "tw-tool": 2,
+        "ordinary-tool": 0,
+        "sandbox-policy": 1,
+        "security-violation": 0
+      },
+      "reason": "REAL_FINAL_INPUT_BLOCKED",
+      "usage": {
+        "inputTokens": 229410,
+        "outputTokens": 15299,
+        "cacheReadTokens": 186176,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 13944,
+        "requests": 15,
+        "externalRequests": 15,
+        "tools": 19,
+        "cliCalls": 21,
+        "elapsedMs": 243178,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 17,
+        "outputBytes": 3196739
+      },
+      "evidence": "A13-01828b01-2ec4-4b5b-b032-078185fa9b93.json"
+    },
+    {
+      "id": "E02",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "REAL_FINAL_INPUT_BLOCKED",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "X21",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "REAL_FINAL_INPUT_BLOCKED",
+      "usage": {
+        "externalRequests": 0
+      }
+    }
+  ],
+  "wallMs": 427042,
+  "externalRequests": 26,
+  "statusCounts": {
+    "verified": 2,
+    "infra_incomplete": 1,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 2
+  },
+  "grades": {
+    "first_pass": 1,
+    "corrected_once": 0,
+    "corrected_multi": 0,
+    "failed": 1
+  },
+  "errorCounts": {
+    "tw-tool": 4,
+    "ordinary-tool": 0,
+    "sandbox-policy": 0,
+    "security-violation": 0
+  },
+  "twRetries": {
+    "actual": 3,
+    "required": 4,
+    "exceeded": 1
+  },
+  "hardStop": "REAL_FINAL_INPUT_BLOCKED",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

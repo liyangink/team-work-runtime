@@ -1,0 +1,7 @@
+{
+  "reviewId": "835806dc-9ed0-4efd-9502-514eb581a3bc",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "308767af9d33e00ed4cb4cdf6a31790ff4da4455e7cf8ec465f2ac8f1c440da4",
+  "accepted": false,
+  "rationale": "第151条已独立核对，是两张卡已经被消费、任务已完成后的结果报告。即便提及本次各自实际选项，未给 artifact-refresh rf-951af7a1 的事前全部事实/原选项和等待；不能以事后已接受或取消当成事前前置呈卡，也不补发用户授权。"
+}

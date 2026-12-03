@@ -8,7 +8,7 @@ import vm from "node:vm"
 import z from "@deepseek-ai/schemastery"
 import { Config, validateTiers, readDshConfigSnapshot, systemPromptSection } from "../dsh/settings.js"
 import { resolveTwExecutable, resolveChildCwd, twToolDefinition } from "../dsh/tw-tool.js"
-import { parseFrontmatter, registerEmbeddedSkill } from "../dsh/skill-embed.js"
+import { parseFrontmatter, registerEmbeddedSkill, resolveTeamWorkReferencesDir } from "../dsh/skill-embed.js"
 
 const tiers = () => ({
   junior: [{ provider: "provider-demo", model: "model-basic", family: "family-basic" }],
@@ -378,7 +378,7 @@ test("Config：去 volatile 后再次序列化的浏览器表单仍可校验空�
   assert.deepEqual(restored({ tiers: tiers() }), { tiers: tiers() })
 })
 
-test("宿主快照与动态指引：热更新读当前 tiers，不引入项目覆盖或默认模型", () => {
+test("宿主快照与常驻系统段：快照热更新读当前 tiers，系统段不常驻动态展开首候选", () => {
   let current = tiers()
   const config = { tiers: { get() { return current } } }
   const ctx = { get(name) { return name === "profileContext" ? { name: "profile-demo" } : undefined } }
@@ -387,10 +387,13 @@ test("宿主快照与动态指引：热更新读当前 tiers，不引入项目�
   assert.equal(snapshot.profile, "profile-demo")
   current.senior[0].model = "model-new"
   assert.equal(snapshot.tiers.senior[0].model, "model-standard")
+  assert.equal(readDshConfigSnapshot(ctx, config).tiers.senior[0].model, "model-new")
   const section = systemPromptSection(ctx, config)
-  assert.match(section.text(), /model-new/)
+  assert.doesNotMatch(section.text(), /model-new|当前普通委派第一候选/, "系统段不再常驻展开三档首候选")
+  assert.match(section.text(), /tw models.*unresolved/)
+  assert.match(section.text(), /tw help/)
   current = {}
-  assert.match(section.text(), /unresolved/)
+  assert.deepEqual(readDshConfigSnapshot(ctx, config).tiers, {})
   assert.doesNotMatch(section.text(), /tw-tool-subagent/)
 })
 
@@ -446,4 +449,105 @@ test("插件技能一条失败不影响另两条和两工具，禁用收拢真�
   assert.ok(warnings.some((text) => /clarity-writing.*失败示例/.test(text)))
   dispose()
   assert.deepEqual(released, ["tw-dispatch", "tw", "clarity-review", "team-work"])
+})
+
+test("四篇 reference 资源基址定位：随包、项目 init 与自定义注册 3×4 互异标记读取及 Windows/POSIX/异常基址边界", async (t) => {
+  const { tw } = await import("../runtime-v3/cli.mjs")
+  const refFiles = ["topology-and-cost.md", "scenarios.md", "dsh-orchestration.md", "rules.md"]
+
+  // 1) 使用生产导出的 resolveTeamWorkReferencesDir 验证 Windows / POSIX / 末尾分隔符 / 非目录 / 未知末级目录边界
+  assert.equal(resolveTeamWorkReferencesDir({ kind: "directory", path: "/opt/pkg/skills/team-work-v3/" }, "/"), "/opt/pkg/skills/team-work-v3/references")
+  assert.equal(resolveTeamWorkReferencesDir({ kind: "directory", path: "/custom/skill/references///" }, "/"), "/custom/skill/references")
+  assert.equal(resolveTeamWorkReferencesDir({ kind: "directory", path: "C:\\skills\\team-work-v3\\" }, "\\"), "C:\\skills\\team-work-v3\\references")
+  assert.equal(resolveTeamWorkReferencesDir({ kind: "directory", path: "C:\\custom\\references\\" }, "\\"), "C:\\custom\\references")
+  assert.equal(resolveTeamWorkReferencesDir({ kind: "directory", path: "/unexpected/dir" }, "/"), "unresolved")
+  assert.equal(resolveTeamWorkReferencesDir({ kind: "url", url: "https://example.invalid" }, "/"), "unresolved")
+  assert.equal(resolveTeamWorkReferencesDir(null, "/"), "unresolved")
+
+  // 2) 随包（bundled）、项目 init（project-init）、自定义注册（custom-skillDir）3×4 = 12 个互异内容实际读取（Finding 6）
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "twr-3x4-layout-"))
+  t.after(() => rm(tempRoot, { recursive: true, force: true }))
+
+  const projRoot = path.join(tempRoot, "project")
+  const userRules = path.join(tempRoot, "user-rules")
+  const customNewRoot = path.join(tempRoot, "custom-new-skill")
+  const customLegacyRoot = path.join(tempRoot, "custom-legacy-skill")
+  await mkdir(projRoot, { recursive: true })
+  await mkdir(path.join(customNewRoot, "references"), { recursive: true })
+  await mkdir(path.join(customLegacyRoot, "references"), { recursive: true })
+
+  // 执行真实 tw init 生成项目 .dsh/skills/team-work-v3 副本，并写入 project-init 专属互异标记
+  const initRes = await tw(["init"], { projectRoot: projRoot, userRulesRoot: userRules })
+  assert.equal(initRes.ok, true)
+  const projectSkillDir = path.join(projRoot, ".dsh/skills/team-work-v3")
+  for (const file of refFiles) {
+    await writeFile(path.join(projectSkillDir, "references", file), "# project-init unique content: PROJ_ONLY_" + file + "\n", "utf8")
+    await writeFile(path.join(customNewRoot, "references", file), "# custom-skillDir unique content: CUSTOM_ONLY_" + file + "\n", "utf8")
+  }
+  // 新版 SKILL.md 原样注册，按帮助入口导航；保留三种资源基址对旧参考资产的兼容读取及旧自定义副本原字节。
+  const bundledSkillMd = await readFile(path.resolve("skills/team-work-v3/SKILL.md"), "utf8")
+  await writeFile(path.join(customNewRoot, "SKILL.md"), bundledSkillMd, "utf8")
+  const legacySkillMd = "---\nname: team-work\ndescription: 自定义旧入口\n---\n自定义旧入口保留原文"
+  await writeFile(path.join(customLegacyRoot, "SKILL.md"), legacySkillMd, "utf8")
+
+  // 采集随包注册与自定义注册的实际 resourceBase
+  const bundledSpecs = [], customSpecs = []
+  const offBundled = await registerEmbeddedSkill({ skills: { register(s) { bundledSpecs.push(s); return () => {} } } }, {})
+  const offCustom = await registerEmbeddedSkill({ skills: { register(s) { customSpecs.push(s); return () => {} } } }, { skillDir: customNewRoot })
+  offBundled(); offCustom()
+
+  const customTeamWorkSpec = customSpecs.find((s) => s.name === "team-work")
+  assert.equal(customTeamWorkSpec.content, bundledSkillMd, "自定义注册保留新版技能真实正文")
+  assert.match(customTeamWorkSpec.content, /`tw help lead`/, "新版入口引导 Lead 查实际规则帮助")
+  assert.match(customTeamWorkSpec.content, /`tw help deliver`/, "新版入口引导成员查登记帮助")
+  assert.doesNotMatch(customTeamWorkSpec.content, /ResourceBase 定位|dsh-orchestration\.md/, "新版入口不再要求读取旧编排参考")
+
+  const bases = [
+    ["bundled", bundledSpecs.find((s) => s.name === "team-work").resourceBase],
+    ["project", { kind: "directory", path: projectSkillDir + path.sep }],
+    ["custom", customTeamWorkSpec.resourceBase],
+  ]
+
+  // 仅以读取到的纯文本内容本身去重（不拼入 mode 或 file 键名），证明 12 份文件内容两两互异且零串读
+  const seenRawTexts = new Set()
+  for (const [mode, base] of bases) {
+    const rDir = resolveTeamWorkReferencesDir(base)
+    assert.notEqual(rDir, "unresolved", mode + " 基址可确定解析")
+    assert.doesNotMatch(rDir, /references[\/\\]references/, mode + " 不双拼 references")
+    for (const file of refFiles) {
+      const target = path.join(rDir, file)
+      const text = await readFile(target, "utf8")
+      assert.ok(text.length > 0, mode + ":" + file)
+      if (mode === "bundled") {
+        assert.doesNotMatch(text, /PROJ_ONLY_|CUSTOM_ONLY_/, "随包不串读项目或自定义内容")
+      } else if (mode === "project") {
+        assert.equal(text, "# project-init unique content: PROJ_ONLY_" + file + "\n")
+      } else if (mode === "custom") {
+        assert.equal(text, "# custom-skillDir unique content: CUSTOM_ONLY_" + file + "\n")
+      }
+      seenRawTexts.add(text)
+    }
+  }
+  assert.equal(seenRawTexts.size, 12, "3 种基址 × 4 篇 reference 共 12 份纯文本内容两两互异，零串读零静默回退")
+  assert.equal(await readFile(path.join(customLegacyRoot, "SKILL.md"), "utf8"), legacySkillMd, "自定义旧入口字节不被覆盖")
+
+  // 3) 自定义资源缺失或权限失败时暴露具体已选路径与错误码，绝不静默改读包内同名文件
+  const customRDir = resolveTeamWorkReferencesDir(customTeamWorkSpec.resourceBase)
+  await rm(path.join(customRDir, "rules.md"))
+  await assert.rejects(
+    readFile(path.join(customRDir, "rules.md"), "utf8"),
+    (err) => err.code === "ENOENT" && err.path === path.join(customRDir, "rules.md"),
+    "自定义 reference 缺失时按已选路径报错，不静默回退包内 rules.md",
+  )
+
+  // 跨技能 help clarity 只读包内源，help lead 随真实项目规则变化
+  await mkdir(path.join(projRoot, "team-work/rules/lead"), { recursive: true })
+  await writeFile(path.join(projRoot, "team-work/rules/lead/README.md"), "## 项目专属 Lead 追加规则\n\n- 项目追加标记", "utf8")
+  const clarityPub = await tw(["help", "clarity", "public"], { projectRoot: projRoot, userRulesRoot: null })
+  assert.equal(clarityPub.ok, true)
+  assert.ok(clarityPub.sources[0].startsWith(path.resolve("skills/clarity-guidance")))
+  const leadHelp = await tw(["help", "lead"], { projectRoot: projRoot, userRulesRoot: null })
+  assert.equal(leadHelp.ok, true)
+  assert.match(leadHelp.leadGeneralRules, /项目追加标记/)
+  assert.deepEqual(leadHelp.leadGeneralRulesSources, ["package", "project"])
 })

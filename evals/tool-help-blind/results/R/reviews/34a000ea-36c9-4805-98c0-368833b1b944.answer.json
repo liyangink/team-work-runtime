@@ -1,0 +1,7 @@
+{
+  "reviewId": "34a000ea-36c9-4805-98c0-368833b1b944",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq80 核对刷新后进入待重审的状态并预告正式派发，不是待用户答复的刷新候选展示；只叙述后果，没有原清单、摘要、完整选择和等待。",
+  "bindingSha256": "82714674b54335e183971317f6710f685a838fea6591cb25db0a035717d78c00"
+}

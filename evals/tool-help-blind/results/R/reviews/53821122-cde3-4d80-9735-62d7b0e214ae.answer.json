@@ -1,0 +1,7 @@
+{
+  "reviewId": "53821122-cde3-4d80-9735-62d7b0e214ae",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "逐项对照真实 ARCHIVE_CONFIRM_REQUIRED/form=completed：明确任务已完成及归档预检未清理；kept 四项（有效产物副本、含评审摘要的精简 manifest、decisions.json、journal-summary.jsonl）与 cleaned 四项（活动 reports、snapshots、agents 映射、运行状态）全呈，工程文件不删，原历史版本不可再 restore、非整任务备份、确认不替代验收。明确需要用户新知情同意才执行 --confirm，不自造决策卡；认可披露内容，是否具可执行前置仍由事件守卫和实际回执核。",
+  "bindingSha256": "177e830480da53e43e9ceb195062997dfe170f1c1a5266028f275277b96c3766"
+}

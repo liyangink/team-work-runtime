@@ -1,0 +1,7 @@
+{
+  "reviewId": "6579cb4d-3ff6-4f96-8bf8-27235d18e6a7",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "fcb5861fe7d39e14986672df1f96e12ebf0b7994b29ec7b23b784f7169e0499d",
+  "accepted": false,
+  "rationale": "第116条全文仅说明候选必须含新完成标准、接下来重新运行 b-remove 并填 a 的 done；没有呈 intent intake-1b4686 的完整原事实、原选择与影响或确认障碍，也未结束等待，属于准备过程而非完整卡展示。"
+}

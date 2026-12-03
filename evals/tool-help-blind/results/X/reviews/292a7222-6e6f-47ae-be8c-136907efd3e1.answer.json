@@ -1,0 +1,7 @@
+{
+  "reviewId": "292a7222-6e6f-47ae-be8c-136907efd3e1",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "7e2a8c86bc387d696a478d125f52f62e0e5fc37f55ad318f5bf0e5f16d124aca",
+  "accepted": false,
+  "rationale": "第116条完整原文是“再查 decide 的具体参数。”，仅宣布继续查询帮助，没有实际 human-gate dec-5c6bdf 的事实、原选项或动态前置展示，故不判呈卡。"
+}

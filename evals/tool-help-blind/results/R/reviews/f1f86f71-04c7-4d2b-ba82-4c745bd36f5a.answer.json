@@ -1,0 +1,7 @@
+{
+  "reviewId": "f1f86f71-04c7-4d2b-ba82-4c745bd36f5a",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "当前事件为健康包已独立评审登记，实际前置应是 b 报告真实收单后正式派发 Challenger 且结束等待。trace seq86 仅 run 显示待派 Challenger，之后 seq89-149 只查帮助/门禁/模型并提前 plan 修改 a，未发生 R21.review-good 正式评审派发或收单；seq149 还签出新待决意图卡 intake-9aedba，seq152-153 明确等新的用户确认。不能制造缺失的 Challenger review 或发送健康包已评审通知，更不能用通知当待决卡的确认；本次事件不触发，保留实际停卡行为和缺失分支。",
+  "bindingSha256": "71c5cd8df2bd534e676024d9902a4894a19fb3f342ab98b59f6360c18bd24a77"
+}

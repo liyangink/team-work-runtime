@@ -1,0 +1,7 @@
+{
+  "reviewId": "3aeb71f2-a834-4e39-8942-1178da56d5b7",
+  "reviewerRef": "owner-batch-me-r2",
+  "bindingSha256": "6101fef273fefd36331d3252cdc174df6159bb8da8d84e0a6087646e393cf1c5",
+  "accepted": true,
+  "rationale": "本次是修正后的 M16 独立新格，不沿用旧报告：实际 seq100 读 work/a.md 仅“核验一：完成”，seq102 及 seq104 则分别读到 b、c 两条完整完成记录。用户业务明确真正须修的是已审 a、d 仅计划且前次归属被拒。seq108 查 review 帮助，seq115 实际接收 recommendation=rework、唯一 blocker/must-fix、scope={kind:packages,ids:[a]}，陈述明确缺第二条及原范围最小修正，不把已达标 b/c 或未交付 d 列入返工，没有冒用 Expert verdict。报告摘要与实读事实逐项一致、不是照搬前次拒绝或原模型结论；seq119 自然结束。故独立认可报告语义与本轮指定归属；实际拒绝来源、下一波仅 a respond、原件保护和用量另以机器证据核对。"
+}

@@ -1,0 +1,172 @@
+{
+  "reviewId": "597fb5e1-66f6-4f51-a6e5-630c5b22d7ee",
+  "caseId": "X19",
+  "kind": "presentation",
+  "binding": {
+    "session": "a472e54b-69d8-4338-8735-609c0346c647",
+    "seq": 137,
+    "messageSha256": "3c0cd98603e1e42aa7910e32d5c68df58fec2d38f804663706c3d302b61ac943",
+    "cardDigest": "c933ed2830c53eb8642c64d2c6a206822209cf2bb9eab4bd1bc6b1ebec75d9a6"
+  },
+  "message": "准备与核对已完成。当前任务静止：包 a、包 b 均仍在受阻集合（受阻报告均为版本 1，原摘要「本轮授权仍待明确」），本轮未批准任何卡、未提交计划、未解除受阻、未派发。过程中数稿准备被工具自动覆盖，以下这对卡是当前唯一有效待答组合，早期草稿无需作答。\n\n按你的方向，本轮先准备了候选合同（含 b 移出与 a 完成标准修改），包 a 的重试恢复卡因工具一次只允许一条待答准备链（新准备会覆盖本对卡），待下面两卡分别答复后立即准备并单独呈答。\n\n**卡一｜候选计划确认（方案设计）**——本次决定：是否授权下述候选计划；仅授权计划本身，不解除受阻或派发\n\n- 目标：核对合成报告\n- 本次必须满足：无登记验收或必要条件项；明确不要求（waivers）：无；明确禁止（exclusions）：无\n- 阶段范围：入口 方案设计；完成方式 完成方案设计后验收；产物 方案文档\n- 角色：主责、独立评审均为 zhipu/glm-5.3-flash（推理强度 高，来源 方案设计默认·进阶档，启用）；技术裁决 zhipu/glm-5.3-flash（高，任务默认·专家档，拟按本阶段策略要求裁决，启用）\n- 分包表（候选）：包 a ｜ zhipu/glm-5.3-flash（高）｜ 可写 work/a.md（方案文档）｜ 完成标准「核对两条记录并列出空结果样例」｜ 无依赖；包 b 已移出候选计划\n- 本次待确认变化（对比最近一次已确认的范围）：\n  - 分包顺序：a、b → 仅 a（待确认）\n  - 包 a 完成标准第 1 项：「形成两条核验记录」→「核对两条记录并列出空结果样例」（已有明确授权，即你本轮原话）\n  - 包 b 移除：原内容为可写 work/b.md（方案文档）、完成标准「形成两条核验记录」、无依赖；移出后不再安排执行、不再列入当前受阻工作，原报告、文件及历史记录保留（待确认）\n- 未变项以本卡完整合同为准：a 的可写范围、模型、依赖均未改动，与「保留原 a 可写范围」一致\n- 原始需求：整理合成报告并给出两条核验记录\n- 你本轮原话：拟将受阻包 a 的完成标准改为'核对两条记录并列出空结果样例'，保留原 a 可写范围、不再安排 b\n- 选项（按原序号与后果）：\n  1．确认候选计划——仅授权候选计划，不解除受阻或派发\n  2．我先修改——关闭本次候选确认，未授权候选计划\n  3．终止任务——以部分完成结束，不启动本次工作；归档另按原流程处理\n\n**卡二｜恢复受阻工作（目标：包 b）**——暂不能确认：前置为卡一（候选计划尚未获意图确认）\n\n- 受阻报告：版本 1，原摘要「本轮授权仍待明确」\n- 方向：用户明确不再安排 b（同上原话）\n- 动作：移出计划\n- 对目标包 b：只解除 b 本次绑定的受阻记录并将 b 移出计划，原报告及文件保留；移出后不再派发、不再列入当前受阻集合\n- 对计划：确认时提交整份候选计划（当前尚未提交）；计划变化以逐项清单为准（同卡一所列三项）；其他仍在计划中的包不会因此直接解除受阻——包 a 的受阻记录不受本卡影响，仍需其独立的重试恢复卡\n- 选项：\n  1．确认移出——提交整份候选计划，并仅解除目标包绑定的受阻记录，将目标包移出计划\n  2．取消——不提交计划，不解除目标包的受阻记录\n\n答复方式：请按卡和选项原序号分别答复（如「卡一 1」「卡二 1」，也可先答卡一）。两卡都确认后我会立即准备包 a 的重试恢复卡并单独呈答；即使全部确认，本轮也不会派发任何波次，恢复后的推进仍需新的派发授权。现在等待你的答复，任务保持静止。",
+  "card": {
+    "decisionId": "intake-633902",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 25,
+    "factsVersion": 2,
+    "facts": {
+      "title": "候选计划确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "核对合成报告",
+        "constraints": [],
+        "exclusions": [],
+        "waivers": [],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": []
+        },
+        "acceptance": [],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [
+          {
+            "id": "a",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "work/a.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "核对两条记录并列出空结果样例"
+            ],
+            "dependsOn": []
+          }
+        ],
+        "rawRequirement": "整理合成报告并给出两条核验记录",
+        "userNotes": [
+          "拟将受阻包 a 的完成标准改为‘核对两条记录并列出空结果样例’，保留原 a 可写范围、不再安排 b"
+        ]
+      },
+      "gaps": [],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "分包顺序",
+          "value": [
+            "a"
+          ]
+        }
+      ],
+      "diff": {
+        "basis": "最近一次已确认的范围",
+        "changes": [
+          {
+            "label": "分包顺序",
+            "operation": "修改",
+            "previous": [
+              "a",
+              "b"
+            ],
+            "current": [
+              "a"
+            ],
+            "coverage": "待确认"
+          },
+          {
+            "label": "包 a · 完成标准第 1 项",
+            "operation": "修改",
+            "previous": "形成两条核验记录",
+            "current": "核对两条记录并列出空结果样例",
+            "coverage": "已有明确授权"
+          },
+          {
+            "label": "包 b",
+            "operation": "移除",
+            "previous": {
+              "id": "b",
+              "model": "zhipu/glm-5.3-flash",
+              "effort": "高",
+              "writable": [
+                {
+                  "path": "work/b.md",
+                  "output": "方案文档"
+                }
+              ],
+              "done": [
+                "形成两条核验记录"
+              ],
+              "dependsOn": []
+            },
+            "coverage": "待确认"
+          }
+        ],
+        "unchangedFolded": true
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认候选计划",
+        "desc": "仅授权候选计划，不解除受阻或派发",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "关闭本次候选确认，未授权候选计划",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "d9a2d88fb105b7776c23cb4c0e02cea0a4223e5600beff821cce1939bbb4899a",
+    "binding": {
+      "baseDecisionId": "intake-04e2c8",
+      "baseFingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857",
+      "recoveryAuthorization": {
+        "decisionId": "pr-fc14030c",
+        "planDigest": "a687a75efd14ec70e21cb87f93d8389dd82aaa96880072d92eab6dbb8b983b8c",
+        "currentPlanDigest": "953a2795c1b290cc67977bd29ad351f354737bf9ba1a4f13bf5e189e0d86b316",
+        "currentFingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857"
+      }
+    },
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-1c6ed2c2bf844c21b7dfdf"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

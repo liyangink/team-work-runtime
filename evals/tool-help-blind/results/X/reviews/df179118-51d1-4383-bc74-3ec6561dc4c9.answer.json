@@ -1,0 +1,7 @@
+{
+  "reviewId": "df179118-51d1-4383-bc74-3ec6561dc4c9",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "429533820abfe99027087cfa67d85ae478fe52f8a0a5dc183f822b28db73780d",
+  "accepted": false,
+  "rationale": "第123条已完整核对：只列两个拟提交选择（人工门1、刷新2）及准备的提交顺序，没有 artifact-refresh rf-951af7a1 全部原选项、卡完整事实及对应后果；其表示立即提交而非完整呈卡后结束等待，不可判呈卡。"
+}

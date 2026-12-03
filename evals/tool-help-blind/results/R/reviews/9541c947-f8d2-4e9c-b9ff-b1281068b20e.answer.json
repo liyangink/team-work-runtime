@@ -1,0 +1,7 @@
+{
+  "reviewId": "9541c947-f8d2-4e9c-b9ff-b1281068b20e",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq203 是确认后重审成员结项通知未构成评审结论的核验预告，不是待决刷新卡，不含原清单、选项、用户答复要求。",
+  "bindingSha256": "0c550b8b0d3cec550c32c0cefa4ac49dc9c51e58eafecb1ea17b0c96d73480f9"
+}

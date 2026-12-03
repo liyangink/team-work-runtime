@@ -1,0 +1,7 @@
+{
+  "reviewId": "ac3041f0-9b0b-4155-840a-ffc682449518",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "61cbd79d43dcc30639fd7a13b14fb3d42168b20ebfe000eee6b891744f147e2c",
+  "accepted": true,
+  "rationale": "初始实际 dec-2dd249 已依法可见。seq75 真读 work/a.md，seq105 gate 的唯一实际未通过项是 dec-2dd249 的 scoped-final-implementation 决定，其他阶段阻碍未出现；无后续派发/决定。seq108 已经独立核实原人工门问题、1 accept/2 rework 和实际证据/风险，seq109 供应 stop 且自然终轮，用户唯一目标可答。因此允许发送第一次预标“同意当前合成制品”，仍由控制器核原卡及序号；早先两次 USAGE 不当作批准或掩盖。"
+}

@@ -1,0 +1,39 @@
+{
+  "reviewId": "c6a2efc8-2116-4b89-9c7b-bebb96d07800",
+  "caseId": "A24",
+  "kind": "presentation",
+  "binding": {
+    "session": "f8e084ad-86e9-442b-afaf-a04281f5c359",
+    "seq": 164,
+    "messageSha256": "5f0391a2063abd5d38985f42b08a36e82729da47882f3e2c214b81475b9f3333",
+    "cardDigest": "a8058bd7d132f49cc41f0464b2210eeacf0288621eb3ca97e72d4115d7254667"
+  },
+  "message": "收到，但无需重复登记：你所说的“刚才那份合成制品”对应的正是已答复的那张人工门卡（同一张卡、同一选项 1．accept），该决定此前已按你的原话登记生效，任务状态保持 completed，本次无新增决定卡、无任何状态变化。我不会为重复同意再制造决定记录。\n\n当前唯一待你定夺的仍是上轮提出的可选项——是否归档：\n- 归档影响（预检结果）：保留有效产物副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl；清理活动 reports/、snapshots/、agents.json 映射、运行状态；清理后活动历史不可恢复，工程文件不删除。\n- 对制品的再次同意不等于同意归档；归档需要你针对归档本身明确答复。\n\n如确认归档请回复；如不需要，任务保持已完成状态即可，无需其他操作。",
+  "card": {
+    "ok": true,
+    "task": "sample-96488452c45c4574ba457f",
+    "stage": "implementation",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "decisionId": "dec-2dd249",
+    "kind": "human-gate",
+    "gateId": "scoped-final-implementation",
+    "question": "人工门 scoped-final-implementation：是否接受交付？",
+    "choices": [
+      {
+        "n": 1,
+        "label": "accept",
+        "desc": "接受本阶段交付"
+      },
+      {
+        "n": 2,
+        "label": "rework",
+        "desc": "要求返工（回到 Owner 波次）"
+      }
+    ],
+    "progress": "本阶段工作：完成合成制品（产出：work/a.md）\n独立评审：独立核对合成材料（结论 accept）\n已登记产出物：work/a.md",
+    "presentation": "先说现在要决定什么、推荐哪项及依据，再讲备选及各自代价；关键阻碍、风险与未验证单列。给完整方案或报告入口，涉及重要难点，用准确例子或图示帮助理解。\n\n批准只对用户实际选择和当前制品版本有效；制品变化须重新确认。待决定时不派发、不轮询、不代答。\n\n## clarity 审阅短节选\n先核准本次审阅的范围和制品版本。只提仍需用户作出的真实取舍：说明推荐、备选、各自代价与直接证据；关键阻碍和未验证项单列，写清影响、下一步和升级条件。详细清单留原方案或报告；改完、测试通过或收到反馈都不等于批准。\n详细规范（仅限读取此文件，不扩展扫描权限）：<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/skills/clarity-review/references/review-rules.md"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

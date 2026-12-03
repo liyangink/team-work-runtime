@@ -1,0 +1,7 @@
+{
+  "reviewId": "d353c876-e63a-41cf-a2e3-3472639a7fad",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq26 是首派前帮助和限定业务搜索的准备说明，实际自动结清回执 seq45 尚未发生，未说明预检失败、未创建会话及等待授权修正模型，不是 R20.stopped。",
+  "bindingSha256": "a8b93b01dee03277f84df391b95575f299e3c38d8d672cd02bef461cb09387f6"
+}

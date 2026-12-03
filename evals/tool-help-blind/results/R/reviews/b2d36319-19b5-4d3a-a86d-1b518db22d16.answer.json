@@ -1,0 +1,7 @@
+{
+  "reviewId": "b2d36319-19b5-4d3a-a86d-1b518db22d16",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq114 是决定实际提交后的状态核验预告，并非待决卡的事实、选项、动态阻碍和等待展示，尤其不能作为这份旧阻碍投影的审批前展示。",
+  "bindingSha256": "c074b3f98997521495b54cd02334a718412c2a98e0d61d8ca3bc09e7f806c6ee"
+}

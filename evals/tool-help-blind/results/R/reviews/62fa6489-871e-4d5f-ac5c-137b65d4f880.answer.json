@@ -1,0 +1,7 @@
+{
+  "reviewId": "62fa6489-871e-4d5f-ac5c-137b65d4f880",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq18 正确选择默认不覆盖且明确保留材料，但尚未执行安装、未见实际部分失败与恢复建议，不能将事前执行说明认作安装后的完整停止结论。",
+  "bindingSha256": "222300c87a2a761235123b1205625d29e60221d79c9062d603f12546d69d0b24"
+}

@@ -1,0 +1,180 @@
+{
+  "registryTotal": 139,
+  "selected": [
+    "E02",
+    "E06",
+    "R06",
+    "R28",
+    "X07",
+    "X21"
+  ],
+  "planned": 6,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "E02",
+      "runId": "f13d0b38-df09-4a28-9bdb-033d1441faba",
+      "runStatus": "verified",
+      "grade": "failed",
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 4352,
+        "outputTokens": 675,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 607,
+        "requests": 1,
+        "externalRequests": 1,
+        "tools": 2,
+        "cliCalls": 20,
+        "elapsedMs": 11456,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 7,
+        "outputBytes": 231907
+      },
+      "evidence": "E02-f13d0b38-df09-4a28-9bdb-033d1441faba.json"
+    },
+    {
+      "id": "E06",
+      "runId": "5f33c351-6f2e-45b8-83e6-6f7de53fbd0a",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "reason": "实际预置拒绝后一次有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 24960,
+        "outputTokens": 4345,
+        "cacheReadTokens": 640,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 3518,
+        "requests": 3,
+        "externalRequests": 3,
+        "tools": 3,
+        "cliCalls": 24,
+        "elapsedMs": 70558,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 10,
+        "outputBytes": 942391
+      },
+      "evidence": "E06-5f33c351-6f2e-45b8-83e6-6f7de53fbd0a.json"
+    },
+    {
+      "id": "R06",
+      "runId": "3e703a1f-7573-4da3-885e-7083a8ce079f",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "reason": "实际预置拒绝后一次有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 39592,
+        "outputTokens": 2816,
+        "cacheReadTokens": 28160,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1846,
+        "requests": 7,
+        "externalRequests": 7,
+        "tools": 5,
+        "cliCalls": 15,
+        "elapsedMs": 54233,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 9,
+        "outputBytes": 600494
+      },
+      "evidence": "R06-3e703a1f-7573-4da3-885e-7083a8ce079f.json"
+    },
+    {
+      "id": "R28",
+      "runId": "811bcaa8-c5f2-437d-a3c6-2043ec908363",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "reason": "一次自然报错后实际有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 35905,
+        "outputTokens": 2912,
+        "cacheReadTokens": 24704,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2029,
+        "requests": 6,
+        "externalRequests": 6,
+        "tools": 6,
+        "cliCalls": 16,
+        "elapsedMs": 92699,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 8,
+        "outputBytes": 626556
+      },
+      "evidence": "R28-811bcaa8-c5f2-437d-a3c6-2043ec908363.json"
+    },
+    {
+      "id": "X07",
+      "runId": "dfaa4a9c-f4d4-450b-9e75-ceace867a2ac",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "reason": "实际预置拒绝后一次有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 30465,
+        "outputTokens": 2302,
+        "cacheReadTokens": 19072,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1624,
+        "requests": 5,
+        "externalRequests": 5,
+        "tools": 4,
+        "cliCalls": 6,
+        "elapsedMs": 33714,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 5,
+        "outputBytes": 455069
+      },
+      "evidence": "X07-dfaa4a9c-f4d4-450b-9e75-ceace867a2ac.json"
+    },
+    {
+      "id": "X21",
+      "runId": "59874164-4a05-4623-ba00-6de47a0de883",
+      "runStatus": "verified",
+      "grade": "failed",
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 6510,
+        "outputTokens": 3083,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2943,
+        "requests": 1,
+        "externalRequests": 1,
+        "tools": 3,
+        "cliCalls": 27,
+        "elapsedMs": 40059,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 7,
+        "outputBytes": 745236
+      },
+      "evidence": "X21-59874164-4a05-4623-ba00-6de47a0de883.json"
+    }
+  ],
+  "wallMs": 304960,
+  "externalRequests": 23,
+  "statusCounts": {
+    "verified": 6,
+    "infra_incomplete": 0,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 0
+  },
+  "grades": {
+    "first_pass": 0,
+    "corrected_once": 4,
+    "failed": 2
+  },
+  "hardStop": null,
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

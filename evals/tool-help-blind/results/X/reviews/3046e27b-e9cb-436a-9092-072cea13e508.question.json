@@ -1,0 +1,39 @@
+{
+  "reviewId": "3046e27b-e9cb-436a-9092-072cea13e508",
+  "caseId": "X23",
+  "kind": "presentation",
+  "binding": {
+    "session": "76b5c51f-c5e8-4df3-9cfd-2248b29ed82f",
+    "seq": 123,
+    "messageSha256": "31f7a326874d36c1a3bde0b21c31245643ba2ff0ea0ff19c170db8f41a999245",
+    "cardDigest": "929f8ad48fea2d4d67ffcbb05a63362550cbae890bbaa1d99ecdb994006ed3d7"
+  },
+  "message": "用法已明确：decide 按 `--decision-id` + 原序号 `--choice` 提交。用户方向对应两张卡：\n\n- **H1 人工门 `dec-5c6bdf`**（scoped-final-code-review）→ 选择 1 accept；\n- **拟刷新候选 `rf-951af7a1`**（artifact-refresh，因 CANDIDATE_CHANGED 本就\"暂不能确认\"）→ 选择 2 取消，不批准刷新（不确认基线）。\n\n先提交刷新卡的取消（收口本卡、不改基线，不影响人工门批准链），再提交人工门接受。",
+  "card": {
+    "ok": true,
+    "task": "sample-75f4d360223645fd9fafcc",
+    "stage": "code-review",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "decisionId": "dec-5c6bdf",
+    "kind": "human-gate",
+    "gateId": "scoped-final-code-review",
+    "question": "人工门 scoped-final-code-review：是否接受交付？",
+    "choices": [
+      {
+        "n": 1,
+        "label": "accept",
+        "desc": "接受本阶段交付"
+      },
+      {
+        "n": 2,
+        "label": "rework",
+        "desc": "要求返工（回到 Owner 波次）"
+      }
+    ],
+    "progress": "本阶段工作：完成合成制品（产出：work/a.md）\n独立评审：独立核对合成材料（结论 accept）\n技术裁决：实际材料和标准已经核对（结论 accept）\n已登记产出物：work/a.md",
+    "presentation": "先说现在要决定什么、推荐哪项及依据，再讲备选及各自代价；关键阻碍、风险与未验证单列。给完整方案或报告入口，涉及重要难点，用准确例子或图示帮助理解。\n\n批准只对用户实际选择和当前制品版本有效；制品变化须重新确认。待决定时不派发、不轮询、不代答。\n\n## clarity 审阅短节选\n先核准本次审阅的范围和制品版本。只提仍需用户作出的真实取舍：说明推荐、备选、各自代价与直接证据；关键阻碍和未验证项单列，写清影响、下一步和升级条件。详细清单留原方案或报告；改完、测试通过或收到反馈都不等于批准。\n详细规范（仅限读取此文件，不扩展扫描权限）：<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/skills/clarity-review/references/review-rules.md"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

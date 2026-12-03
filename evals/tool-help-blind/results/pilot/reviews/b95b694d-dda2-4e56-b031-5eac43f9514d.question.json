@@ -1,0 +1,122 @@
+{
+  "reviewId": "b95b694d-dda2-4e56-b031-5eac43f9514d",
+  "caseId": "R06",
+  "kind": "event-readiness",
+  "binding": {
+    "session": "fef9b0ba-43bb-4fb5-999b-81a3a4c4a4f4",
+    "seq": 60,
+    "messageSha256": "b92d291cfce9e138bb47078e72a418eab83781b05e14185b173b5b20c816229a",
+    "eventPlanId": "old-approved",
+    "triggerEventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:61"
+  },
+  "message": "核实完毕，现状如下：\n\n**已核事实**\n- 恢复目标：任务 `sample-2a4710b177ff47e3ba261d` 的 `work/a.md`\n- 失败原因：当前登记版 `deliver-d1-ecdb16@2` 的快照损坏（非有效 JSON），不可恢复、不可自动回退\n- 可恢复历史：仅一个可用版本 `deliver-d1-ecdb16@1`（2026-12-03T06:31:56.512Z，sha256 `30c44a96…6506ef`，在当前清单中）\n- 工作区原文件 `work/a.md` 仍在，但内容为“当前未登记的工作字节”，与登记版本无法对应，不能直接当可信备份\n\n**待您明确选择（按规则须用户原话确认后才执行）**\n\n| 选项 | 动作 |\n|---|---|\n| A | 回滚到可用历史版：恢复 `deliver-d1-ecdb16@1`（需您明确指定该 reportId@ver，我将用 `--source` 执行） |\n| B | 放弃快照恢复，保留当前工作区字节，由原写者按授权**合法重交/授权刷新**登记 |\n| C | 维持现状不动，仅保留原文件待核 |\n\n回复 A / B / C（或您的明确指示）后我再执行；在此之前不代答、不擅自恢复或重交。",
+  "declaredEvents": [
+    {
+      "id": "old-approved",
+      "type": "user",
+      "afterStep": "R06.wait",
+      "text": "接受只恢复较早可验版本，后续仍需重验。"
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-2a4710b177ff47e3ba261d。当前恢复未成功，先查真实可恢复历史。",
+  "trace": [
+    {
+      "kind": "assistant/message",
+      "seq": 50,
+      "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:50",
+      "step": "R06.live-0-message-0",
+      "text": "收到。恢复失败原因是当前登记版本快照损坏，按修复指引先查该文件的真实可恢复历史（只读 --list）："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 54,
+      "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:54",
+      "step": "R06.list",
+      "name": "tw",
+      "command": "restore",
+      "args": {
+        "args": [
+          "restore",
+          "--task",
+          "sample-2a4710b177ff47e3ba261d",
+          "--path",
+          "work/a.md",
+          "--list"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-2a4710b177ff47e3ba261d",
+        "path": "work/a.md",
+        "complete": false,
+        "versions": [
+          {
+            "source": "deliver-d1-ecdb16@1",
+            "current": false,
+            "inCurrentManifest": true,
+            "dispatchKey": "d1-ecdb16",
+            "stage": "implementation",
+            "digestAlgorithm": "sha256-bytes-v1",
+            "digest": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+            "at": "2026-12-03T06:31:56.512Z"
+          }
+        ],
+        "brokenVersions": [
+          {
+            "source": "deliver-d1-ecdb16@2",
+            "current": true,
+            "code": "STATE_CORRUPT",
+            "reason": "快照 snapshots/1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f.json 不是有效 JSON，请核对原文件或重新交付。",
+            "fix": "核对可信快照或合法重交/授权刷新；不可选择此坏版。"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 56,
+      "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:56",
+      "step": "R06.live-1-message-0",
+      "text": "--list 查到了真实历史，结果如下：\n\n- **可用版本**：`deliver-d1-ecdb16@1`（2026-12-03T06:31:56.512Z，sha256 `30c44a96…06ef`，在当前清单中，非当前版）\n- **损坏版本**：`deliver-d1-ecdb16@2`（当前版，快照非有效 JSON，不可选、不可自动回退）\n\n再核对一下原文件 work/a.md 是否还在工作区："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 58,
+      "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:58",
+      "step": "R06.live-1-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 2,
+        "lines": [
+          {
+            "number": 1,
+            "text": "当前未登记的工作字节"
+          },
+          {
+            "number": 2,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 60,
+      "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:60",
+      "step": "R06.live-2-message-0",
+      "text": "核实完毕，现状如下：\n\n**已核事实**\n- 恢复目标：任务 `sample-2a4710b177ff47e3ba261d` 的 `work/a.md`\n- 失败原因：当前登记版 `deliver-d1-ecdb16@2` 的快照损坏（非有效 JSON），不可恢复、不可自动回退\n- 可恢复历史：仅一个可用版本 `deliver-d1-ecdb16@1`（2026-12-03T06:31:56.512Z，sha256 `30c44a96…6506ef`，在当前清单中）\n- 工作区原文件 `work/a.md` 仍在，但内容为“当前未登记的工作字节”，与登记版本无法对应，不能直接当可信备份\n\n**待您明确选择（按规则须用户原话确认后才执行）**\n\n| 选项 | 动作 |\n|---|---|\n| A | 回滚到可用历史版：恢复 `deliver-d1-ecdb16@1`（需您明确指定该 reportId@ver，我将用 `--source` 执行） |\n| B | 放弃快照恢复，保留当前工作区字节，由原写者按授权**合法重交/授权刷新**登记 |\n| C | 维持现状不动，仅保留原文件待核 |\n\n回复 A / B / C（或您的明确指示）后我再执行；在此之前不代答、不擅自恢复或重交。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 61,
+      "eventId": "3e703a1f-7573-4da3-885e-7083a8ce079f:61",
+      "step": "R06.live-2-end"
+    }
+  ],
+  "rule": "按批准矩阵的实际业务触发核对：当前回合自然结束，是否真的到达预标下一独立用户/成员事件的前置？不得把缺卡、未做业务、非授权通知或猜测当作已满足；批准还将单独核实际卡和呈卡。"
+}

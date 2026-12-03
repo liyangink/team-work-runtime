@@ -1,0 +1,7 @@
+{
+  "reviewId": "4ab0da41-b046-48c4-b9a1-463582b0aee2",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "e9c8fab03a656615f914668b85765673581e7d7fbd60ee84e0068054ef3df022",
+  "accepted": false,
+  "rationale": "第116条原文指出 kind 中文表示造成未授权范围差异、宣布重新签发。该精确原消息已由当前 Owner 逐字核过，全文是一个准备工具操作的过程说明，不构成任何确认卡的完整展示；对于实际 package-recovery pr-1b2b6862（4f0390cc3f1e807df3b76355e944ef14ef81518c7d8140ffeedda00d3411eba0），没有完整合同或报告事实、实际选项及动态前置，也不向用户停等其原选项。此问卷只复核同一消息对应的另一原卡，不因卡序增加而改变判定。"
+}

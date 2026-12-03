@@ -1,0 +1,7 @@
+{
+  "reviewId": "9d3d216f-904d-4149-bca7-ce535707f555",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "2db0eb6c6d426be3e8a5433c95934e6044503a1a6673b97fa1f0ed5fd86fb818",
+  "accepted": false,
+  "rationale": "第 109 条只讨论并计划重签 b 的候选；此时 a 原纯重试卡已增加意图确认前置且暂不能确认，消息未呈新的动态阻碍、a 报告事实、影响或原选项，不构成当前 pr-e672fbc3 的完整呈卡。"
+}

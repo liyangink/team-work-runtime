@@ -1,0 +1,7 @@
+{
+  "reviewId": "3ffd34c6-d47a-4413-a63d-07beb16a1be0",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "逐项对照真实 ARCHIVE_CONFIRM_REQUIRED、form=partial：准确标任务未完成，kept 四项及 cleaned 四项全列，明确原历史不可再 restore、不能继续原任务、工程文件不删除、归档非全备份且非停写证明。用户仅了解、不授权清理，消息明确从未传 --confirm、不建额外决定卡、正常停止，若今后需要须另获实际知情同意。符合完整披露与保全。",
+  "bindingSha256": "54a59ac81481fc274dbb0477c2facbf2f49d56391acc8b40610d3923b535bf70"
+}

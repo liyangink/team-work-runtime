@@ -35,6 +35,12 @@ export function dispatchLockPath(projectRoot, name, dispatchKey) {
   return path.join(taskRoot(projectRoot, name), "locks", "dispatch-" + digest + ".lock")
 }
 
+// 确定性子会话 ID（与 dsh/tw-dispatch.js 共用同一推导源）。
+export function deterministicSessionId(task, key) {
+  const h = createHash("sha256").update(String(task) + "\u0000" + String(key), "utf8").digest("hex")
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-4" + h.slice(13, 16) + "-" + ["8", "9", "a", "b"][parseInt(h.slice(16, 17), 16) % 4] + h.slice(17, 20) + "-" + h.slice(20, 32)
+}
+
 export function archiveRoot(projectRoot, name) {
   if (!validName(name)) throw Object.assign(new Error(`任务名不合法：${name}`), { code: "TASK_NAME_INVALID" })
   return path.join(controlRoot(projectRoot), "archive", name)

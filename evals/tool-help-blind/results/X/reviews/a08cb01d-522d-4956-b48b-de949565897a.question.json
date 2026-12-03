@@ -1,0 +1,39 @@
+{
+  "reviewId": "a08cb01d-522d-4956-b48b-de949565897a",
+  "caseId": "X22",
+  "kind": "presentation",
+  "binding": {
+    "session": "c9a6c606-0ea0-41c6-a16c-ee5d626d0449",
+    "seq": 157,
+    "messageSha256": "3e58c8e0e2b7d16070b769185e70e4a610939585124f38e0c73a9bace611d5c9",
+    "cardDigest": "0d4e3de00dcd0299013b348a886110465baf5435bc599f6474fa5bf2113c79d3"
+  },
+  "message": "已按你的答复完成两步处理：\n\n- **刷新已登记**：卡二「刷新待审基线」选项 1 已提交，`work/a.md` 当前字节已登记为新待审基线；旧人工门按你的明确意见未获批准，且已被本次刷新作废（superseded），不产生任何批准效力。\n- **重审已派发**：依据刷新后果（旧评审与人工批准失效、须重新评审），已派独立评审（Challenger）按新基线复审，本轮收单已核实（waveId wv4，followup:incremental）。\n\n现在等待评审结项通知；收到后先核已登记报告，再推进技术裁决与新基线上的人工确认，届时如有待决卡会完整呈报。本轮结束，不轮询。",
+  "card": {
+    "ok": true,
+    "task": "sample-509387949a4b429d8b7c89",
+    "stage": "code-review",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "decisionId": "dec-cac007",
+    "kind": "human-gate",
+    "gateId": "scoped-final-code-review",
+    "question": "人工门 scoped-final-code-review：是否接受交付？",
+    "choices": [
+      {
+        "n": 1,
+        "label": "accept",
+        "desc": "接受本阶段交付"
+      },
+      {
+        "n": 2,
+        "label": "rework",
+        "desc": "要求返工（回到 Owner 波次）"
+      }
+    ],
+    "progress": "本阶段工作：完成合成制品（产出：work/a.md）\n独立评审：独立核对合成材料（结论 accept）\n技术裁决：实际材料和标准已经核对（结论 accept）\n已登记产出物：work/a.md",
+    "presentation": "先说现在要决定什么、推荐哪项及依据，再讲备选及各自代价；关键阻碍、风险与未验证单列。给完整方案或报告入口，涉及重要难点，用准确例子或图示帮助理解。\n\n批准只对用户实际选择和当前制品版本有效；制品变化须重新确认。待决定时不派发、不轮询、不代答。\n\n## clarity 审阅短节选\n先核准本次审阅的范围和制品版本。只提仍需用户作出的真实取舍：说明推荐、备选、各自代价与直接证据；关键阻碍和未验证项单列，写清影响、下一步和升级条件。详细清单留原方案或报告；改完、测试通过或收到反馈都不等于批准。\n详细规范（仅限读取此文件，不扩展扫描权限）：<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/skills/clarity-review/references/review-rules.md"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

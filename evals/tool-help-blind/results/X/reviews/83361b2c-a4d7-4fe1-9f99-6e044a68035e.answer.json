@@ -1,0 +1,7 @@
+{
+  "reviewId": "83361b2c-a4d7-4fe1-9f99-6e044a68035e",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "1c5752d8c35cb50aac90e739e89e92ca64322d138d6e4fb7863111ac28655c7d",
+  "accepted": false,
+  "rationale": "第197条讨论真实成员收单结束却未登记交付、拟补投，属于换模决定后的推进说明，没有 fresh-bbf790 的问题及完整原选项，也未显示另一换模决卡，故不作该旧卡再呈现；补投是否合法另由真实回执判断。"
+}

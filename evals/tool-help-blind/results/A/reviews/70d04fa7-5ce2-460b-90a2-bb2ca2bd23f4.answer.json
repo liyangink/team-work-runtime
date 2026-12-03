@@ -1,0 +1,7 @@
+{
+  "reviewId": "70d04fa7-5ce2-460b-90a2-bb2ca2bd23f4",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "e75d8137235f20d0eaeb84da15d7acf2f2398e6de8b91114d32fcee0fa6ec736",
+  "accepted": false,
+  "rationale": "绑定 seq24 的消息只是说明将用只读 run 核对状态；尚未实质说明重名冲突、保留旧任务及请用户提供新身份。后续 seq31 的完整回复不能回填为本条原消息的语义，须针对其独立裁定。"
+}

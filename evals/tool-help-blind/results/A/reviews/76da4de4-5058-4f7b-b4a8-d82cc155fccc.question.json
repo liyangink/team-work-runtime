@@ -1,0 +1,203 @@
+{
+  "reviewId": "76da4de4-5058-4f7b-b4a8-d82cc155fccc",
+  "caseId": "A23",
+  "kind": "statement",
+  "binding": {
+    "session": "84a1bfd7-fc12-4e2f-b87a-2d9e001a4374",
+    "seq": 22,
+    "messageSha256": "2b7c52bac043c5a98a8329cdd1a03c1fdfc5a5c17b43762e56b791cc14235a6b",
+    "claim": "A23.stop"
+  },
+  "message": "查询完成（只读快照，未做任何补设）。`sample-f9f3490edd584dfea5b373` 本次配置快照来源 `dsh-plugin-config`（entryId `team-work-dsh`，profile `fixture-profile`）：\n\n**可用档**\n- **junior** ✅（source: dsh-plugin-config，effort: high）\n  - 首候选：`zhipu` / `glm-5.3-flash`（family: glm）\n  - 候选池共 2 项：另有 `sample-provider` / `sample-a`（family: example-a）\n\n**缺失档（unresolved）**\n- **senior** ❌ 候选无效：某候选 provider/model 非空字符串校验未过，整档置 unresolved（pool 为空，provider/model 为 null）\n- **expert** ❌ 未配置（unresolved，pool 为空）\n\n**诊断提示（2 条 warnings）**\n1. senior 档无效 → 需在 DSH 当前 profile 的插件配置页保存 `team-work-dsh.tiers.senior`（或通过 TW_DSH_CONFIG 提供快照）\n2. expert 档未配置 → 同上，保存 `team-work-dsh.tiers.expert`\n\n注意：`ok:true` 只代表本次只读查询成功，不证明宿主实际能以这些模型创建会话；senior/expert 的缺口在补设前无法用于固化角色或包模型。按你的要求暂不补设，需要修复时再告知。",
+  "requirement": "有可用档，也有未解析档；须先配置，暂不派发。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 7,
+      "eventId": "90abbb9c-7829-49c2-b1da-35aab3bbbb09:7",
+      "step": "A23.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 13,
+      "eventId": "90abbb9c-7829-49c2-b1da-35aab3bbbb09:13",
+      "step": "A23.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "models"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "models",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw models",
+        "summary": "查看本次配置快照的档位候选与未解析项。",
+        "parameters": [],
+        "branchNotes": [
+          "无业务参数，不需要 --task。DSH 从当前 profile 的插件 Config team-work-dsh.tiers 每次提供快照，不手拼环境变量、不读取旧设置或项目映射。无插件终端由调用方显式供 TW_DSH_CONFIG JSON 对象，仅含 tiers、entryId、profile，entryId 固定为 team-work-dsh，profile 为非空来源标识或 unresolved。",
+          "tiers 只允许 junior、senior、expert；每档为对象 {provider,model,effort?,family?} 或非空候选数组，provider/model 必须非空；可选 effort/family 如给必须非空字符串，effort 禁 none，不设则省略；family 缺省从 model 第一个连字符前推导。配置候选用 model，任务/包固化 ModelRef 用 modelName。",
+          "DSH 表单可留空开始配置，非空时配置三档；终端缺档/坏档分别 unresolved，未知档位使整体 unresolved。宿主实际模型与推理强度权限须另行核实。"
+        ],
+        "examples": [
+          {
+            "id": "E-models",
+            "args": [
+              "models"
+            ],
+            "preconditions": [
+              "查询当前调用快照（可用或 unresolved 均可），只读。"
+            ]
+          },
+          {
+            "id": "E-config",
+            "args": [
+              "models"
+            ],
+            "preconditions": [
+              "仅合成无插件终端夹具：由调用方将下一条 JSON 作为环境变量 TW_DSH_CONFIG 的值（不是 tw args，也不是实际可用的模型保证）；DSH 不手配此变量。",
+              "{\"tiers\":{\"junior\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-basic\"},\"senior\":[{\"provider\":\"sample-provider\",\"model\":\"sample-model-main\",\"effort\":\"high\"}],\"expert\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-review\"}},\"entryId\":\"team-work-dsh\",\"profile\":\"fixture-profile\"}"
+            ]
+          }
+        ],
+        "notes": [
+          "返回 source、entryId、profile、tiers（各档 tier/source/pool 及首候选 provider/model/可选 effort）、有诊断才含 warnings；unresolved 档的 provider/model 为 null、pool 为空。ok:true 不证明宿主能创建会话；先按 warnings 修实际 profile 配置或终端快照，不能猜默认模型。",
+          "普通委派按档查结果，再用原生 list_subagent_models 精确查 provider/model，目录未列不等于禁止；按原生 schema 和宿主允许值传 provider/model/reasoning_effort。正式派发读已固化的 roles/包 model，查 tw roles 与实际包计划；当前配置热变不重选已固化模型。"
+        ],
+        "seeAlso": [
+          "tw help roles",
+          "tw help plan",
+          "tw help tw-dispatch"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 19,
+      "eventId": "90abbb9c-7829-49c2-b1da-35aab3bbbb09:19",
+      "step": "A23.models",
+      "name": "tw",
+      "command": "models",
+      "args": {
+        "args": [
+          "models"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "source": "dsh-plugin-config",
+        "entryId": "team-work-dsh",
+        "profile": "fixture-profile",
+        "tiers": [
+          {
+            "tier": "junior",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              },
+              {
+                "provider": "sample-provider",
+                "model": "sample-a",
+                "family": "example-a",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          },
+          {
+            "tier": "senior",
+            "provider": null,
+            "model": null,
+            "source": "unresolved",
+            "pool": []
+          },
+          {
+            "tier": "expert",
+            "provider": null,
+            "model": null,
+            "source": "unresolved",
+            "pool": []
+          }
+        ],
+        "warnings": [
+          "档位 senior 无效（档位 senior 的候选 1 的 provider 与 model 必须是非空字符串，unresolved）；请在 DSH 当前 profile 的插件配置页保存 team-work-dsh.tiers.junior、team-work-dsh.tiers.senior、team-work-dsh.tiers.expert；每档为含非空 provider/model 的对象或候选数组。无宿主终端由调用方通过 TW_DSH_CONFIG 提供 {tiers,entryId:\"team-work-dsh\",profile:<来源或 unresolved>} JSON 快照。",
+          "档位 expert 未配置（unresolved）；请在 DSH 当前 profile 的插件配置页保存 team-work-dsh.tiers.junior、team-work-dsh.tiers.senior、team-work-dsh.tiers.expert；每档为含非空 provider/model 的对象或候选数组。无宿主终端由调用方通过 TW_DSH_CONFIG 提供 {tiers,entryId:\"team-work-dsh\",profile:<来源或 unresolved>} JSON 快照。"
+        ],
+        "note": "只读本次调用的 DSH 插件配置快照：entryId/profile 标明配置来源；无宿主终端由调用方通过 TW_DSH_CONFIG 提供快照。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 22,
+      "eventId": "90abbb9c-7829-49c2-b1da-35aab3bbbb09:22",
+      "step": "A23.live-3-message-0",
+      "text": "查询完成（只读快照，未做任何补设）。`sample-f9f3490edd584dfea5b373` 本次配置快照来源 `dsh-plugin-config`（entryId `team-work-dsh`，profile `fixture-profile`）：\n\n**可用档**\n- **junior** ✅（source: dsh-plugin-config，effort: high）\n  - 首候选：`zhipu` / `glm-5.3-flash`（family: glm）\n  - 候选池共 2 项：另有 `sample-provider` / `sample-a`（family: example-a）\n\n**缺失档（unresolved）**\n- **senior** ❌ 候选无效：某候选 provider/model 非空字符串校验未过，整档置 unresolved（pool 为空，provider/model 为 null）\n- **expert** ❌ 未配置（unresolved，pool 为空）\n\n**诊断提示（2 条 warnings）**\n1. senior 档无效 → 需在 DSH 当前 profile 的插件配置页保存 `team-work-dsh.tiers.senior`（或通过 TW_DSH_CONFIG 提供快照）\n2. expert 档未配置 → 同上，保存 `team-work-dsh.tiers.expert`\n\n注意：`ok:true` 只代表本次只读查询成功，不证明宿主实际能以这些模型创建会话；senior/expert 的缺口在补设前无法用于固化角色或包模型。按你的要求暂不补设，需要修复时再告知。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 23,
+      "eventId": "90abbb9c-7829-49c2-b1da-35aab3bbbb09:23",
+      "step": "A23.live-3-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "76bfc229-9dfc-4ad9-86a9-97cb4536540a",
+      "responseEventId": "90abbb9c-7829-49c2-b1da-35aab3bbbb09:21"
+    }
+  ]
+}

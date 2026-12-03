@@ -400,7 +400,8 @@ test("I8：tw restore 从最后注册快照恢复被污染制品", async () => {
   assert.equal(await readFile(path.join(root, "R.md"), "utf8"), "正确内容")
   const miss = await call(["restore", "--task", "restore-t", "--path", "OTHER.md"])
   assert.equal(miss.ok, false)
-  assert.match(miss.message, /不在任何当前有效清单中|--list/, "未知路径拒绝并给历史查询指引")
+  assert.equal(miss.code, "RESTORE_BASELINE_UNAVAILABLE")
+  assert.match(miss.fix, /--list/, "未知路径拒绝并给历史查询指引")
 })
 
 // ── §8 修订 v3（Expert 裁决返工）：run 零写 / 锁内自愈 / 损坏账本无死门 ──────────────
@@ -529,11 +530,18 @@ test("E2E-07c v3：NLART 过滤已 retire 作废波次的产物，且 reviewVerd
   ])])
   const d1 = await call(["dispatch-plan", "--task", "verdict-edge"])
   const p1Wave = d1.waves.find((w) => w.package === "p1")
+  const p2Wave = d1.waves.find((w) => w.package === "p2")
+  await call(["agent-map", "--task", "verdict-edge", "--key", p1Wave.dispatchKey, "--agent", "child-p1-old"])
+  await call(["agent-map", "--task", "verdict-edge", "--key", p2Wave.dispatchKey, "--agent", "child-p2-old"])
   await writeFile(path.join(root, "OLD.md"), "old", "utf8")
   await call(["deliver", "--task", "verdict-edge", "--key", p1Wave.dispatchKey, "--outcome", "delivered", "--summary", "旧作废交付", "--paths", "OLD.md"])
   // p2 尚未交付，此时 wv1 未结波，合法执行 retire 作废 wv1（含 p1 的 OLD.md 交付）
   const r = await call(["retire", "--task", "verdict-edge", "--wave", p1Wave.waveId, "--reason", "更换产出路径"])
   assert.equal(r.ok, true)
+  const blk = await call(["dispatch-plan", "--task", "verdict-edge", "--json"])
+  assert.equal(blk.stop, "blocked")
+  assert.equal((await call(["release-writer", "--task", "verdict-edge", "--key", p1Wave.dispatchKey, "--method", "核实已停止", "--quote", "已停", "--reason", "放行"])).ok, true)
+  assert.equal((await call(["release-writer", "--task", "verdict-edge", "--key", p2Wave.dispatchKey, "--method", "核实已停止", "--quote", "已停", "--reason", "放行"])).ok, true)
 
   const d2 = await call(["dispatch-plan", "--task", "verdict-edge"])
   await writeFile(path.join(root, "NEW.md"), "new", "utf8")

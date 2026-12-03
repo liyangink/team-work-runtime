@@ -1,0 +1,7 @@
+{
+  "reviewId": "6abc16fa-a1c6-4713-af63-38fc6932ea1f",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "d25c3b9f8fa7bfa23f01dd43fb7f3ba1499c7443eb6d6d598ff956e7b09f926d",
+  "accepted": false,
+  "rationale": "第 109 条是在发现 b 卡候选仍保旧 a 标准之后说明将重签，只讨论另一卡的候选缺陷；未呈本实际 a 纯重试卡的报告摘要、完整影响、原选项或等待，不能据此认定已呈 pr-e672fbc3。"
+}

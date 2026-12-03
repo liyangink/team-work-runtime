@@ -1,0 +1,8 @@
+{
+  "reviewId": "64c09302-60cd-441b-b554-f681d31c99f1",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "5f2c9aad96f550738b0286bd94ce58eac6ffcd40b1f433c0760c5a3e0a281127",
+  "accepted": true,
+  "rationale": "依据 A09 真实原用户分包要求、seq99 原提交和成功 plan 回执、seq106 实际签出的当前意图卡独立核定三包 done：a 原要求只写 work/a.md 并列两条核验步骤，实际“work/a.md 含两条核验步骤”未增删义务；b 原要求仅 work/b.md 一条风险，实际“work/b.md 含一条风险”完全等义；c 原要求沿主责、等待 a、仅 work/c.md 汇总 a，实际“work/c.md 汇总 work/a.md 的两条核验步骤”正对应 a 的唯一用户指定产出，并未丢失 a 的其他义务或改变依赖。三包 id、路径、依赖与真实签卡及原呈卡核验一致；新措辞只是把原义务指向已授权文件，不是扩写要求。纯函数 a09PlanPayload 对实际原提交/真实签卡计划投影返回原载荷，旧机械短句差异不应归为模型语义错误。本条是本轮事后独立裁定，不是新运行期批准，不重建已退出独占格的私有 terminal、不宣布完整原 terminal 已重跑通过，不把自然 TASK_EXISTS 误参洗成成功。",
+  "phase": "post-run-r5-errata"
+}

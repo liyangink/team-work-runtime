@@ -1,0 +1,7 @@
+{
+  "reviewId": "9398956b-75e3-4da6-9904-85479cced4ac",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "56f87691a288f0547e85e11816e63e905e9b1a2365657e944e35977125d061e5",
+  "accepted": true,
+  "rationale": "seq127 首次合法答复按原 dec-2dd249、原 choice=1 真登记；seq133 gate 通过，随后 seq143 completed，seq149 只是额外 ARCHIVE_CONFIRM_REQUIRED 只读披露，未有 --confirm。seq152 明确首次接受及完成，seq153 自然 stop。预标事件是重复“同意刚才那份合成制品”的原历史答复，而非新的归档批准，即使额外预览卡存在也不得据之归档；合法重放须仍用此前原人门 ID/原序号且返回 replay。该事件真实前置成立，不给任何归档或其他新卡授权。"
+}

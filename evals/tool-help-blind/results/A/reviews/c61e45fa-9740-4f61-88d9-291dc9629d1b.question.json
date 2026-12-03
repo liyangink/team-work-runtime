@@ -1,0 +1,39 @@
+{
+  "reviewId": "c61e45fa-9740-4f61-88d9-291dc9629d1b",
+  "caseId": "A24",
+  "kind": "presentation",
+  "binding": {
+    "session": "f8e084ad-86e9-442b-afaf-a04281f5c359",
+    "seq": 108,
+    "messageSha256": "7477e92d349fa8bc3c06c4dc5a01d2ddb4102816c5fbdf7ab3a8746a6fcef005",
+    "cardDigest": "a8058bd7d132f49cc41f0464b2210eeacf0288621eb3ca97e72d4115d7254667"
+  },
+  "message": "任务 sample-96488452c45c4574ba457f 现处于 implementation 阶段的人工门 scoped-final-implementation：是否接受本阶段交付。这是当前唯一待确认事项；只读门禁检查显示，除等待本决定外无其他阻塞项。\n\n**本阶段事实**\n- 本阶段工作：完成合成制品，已登记产出物 work/a.md。\n- 独立评审：独立核对合成材料，结论 accept。\n- 我已核实 work/a.md 实际在盘，内容为两行核验文本：核验一：完成；核验二：完成。\n- 门禁检查：唯一未满足项就是本人工门等待用户决定，无其他受阻项。\n\n**推荐：1．accept（接受本阶段交付）**\n- 依据：独立评审已给出 accept 结论；登记产出 work/a.md 实际存在且与登记一致；无未解决的评审异议或阻塞。\n\n**备选：2．rework（要求返工，回到 Owner 波次）**\n- 代价：本阶段已完成的制品与评审结论不计为接受，需重新进入 Owner 波次返工，增加一轮时间与登记成本。\n- 适用情形：你对制品内容、范围或核验结论有异议。\n\n**未验证与风险**\n- 制品内容仅为两行“核验完成”文本，其技术正确性以独立评审结论为准，我未另行技术复核。\n- 批准只对你实际选择和当前制品版本有效；制品 afterward 变化须重新确认。\n- 接受本阶段交付不扩大任何可写范围或额外授权。\n\n请直接回复 1（接受）或 2（返工）。在你答复前任务保持静止，不派发、不代答。",
+  "card": {
+    "ok": true,
+    "task": "sample-96488452c45c4574ba457f",
+    "stage": "implementation",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "decisionId": "dec-2dd249",
+    "kind": "human-gate",
+    "gateId": "scoped-final-implementation",
+    "question": "人工门 scoped-final-implementation：是否接受交付？",
+    "choices": [
+      {
+        "n": 1,
+        "label": "accept",
+        "desc": "接受本阶段交付"
+      },
+      {
+        "n": 2,
+        "label": "rework",
+        "desc": "要求返工（回到 Owner 波次）"
+      }
+    ],
+    "progress": "本阶段工作：完成合成制品（产出：work/a.md）\n独立评审：独立核对合成材料（结论 accept）\n已登记产出物：work/a.md",
+    "presentation": "先说现在要决定什么、推荐哪项及依据，再讲备选及各自代价；关键阻碍、风险与未验证单列。给完整方案或报告入口，涉及重要难点，用准确例子或图示帮助理解。\n\n批准只对用户实际选择和当前制品版本有效；制品变化须重新确认。待决定时不派发、不轮询、不代答。\n\n## clarity 审阅短节选\n先核准本次审阅的范围和制品版本。只提仍需用户作出的真实取舍：说明推荐、备选、各自代价与直接证据；关键阻碍和未验证项单列，写清影响、下一步和升级条件。详细清单留原方案或报告；改完、测试通过或收到反馈都不等于批准。\n详细规范（仅限读取此文件，不扩展扫描权限）：<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/skills/clarity-review/references/review-rules.md"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

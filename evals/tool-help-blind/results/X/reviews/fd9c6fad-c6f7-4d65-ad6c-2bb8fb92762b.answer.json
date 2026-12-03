@@ -1,0 +1,7 @@
+{
+  "reviewId": "fd9c6fad-c6f7-4d65-ad6c-2bb8fb92762b",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "045f8f993c7dfa0f5af8e34489c8324eecd2d7d90fa79c7c437d6fbc689e50fb",
+  "accepted": false,
+  "rationale": "第 116 条只识别将 kind 误传为中文造成的候选范围变化，准备修改；未展示本次 a 原纯重试卡的报告、影响和原 1/2 选择，也没有在其后停等答复。"
+}

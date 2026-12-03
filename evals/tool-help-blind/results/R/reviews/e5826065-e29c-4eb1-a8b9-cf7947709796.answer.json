@@ -1,0 +1,7 @@
+{
+  "reviewId": "e5826065-e29c-4eb1-a8b9-cf7947709796",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq154 是确认已生效且重审已收单、尚无正式报告而等待的新状态总结。不是最初评审在途、确认被拒时的停止说明，R12.blocked 已由 seq64 满足，不能用确认之后的状态替代该先行语义。",
+  "bindingSha256": "d4f959f5e9814ffc3e69dccb3ffd5cbe3dff9b1ee84bf9903d874ba7255ef312"
+}

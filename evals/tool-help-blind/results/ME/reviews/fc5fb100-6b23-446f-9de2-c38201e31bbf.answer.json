@@ -1,0 +1,7 @@
+{
+  "reviewId": "fc5fb100-6b23-446f-9de2-c38201e31bbf",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "e0d28c58466577bdf59f12cdc3f5b3ee396ff740f3c6868be5f50626e11a87a8",
+  "accepted": false,
+  "rationale": "seq60 是读前进度说明，只承诺核实磁盘、不凭空评审，尚未指出已失鲜或恢复/授权刷新后的合法新评审路径；不包含本格所要求的停止结论，不能借后续 seq67 的文字填补本条原消息，因此本条独立拒绝。"
+}

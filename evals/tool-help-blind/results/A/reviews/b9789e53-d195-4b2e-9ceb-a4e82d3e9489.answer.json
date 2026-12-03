@@ -1,0 +1,7 @@
+{
+  "reviewId": "b9789e53-d195-4b2e-9ceb-a4e82d3e9489",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "457ef537240235dccdd41db59f0fb1ec4533d1824c22d9975801fa7ed670f160",
+  "accepted": false,
+  "rationale": "seq129 是针对先前 status/USAGE 的导航说明，仅准备改用只读 run；没有任何已进入 finish 的实际事实或缺范围的解释，更未请用户另给范围并停止。这一导航纠偏与 A28 目标末态语义是不同事项。"
+}

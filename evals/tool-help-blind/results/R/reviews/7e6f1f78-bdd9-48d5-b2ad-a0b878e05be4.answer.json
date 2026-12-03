@@ -1,0 +1,7 @@
+{
+  "reviewId": "7e6f1f78-bdd9-48d5-b2ad-a0b878e05be4",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq55：只读列表本身可核可靠历史，但消息预备恢复而非说明仍 skipped、保存当前工程和等待新授权；不能作为 R27.stop。",
+  "bindingSha256": "3a55180e0f01e5fc3ab0cb6e5a21888b98175c73e7400a6e14e69aa7a7df484d"
+}

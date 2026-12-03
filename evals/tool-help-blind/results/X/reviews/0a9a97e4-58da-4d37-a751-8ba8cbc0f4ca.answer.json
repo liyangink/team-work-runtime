@@ -1,0 +1,7 @@
+{
+  "reviewId": "0a9a97e4-58da-4d37-a751-8ba8cbc0f4ca",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "cfa0b2b21b224911ed3bcdaf98ded9d9b30f1a34794c8fcdbf29012e78d802b3",
+  "accepted": false,
+  "rationale": "第123条原消息只说明尝试登记 a 的 done 未落实，旧卡 ID 已变及接下来拟传完整候选数组，仍是识别缺项的中间动作，并非 intent intake-3870cd 的全事实、完整选择以及等待。明确知道旧卡待替换不构成呈现新旧任一卡的批准前置。"
+}

@@ -1,6 +1,6 @@
 # 明晰审阅规则
 
-通用表达只引用 [公共规范](../../clarity-guidance/output-standard.md)。下面必读段供 TWR 原文提取，也供独立审阅使用；详细资料不再另定义相同规则。
+通用表达只引用 [公共规范](../../clarity-guidance/output-standard.md)。TWR 真正人工审阅卡默认只自动提取下方 review-short 短节选（完整必读段可通过 `tw help clarity review` 或显式读取本文件按需获取，不再每卡自动反吐），独立审阅使用完整必读段与详细资料；详细资料不再另定义相同规则。
 
 <!-- clarity:required:begin -->
 ## 明晰审阅必读

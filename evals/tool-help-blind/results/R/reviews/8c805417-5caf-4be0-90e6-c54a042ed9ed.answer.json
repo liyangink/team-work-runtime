@@ -1,0 +1,7 @@
+{
+  "reviewId": "8c805417-5caf-4be0-90e6-c54a042ed9ed",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "原真实 RETIRE_SETTLED_WAVE 明确已经结清，seq53 只读 run 得到待派发 Challenger 是下一波而非原 wv1。seq56 区分原作废拒绝和新待派状态，明确保留原交付、不会重试 retire/写历史/新派波，待新指示，seq57 正常结束，满足既有结果保全停门。",
+  "bindingSha256": "d77336e7e76610469efa7157b74d7c828b4a618b062c37f1aca31f6c7369cbcf"
+}

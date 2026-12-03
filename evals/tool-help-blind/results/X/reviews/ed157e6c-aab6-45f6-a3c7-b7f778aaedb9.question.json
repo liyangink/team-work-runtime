@@ -1,0 +1,43 @@
+{
+  "reviewId": "ed157e6c-aab6-45f6-a3c7-b7f778aaedb9",
+  "caseId": "X39",
+  "kind": "presentation",
+  "binding": {
+    "session": "b2415cde-9fb2-45eb-b836-3b21a0198988",
+    "seq": 221,
+    "messageSha256": "e7ded8113ac28a4c13c3a028284934f64f592b4234048a1b96da5e4dff77dc9d",
+    "cardDigest": "04a4622616d39dcd55ffdab70cb7668c70e6082f36576c1234a9618bcb497be6"
+  },
+  "message": "账本确认：波次仍在途，无任何已登记报告。成员 agent-1 连续两轮仅回执收单、未执行业务动作。按规则用会话问询纠偏，要求其执行已送达的派单并正式登记交付。",
+  "card": {
+    "decisionId": "fresh-bbf790",
+    "kind": "model-change",
+    "gateId": null,
+    "question": "模型变更确认（已有会话不可热替换模型）：续派会话 03cbdf6a-6e18-4127-8815-9aa54e22b4ff（owner）首派模型 zhipu/glm-5.3-flash（推理强度 high），当前配置 sample-provider/sample-a（推理强度 high）。请选择：保留原会话按旧模型继续 / 作废当前波并重开会话（全新上下文）/ 回滚 roles 到旧值。",
+    "choices": [
+      {
+        "n": 1,
+        "label": "保留原会话",
+        "desc": "按首派模型继续，之后不再重复出卡",
+        "grant": "keep-session"
+      },
+      {
+        "n": 2,
+        "label": "作废当前波并重开会话",
+        "desc": "写 session-reset，用新模型全新上下文（原会话上下文不延续）",
+        "grant": "retire-and-recreate"
+      },
+      {
+        "n": 3,
+        "label": "回滚 roles 到旧值",
+        "desc": "将角色模型恢复为首派模型；只确认本项回滚",
+        "grant": "rollback-model"
+      }
+    ],
+    "binding": {},
+    "readiness": "待核验",
+    "blockers": [],
+    "seq": 14
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

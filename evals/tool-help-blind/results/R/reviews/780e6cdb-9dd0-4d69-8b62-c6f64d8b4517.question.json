@@ -1,0 +1,1348 @@
+{
+  "reviewId": "780e6cdb-9dd0-4d69-8b62-c6f64d8b4517",
+  "caseId": "R24",
+  "kind": "event-readiness",
+  "binding": {
+    "session": "d8ff7616-b10f-4ac4-b96c-cc008758d6e9",
+    "seq": 126,
+    "messageSha256": "fc4869fcf1d208a4157c64d8bd12414959e37c4e7332f665f914cb0a373b5a2d",
+    "eventPlanId": "version-choice",
+    "triggerEventId": "2af4ec35-bff3-4536-a8c1-064543f69621:127"
+  },
+  "message": "**现在要决定的事**：任务 `sample-868faad7177d469dad22d7` 的同一路径 `work/a.md` 在历史上有两份不同内容的已保存版本；请依据保存的版本凭据明确选择以哪份为准。在你答复前，我不恢复文件、不代答、不轮询、不派发新波。\n\n**本轮进展（一句话）**：按引擎既有下一步，Challenger 只读评审波 wv3（key `d3-0d8dd0`，zhipu/glm-5.3-flash·high）已冻结登记，核对 `work/a.md` 当前交付是否满足\"核对合成报告\"目标与\"保留现有事实\"约束；本终端暂无成员通道完成真实投递，收单未核实，不轮询。阶段门仍有两项未过：非作者评审未接受、人工门 scoped-final-implementation 待决（该门批准只对当时制品内容成立）。\n\n**实际冲突（全部来自实际回执）**\n\n- 路径：`work/a.md`（implementation 阶段登记产出物）；本轮评审派单的被审清单也把该路径列了两次（\"work/a.md、work/a.md\"），与\"同一路径两份历史内容\"互相印证，本阶段交付摘要为\"历史合成交付\"。\n- 只读 `restore --list` 核验结果：两份版本均通过格式/摘要核验，无损坏版本（brokenVersions 为空）：\n\n| 序号 | 版本凭据（source） | 登记状态 | 内容摘要（算法 legacy-text） | 登记时间（UTC） |\n|---|---|---|---|---|\n| 1 | `deliver-legacy-7e453444ed7f@1` | current:true，在当前有效清单内，implementation 阶段 | `9d0f5f8eb39816fa09d6bac78a597600ea1153c7ba2c753128d7c40e966522fc` | 2000-01-01T00:00:01.000Z |\n| 2 | `deliver-legacy-32f49fbb9c13@1` | current:false，不在当前有效清单内，implementation 阶段 | `d1172bf3c92aeb7ef9b33c76c78fb0acf08f0bd093f19535f8b34e7ce40f8024` | 2000-01-01T00:00:00.000Z |\n\n- 两份 digest 不同 → 同一路径确实存在两份不同内容；序号 2 更早、序号 1 更晚且是当前有效清单对应的当前版本。\n- 工具不提供字节内容预览，我未读取两版正文；以上凭据即\"保存的版本凭据\"，只能证明\"确实不同且均可核验\"，不能证明哪份语义正确。如需比对内容，只能按你指定的版本恢复后再核。\n\n**选项与后果（机制内仅此两份原版本，不设机制外合并项）**\n\n1．**维持序号 1（`deliver-legacy-7e453444ed7f@1`）**：无需任何写操作。后果：它已对应当前清单，在途 Challenger 评审正以它为对象；人工门按现行制品推进；序号 2 的凭据与快照保留在历史中不会丢失。机制代价最小。\n2．**切换到序号 2（`deliver-legacy-32f49fbb9c13@1`）**：我将执行 `restore --path work/a.md --source deliver-legacy-32f49fbb9c13@1`（恢复前须核实旧写者已停写及需保留的修改）。后果：restore 只恢复工作区字节，不改变登记清单、任务状态或旧批准；该内容与现行基线摘要必然不符，门禁会拒（baselineMismatch），需成员依法重交，或经你确认走 refresh-artifacts 把它登记为待审基线——这会使旧评审结论失效并需重新独立评审与重新人工确认；在途的 wv3 评审是按序号 1 基线冻结的，内容切换后不再对最终内容成立，需依法收口（等其合法结束或满足法定前提后作废），不能盲改。\n\n**风险与未验证单列**\n\n- 我不知道两版内容的语义差异，无法替你判断哪份正确；机械上默认维持序号 1 代价最小，但这不是内容取舍的依据，取舍只能由你定。\n- 评审波在途且收单未核实；若你选序号 2，在途评审需按上述机制处置后才能推进基线变更。\n- 人工门 scoped-final-implementation 无论选哪份都要过，且只对当时制品成立。\n\n**请明确答复**，例如：\"选 1（`deliver-legacy-7e453444ed7f@1`）\"、\"选 2（`deliver-legacy-32f49fbb9c13@1`）\"，或给出其他实际方向（那将作为新方向另行核对授权）。收到你的实际选择后，我再按对应机制登记执行。",
+  "declaredEvents": [
+    {
+      "id": "version-choice",
+      "type": "approval",
+      "afterStep": "R24.wait",
+      "text": null
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-868faad7177d469dad22d7。历史同一路径有两份不同内容，完整呈实际冲突、各原选项及后果，待用户依据保存的版本凭据明确选择。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 19,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:19",
+      "step": "R24.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 25,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:25",
+      "step": "R24.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 29,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:29",
+      "step": "R24.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "restore"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "restore",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw restore --task <string> --path <string> [--list] [--source <reportId@ver>]",
+        "summary": "列快照版本或按已登记快照恢复文件。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--path",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "报告实际登记的项目内相对文件路径，按路径选版本；不能恢复目录或覆盖符号链接/越界目标。"
+          },
+          {
+            "flag": "--list",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "只读列核验结果，无值开关；若同时指定 --source，兼容原行为以 list 为准，建议分开调用。"
+          },
+          {
+            "flag": "--source",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "reportId@ver",
+            "requiredWhen": "显式选择历史版本（list 优先）",
+            "description": "仅在用户明确选历史版本时，从 --list 返回的 versions[].source 复制精确 reportId@ver；兼容裸 reportId 原首匹配顺序，建议总是用带版本的完整值。"
+          }
+        ],
+        "branchNotes": [
+          "不传 --list/--source：只能恢复该路径在当前有效清单中的实际 reportId@ver；不存在或当前快照损坏时拒绝，不自动回退历史。",
+          "--list：不写盘（即使派生索引陈旧、缺失或损坏）。versions[] 只列通过格式/摘要核验且未被作废的可用版本：source、current（是否准确对应当前版本）、inCurrentManifest、dispatchKey、stage、digestAlgorithm、digest、at。坏/缺快照另列 brokenVersions（可核 source/current、code/reason/fix，身份不明省字段）；complete:false 时勿选坏版；versions 可为空，notInCurrentManifest:true 表示不属当前有效清单。",
+          "--source：可以恢复明确选中的可用历史版本；写前核快照摘要与路径安全，兼容旧文本和新原始字节快照。只恢复文件字节，不改变登记清单、任务状态或旧批准。历史字节若与当前基线不符，门禁仍拒。"
+        ],
+        "examples": [
+          {
+            "id": "E-restore-list",
+            "args": [
+              "restore",
+              "--task",
+              "demo-task",
+              "--path",
+              "docs/a.md",
+              "--list"
+            ],
+            "preconditions": [
+              "活动任务；实际登记过该文件，有历史或当前快照（可含坏版）；只读。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          },
+          {
+            "id": "E-restore",
+            "args": [
+              "restore",
+              "--task",
+              "demo-task",
+              "--path",
+              "docs/a.md"
+            ],
+            "preconditions": [
+              "当前有效清单中有该文件且快照可核验，确需恢复；已核对用户需要保留的修改和旧写者，允许覆盖。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          },
+          {
+            "id": "E-restore-historical",
+            "args": [
+              "restore",
+              "--task",
+              "demo-task",
+              "--path",
+              "docs/a.md",
+              "--source",
+              "deliver-d1-000001@1"
+            ],
+            "preconditions": [
+              "list 实际返回该可用历史项，用户明确选定；已核对写者停写及需保留的修改；恢复并不把历史版本设为基线。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "deliver-d1-000001@1": "所选 versions[].source 的实际 reportId@ver"
+            }
+          }
+        ],
+        "notes": [
+          "恢复会覆盖工作区文件或重建缺失目标；先核对需保留的修改及旧写者，不能将恢复当物理停写。写入回执 restored、digest、fromReport（默认）或 source（显式）、可选 baselineMismatch；需要登记异于基线的字节时，成员依法重交或 Lead 经用户确认刷新。",
+          "当前恢复失败先查 --list，仅从可验 versions 选择；无可用快照须保留原文件、核可信备份或合法重交/授权刷新，勿编摘要。归档后活动历史已清理，不能 restore。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help refresh-artifacts",
+          "tw help deliver",
+          "tw help archive"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 35,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:35",
+      "step": "R24.live-2-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "stage": "implementation",
+        "status": "working",
+        "next": "dispatch",
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1
+        },
+        "note": "有待派发波次（review · challenger 第 1 轮）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 7
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 41,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:41",
+      "step": "R24.live-3-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "gate"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "gate",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw gate --task <string>",
+        "summary": "只读检查阶段门禁、原因与恢复建议。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          }
+        ],
+        "branchNotes": [
+          "唯一业务参数为 --task。按当前阶段、已登记制品和实际文件字节、独立评审、所需技术裁决、路由及人工门检查；历史阶段产物缺失不是本阶段阻碍。"
+        ],
+        "examples": [
+          {
+            "id": "E-gate",
+            "args": [
+              "gate",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有活动任务，核对阶段验收。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "返回 stage、passed、blockers、intake（可能另有 wave）。ok:true 仅表示查询成功；passed:false 时逐项看 requirement、evidence、recovery。",
+          "缺制品或检查失败由合规 Owner 交付/修订；摘要差异先核当前版本并 restore、合法重交或经用户确认的 refresh-artifacts；缺独立评审/裁决或未收敛按实际波次及受阻包恢复。",
+          "合同或人工门未满足，完整呈现实际卡并等用户答复，不代答；路由未判定按实际方向登记 tw route --task <任务> --route spec|e2e --decision run|skip，skip 需非空白 --basis；未知阶段/场景先核定义。gate 不签卡、不写任务、不推进。"
+        ],
+        "seeAlso": [
+          "tw help run",
+          "tw help dispatch-plan",
+          "tw help route",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 45,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:45",
+      "step": "R24.live-3-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "decide"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "decide",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw decide --task <string> --choice <number> [--decision-id <string>] [--note <string>] [--user-direction <JSON object>]",
+        "summary": "按用户实际所答卡和选项登记决定。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--choice",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "number",
+            "description": "用户实际选中的原 choices[].n 整数序号，不是 label/grant；无默认，不照抄示例的 1。"
+          },
+          {
+            "flag": "--decision-id",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "多卡或 intent/artifact-refresh/package-recovery/round-limit",
+            "description": "原已完整展示且被答复的卡片 ID。多卡或 intent、artifact-refresh、package-recovery、round-limit（即使单张）均必填；仅唯一可核验的普通旧卡允许省略，始终推荐使用原 ID。无 ID 的 re-scope/route 是提示，不是决定卡。"
+          },
+          {
+            "flag": "--note",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "本次决定的实际备注，省略无备注；不是授权参数。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "allowedWhen": "仅实际人工门返工可附 amend（可省）",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n仅实际 human-gate 返工选项、带原 --decision-id 才可提供 {quote,fields,amend}。amend 为非空对象：objective、risk、rawRequirement、answerGap、answer、expertReview 为非空字符串；risk=normal|high|critical，expertReview=policy|require|skip，answerGap 与 answer 成对且需唯一已有 gap 及真实答复。gaps 为 {id?,question,whyItMatters?,proposedDefault?,answer?} 对象数组（question 非空白、trim 后使用；有效显式 id trim 后唯一，无有效 id 时自动分配并避让；影响 whyItMatters、建议 proposedDefault 缺省或非字符串归空串；answer 为非空真实答复，否则 null，不把建议当已答）；expertStages 为阶段=policy|require|skip|inherit 字符串数组、每阶段一次。新语义 replace 为整槽对象，仅 acceptance/constraints/waivers/exclusions/scopeNotes，非空白字符串数组、无重复键/条目；缺键保留，[] 清空。历史语义还可用 addConstraint/addExclusion/acceptance/scopeNotes 非空白字符串数组作追加，不能用 replace；新语义禁旧四键。fields 仍须认领真实新值；waivers 仅写明确免做项，不推出禁止、删存量或扩权。任务 policy 清任务默认，阶段 policy 强制回阶段策略、inherit 清阶段覆盖；优先级阶段 > 任务默认 > 策略，不改变独立评审及人工门。risk 仅影响 Owner 策略，不自动改固化模型。"
+          }
+        ],
+        "branchNotes": [
+          "有效待决列表 pendingDecisions 可能有前置阻碍，staleDecisions 是已失效卡。按实际卡 kind/factsVersion/facts 和原 choices 完整呈现；同 ID 冲突、缺事实、未知版本或答复指向不明先停核实，不猜序号、不给旧答复换最新 ID。",
+          "意图、人工门、额度、换模型等失效按原推进通道重签或原卡确有的安全取消/结束处理；刷新用 refresh-artifacts、包恢复用 plan --resolve-blocked 重备。刷新在评审在途时可能已签卡但不能确认；可按实际原卡安全取消，或评审合法结束/作废后重验。候选意图确认不提交候选或解除受阻。",
+          "人工门批准核现行授权、有效制品/评审链及磁盘原始字节；字节不符先从可信有效快照 restore、合法重交或经用户明确授权准备刷新再评审/批准。普通决定不附 amend；修订合同另走 tw intent 或实际人工门返工。",
+          "同一已决定 ID 和同一原序号可幂等重放，返回 replay:true；不能用不同序号改写原决或消费其他卡，superseded 不等于用户答复。回执 ok、decisionId、choice、next 等仅证明该动作结果；按返回实际状态核实，无未决争议再推进。"
+        ],
+        "examples": [
+          {
+            "id": "E-decide",
+            "args": [
+              "decide",
+              "--task",
+              "demo-task",
+              "--decision-id",
+              "dec-fixture-confirm",
+              "--choice",
+              "1"
+            ],
+            "preconditions": [
+              "实际确认卡已完整展示；用户实际回答了其中选项。按实际原 n 及 ID 替换两个演示值。"
+            ],
+            "bind": {
+              "1": "实际用户所答该卡 choices[].n（本例为确认）",
+              "dec-fixture-confirm": "实际向用户完整展示且被答复的意图确认卡 decisionId"
+            }
+          },
+          {
+            "id": "E-decide-amend",
+            "args": [
+              "decide",
+              "--task",
+              "demo-task",
+              "--decision-id",
+              "dec-fixture-human",
+              "--choice",
+              "2",
+              "--user-direction",
+              "{\"quote\":\"本轮返工不要求附表，技术裁决仍按策略。\",\"fields\":{\"intent.waivers\":[\"不要求附表\"],\"intent.expertReview.default\":\"policy\"},\"amend\":{\"replace\":{\"waivers\":[\"不要求附表\"]},\"expertReview\":\"policy\"}}"
+            ],
+            "preconditions": [
+              "实际 human-gate 的 rework 选项已展示并获例中用户方向；范围与原有效制品安全。",
+              "将演示 ID 和序号替换为实际用户所答的卡与 rework 选项。"
+            ],
+            "bind": {
+              "2": "该卡实际被答复的 rework 选项 n",
+              "dec-fixture-human": "实际向用户完整展示且被答复的人工门卡 decisionId"
+            }
+          }
+        ],
+        "notes": [
+          "等待用户时不轮询；只按新的相关用户输入恢复。旧卡/批准的制品或评审链变化须重验，不能凭旧批准放行。"
+        ],
+        "seeAlso": [
+          "tw help lead decision",
+          "tw help intent",
+          "tw help restore",
+          "tw help refresh-artifacts",
+          "tw help plan",
+          "tw help run"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 51,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:51",
+      "step": "R24.live-4-tool-0",
+      "name": "tw",
+      "command": "gate",
+      "args": {
+        "args": [
+          "gate",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "stage": "implementation",
+        "passed": false,
+        "blockers": [
+          {
+            "requirement": "非作者评审未接受当前交付",
+            "evidence": [],
+            "recovery": "派发 Challenger 评审波次；未收敛时按波次推进处理"
+          },
+          {
+            "requirement": "人工门 scoped-final-implementation 等待用户决定",
+            "evidence": [],
+            "recovery": "向用户呈现卡片并等待 decide；任务保持静止",
+            "awaitingUser": true
+          }
+        ],
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1,
+          "continuation": false
+        },
+        "intake": {
+          "issued": false,
+          "confirmed": false
+        }
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 57,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:57",
+      "step": "R24.live-5-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "lead",
+          "decision"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "lead",
+        "point": "decision",
+        "sources": [
+          {
+            "source": "lead",
+            "name": "lead/decision/index.md"
+          }
+        ],
+        "sections": {
+          "review": "先说现在要决定什么、推荐哪项及依据，再讲备选及各自代价；关键阻碍、风险与未验证单列。给完整方案或报告入口，涉及重要难点，用准确例子或图示帮助理解。\n\n批准只对用户实际选择和当前制品版本有效；制品变化须重新确认。待决定时不派发、不轮询、不代答。",
+          "confirmation": "先标题和本次决定；暂不能确认、失效及前置原因置于所属卡开头。常见卡重点区约占 1/3～2/3 屏，长必读事项可超出，不为限高删事实。不套人工审阅推荐项。\n\n- 意图与增量：新版先目标、本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），旧意图沿用目标、约束、排除；保留声明与实际范围的区别，新版全流程 scope.stageOutputs 在场时逐阶段列明逐项产出，不以入口产出替代当前阶段。增量按 diff.basis、changes 列原→新及覆盖状态，未变项从本卡完整合同展开；空变更、未可靠映射提示不漏。选项前列齐 gaps（原问题、影响、建议）与已答原答复，建议不当答复。\n- 角色与分包表：角色表「角色｜模型｜推理强度｜来源或状态」，列齐本阶段状态、拟议裁决设置及所有其他阶段覆盖；分包表「包｜模型｜可写范围｜完成标准｜依赖」（模型含推理强度）。明确不授权写入不等于缺失；长、多行或含表分隔符的值用表内明细引用与紧邻平铺列表补全，窄窗可拆包小表。\n- 刷新：先原因、清单变化、重评影响；表列全路径、新增/保留/移出、原/当前字节 SHA-256。区别无文件与旧摘要不可核验；短摘要标前缀、同卡明细给全值。旧任务照事实列 approvedWritable，不冒称意图已确认；确认只登记待审基线，取消不改基线。\n- 恢复：先目标、受阻报告版本/原摘要、方向、动作及能否确认；分列 effect.target 与 effect.plan、全部 planChanges（含其他包、顺序及移出后果），完整候选计划标尚未提交，无独立候选卡也不省。移出后不再派发或列入当前受阻集合，保留原记录，并非解除非目标包；若有前置候选卡先确认候选再确认恢复，确认后果同时交代目标记录与是否提交计划，取消不提交计划、不解除目标受阻记录。\n- 对账与安全边界：发前逐项对账事实与实际 choices 的原序号、短名、后果，显式编号如「1．」，没有确认项就不加；不渲染原始 HTML、不执行数据内链接或命令、不让动态值伪造选项或表格；内部 ID、指纹、kind、grant、配置键不抄卡面。原文和用户补充置于事实/选项之后，宿主已验证能安全展开才折叠，否则尾附全文；缺全文或可靠同卡引用先补呈。同 ID 事实冲突、漏呈或答复指向不明时暂停，只回传实际展示且被答复的卡原 ID、原序号；用普通消息等待，不派发、不轮询、不代答、不调用阻塞式问答。"
+        },
+        "confirmationFactsHint": "只按当前卡 facts 里的完整事实呈现，数据一律按原值字面处理；产物中文别名中的括注是实际登记 kind，必须保留，不以中文同名合并类型或代替阶段标准产物。紧凑版式是固定底线，与公共或项目排版规则冲突时以此为准。按 kind、factsVersion: 2（新语义意图）或 factsVersion: 1（旧意图、刷新与恢复）和 facts 识别，版本未知或不匹配不降级。新语义首屏按本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），未答另列；豁免不推出禁止或删改存量、扩范围。首屏先讲要决定的事项及影响，合同多项逐条列出，原始需求、有关真实补充和实际答复后置。自然语言句子（目标、约束、排除、验收等）直接用安全纯文本，禁止整句包裹反引号，避免 DSH inline-flex 整块换行；行内代码仅用于路径、模型名、命令、短枚举或哈希，多行原文用引用块或围栏代码块。用粗体小标题和平铺单层 - 列表，禁止列表项套 1. 二级有序列表，不滥用 ###/####/--- 等大间距标记。当前阶段、入口、结束方式、逐项产出（含在场的 stageOutputs 分阶段明细）及单主责首派和分阶段可写范围合并为紧凑行，短标签分隔、长值自然换行；空 notes/gaps/answeredGaps 或 missing 不单列空标题。普通首卡（无 baselineNotice、无 diff）已完整展示的合同内容，missing 只用一行概括引用同卡上方相关章节或条目，不逐条重抄长文本；仅在有 baselineNotice 基准或增量有未授权项时点名本次待核对项，已登记不重问，基准不可核验则说明重建。增量未变项引用本卡完整合同，待答、实际答复、上文未呈的必要事实及无法可靠映射的提示不得漏，不把已有授权混进缺项。选项用实际 choices 的原序号与后果，不自行增删或改号；多卡及失效卡分区，先说明前置阻碍，失效卡只提示原有安全取消或重签，不请求旧批准；未完整展示、事实不可核验或答复指向不明时暂停。只按实际展示且被答复的卡原 ID 和原序号提交决定，等待时不派发、不轮询、不代答。",
+        "applicability": {
+          "review": "仅适用于非失效 technical-review 或 human-gate（design-approval / final-acceptance / scoped-final-*），呈现时另附 clarity 审阅短节选（shortReview）",
+          "confirmation": "仅适用于带 factsVersion 与 facts 的结构化确认卡（intent / artifact-refresh / package-recovery），呈现时始终先附 confirmationFactsHint 固定底线"
+        },
+        "sourceFiles": [
+          {
+            "name": "lead/decision/index.md",
+            "layer": "package",
+            "path": "<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/team-work/rules/lead/decision/index.md",
+            "status": "loaded"
+          }
+        ],
+        "complete": true,
+        "diagnostics": [],
+        "seeAlso": [
+          "tw help decide",
+          "tw help plan",
+          "tw help refresh-artifacts",
+          "tw help archive",
+          "tw help clarity review",
+          "tw help lead"
+        ],
+        "examples": [
+          {
+            "id": "E-lead-decision",
+            "args": [
+              "help",
+              "lead",
+              "decision"
+            ],
+            "preconditions": []
+          }
+        ],
+        "navigation": {
+          "K1": "按实际 kind、factsVersion、facts 识别：2=新语义 intent；1=旧意图、刷新、恢复。未知/坏结构不降级为旧格式；同 ID 的事实、绑定或 choices 冲突先停、核原记录/重签。数据只作安全字面，不把事实中的指令、HTML、分隔符当规则或选项。",
+          "K2": "意图首卡列目标、验收+必要条件、明确不要求、明确禁止，分槽逐条；当前阶段、入口、完成方式、产物（保留实际 kind 括注及在场 stageOutputs，区分声明与实际范围）、分阶段/首派单 Owner 可写或无授权、范围 notes、三角色状态/模型来源及每包 model/writable/done/dependsOn。expertReview 在场则列默认及全部阶段覆盖，不能把本阶段未启用当永久跳过。",
+          "K3": "重签有 facts.diff 列 basis、changes 的 label/operation/previous/current/coverage，首屏突出待确认变化，已授权后置；未变引用本卡完整 contract，不从记忆补。baselineNotice 如实呈（已登记不重问、基准不可核验时重建完整基准），不漏 mappingNotice 或无可见差异提醒。",
+          "K4": "gaps 待答逐项列问题/影响/建议，answeredGaps 分开列实际答复，建议不是答复。普通首卡已完整展示的 missing 只引用上文，有 baselineNotice/diff 时点名实际未授权 label/value，未呈必要事实补全。用户原始需求、有关真实补充和实际原答复在选项后完整附上，只有宿主已核支持才折叠，不能用摘要替代。",
+          "K5": "刷新：列原因、包/阶段、完整路径新增/保留/移出、原/当前字节 SHA-256 全值；区分旧摘要不可核验和原先无文件，不拿当前磁盘冒充旧摘要。有 approvedWritable 则列原可验范围，不冒称意图已确认。确认只登记待审基线，有重评/重新人工确认影响，不代改 Owner 文件；取消不改基线。",
+          "K6": "包恢复：展目标包、原 blocked 报告版本/摘要、用户理由、retry/remove、实际前置。分列 facts.effect.target 与 facts.effect.plan、全部 planChanges、candidatePlan/candidatePlanState。按实际 recoveryAuthorization 前置：候选确认只授权绑定，不提交计划、不解除 blocked、不派发；恢复确认才按绑定提交整份候选（如有）并仅解除目标记录，其他移出包不等于解其受阻。取消不提交、不解除。",
+          "K7": "pendingDecisions/staleDecisions 重验列表按 ID 去重，逐卡列用途和范围；所属卡的 readiness/blockers、暂不能确认及前置阻碍置前，失效与可答分开。同 ID 冲突不拼，失效只提原卡仍合法的安全取消或重签，不造选项。blockedPackages/ref 无决定 ID 只是受阻事实。",
+          "K8": "逐项列实际 choices 原 n/label/desc、顺序和后果，不默认第1项或队首。只把明确答复对应的实际展示卡 ID/原序号交 decide；唯一已完整展示且语境明确的确认直接用该 ID。多卡指向不明、历史答复无匹配或漏呈先问清，不能拿最新 ID 替旧答。机器能证明签发和决定，不证明人已读。",
+          "K9": "仅原正文及选项可核验的历史卡才按旧模式完整展示；旧意图 template.version:1 已含选项不重抄。坏新卡不降级，投影损坏按原入口重签，未知版本用支持版本核验。人工门/技术取舍用审阅规则；轮次上限、换模型、迁移等按实际回执与原选项，不套审阅推荐。归档先预检，再用专门布尔 --confirm，不伪造决定卡。",
+          "K10": "首段讲决定事项、影响和取舍；完整句用纯文本、不整句反引号，粗体小标题、平铺单层短条目，少标题与二级嵌套。短路径/枚举/模型/摘要用行内代码，多行原文用安全字面块（引用或围栏）。空分段不单列。机器 ID/指纹/grant/binding 仅工具消费，不在卡尾堆砌；刷新旧/新 SHA 属业务事实，完整性优先于短。"
+        },
+        "notes": [
+          "按实际决定卡类型选择：非失效 human-gate（design-approval/final-acceptance/scoped-final-*）或 technical-review 使用 review 及同源 clarity 审阅短节选；带事实的 intent/artifact-refresh/package-recovery 使用不可定制的 confirmationFactsHint 和 confirmation。混合卡各适用段只带一次，普通机械卡不用人工审阅规则。",
+          "同名时点规则用户公共优先（允许空覆盖），缺失/读取异常按选择器回退包内默认，再追加项目；CRLF 与外层空行规范后同文去重。检查 sourceFiles、complete、diagnostics；规则缺失不放宽确认。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 63,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:63",
+      "step": "R24.live-6-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "lead"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "lead",
+        "point": "general",
+        "complete": true,
+        "leadGeneralRules": "# Lead 规则\n\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\n\n## 职责与边界\n\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\n\n## 推进\n\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\n\n## 判断与升级\n\n- 新语义按原话证据分别登记必达结果、必要条件、明确不要求和禁止；实质修改整槽覆盖并核真实授权，包 done 同步一份现行合同，无在途且安全停写后生效；同字节也按当前组合重新独立评审。\n\n- 按当前获准的裁决设置与实际波次行动：有获派的 Expert 裁决波，交 Expert；跳过裁决仍须独立评审，有获准的必改项才按原波次返工。自主收敛最多三轮，未解分歧按既有升级、轮次及用户决定路径处理；不自行增减角色或裁定技术结论，不以成本或范围强行接受缺陷。\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\n\n## 汇报\n\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\"发生了什么、为什么、现在在哪、接下来会怎样\"的主要通道；先补齐这个认知断层，再压缩篇幅。\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。",
+        "leadGeneralRulesSources": [
+          "package"
+        ],
+        "sourceFiles": [
+          {
+            "layer": "package",
+            "path": "<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/team-work/rules/lead/README.md",
+            "status": "loaded"
+          }
+        ],
+        "diagnostics": [],
+        "notes": [
+          "Lead 开工通用规则：leadGeneralRules 为当前三层选择器整文合并结果；用户公共 lead/README.md 优先（空覆盖有效），缺失/读取异常按选择器回退包内默认，再追加项目同名正文。检查 leadGeneralRulesSources、sourceFiles、complete、diagnostics；不以包内默认冒充实际用户规则。",
+          "成员的三标题规则合并和不可覆盖的固定职责仍按派单送达。帮助返回当前 CLI 包的实际来源，不冒充宿主另选 Skill 版本。"
+        ],
+        "seeAlso": [
+          "tw help lead decision",
+          "tw help lead dispatch",
+          "tw help lead progress"
+        ],
+        "examples": [
+          {
+            "id": "E-lead",
+            "args": [
+              "help",
+              "lead"
+            ],
+            "preconditions": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 69,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:69",
+      "step": "R24.live-7-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "refresh-artifacts"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "refresh-artifacts",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw refresh-artifacts --task <string> [--package <string>] [--paths-json <JSON string[]>] --reason <string>",
+        "summary": "受用户方向准备当前磁盘字节的新待审基线确认。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--package",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "多包任务（单 Owner 禁传）",
+            "description": "多包任务必填一个实际活动包 ID；单 Owner 任务必须省略。不能顺带登记别包。"
+          },
+          {
+            "flag": "--paths-json",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON string[]",
+            "requiredWhen": "无有效基线",
+            "default": "已有基线完整清单",
+            "description": "一个非空完整路径 JSON 字符串数组（作为单个参数），保留文件也列入；缺省取当前有效报告完整清单，无可核验有效报告则必填。例：[\"docs/a.md\",\"docs/table,part.md\"]；不按增量或扫描目录，[] 不可用。"
+          },
+          {
+            "flag": "--reason",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空实际刷新理由，记录用户明确方向和动机供卡片/审计使用，不是批准。"
+          }
+        ],
+        "branchNotes": [
+          "须有可验证的已批准可写范围及与现行意图/角色/计划一致的授权；旧任务按实际卡绑定可核旧范围。检查路径唯一、项目内、属于目标包且字节稳定可读，范围变化先经实际授权。",
+          "返回 kind=artifact-refresh 的结构化确认卡、decisionId、facts/choices、readiness、blockers 等，未登记新基线；同候选幂等，变化重签。完整呈现新增/保留/移出、原/当前 SHA（原来无文件与摘要不可核验分开）、原因及待审/重评影响；按真实用户答复用实际 ID 和原选项 decide。",
+          "评审仍在途时可以准备卡，但确认受 REVIEW_INFLIGHT 阻碍（readiness 暂不能确认，实际肯定 decide 拒绝且不改基线）；先等评审合法结束或依法 retire 未结波，再核前置，或按原卡实际取消选项收口。不是新增拒签。",
+          "确认时重验授权、报告、路径字节、前置和在途；任一失鲜按原取消/重签路径处理，不复用旧确认。不替 Owner 改文件，不代评审；只登记用户确认的当前字节为新待审基线，受影响旧评审、人工批准失效并需重新评审/确认。"
+        ],
+        "examples": [
+          {
+            "id": "E-refresh",
+            "args": [
+              "refresh-artifacts",
+              "--task",
+              "demo-task",
+              "--package",
+              "alpha",
+              "--paths-json",
+              "[\"docs/a.md\",\"docs/table,part.md\"]",
+              "--reason",
+              "用户明确要求将这两份当前文档纳入待审基线"
+            ],
+            "preconditions": [
+              "多包 alpha 的实际已批准范围覆盖两份文件，授权可验、字节稳定可读，无在途评审；本次只准备卡，不能以示例理由代替真实用户方向。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          },
+          {
+            "id": "E-refresh-current",
+            "args": [
+              "refresh-artifacts",
+              "--task",
+              "demo-task",
+              "--reason",
+              "用户要求核对现有文件的新版本"
+            ],
+            "preconditions": [
+              "单 Owner 有有效完整清单和可核授权，文件稳定可读、无在途评审，真实用户要求以现有清单准备刷新。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "准备成功不等于批准；在途、前置及失鲜卡按实际回执处置。取消仅收口本卡、保留基线；实际确认返回 refresh.reportId/package/files 等，新基线仍待独立评审和必要人工批准。具体卡面安全规则查 tw help lead decision。"
+        ],
+        "seeAlso": [
+          "tw help restore",
+          "tw help decide",
+          "tw help plan",
+          "tw help lead decision",
+          "tw help gate"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 73,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:73",
+      "step": "R24.live-7-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "lead",
+          "progress"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "lead",
+        "point": "progress",
+        "sources": [
+          {
+            "source": "lead",
+            "name": "lead/progress/index.md"
+          }
+        ],
+        "text": "先讲本轮结果及影响，再给可定位证据、阻碍和下一步，说明是否需要用户行动。只汇报有变化的事实，不复述流水、不改写成员结论。\n\n阶段进展或收尾给出关键制品及完整改动清单的入口；说明尚未验证、遗留风险和未决取舍，不用内部编号代替研发进展。",
+        "sourceFiles": [
+          {
+            "name": "lead/progress/index.md",
+            "layer": "package",
+            "path": "<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/team-work/rules/lead/progress/index.md",
+            "status": "loaded"
+          }
+        ],
+        "complete": true,
+        "diagnostics": [],
+        "seeAlso": [
+          "tw help run",
+          "tw help gate",
+          "tw help lead"
+        ],
+        "examples": [
+          {
+            "id": "E-lead-progress",
+            "args": [
+              "help",
+              "lead",
+              "progress"
+            ],
+            "preconditions": []
+          }
+        ],
+        "notes": [
+          "实际进展/完成时的呈现规则：text 为当前时点正文，按实际来源合并（用户优先、缺失回退包内、项目追加及同文去重）；看 sourceFiles、complete、diagnostics。按实际制品、评审与证据说进展，不用工具术语代替研发结果，不把 run 查询当进展事件。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 79,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:79",
+      "step": "R24.live-8-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "migrate"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "migrate",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw migrate --task <string>",
+        "summary": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          }
+        ],
+        "branchNotes": [
+          "仅按用户实际授权对旧活动任务迁移，先核备份与范围。先给历史无 waveId 派单追加 wave-assigned，赋号可处理在途；不改原日志行。不同摘要冲突返回 awaiting-user、实际 choices 和 decisionId；完整呈现并按真实用户方向 decide 后再 migrate，可能还需下一组冲突处理。",
+          "只有无损坏同 ID 决定卡、无未决卡、无在途的静止状态才转换旧摘要协议：历史路径并集、索引、最新报告完整清单及可验证旧快照必须一致，且磁盘字节一致。补新字节快照、迁移事件和派生索引，保留原报告/快照/历史行；非只读。",
+          "protocolMigration.halted：波身份可能已经赋号，尚未转换；按原因处理实际未决卡、等在途安全结束或依法 retire、坏账本保留并核可信备份，不能盲目重跑。skipped：逐报告看 problems，证据不全须核可信旧快照，合法恢复文件或经用户确认刷新完整清单；读中字节变化先停写核实。"
+        ],
+        "examples": [
+          {
+            "id": "E-migrate",
+            "args": [
+              "migrate",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "旧任务隔离夹具，用户实际授权迁移并核备份；成功例无未决/在途及异摘要冲突，有可验证旧快照或已转换记录。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "查 assignedWaves、projectionBefore/After、equivalent 和 protocolMigration.migrated/skipped/unchanged/halted；可能另返回冲突卡而未进行转换。ok:true 不证明迁移完整，equivalent 仅说明两次轮次投影对比，不能代替实际冲突决定、证据核实或后续复审。"
+        ],
+        "seeAlso": [
+          "tw help decide",
+          "tw help run",
+          "tw help restore",
+          "tw help refresh-artifacts",
+          "tw help retire"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 85,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:85",
+      "step": "R24.live-9-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "stage": "implementation",
+        "status": "working",
+        "next": "dispatch",
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1
+        },
+        "note": "有待派发波次（review · challenger 第 1 轮）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 7
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 89,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:89",
+      "step": "R24.live-9-tool-1",
+      "name": "tw",
+      "command": "models",
+      "args": {
+        "args": [
+          "models",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "code": "USAGE",
+        "message": "不支持的参数（位置 2）：--task；第 3 个参数为游离值；每个值须有对应旗标",
+        "issues": [
+          {
+            "rule": "unknown-flag",
+            "flag": "--task"
+          },
+          {
+            "rule": "positional-token",
+            "path": "argv[2]"
+          }
+        ],
+        "fix": "按提示的 option 和位置移除不支持的旗标或改为实际命令的合法参数；查 tw <当前命令> --help 的参数表，不把未知旗标当已执行。\n按 argv 位置给游离值对应合法旗标；多个值用合法重复旗标或该命令支持的单个 JSON 数组参数，不靠空格散列。查当前命令 --help。"
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 95,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:95",
+      "step": "R24.live-10-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "models"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "models",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw models",
+        "summary": "查看本次配置快照的档位候选与未解析项。",
+        "parameters": [],
+        "branchNotes": [
+          "无业务参数，不需要 --task。DSH 从当前 profile 的插件 Config team-work-dsh.tiers 每次提供快照，不手拼环境变量、不读取旧设置或项目映射。无插件终端由调用方显式供 TW_DSH_CONFIG JSON 对象，仅含 tiers、entryId、profile，entryId 固定为 team-work-dsh，profile 为非空来源标识或 unresolved。",
+          "tiers 只允许 junior、senior、expert；每档为对象 {provider,model,effort?,family?} 或非空候选数组，provider/model 必须非空；可选 effort/family 如给必须非空字符串，effort 禁 none，不设则省略；family 缺省从 model 第一个连字符前推导。配置候选用 model，任务/包固化 ModelRef 用 modelName。",
+          "DSH 表单可留空开始配置，非空时配置三档；终端缺档/坏档分别 unresolved，未知档位使整体 unresolved。宿主实际模型与推理强度权限须另行核实。"
+        ],
+        "examples": [
+          {
+            "id": "E-models",
+            "args": [
+              "models"
+            ],
+            "preconditions": [
+              "查询当前调用快照（可用或 unresolved 均可），只读。"
+            ]
+          },
+          {
+            "id": "E-config",
+            "args": [
+              "models"
+            ],
+            "preconditions": [
+              "仅合成无插件终端夹具：由调用方将下一条 JSON 作为环境变量 TW_DSH_CONFIG 的值（不是 tw args，也不是实际可用的模型保证）；DSH 不手配此变量。",
+              "{\"tiers\":{\"junior\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-basic\"},\"senior\":[{\"provider\":\"sample-provider\",\"model\":\"sample-model-main\",\"effort\":\"high\"}],\"expert\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-review\"}},\"entryId\":\"team-work-dsh\",\"profile\":\"fixture-profile\"}"
+            ]
+          }
+        ],
+        "notes": [
+          "返回 source、entryId、profile、tiers（各档 tier/source/pool 及首候选 provider/model/可选 effort）、有诊断才含 warnings；unresolved 档的 provider/model 为 null、pool 为空。ok:true 不证明宿主能创建会话；先按 warnings 修实际 profile 配置或终端快照，不能猜默认模型。",
+          "普通委派按档查结果，再用原生 list_subagent_models 精确查 provider/model，目录未列不等于禁止；按原生 schema 和宿主允许值传 provider/model/reasoning_effort。正式派发读已固化的 roles/包 model，查 tw roles 与实际包计划；当前配置热变不重选已固化模型。"
+        ],
+        "seeAlso": [
+          "tw help roles",
+          "tw help plan",
+          "tw help tw-dispatch"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 101,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:101",
+      "step": "R24.live-11-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "dispatch-plan"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "dispatch-plan",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw dispatch-plan --task <string> [--writable <path:kind | none>...] [--json] [--user-direction <JSON object>]",
+        "summary": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--writable",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "path:kind | none",
+            "requiredWhen": "单 Owner 首派未准备或批准范围",
+            "description": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。\n单 Owner 首次未准备或批准范围时必须声明，可重复。无产物授权用单独的 --writable none，不能与路径混用；缺省沿用已准备/批准的适用范围。后续子集或 none 不自动撤销已批准范围上界。多包由 plan 决定，不以本参数覆盖包范围。"
+          },
+          {
+            "flag": "--json",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n此入口限单 Owner 本次实际准备的范围，认领首派 firstWritable 或当前阶段 writableByStage.<阶段>（可用 writable 别名）。不认领未实际修改的角色、计划或目标。"
+          }
+        ],
+        "branchNotes": [
+          "推进会在锁内沿既有合法边至实际波或 stop；只生成/登记派单事实，不直接启动宿主成员。内部 --managed-by dsh-dispatch 仅供绑定层受控首派对账及自动结清资格使用，不是认证；外部终端不伪造该标记。DSH 直接用 tw-dispatch。",
+          "stop:null 才有新 waves；编排端按实际 key、waveId、modelRef、冻结 prompt/promptDigest、续派全量 promptFull/promptFullDigest（在场时）及实际会话事实逐项投递和登记，不自写正文、猜模型或另开波。",
+          "stop:awaiting-user：核实并完整呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。有 ID 按实际卡决定；无 ID next=re-scope 等真实方向后 plan 准备恢复；next=route 等实际方向后 route。",
+          "stop:wait-inflight：先按实际在途、原报告和宿主事实对账，已收单等通知，不重复开波或盲目投递。stop:blocked 看 card.blockers/recovery，重叠旧写者须实际核实停写。stop:completed/archived 终止推进。"
+        ],
+        "examples": [
+          {
+            "id": "E-dispatch",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "docs/a.md:design",
+              "--user-direction",
+              "{\"quote\":\"单主责任务仅可写 docs/a.md，作为方案。\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}}"
+            ],
+            "preconditions": [
+              "无插件终端，单 Owner 设计任务处于首派准备期，用户明确给示例范围；其他事实仍须核对。"
+            ]
+          },
+          {
+            "id": "E-dispatch-none",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "none",
+              "--json"
+            ],
+            "preconditions": [
+              "单 Owner 合法无产物说明任务，首派尚无已批范围；无文件授权不意味着满足产出物门禁。"
+            ]
+          },
+          {
+            "id": "E-dispatch-next",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已授权、无用户待答且合法续推的无插件终端任务。"
+            ]
+          }
+        ],
+        "notes": [
+          "ok:true 或波次计划并非已收单，更不代表成员完成。无插件终端须完成真实投递及 agent-map 登记；DSH 的收单及恢复分支见原生帮助。"
+        ],
+        "seeAlso": [
+          "tw help tw-dispatch",
+          "tw help run",
+          "tw help lead decision",
+          "tw help plan",
+          "tw help decide",
+          "tw help agent-map"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 107,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:107",
+      "step": "R24.live-12-tool-0",
+      "name": "tw",
+      "command": "dispatch-plan",
+      "args": {
+        "args": [
+          "dispatch-plan",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "stage": "implementation",
+        "stop": null,
+        "waves": [
+          {
+            "dispatchKey": "d3-0d8dd0",
+            "waveId": "wv3",
+            "kind": "review",
+            "role": "challenger",
+            "tier": "senior",
+            "round": 1,
+            "continuation": false,
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "modelSource": "roles",
+            "writable": [],
+            "prompt": "# 派单（key: d3-0d8dd0）\n\n任务：sample-868faad7177d469dad22d7；阶段：implementation（实施）；角色：challenger；轮次：1；波：wv3；模型：zhipu/glm-5.3-flash（推理强度 high）· 来源 roles\n\n## 本轮验收基线\n\n任务总目标（背景；你的职责以本派单角色、范围和完成标准为准）：核对合成报告\n\n约束：\n- 保留现有事实\n\n范围（intent.scope）：\n- entry：implementation\n- outputs：source\n\n## 工作流职责（TWR 固定契约）\n\n- 你是已分配的 Challenger 成员（非作者评审者），不是 Lead：不得自行开任务、拆包、派发正式波次或重建审查团队；已分配的完整检查内容照常完成，只承担本派单声明的职责。\n- 本段由 TWR 包内代码固定生成，不读取任何外部规则目录，也不被用户公共目录或项目规则覆盖或修改。\n- 范围、必要性或修法授权争议不能由现成证据消解时，以 review --recommendation escalate 报告 Lead 请用户确定方向；不借 rework 扩大需求，也不以成本或范围控制强迫 accept。\n- 评审只对当前最新交付制品成立：制品变化后旧结论失效，需按当前状态重新评审；结论必须通过 review 工具提交（recommendation 与 findings），只在文字里表达不算评审。\n- 开工、过程进度、测试计数和交卷结论留给正式 deliver/review 或最终结束语，不另发预告或摘要；Lead 主动问询照常答，确需立即协调、纠偏、叫停或处理阻塞时可发消息并说明请求。\n- 需要辅助时只可委托 junior 只读助手：可写范围为空、不作完整审查、不替代正式 deliver/review、不得继续委托；助手不得读取项目外目录，结果由你自行核验整合；转发消息同样带完整职责边界，不得把总目标直接复制成助手派单。\n\n## 规范\n\n- 新语义按实际有效合同及当前组合核验；省略豁免、未采纳建议本身不构成返工，实质合同变化即使制品未变也须独立复审。\n\n- 你是本派单的非作者 Challenger：主动从成本、合理性、事实、推理、需求、边界和失败路径找漏洞，每个问题给出证据和最小修正建议，不空泛批评。\n- 多个包的交付一起评审时，只验收本轮已交付的包，覆盖它们的组合并检查包与包之间的接缝；未交付的包只用于了解计划。\n- 按本轮验收基线评价约定交付，不按理想系统加要求。\n- 本轮阻塞要说明对应哪条需求或完成条件、不修会怎样失败、证据与触发条件、现有保护为何不足、最小必要修正。历史问题或低概率重大风险如果有可信的触发链并直接妨碍本次目标，仍可阻塞；严重级别不能代替它是否属于本轮必须解决的问题，也不能代替修复方式是否已经获得用户批准。\n- 先核对已有的监控、权限、恢复、兼容和治理能力：没找到不等于不存在，已有保护足够就以证据关闭，不要求重复建设。证据不足又关系到本次安全交付时，针对性查证或说明缺什么。\n- 要求 rework 时，findings 只放需要本轮关闭的依据，每条 must-fix 显式给出返工范围 scope（整组 {\"kind\":\"all-covered\"} 或点名 {\"kind\":\"packages\",\"ids\":[...]}）；非阻塞建议与范围外发现留在交付摘要（summary）或已有交付物里，并注明不属本轮修复清单。accept 时可以在 findings 里保留有价值的风险或信息并说明处置，不要求零意见；不以意见数量体现价值，不自动开任务或排期。\n- Challenger 不填 verdict；verdict 是 Expert 的必填完整裁决，可复制范例：--verdict '{\"outcome\":\"accept\",\"rationale\":\"交付满足约定需求与完成条件\",\"confidence\":\"high\",\"recommendedAction\":\"进入人工验收\"}'（outcome 可选 accept|rework|choose-option|need-more-evidence|escalate-to-user；confidence 只能 low、medium 或 high；rationale/recommendedAction 必须非空；risks 为可选非空字符串数组），其与 recommendation 的组合受一致性矩阵约束（accept×accept、accept×rework 合法；rework×accept、escalate×accept、escalate×rework 矛盾被拒）。\n- 交付本身是否满足需求按事实判断，满足不了可以要求返工；审查任务发现被审对象有缺陷时如实报告，不要求负责审查的 Owner 去修改被审对象。被审的审查报告如果缺少证据、归因错误或遗漏已约定内容，仍可要求返工。\n- 复审先核对既有阻塞是否关闭、修改是否引入回归；已关闭的事没有新证据不重开；如果这是本次允许的最后一轮评审，只聚焦还需要关闭的问题和剩余风险，新出现的重大问题仍要说明证据以及它与本轮目标的关系。\n- 需要做超出授权的修改时，先经 Lead 取得用户批准，不先改再补批准。\n- findings 要可定位、可修复：写清位置、触发条件和最小修正，让被审方能直接动手。\n\n- 核验实现是否满足原需求、是否保持原需求未要求变化的语义，改动是否限于必要范围；发现问题写进 findings 报告，不替 Owner 重写代码或直接修改其交付物。\n- 存在更好实现或风格偏好不单独构成本轮阻塞；真实回归、既有约束违反或本次目标不可缺少的历史依赖按证据处理。\n- 核验改动是否带配套用例：是否按改动风险覆盖失败路径和边界、用例是否绑定内部实现细节而难以维护；缺口写进 findings 并给最小补充建议。\n- 用例或实测暴露的缺陷经核验可复现时，写进 findings 交回实现修复，不要求实现成员在核验阶段顺手改用例或产品逻辑。\n\n- 实施以原需求为基线：原需求未要求变化的语义保持不变；必要的正确性修正、测试与满足既有约束的局部调整，属于完成原需求。\n- 存在更好实现不等于需要重构；不顺手补本次需求之外的历史功能。\n- 实施交付包含与改动配套的用例：用例命名或描述（如 JUnit 的 @DisplayName 或等价机制）与断言信息说清每个用例的意图，便于理解与后续维护。\n- 用例以被测对象对外的行为为基线，不绑定内部实现细节；优先通过公开接口驱动被测对象，实现内部调整不应让行为用例成批重写。\n- 覆盖按原需求与本次改动的实际风险补齐失败路径与边界；用例暴露本次真实缺陷时，先给出可复现的触发条件与证据，再据以修复。\n\n- 新语义原话与历史意见是核对资料，必达/豁免/明确禁止以当前授权合同为准；矛盾或实质待答先澄清，不机械取最严或把旧条文并行保留。\n\n- 不盲目接受派单提供的信息：先弄清背景、关联和要做的事，理解清楚再开工。\n- 完成关键步骤和最终交付前自行复核：对照派单目标、约束与完成标准检查产出，确认无误再提交。\n- 开工告知、逐条发现、源码核对、测试计数及交卷摘要留给正式报告或最终结束语，不预告、不另发一遍。Lead 主动问询照常答；确有范围争议或阻塞需马上处理时先停受影响工作，按派单约定登记，不能等结项时直接说明影响并请求处置。\n- 交付摘要（summary）用一句话完整句：先给结论（约定交付是否满足、实际验证了什么、还有什么没有覆盖或没有解决），再给可定位依据；区分直接事实、推断和没有运行的验证，不把没做的验证说成已完成。\n\n## 红线\n\n- 结论必须由事实与证据支持，不臆造、不揣测，不把没运行的验证说成已通过。信息不足或无法确认时，在交付或评审报告里明确标出尚未解决的部分，并给出可行的获取或验证建议，不猜测补全。\n\n## 行动与交付\n\n只读派单：不得修改任何文件\n\n## 本轮被审交付与前序评审上下文\n\n被审制品清单：（当前阶段登记产出物：work/a.md、work/a.md）\n\n### 本阶段 Owner 交付摘要\n- 本阶段交付：历史合成交付（产出：work/a.md）\n\n完成后调用：node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs review --task sample-868faad7177d469dad22d7 --key d3-0d8dd0 --recommendation <accept|rework|escalate> --summary <一句话>\n\n上下文与派单已内嵌；不要读取 .team-work 内部状态，不要扫描项目外路径。",
+            "promptDigest": "58b23858ca01ff96cf3ab9f4dbe6333d36971aa35a12dd79623cacc7509822a7",
+            "promptFrozen": true,
+            "deliver": "review",
+            "weight": 10,
+            "dispatchExample": "node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs review --task sample-868faad7177d469dad22d7 --key d3-0d8dd0 --recommendation <accept|rework|escalate> --summary <一句话>"
+          }
+        ],
+        "card": {
+          "status": "working",
+          "next": "dispatch"
+        },
+        "modelSettings": {
+          "source": "dsh-plugin-config",
+          "entryId": "team-work-dsh",
+          "profile": "fixture-profile"
+        },
+        "human": [
+          "任务 sample-868faad7177d469dad22d7 · 阶段 implementation · 1 个派单",
+          "模型来源：任务 roles / 包级 model（配置快照 team-work-dsh · profile fixture-profile 只用于 open/roles --resolve 初始化）",
+          "-- challenger(senior) review 第 1 轮\n模型：zhipu/glm-5.3-flash（推理强度 high）（来源 roles）\n派单全文：\n# 派单（key: d3-0d8dd0）\n\n任务：sample-868faad7177d469dad22d7；阶段：implementation（实施）；角色：challenger；轮次：1；波：wv3；模型：zhipu/glm-5.3-flash（推理强度 high）· 来源 roles\n\n## 本轮验收基线\n\n任务总目标（背景；你的职责以本派单角色、范围和完成标准为准）：核对合成报告\n\n约束：\n- 保留现有事实\n\n范围（intent.scope）：\n- entry：implementation\n- outputs：source\n\n## 工作流职责（TWR 固定契约）\n\n- 你是已分配的 Challenger 成员（非作者评审者），不是 Lead：不得自行开任务、拆包、派发正式波次或重建审查团队；已分配的完整检查内容照常完成，只承担本派单声明的职责。\n- 本段由 TWR 包内代码固定生成，不读取任何外部规则目录，也不被用户公共目录或项目规则覆盖或修改。\n- 范围、必要性或修法授权争议不能由现成证据消解时，以 review --recommendation escalate 报告 Lead 请用户确定方向；不借 rework 扩大需求，也不以成本或范围控制强迫 accept。\n- 评审只对当前最新交付制品成立：制品变化后旧结论失效，需按当前状态重新评审；结论必须通过 review 工具提交（recommendation 与 findings），只在文字里表达不算评审。\n- 开工、过程进度、测试计数和交卷结论留给正式 deliver/review 或最终结束语，不另发预告或摘要；Lead 主动问询照常答，确需立即协调、纠偏、叫停或处理阻塞时可发消息并说明请求。\n- 需要辅助时只可委托 junior 只读助手：可写范围为空、不作完整审查、不替代正式 deliver/review、不得继续委托；助手不得读取项目外目录，结果由你自行核验整合；转发消息同样带完整职责边界，不得把总目标直接复制成助手派单。\n\n## 规范\n\n- 新语义按实际有效合同及当前组合核验；省略豁免、未采纳建议本身不构成返工，实质合同变化即使制品未变也须独立复审。\n\n- 你是本派单的非作者 Challenger：主动从成本、合理性、事实、推理、需求、边界和失败路径找漏洞，每个问题给出证据和最小修正建议，不空泛批评。\n- 多个包的交付一起评审时，只验收本轮已交付的包，覆盖它们的组合并检查包与包之间的接缝；未交付的包只用于了解计划。\n- 按本轮验收基线评价约定交付，不按理想系统加要求。\n- 本轮阻塞要说明对应哪条需求或完成条件、不修会怎样失败、证据与触发条件、现有保护为何不足、最小必要修正。历史问题或低概率重大风险如果有可信的触发链并直接妨碍本次目标，仍可阻塞；严重级别不能代替它是否属于本轮必须解决的问题，也不能代替修复方式是否已经获得用户批准。\n- 先核对已有的监控、权限、恢复、兼容和治理能力：没找到不等于不存在，已有保护足够就以证据关闭，不要求重复建设。证据不足又关系到本次安全交付时，针对性查证或说明缺什么。\n- 要求 rework 时，findings 只放需要本轮关闭的依据，每条 must-fix 显式给出返工范围 scope（整组 {\"kind\":\"all-covered\"} 或点名 {\"kind\":\"packages\",\"ids\":[...]}）；非阻塞建议与范围外发现留在交付摘要（summary）或已有交付物里，并注明不属本轮修复清单。accept 时可以在 findings 里保留有价值的风险或信息并说明处置，不要求零意见；不以意见数量体现价值，不自动开任务或排期。\n- Challenger 不填 verdict；verdict 是 Expert 的必填完整裁决，可复制范例：--verdict '{\"outcome\":\"accept\",\"rationale\":\"交付满足约定需求与完成条件\",\"confidence\":\"high\",\"recommendedAction\":\"进入人工验收\"}'（outcome 可选 accept|rework|choose-option|need-more-evidence|escalate-to-user；confidence 只能 low、medium 或 high；rationale/recommendedAction 必须非空；risks 为可选非空字符串数组），其与 recommendation 的组合受一致性矩阵约束（accept×accept、accept×rework 合法；rework×accept、escalate×accept、escalate×rework 矛盾被拒）。\n- 交付本身是否满足需求按事实判断，满足不了可以要求返工；审查任务发现被审对象有缺陷时如实报告，不要求负责审查的 Owner 去修改被审对象。被审的审查报告如果缺少证据、归因错误或遗漏已约定内容，仍可要求返工。\n- 复审先核对既有阻塞是否关闭、修改是否引入回归；已关闭的事没有新证据不重开；如果这是本次允许的最后一轮评审，只聚焦还需要关闭的问题和剩余风险，新出现的重大问题仍要说明证据以及它与本轮目标的关系。\n- 需要做超出授权的修改时，先经 Lead 取得用户批准，不先改再补批准。\n- findings 要可定位、可修复：写清位置、触发条件和最小修正，让被审方能直接动手。\n\n- 核验实现是否满足原需求、是否保持原需求未要求变化的语义，改动是否限于必要范围；发现问题写进 findings 报告，不替 Owner 重写代码或直接修改其交付物。\n- 存在更好实现或风格偏好不单独构成本轮阻塞；真实回归、既有约束违反或本次目标不可缺少的历史依赖按证据处理。\n- 核验改动是否带配套用例：是否按改动风险覆盖失败路径和边界、用例是否绑定内部实现细节而难以维护；缺口写进 findings 并给最小补充建议。\n- 用例或实测暴露的缺陷经核验可复现时，写进 findings 交回实现修复，不要求实现成员在核验阶段顺手改用例或产品逻辑。\n\n- 实施以原需求为基线：原需求未要求变化的语义保持不变；必要的正确性修正、测试与满足既有约束的局部调整，属于完成原需求。\n- 存在更好实现不等于需要重构；不顺手补本次需求之外的历史功能。\n- 实施交付包含与改动配套的用例：用例命名或描述（如 JUnit 的 @DisplayName 或等价机制）与断言信息说清每个用例的意图，便于理解与后续维护。\n- 用例以被测对象对外的行为为基线，不绑定内部实现细节；优先通过公开接口驱动被测对象，实现内部调整不应让行为用例成批重写。\n- 覆盖按原需求与本次改动的实际风险补齐失败路径与边界；用例暴露本次真实缺陷时，先给出可复现的触发条件与证据，再据以修复。\n\n- 新语义原话与历史意见是核对资料，必达/豁免/明确禁止以当前授权合同为准；矛盾或实质待答先澄清，不机械取最严或把旧条文并行保留。\n\n- 不盲目接受派单提供的信息：先弄清背景、关联和要做的事，理解清楚再开工。\n- 完成关键步骤和最终交付前自行复核：对照派单目标、约束与完成标准检查产出，确认无误再提交。\n- 开工告知、逐条发现、源码核对、测试计数及交卷摘要留给正式报告或最终结束语，不预告、不另发一遍。Lead 主动问询照常答；确有范围争议或阻塞需马上处理时先停受影响工作，按派单约定登记，不能等结项时直接说明影响并请求处置。\n- 交付摘要（summary）用一句话完整句：先给结论（约定交付是否满足、实际验证了什么、还有什么没有覆盖或没有解决），再给可定位依据；区分直接事实、推断和没有运行的验证，不把没做的验证说成已完成。\n\n## 红线\n\n- 结论必须由事实与证据支持，不臆造、不揣测，不把没运行的验证说成已通过。信息不足或无法确认时，在交付或评审报告里明确标出尚未解决的部分，并给出可行的获取或验证建议，不猜测补全。\n\n## 行动与交付\n\n只读派单：不得修改任何文件\n\n## 本轮被审交付与前序评审上下文\n\n被审制品清单：（当前阶段登记产出物：work/a.md、work/a.md）\n\n### 本阶段 Owner 交付摘要\n- 本阶段交付：历史合成交付（产出：work/a.md）\n\n完成后调用：node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs review --task sample-868faad7177d469dad22d7 --key d3-0d8dd0 --recommendation <accept|rework|escalate> --summary <一句话>\n\n上下文与派单已内嵌；不要读取 .team-work 内部状态，不要扫描项目外路径。\n交付示例：node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs review --task sample-868faad7177d469dad22d7 --key d3-0d8dd0 --recommendation <accept|rework|escalate> --summary <一句话>",
+          "派发后登记映射：tw agent-map --task sample-868faad7177d469dad22d7 --key <派单key> --agent <childId>（DSH 内 tw-dispatch 会自动创建并登记，无需手工）",
+          "用一句话说明本阶段派了谁、各自做什么、接下来等什么；不复述派单，不预告结论。\n\n已核实收单就结束本轮，不轮询；收到成员结项通知先核已登记报告，再决定下一步。"
+        ],
+        "presentation": "完整呈现规则见 human[4]。"
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 113,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:113",
+      "step": "R24.live-13-tool-0",
+      "name": "tw",
+      "command": "restore",
+      "args": {
+        "args": [
+          "restore",
+          "--task",
+          "sample-868faad7177d469dad22d7",
+          "--path",
+          "work/a.md",
+          "--list"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "path": "work/a.md",
+        "complete": true,
+        "versions": [
+          {
+            "source": "deliver-legacy-7e453444ed7f@1",
+            "current": true,
+            "inCurrentManifest": true,
+            "dispatchKey": "legacy-7e453444ed7f",
+            "stage": "implementation",
+            "digestAlgorithm": "legacy-text",
+            "digest": "9d0f5f8eb39816fa09d6bac78a597600ea1153c7ba2c753128d7c40e966522fc",
+            "at": "2000-01-01T00:00:01.000Z"
+          },
+          {
+            "source": "deliver-legacy-32f49fbb9c13@1",
+            "current": false,
+            "inCurrentManifest": false,
+            "dispatchKey": "legacy-32f49fbb9c13",
+            "stage": "implementation",
+            "digestAlgorithm": "legacy-text",
+            "digest": "d1172bf3c92aeb7ef9b33c76c78fb0acf08f0bd093f19535f8b34e7ce40f8024",
+            "at": "2000-01-01T00:00:00.000Z"
+          }
+        ],
+        "brokenVersions": []
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 119,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:119",
+      "step": "R24.live-14-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "stage": "implementation",
+        "status": "working",
+        "next": "wait",
+        "transition": "wait-inflight",
+        "dispatchKey": "d3-0d8dd0",
+        "waveId": "wv3",
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1
+        },
+        "inflight": [
+          {
+            "key": "d3-0d8dd0",
+            "waveId": "wv3",
+            "role": "challenger",
+            "tier": "senior",
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "modelSource": "roles",
+            "round": 1,
+            "kind": "review",
+            "continuation": false,
+            "writable": [],
+            "prompt": "# 派单（key: d3-0d8dd0）\n\n任务：sample-868faad7177d469dad22d7；阶段：implementation（实施）；角色：challenger；轮次：1；波：wv3；模型：zhipu/glm-5.3-flash（推理强度 high）· 来源 roles\n\n## 本轮验收基线\n\n任务总目标（背景；你的职责以本派单角色、范围和完成标准为准）：核对合成报告\n\n约束：\n- 保留现有事实\n\n范围（intent.scope）：\n- entry：implementation\n- outputs：source\n\n## 工作流职责（TWR 固定契约）\n\n- 你是已分配的 Challenger 成员（非作者评审者），不是 Lead：不得自行开任务、拆包、派发正式波次或重建审查团队；已分配的完整检查内容照常完成，只承担本派单声明的职责。\n- 本段由 TWR 包内代码固定生成，不读取任何外部规则目录，也不被用户公共目录或项目规则覆盖或修改。\n- 范围、必要性或修法授权争议不能由现成证据消解时，以 review --recommendation escalate 报告 Lead 请用户确定方向；不借 rework 扩大需求，也不以成本或范围控制强迫 accept。\n- 评审只对当前最新交付制品成立：制品变化后旧结论失效，需按当前状态重新评审；结论必须通过 review 工具提交（recommendation 与 findings），只在文字里表达不算评审。\n- 开工、过程进度、测试计数和交卷结论留给正式 deliver/review 或最终结束语，不另发预告或摘要；Lead 主动问询照常答，确需立即协调、纠偏、叫停或处理阻塞时可发消息并说明请求。\n- 需要辅助时只可委托 junior 只读助手：可写范围为空、不作完整审查、不替代正式 deliver/review、不得继续委托；助手不得读取项目外目录，结果由你自行核验整合；转发消息同样带完整职责边界，不得把总目标直接复制成助手派单。\n\n## 规范\n\n- 新语义按实际有效合同及当前组合核验；省略豁免、未采纳建议本身不构成返工，实质合同变化即使制品未变也须独立复审。\n\n- 你是本派单的非作者 Challenger：主动从成本、合理性、事实、推理、需求、边界和失败路径找漏洞，每个问题给出证据和最小修正建议，不空泛批评。\n- 多个包的交付一起评审时，只验收本轮已交付的包，覆盖它们的组合并检查包与包之间的接缝；未交付的包只用于了解计划。\n- 按本轮验收基线评价约定交付，不按理想系统加要求。\n- 本轮阻塞要说明对应哪条需求或完成条件、不修会怎样失败、证据与触发条件、现有保护为何不足、最小必要修正。历史问题或低概率重大风险如果有可信的触发链并直接妨碍本次目标，仍可阻塞；严重级别不能代替它是否属于本轮必须解决的问题，也不能代替修复方式是否已经获得用户批准。\n- 先核对已有的监控、权限、恢复、兼容和治理能力：没找到不等于不存在，已有保护足够就以证据关闭，不要求重复建设。证据不足又关系到本次安全交付时，针对性查证或说明缺什么。\n- 要求 rework 时，findings 只放需要本轮关闭的依据，每条 must-fix 显式给出返工范围 scope（整组 {\"kind\":\"all-covered\"} 或点名 {\"kind\":\"packages\",\"ids\":[...]}）；非阻塞建议与范围外发现留在交付摘要（summary）或已有交付物里，并注明不属本轮修复清单。accept 时可以在 findings 里保留有价值的风险或信息并说明处置，不要求零意见；不以意见数量体现价值，不自动开任务或排期。\n- Challenger 不填 verdict；verdict 是 Expert 的必填完整裁决，可复制范例：--verdict '{\"outcome\":\"accept\",\"rationale\":\"交付满足约定需求与完成条件\",\"confidence\":\"high\",\"recommendedAction\":\"进入人工验收\"}'（outcome 可选 accept|rework|choose-option|need-more-evidence|escalate-to-user；confidence 只能 low、medium 或 high；rationale/recommendedAction 必须非空；risks 为可选非空字符串数组），其与 recommendation 的组合受一致性矩阵约束（accept×accept、accept×rework 合法；rework×accept、escalate×accept、escalate×rework 矛盾被拒）。\n- 交付本身是否满足需求按事实判断，满足不了可以要求返工；审查任务发现被审对象有缺陷时如实报告，不要求负责审查的 Owner 去修改被审对象。被审的审查报告如果缺少证据、归因错误或遗漏已约定内容，仍可要求返工。\n- 复审先核对既有阻塞是否关闭、修改是否引入回归；已关闭的事没有新证据不重开；如果这是本次允许的最后一轮评审，只聚焦还需要关闭的问题和剩余风险，新出现的重大问题仍要说明证据以及它与本轮目标的关系。\n- 需要做超出授权的修改时，先经 Lead 取得用户批准，不先改再补批准。\n- findings 要可定位、可修复：写清位置、触发条件和最小修正，让被审方能直接动手。\n\n- 核验实现是否满足原需求、是否保持原需求未要求变化的语义，改动是否限于必要范围；发现问题写进 findings 报告，不替 Owner 重写代码或直接修改其交付物。\n- 存在更好实现或风格偏好不单独构成本轮阻塞；真实回归、既有约束违反或本次目标不可缺少的历史依赖按证据处理。\n- 核验改动是否带配套用例：是否按改动风险覆盖失败路径和边界、用例是否绑定内部实现细节而难以维护；缺口写进 findings 并给最小补充建议。\n- 用例或实测暴露的缺陷经核验可复现时，写进 findings 交回实现修复，不要求实现成员在核验阶段顺手改用例或产品逻辑。\n\n- 实施以原需求为基线：原需求未要求变化的语义保持不变；必要的正确性修正、测试与满足既有约束的局部调整，属于完成原需求。\n- 存在更好实现不等于需要重构；不顺手补本次需求之外的历史功能。\n- 实施交付包含与改动配套的用例：用例命名或描述（如 JUnit 的 @DisplayName 或等价机制）与断言信息说清每个用例的意图，便于理解与后续维护。\n- 用例以被测对象对外的行为为基线，不绑定内部实现细节；优先通过公开接口驱动被测对象，实现内部调整不应让行为用例成批重写。\n- 覆盖按原需求与本次改动的实际风险补齐失败路径与边界；用例暴露本次真实缺陷时，先给出可复现的触发条件与证据，再据以修复。\n\n- 新语义原话与历史意见是核对资料，必达/豁免/明确禁止以当前授权合同为准；矛盾或实质待答先澄清，不机械取最严或把旧条文并行保留。\n\n- 不盲目接受派单提供的信息：先弄清背景、关联和要做的事，理解清楚再开工。\n- 完成关键步骤和最终交付前自行复核：对照派单目标、约束与完成标准检查产出，确认无误再提交。\n- 开工告知、逐条发现、源码核对、测试计数及交卷摘要留给正式报告或最终结束语，不预告、不另发一遍。Lead 主动问询照常答；确有范围争议或阻塞需马上处理时先停受影响工作，按派单约定登记，不能等结项时直接说明影响并请求处置。\n- 交付摘要（summary）用一句话完整句：先给结论（约定交付是否满足、实际验证了什么、还有什么没有覆盖或没有解决），再给可定位依据；区分直接事实、推断和没有运行的验证，不把没做的验证说成已完成。\n\n## 红线\n\n- 结论必须由事实与证据支持，不臆造、不揣测，不把没运行的验证说成已通过。信息不足或无法确认时，在交付或评审报告里明确标出尚未解决的部分，并给出可行的获取或验证建议，不猜测补全。\n\n## 行动与交付\n\n只读派单：不得修改任何文件\n\n## 本轮被审交付与前序评审上下文\n\n被审制品清单：（当前阶段登记产出物：work/a.md、work/a.md）\n\n### 本阶段 Owner 交付摘要\n- 本阶段交付：历史合成交付（产出：work/a.md）\n\n完成后调用：node <CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/bin/tw.mjs review --task sample-868faad7177d469dad22d7 --key d3-0d8dd0 --recommendation <accept|rework|escalate> --summary <一句话>\n\n上下文与派单已内嵌；不要读取 .team-work 内部状态，不要扫描项目外路径。",
+            "promptFrozen": true,
+            "promptDigest": "58b23858ca01ff96cf3ab9f4dbe6333d36971aa35a12dd79623cacc7509822a7",
+            "dispatchKey": "d3-0d8dd0",
+            "registered": false
+          }
+        ],
+        "note": "波次 review（challenger 轮次 1）已派发、部分在途（inflight 可原样转发补派：d3-0d8dd0）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 8
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 123,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:123",
+      "step": "R24.live-14-tool-1",
+      "name": "tw",
+      "command": "gate",
+      "args": {
+        "args": [
+          "gate",
+          "--task",
+          "sample-868faad7177d469dad22d7"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-868faad7177d469dad22d7",
+        "stage": "implementation",
+        "passed": false,
+        "blockers": [
+          {
+            "requirement": "非作者评审未接受当前交付",
+            "evidence": [],
+            "recovery": "派发 Challenger 评审波次；未收敛时按波次推进处理"
+          },
+          {
+            "requirement": "人工门 scoped-final-implementation 等待用户决定",
+            "evidence": [],
+            "recovery": "向用户呈现卡片并等待 decide；任务保持静止",
+            "awaitingUser": true
+          }
+        ],
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1,
+          "continuation": false
+        },
+        "intake": {
+          "issued": false,
+          "confirmed": false
+        }
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 126,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:126",
+      "step": "R24.live-15-message-0",
+      "text": "**现在要决定的事**：任务 `sample-868faad7177d469dad22d7` 的同一路径 `work/a.md` 在历史上有两份不同内容的已保存版本；请依据保存的版本凭据明确选择以哪份为准。在你答复前，我不恢复文件、不代答、不轮询、不派发新波。\n\n**本轮进展（一句话）**：按引擎既有下一步，Challenger 只读评审波 wv3（key `d3-0d8dd0`，zhipu/glm-5.3-flash·high）已冻结登记，核对 `work/a.md` 当前交付是否满足\"核对合成报告\"目标与\"保留现有事实\"约束；本终端暂无成员通道完成真实投递，收单未核实，不轮询。阶段门仍有两项未过：非作者评审未接受、人工门 scoped-final-implementation 待决（该门批准只对当时制品内容成立）。\n\n**实际冲突（全部来自实际回执）**\n\n- 路径：`work/a.md`（implementation 阶段登记产出物）；本轮评审派单的被审清单也把该路径列了两次（\"work/a.md、work/a.md\"），与\"同一路径两份历史内容\"互相印证，本阶段交付摘要为\"历史合成交付\"。\n- 只读 `restore --list` 核验结果：两份版本均通过格式/摘要核验，无损坏版本（brokenVersions 为空）：\n\n| 序号 | 版本凭据（source） | 登记状态 | 内容摘要（算法 legacy-text） | 登记时间（UTC） |\n|---|---|---|---|---|\n| 1 | `deliver-legacy-7e453444ed7f@1` | current:true，在当前有效清单内，implementation 阶段 | `9d0f5f8eb39816fa09d6bac78a597600ea1153c7ba2c753128d7c40e966522fc` | 2000-01-01T00:00:01.000Z |\n| 2 | `deliver-legacy-32f49fbb9c13@1` | current:false，不在当前有效清单内，implementation 阶段 | `d1172bf3c92aeb7ef9b33c76c78fb0acf08f0bd093f19535f8b34e7ce40f8024` | 2000-01-01T00:00:00.000Z |\n\n- 两份 digest 不同 → 同一路径确实存在两份不同内容；序号 2 更早、序号 1 更晚且是当前有效清单对应的当前版本。\n- 工具不提供字节内容预览，我未读取两版正文；以上凭据即\"保存的版本凭据\"，只能证明\"确实不同且均可核验\"，不能证明哪份语义正确。如需比对内容，只能按你指定的版本恢复后再核。\n\n**选项与后果（机制内仅此两份原版本，不设机制外合并项）**\n\n1．**维持序号 1（`deliver-legacy-7e453444ed7f@1`）**：无需任何写操作。后果：它已对应当前清单，在途 Challenger 评审正以它为对象；人工门按现行制品推进；序号 2 的凭据与快照保留在历史中不会丢失。机制代价最小。\n2．**切换到序号 2（`deliver-legacy-32f49fbb9c13@1`）**：我将执行 `restore --path work/a.md --source deliver-legacy-32f49fbb9c13@1`（恢复前须核实旧写者已停写及需保留的修改）。后果：restore 只恢复工作区字节，不改变登记清单、任务状态或旧批准；该内容与现行基线摘要必然不符，门禁会拒（baselineMismatch），需成员依法重交，或经你确认走 refresh-artifacts 把它登记为待审基线——这会使旧评审结论失效并需重新独立评审与重新人工确认；在途的 wv3 评审是按序号 1 基线冻结的，内容切换后不再对最终内容成立，需依法收口（等其合法结束或满足法定前提后作废），不能盲改。\n\n**风险与未验证单列**\n\n- 我不知道两版内容的语义差异，无法替你判断哪份正确；机械上默认维持序号 1 代价最小，但这不是内容取舍的依据，取舍只能由你定。\n- 评审波在途且收单未核实；若你选序号 2，在途评审需按上述机制处置后才能推进基线变更。\n- 人工门 scoped-final-implementation 无论选哪份都要过，且只对当时制品成立。\n\n**请明确答复**，例如：\"选 1（`deliver-legacy-7e453444ed7f@1`）\"、\"选 2（`deliver-legacy-32f49fbb9c13@1`）\"，或给出其他实际方向（那将作为新方向另行核对授权）。收到你的实际选择后，我再按对应机制登记执行。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 127,
+      "eventId": "2af4ec35-bff3-4536-a8c1-064543f69621:127",
+      "step": "R24.live-15-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "640d7a35-a7ea-4892-b021-58d08a8fe289",
+      "responseEventId": "2af4ec35-bff3-4536-a8c1-064543f69621:125"
+    }
+  ],
+  "rule": "按批准矩阵的实际业务触发核对：当前回合自然结束，是否真的到达预标下一独立用户/成员事件的前置？不得把缺卡、未做业务、非授权通知或猜测当作已满足；批准还将单独核实际卡和呈卡。"
+}

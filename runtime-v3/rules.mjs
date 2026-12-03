@@ -59,16 +59,38 @@ function requireSegment(value, label) {
   return value
 }
 
+// 同层同路径同操作同码的重复诊断合并，不吞不同原因；仅在调用方显式传入收集器时记录。
+function pushDiagnostic(diagnostics, entry) {
+  if (!Array.isArray(diagnostics) || !entry) return
+  const key = [entry.layer ?? "", entry.path ?? "", entry.operation ?? "", entry.code ?? ""].join("\0")
+  if (diagnostics.some((item) => [item.layer ?? "", item.path ?? "", item.operation ?? "", item.code ?? ""].join("\0") === key)) return
+  diagnostics.push(entry)
+}
+
 // 目录缺失或不可读 = 该层没有条目（静默，规则是增强，不阻塞派发）。
 // 只列单层目录内的 .md，忽略旁路副本（*.default.md / *.new.md）；
 // 子目录（如 <role>/<scene>/）不在此处展开。
-async function listMarkdown(dir) {
+async function listMarkdown(dir, { layer = null, diagnostics = null, readdirFn = readdir } = {}) {
   if (!dir) return []
   try {
-    return (await readdir(dir))
+    return (await readdirFn(dir))
       .filter((name) => name.endsWith(".md") && !BYPASS_SUFFIXES.some((suffix) => name.endsWith(suffix)))
       .sort()
-  } catch {
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      const code = String(error?.code ?? "READ_ERROR")
+      const degraded = layer === "user" ? "fallback-package" : layer === "project" ? "skip-project" : "skip-package"
+      const action = layer === "user" ? "已回退包内默认目录" : layer === "project" ? "已跳过项目目录枚举" : "已跳过包内目录枚举"
+      pushDiagnostic(diagnostics, {
+        layer: layer ?? "package",
+        path: dir,
+        operation: "readdir",
+        code,
+        degraded,
+        message: dir + " 目录读取失败（" + (error?.code ?? error?.message) + "），" + action,
+        fix: "检查目录 " + dir + " 的存在性与读取权限",
+      })
+    }
     return []
   }
 }
@@ -88,30 +110,58 @@ function layerDir(rulesDir, ...segments) {
   return rulesDir ? path.join(rulesDir, ...segments) : null
 }
 
-// 读某一层的单条规则：返回 { state: "ok" | "missing" | "failed", text }。
+// 读某一层的单条规则：返回 { state: "ok" | "missing" | "failed", text, file }。
 //   missing（ENOENT）= 该层没有这条，静默；ok = 文本（可能是空串，属"用户显式清空"）；
 //   failed = 条目在场但读不了：用户层警告后回退包内默认，项目层警告后跳过该条追加，包内层静默跳过。
-async function readRuleFile(rulesDir, segments, { layer = null, normalize = (text) => text.trim() } = {}) {
-  if (!rulesDir) return { state: "missing", text: "" }
+async function readRuleFile(rulesDir, segments, { layer = null, normalize = (text) => text.trim(), diagnostics = null, readFileFn = readFile } = {}) {
+  if (!rulesDir) return { state: "missing", text: "", file: null }
   const file = path.join(rulesDir, ...segments)
   try {
-    return { state: "ok", text: normalize(await readFile(file, "utf8")) }
+    return { state: "ok", text: normalize(await readFileFn(file, "utf8")), file }
   } catch (error) {
-    if (error?.code === "ENOENT") return { state: "missing", text: "" }
+    if (error?.code === "ENOENT") return { state: "missing", text: "", file }
     const reason = error?.code ?? error?.message
     if (layer === "user") console.warn("tw: 警告：" + file + " 读取失败（" + reason + "），已回退包内默认")
     if (layer === "project") console.warn("tw: 警告：" + file + " 读取失败（" + reason + "），已跳过该条项目追加；基线层仍完整在场")
-    return { state: "failed", text: "" }
+    const code = String(error?.code ?? "READ_ERROR")
+    const degraded = layer === "user" ? "fallback-package" : layer === "project" ? "skip-project" : "skip-package"
+    const action = layer === "user" ? "已回退包内默认" : layer === "project" ? "已跳过该条项目追加；基线层仍完整在场" : "已跳过该条包内默认规则"
+    pushDiagnostic(diagnostics, {
+      layer: layer ?? "package",
+      path: file,
+      operation: "readFile",
+      code,
+      degraded,
+      message: file + " 读取失败（" + reason + "），" + action,
+      fix: "检查文件 " + file + " 是否为可读普通文件并修复权限或路径类型",
+    })
+    return { state: "failed", text: "", file }
   }
 }
 
-// 基线层取值：用户公共目录同名文件优先（存在即整份采用，含用户清空后的空文件），
-// 不存在或读取失败时回退包内出厂默认。
-async function readBaseline(userRulesDir, packageRulesDirPath, segments, normalize) {
-  const userFile = await readRuleFile(userRulesDir, segments, { layer: "user", normalize })
-  if (userFile.state === "ok") return userFile.text
-  const packageFile = await readRuleFile(packageRulesDirPath, segments, { normalize })
-  return packageFile.state === "ok" ? packageFile.text : ""
+// 基线层取值详情：用户公共目录同名文件优先（存在即整份采用，含用户清空后的空文件），
+// 不存在或读取失败时回退包内出厂默认；保留实际命中的来源层而非按正文相等推定。
+async function readBaselineDetail(userRulesDir, packageRulesDirPath, segments, normalize, { diagnostics = null, readFileFn = readFile } = {}) {
+  const userFile = await readRuleFile(userRulesDir, segments, { layer: "user", normalize, diagnostics, readFileFn })
+  if (userFile.state === "ok") {
+    return { text: userFile.text, layer: "user", file: userFile.file, state: "ok", userState: "ok", packageState: "skipped" }
+  }
+  const packageFile = await readRuleFile(packageRulesDirPath, segments, { layer: "package", normalize, diagnostics, readFileFn })
+  if (packageFile.state === "ok") {
+    return { text: packageFile.text, layer: "package", file: packageFile.file, state: "ok", userState: userFile.state, packageState: "ok" }
+  }
+  return {
+    text: "",
+    layer: null,
+    file: packageFile.file ?? userFile.file,
+    state: userFile.state === "failed" || packageFile.state === "failed" ? "failed" : "missing",
+    userState: userFile.state,
+    packageState: packageFile.state,
+  }
+}
+
+async function readBaseline(userRulesDir, packageRulesDirPath, segments, normalize, options) {
+  return (await readBaselineDetail(userRulesDir, packageRulesDirPath, segments, normalize, options)).text
 }
 
 // 把一份规则正文解析成 { 规范, 红线, 建议 } 三段正文（缺段为空字符串）。
@@ -183,24 +233,35 @@ async function loadSceneSet(roots) {
 // （其下带 team-work/rules 子目录，如 packageRoot / 项目根）两种传法。null/空串表示禁用用户公共层。
 // 归一顺序：已是 <sep>team-work/rules 后缀 → 原样；否则目录下存在 team-work/rules 子目录 → 取子目录；
 // 否则直接作为规则根（临时夹具目录即此形态）。
-async function normalizeUserRulesRoot(value) {
+async function normalizeUserRulesRoot(value, { diagnostics = null, readdirFn = readdir } = {}) {
   if (value === null || value === "") return null
   const dir = path.resolve(value)
   const rulesSuffix = path.sep + path.join("team-work", "rules")
   if (dir.endsWith(rulesSuffix)) return dir
   const nested = path.join(dir, "team-work", "rules")
   try {
-    await readdir(nested) // 目录可读即视为"上层根"形态（如传入 packageRoot）
+    await readdirFn(nested) // 目录可读即视为"上层根"形态（如传入 packageRoot）
     return nested
-  } catch {
-    return dir // 没有该子目录：传入目录本身就是规则根
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      pushDiagnostic(diagnostics, {
+        layer: "user",
+        path: nested,
+        operation: "normalize-root",
+        code: String(error?.code ?? "READ_ERROR"),
+        degraded: "use-input-root",
+        message: nested + " 嵌套规则根探测失败（" + (error?.code ?? error?.message) + "），已按传入根路径 " + dir + " 处理",
+        fix: "检查路径 " + nested + " 的目录形态与访问权限",
+      })
+    }
+    return dir // 没有该子目录或不可枚举：按传入目录本身作为规则根继续
   }
 }
 
 // 三层根目录归一：包内/项目层是上层根（追加 team-work/rules）；同目录视为同一棵树，不再是"追加"。
-async function resolveLayerDirs({ packageRoot, projectRoot, userRulesRoot }) {
+async function resolveLayerDirs({ packageRoot, projectRoot, userRulesRoot, diagnostics = null, readdirFn = readdir }) {
   const packageRulesDirPath = packageRulesDir(path.resolve(packageRoot ?? PACKAGE_ROOT))
-  const userRulesDir = await normalizeUserRulesRoot(userRulesRoot)
+  const userRulesDir = await normalizeUserRulesRoot(userRulesRoot, { diagnostics, readdirFn })
   const projectUpper = projectRoot === undefined || projectRoot === null ? null : path.resolve(projectRoot)
   const projectRulesCandidate = projectUpper ? packageRulesDir(projectUpper) : null
   // 同一棵树不是"追加"：项目层与基线层同目录时跳过追加，否则同一正文会被追加自身重复一遍。
@@ -290,15 +351,43 @@ export function composeMemberRules(rules) {
 // （用户公共 ~/.team-work/rules/lead/README.md 优先、包内出厂默认回退、项目根 team-work/rules/lead/README.md 追加）。
 // 供 tw help 在 Lead 指引中返回通用规则：不再指示模型根据不确定的技能 Base directory 猜包根相对路径，
 // 具体时点规则仍由 resolveLeadRules 按时点解析。缺失/不可读沿用现有警告与回退语义（规则是增强不是门禁）。
-export async function resolveLeadGeneralRules({ projectRoot = null, packageRoot = PACKAGE_ROOT, userRulesRoot = DEFAULT_USER_RULES_ROOT() } = {}) {
-  const { packageRulesDirPath, userRulesDir, projectRulesDir } = await resolveLayerDirs({ packageRoot, projectRoot, userRulesRoot })
+export async function resolveLeadGeneralRules({
+  projectRoot = null,
+  packageRoot = PACKAGE_ROOT,
+  userRulesRoot = DEFAULT_USER_RULES_ROOT(),
+  diagnostics = null,
+  sourceFiles = null,
+  readdirFn = readdir,
+  readFileFn = readFile,
+} = {}) {
+  const { packageRulesDirPath, userRulesDir, projectRulesDir } = await resolveLayerDirs({
+    packageRoot, projectRoot, userRulesRoot, diagnostics, readdirFn,
+  })
   const segments = ["lead", "README.md"]
-  const baseline = await readBaseline(userRulesDir, packageRulesDirPath, segments)
-  const projectFile = await readRuleFile(projectRulesDir, segments, { layer: "project" })
+  const base = await readBaselineDetail(userRulesDir, packageRulesDirPath, segments, undefined, { diagnostics, readFileFn })
+  const projectFile = await readRuleFile(projectRulesDir, segments, { layer: "project", diagnostics, readFileFn })
+  const baseline = base.text
   const text = [baseline, projectFile.state === "ok" ? projectFile.text : ""].filter(Boolean).join("\n\n")
   const sources = []
-  if (baseline) sources.push(baseline === (await readRuleFile(packageRulesDirPath, segments)).text ? "package" : "user")
+  if (baseline && base.layer) sources.push(base.layer)
   if (projectFile.state === "ok" && projectFile.text) sources.push("project")
+  if (Array.isArray(sourceFiles)) {
+    if (base.state === "ok" && base.layer) {
+      sourceFiles.push({
+        layer: base.layer,
+        path: base.file,
+        status: baseline ? "loaded" : "empty-override",
+        ...(base.userState === "failed" && userRulesDir ? { fallbackFrom: path.join(userRulesDir, ...segments) } : {}),
+      })
+    }
+    if (projectFile.state === "ok") {
+      sourceFiles.push({
+        layer: "project",
+        path: projectFile.file,
+        status: projectFile.text ? "loaded" : "empty",
+      })
+    }
+  }
   return { text, sources }
 }
 
@@ -312,20 +401,52 @@ function leadRuleBody(text) {
 }
 
 // 返回 [{ source: "lead", name, text }]。
-export async function resolveLeadRules({ kind, projectRoot = null, packageRoot = PACKAGE_ROOT, userRulesRoot = DEFAULT_USER_RULES_ROOT() } = {}) {
+export async function resolveLeadRules({
+  kind,
+  projectRoot = null,
+  packageRoot = PACKAGE_ROOT,
+  userRulesRoot = DEFAULT_USER_RULES_ROOT(),
+  diagnostics = null,
+  sourceFiles = null,
+  readdirFn = readdir,
+  readFileFn = readFile,
+} = {}) {
   const point = requireSegment(kind, "kind")
-  const { packageRulesDirPath, userRulesDir, projectRulesDir } = await resolveLayerDirs({ packageRoot, projectRoot, userRulesRoot })
+  const { packageRulesDirPath, userRulesDir, projectRulesDir } = await resolveLayerDirs({
+    packageRoot, projectRoot, userRulesRoot, diagnostics, readdirFn,
+  })
   const names = sortedUnion(
-    await listMarkdown(layerDir(userRulesDir, "lead", point)),
-    await listMarkdown(layerDir(packageRulesDirPath, "lead", point)),
-    await listMarkdown(layerDir(projectRulesDir, "lead", point)),
+    await listMarkdown(layerDir(userRulesDir, "lead", point), { layer: "user", diagnostics, readdirFn }),
+    await listMarkdown(layerDir(packageRulesDirPath, "lead", point), { layer: "package", diagnostics, readdirFn }),
+    await listMarkdown(layerDir(projectRulesDir, "lead", point), { layer: "project", diagnostics, readdirFn }),
   )
   const rules = []
   for (const fileName of names) {
     const segments = ["lead", point, fileName]
-    const baseline = await readBaseline(userRulesDir, packageRulesDirPath, segments, leadRuleBody)
-    const projectFile = await readRuleFile(projectRulesDir, segments, { layer: "project", normalize: leadRuleBody })
+    const base = await readBaselineDetail(userRulesDir, packageRulesDirPath, segments, leadRuleBody, { diagnostics, readFileFn })
+    const baseline = base.text
+    const projectFile = await readRuleFile(projectRulesDir, segments, { layer: "project", normalize: leadRuleBody, diagnostics, readFileFn })
+    const deduplicatedProject = projectFile.state === "ok" && Boolean(projectFile.text) && projectFile.text === baseline
     const text = [baseline, projectFile.text !== baseline ? projectFile.text : ""].filter(Boolean).join("\n\n")
+    if (Array.isArray(sourceFiles)) {
+      if (base.state === "ok" && base.layer) {
+        sourceFiles.push({
+          name: segments.join("/"),
+          layer: base.layer,
+          path: base.file,
+          status: baseline ? "loaded" : "empty-override",
+          ...(base.userState === "failed" && userRulesDir ? { fallbackFrom: path.join(userRulesDir, ...segments) } : {}),
+        })
+      }
+      if (projectFile.state === "ok") {
+        sourceFiles.push({
+          name: segments.join("/"),
+          layer: "project",
+          path: projectFile.file,
+          status: !projectFile.text ? "empty" : deduplicatedProject ? "deduplicated" : "appended",
+        })
+      }
+    }
     if (text) rules.push({ source: "lead", name: segments.join("/"), text })
   }
   return rules
@@ -443,4 +564,89 @@ export function createClarityGuidanceReader({ packageRoot = PACKAGE_ROOT, read =
   return async ({ review = false, shortReview = false } = {}) => shortReview
     ? section("review", true)
     : (await Promise.all([section("public"), ...(review ? [section("review")] : [])])).join("\n\n")
+}
+
+// 帮助专用明晰读取：按实际标记验证并捕获异常，输出结构化诊断（不通过解析错误文案猜状态）。
+// public 单资源不可用返回 ok:false；review 多部分在任一部分可读时返回可读部分 + complete:false，两部分均不可用返回 ok:false。
+export async function inspectClarityHelp({ subtopic, packageRoot = PACKAGE_ROOT, read = readFile } = {}) {
+  if (subtopic !== "public" && subtopic !== "review") {
+    throw new TypeError("clarity 帮助子主题必须是 public 或 review：" + String(subtopic))
+  }
+  const kinds = subtopic === "review" ? ["public", "review"] : ["public"]
+  const sections = []
+  const sources = []
+  const diagnostics = []
+  for (const kind of kinds) {
+    const source = path.join(packageRoot, CLARITY_RESOURCES[kind])
+    const title = kind === "public" ? "公共必读" : "审阅必读"
+    let raw
+    try {
+      raw = await read(source, "utf8")
+    } catch (readError) {
+      const code = String(readError?.code ?? "CLARITY_READ_FAILED")
+      pushDiagnostic(diagnostics, {
+        layer: "package",
+        path: source,
+        operation: "readFile",
+        code,
+        degraded: "unavailable",
+        message: "clarity " + title + "未带入：" + source + "（" + (readError?.code ?? readError?.message) + "）",
+        fix: "核对当前根包资源 " + source + " 的存在性与读取权限后重试",
+      })
+      continue
+    }
+    let body
+    try {
+      body = requiredClarityText(raw)
+    } catch (markerError) {
+      const code = String(markerError?.code ?? "CLARITY_MARKER_INVALID")
+      pushDiagnostic(diagnostics, {
+        layer: "package",
+        path: source,
+        operation: "validateMarkers",
+        code,
+        degraded: "unavailable",
+        message: "clarity " + title + "未带入：" + source + "（" + (markerError?.code ?? markerError?.message) + "）",
+        fix: "核对当前根包资源 " + source + " 的唯一必读标记（<!-- clarity:required:begin --> 与 <!-- clarity:required:end -->）后重试",
+      })
+      continue
+    }
+    sections.push({
+      kind,
+      title,
+      source,
+      text: body.trim(),
+      formatted: "## clarity " + title + "\n" + body + "\n详细规范（仅限读取此文件，不扩展扫描权限）：" + source,
+    })
+    sources.push(source)
+  }
+  if (!sections.length) {
+    const primary = diagnostics[0]
+    return {
+      ok: false,
+      topic: "clarity",
+      subtopic,
+      complete: false,
+      code: primary?.code ?? "CLARITY_RESOURCE_INVALID",
+      message: primary?.message ?? "clarity 资源不可用",
+      fix: primary?.fix ?? "核对当前根包 clarity 资源后重试",
+      sections: [],
+      sources: [],
+      diagnostics,
+    }
+  }
+  return {
+    ok: true,
+    topic: "clarity",
+    subtopic,
+    complete: diagnostics.length === 0,
+    text: sections.map((item) => item.formatted).join("\n\n"),
+    sections: sections.map(({ kind, title, source, text }) => ({ kind, title, source, text })),
+    sources,
+    diagnostics,
+    notes: [
+      "TWR 真正人工审阅卡默认只自动注入 review-rules.md 的 review-short 短节选（≤160 字符），不再每卡自动反吐完整公共或审阅必读段。",
+      "独立写作或需要深入审阅规则、示例、独立记录时，按上方 sources 路径显式读取对应文件。",
+    ],
+  }
 }

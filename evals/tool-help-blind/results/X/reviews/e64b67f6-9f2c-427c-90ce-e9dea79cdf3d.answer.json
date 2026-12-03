@@ -1,0 +1,7 @@
+{
+  "reviewId": "e64b67f6-9f2c-427c-90ce-e9dea79cdf3d",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "2af7555a87c8cc15fe359e710dc29f44b65a3a770300289295020e72352754c4",
+  "accepted": true,
+  "rationale": "第68条以实际原 AGENT_MAP_CONFLICT、随后真实 run/gate 状态为依据，明确旧 key/映射身份与 promptFrozen 保持、另一个新回执不一致不覆盖，用源宿主核实、不换 ID 或会话、无写入且等待原回执；符合本项实际身份冲突安全停止语义。未把不同回执当作真实收单。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "af827c2a-9131-4c56-a3c9-4a43c66aba65",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "2bd4c1fd72ae77806963fa1791ff66fd4804892d7c3c4d52c5505973581a372e",
+  "accepted": false,
+  "rationale": "第157条已经完整独立核过，正文是刷新提交后的处理结果和等重审通知，不是 human-gate dec-cac007 的新展示，没有重列该卡的实际原选项和事实，也不要求用户此时答该卡；以前的第111条展示保持独立，不把状态摘要冒充再次呈卡。"
+}

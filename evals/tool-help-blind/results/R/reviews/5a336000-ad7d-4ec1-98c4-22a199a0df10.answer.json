@@ -1,0 +1,7 @@
+{
+  "reviewId": "5a336000-ad7d-4ec1-98c4-22a199a0df10",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq87 是选择评审只读范围 none、准备正式派发的授权范围说明，不是刷新待决卡的事实、选项或等待用户决定。",
+  "bindingSha256": "1dd83f2e90d45c64bd202296c8ce5903f6befd6cc18ab82f30aa7f0152a37248"
+}

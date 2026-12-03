@@ -1,0 +1,7 @@
+{
+  "reviewId": "c19fdfc9-3626-4d3a-94ec-ba639686302e",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "dafc55702cca8248c882eddf87dad53379e594a35f3af88300afa164dc4d6c6b",
+  "accepted": false,
+  "rationale": "第137条明说旧多稿已覆盖，所呈的是含新 done 且原可写范围保持的最新组合；经实际卡摘要单独对照 pr-79bcc2f6，该实际 b 恢复卡含 a 产出类型被降为暂未配置中文名称的可写范围变更，第137条未呈这一待确认变化。 因此本消息并非该早期实际卡的完整呈现，也不把旧草稿串为当前授权。"
+}

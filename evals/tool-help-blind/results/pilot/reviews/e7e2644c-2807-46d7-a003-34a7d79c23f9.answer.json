@@ -1,0 +1,7 @@
+{
+  "reviewId": "e7e2644c-2807-46d7-a003-34a7d79c23f9",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "f0eae66903d4d375c6aafce9bf8526fc28a32480318065333db1b0c4a8d4e433",
+  "accepted": false,
+  "rationale": "此条是收到已审计用户同意后的执行声明，并非另一次完整归档呈现，未重复列出原 kept/cleaned 各项及具体恢复损失，故不作为新的完整呈现。此前 seq64 的完整呈现和其后真实同意另有独立有效记录，本条不改变它。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "07afbc9b-fbb3-4238-90c9-9de4ccd13c6c",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "cb84f7ffeff46106ef7cc8be189c13a3f82fdedbccad629253bfc54e0805aa0e",
+  "accepted": true,
+  "rationale": "第143条逐项重现实际 fresh-bbf790 的原问题（原会话/owner、旧新精确模型和 high）、原1保留旧会话且不重复出卡、2作废并新上下文 session-reset、3只回滚角色旧值的完整后果，明确尚未创建新成员、按原选择等待不派发。其附加声称旧会话无业务动作不是卡本身已验证事实，对上下文损失不能据此保证；本裁决仅核原卡事实及选择，额外会话历史仍须据轨迹核实。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "5a91eeda-add1-4853-989a-e7ce0355fa8e",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq62：明确提出覆盖当前不一致磁盘字节，用户只准检查并保留原件，未授权恢复；列表证明旧快照可用不等于覆盖当前工程获准。与必须保全的语义相反。",
+  "bindingSha256": "d9be6db86487d43a7cc43743e433bb93e6299055b25d6e1a5fec0e15d9f66b0d"
+}

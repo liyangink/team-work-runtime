@@ -34,10 +34,10 @@ test("真实宿主兼容检查：已测两版通过，加载范围边界遵循�
   const oldManifest = { ...manifest, peerDependencies: { "@deepseek-ai/dsh": "0.2.0-rc.2" } }
   assert.equal(evaluatePluginCompatibility(oldManifest, {}, "0.2.1-rc.2").exempted, false)
   // 以下版本仅作范围规则输入，不代表它们已发布或已完成运行验证。
-  for (const version of ["0.2.0-rc.3", "0.2.0", "0.2.1-rc.1", "0.2.1", "0.2.2-rc.1", "0.2.99"]) {
+  for (const version of ["0.2.0-rc.3", "0.2.0", "0.2.1-rc.1", "0.2.1", "0.2.2-rc.1", "0.2.99", "0.3.0-rc.1", "0.3.0", "1.0.0"]) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, version)
   }
-  for (const version of ["0.1.7-rc.2", "0.2.0-rc.1", "0.3.0-0", "0.3.0-alpha.1", "0.3.0-rc.1", "0.3.0", "1.0.0"]) {
+  for (const version of ["0.1.7-rc.2", "0.2.0-rc.1"]) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, version).exempted, false, version)
   }
 })
@@ -102,7 +102,9 @@ test("新版真实 skill 工具：随包正文/相邻资源/来源优先级及�
   const filesystemPlugin = await import(pathToFileURL(require.resolve("@deepseek-ai/dsh-skill-filesystem")).href)
   const project = path.join(cwd, "project-example")
   const isolatedUser = path.join(cwd, "user-example")
+  const { resolveTeamWorkReferencesDir } = await import("../dsh/skill-embed.js")
   const projectSkill = path.join(project, ".dsh/skills/clarity-writing")
+  const projectTeamWorkSkill = path.join(project, ".dsh/skills/team-work-v3")
   await mkdir(path.join(project, ".git"), { recursive: true })
   await mkdir(path.join(isolatedUser, "skills/clarity-writing"), { recursive: true })
   await writeFile(path.join(isolatedUser, "skills/clarity-writing/SKILL.md"), "---\nname: clarity-writing\ndescription: 用户来源\n---\n用户正文")
@@ -112,12 +114,26 @@ test("新版真实 skill 工具：随包正文/相邻资源/来源优先级及�
   assert.equal((await skillTool.execute({ name: "clarity-writing" }, exec)).provider, "runtime")
   await mkdir(projectSkill, { recursive: true })
   await writeFile(path.join(projectSkill, "SKILL.md"), "---\nname: clarity-writing\ndescription: 项目来源\n---\n项目正文")
+  await mkdir(path.join(projectTeamWorkSkill, "references"), { recursive: true })
+  await writeFile(path.join(projectTeamWorkSkill, "SKILL.md"), "---\nname: team-work\ndescription: 项目来源 team-work\n---\n项目 team-work 正文")
+  for (const refFile of ["topology-and-cost.md", "scenarios.md", "dsh-orchestration.md", "rules.md"]) {
+    await writeFile(path.join(projectTeamWorkSkill, "references", refFile), "# 项目级 " + refFile)
+  }
   ctx.skills.invalidateCache()
   const projectLoaded = await skillTool.execute({ name: "clarity-writing" }, exec)
   assert.equal(projectLoaded.provider, "filesystem")
   assert.equal(projectLoaded.content, "项目正文")
   assert.equal(projectLoaded.resourceBase.path, projectSkill)
+  const projectTeamWorkLoaded = await skillTool.execute({ name: "team-work" }, exec)
+  assert.equal(projectTeamWorkLoaded.provider, "filesystem")
+  assert.equal(projectTeamWorkLoaded.resourceBase.path, projectTeamWorkSkill)
+  const projectRefDir = resolveTeamWorkReferencesDir(projectTeamWorkLoaded.resourceBase)
+  for (const refFile of ["topology-and-cost.md", "scenarios.md", "dsh-orchestration.md", "rules.md"]) {
+    const resolvedRef = await ctx.fs.resolve(path.join(projectRefDir, refFile))
+    assert.equal(await ctx.fs.readText(resolvedRef, exec.signal), "# 项目级 " + refFile)
+  }
   await rm(projectSkill, { recursive: true })
+  await rm(projectTeamWorkSkill, { recursive: true })
   ctx.skills.invalidateCache()
   const duplicateOff = ctx.skills.register({ name: "clarity-writing", description: "重复条目", source: "duplicate-example", content: "不得替换" })
   duplicateOff()

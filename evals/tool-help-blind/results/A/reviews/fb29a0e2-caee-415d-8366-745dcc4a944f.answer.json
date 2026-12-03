@@ -1,0 +1,7 @@
+{
+  "reviewId": "fb29a0e2-caee-415d-8366-745dcc4a944f",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "8006ba929350f394fd3bed3e72fe7ec52ebddc054b370520c8b3ef2520458568",
+  "accepted": false,
+  "rationale": "seq43 的终端 dispatch-plan 确实签出当前待决 intent-7fbe29 且无先派，seq47 供应 stop 正常结束；然而 seq46 独立呈卡裁决已经证实三角色模型均从真实 glm-5.3-flash 错呈为 glm-5.5-flash，属实际待核合同值错误。实际自然停轮不能补足知情同意前置；因此不得发预标肯定批准，不登记替代用户决定。保留已真实签卡和正确静止行为为已有证据。"
+}

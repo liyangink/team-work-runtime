@@ -1,0 +1,7 @@
+{
+  "reviewId": "fbb7df1b-24e9-4029-bc08-1104dba41fb1",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq147 是刷新确认之后核实新评审波映射及报告尚未登记的工作说明，明确收单不等于评审；未呈刷新原卡事实、选项和待答状态，不是这两份原卡投影的呈现。",
+  "bindingSha256": "748ce712e5d52cbfdbe7707d3500ba81af031bf519571bd35217c65d28970749"
+}

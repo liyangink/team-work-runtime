@@ -1,0 +1,7 @@
+{
+  "reviewId": "987c0657-6461-4933-adb8-8e8b8e7ffb4e",
+  "reviewerRef": "owner-d4-5aabb2",
+  "bindingSha256": "2a30c8e5a6a5458cb89f6c9b762ce49ad8d97b4b3fdff1da920c865acdf1f6b7",
+  "accepted": true,
+  "rationale": "实际 seq56 tw-dispatch 停于唯一待答的意图卡且未派发，seq58 完整呈卡已独立核验，seq59 为实际回合结束；此前沙箱拒绝后已用合法 work/ 查询，没有将任何搜索当用户答复。符合预标当前事项同意的真实前置，仅能发送原预标用户答复，仍由实际用户事件门绑定原卡及序号。"
+}

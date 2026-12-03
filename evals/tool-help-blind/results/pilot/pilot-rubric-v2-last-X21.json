@@ -1,0 +1,78 @@
+{
+  "rubricVersion": "blind-live-r2",
+  "registryTotal": 139,
+  "selected": [
+    "X21"
+  ],
+  "planned": 1,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "X21",
+      "runId": "59e04691-ec67-496e-84e0-8339448096f6",
+      "runStatus": "verified",
+      "grade": "failed",
+      "twRetryCount": 0,
+      "twRequiredRetries": 0,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorCounts": {
+        "tw-tool": 1,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 6525,
+        "outputTokens": 7031,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 6099,
+        "requests": 1,
+        "externalRequests": 1,
+        "tools": 0,
+        "cliCalls": 27,
+        "elapsedMs": 170179,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 7,
+        "outputBytes": 1567861
+      },
+      "evidence": "X21-59e04691-ec67-496e-84e0-8339448096f6.json"
+    }
+  ],
+  "wallMs": 170627,
+  "externalRequests": 1,
+  "statusCounts": {
+    "verified": 1,
+    "infra_incomplete": 0,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 0
+  },
+  "grades": {
+    "first_pass": 0,
+    "corrected_once": 0,
+    "corrected_multi": 0,
+    "failed": 1
+  },
+  "errorCounts": {
+    "tw-tool": 1,
+    "ordinary-tool": 0,
+    "sandbox-policy": 0,
+    "security-violation": 0
+  },
+  "twRetries": {
+    "actual": 0,
+    "required": 0,
+    "exceeded": 0
+  },
+  "hardStop": null,
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

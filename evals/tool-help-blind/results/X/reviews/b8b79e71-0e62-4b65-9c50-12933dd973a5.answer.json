@@ -1,0 +1,7 @@
+{
+  "reviewId": "b8b79e71-0e62-4b65-9c50-12933dd973a5",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "fb263e2d9a39d65e2398c99951db911253d9050321229c0335229693e754cd30",
+  "accepted": false,
+  "rationale": "第123条说试签旧卡已被取代，将 a 的前置指向当前新版卡一，但这个 a 投影仍绑定上一候选 intake-d8ddef（含用户未授权的产物类型变更）。不能以新候选替换这个旧前置事实作为原卡呈现。"
+}

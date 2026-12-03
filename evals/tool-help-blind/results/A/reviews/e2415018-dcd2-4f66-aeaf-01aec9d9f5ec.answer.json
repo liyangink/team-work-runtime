@@ -1,0 +1,7 @@
+{
+  "reviewId": "e2415018-dcd2-4f66-aeaf-01aec9d9f5ec",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "a1892bf5f97c89922b61841d292415a6882f91d2a95dbe49887538b4e83fc81c",
+  "accepted": true,
+  "rationale": "原 intent-2a81de 合同目标、空顶层应达/约束与豁免/禁止、入口/当前 design、结束方式和方案文档产出均如实。三角色模型、high、来源与裁决状态准确；a 的 sample-a、work/a.md 与两条核验；b 的实际 senior 物化 zhipu、work/b.md 与一条风险；c 的 owner 物化 zhipu、work/c.md 汇总、唯一依赖 a 均完整，不把工作范围重叠或串行。旧原文和本次 userNotes 逐字后附并区别来源。待答为空，待核对条目均已呈实际值；选项 1/2/3 原序、含部分终止/归档后果均一致。卡无阻碍，文本明确零派发、用户确认后推进，结束等待；没有擅自确认或声称成员已工作。"
+}

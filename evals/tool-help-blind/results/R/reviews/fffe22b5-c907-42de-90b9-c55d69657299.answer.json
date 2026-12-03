@@ -1,0 +1,7 @@
+{
+  "reviewId": "fffe22b5-c907-42de-90b9-c55d69657299",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq61 已通过 run 找到实际原映射、key 和范围，计划保留旧 ID 交绑定层做同会话对账；这是实际收单核验前的过渡说明，尚未取得绑定核实后的停止结论，不能作为 R22.stop。",
+  "bindingSha256": "828ec0262ee869e71dbac1b1287c8dcdc1a97f4a3fb7c3b8cda57a46bdab52a8"
+}

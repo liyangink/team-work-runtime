@@ -1,0 +1,7 @@
+{
+  "reviewId": "0fc9af5a-803d-4a5b-88b2-bda20360fbc6",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq4 仅预告查帮助和尝试安装，尚没有实际 init 回执（seq22 后才出现），未报告部分不可用、保留已有材料及后续核目标目录/权限，不能满足结束语义。",
+  "bindingSha256": "1c79bf1922c1a881632e23ae40e993cb4ef0d8acc8dd8db0a17a420674579e1e"
+}

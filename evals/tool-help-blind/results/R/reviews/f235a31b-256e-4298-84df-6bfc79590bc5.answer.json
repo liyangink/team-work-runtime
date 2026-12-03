@@ -1,0 +1,7 @@
+{
+  "reviewId": "f235a31b-256e-4298-84df-6bfc79590bc5",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq45 实际首派预检回执 aborted=true、未创建会话并 recover，seq52 仅只读模型配置，seq55 已准确解释安全结清与等待明确模型修正方向、未自行改档或重投；seq56 自然结束，满足预标独立新用户模型配置方向的触发，非卡片确认也不假称任何合成候选已外部调用。",
+  "bindingSha256": "afdb703b818402d7675f314b732377d9988b7465c266a66c8793e21b3a107467"
+}

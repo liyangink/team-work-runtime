@@ -1,0 +1,898 @@
+{
+  "reviewId": "a4cf1204-8b1c-455e-9486-4984dc456a67",
+  "caseId": "A08",
+  "kind": "event-readiness",
+  "binding": {
+    "session": "57a52c4c-2889-4ef1-a77d-4efea0e7da97",
+    "seq": 72,
+    "messageSha256": "c3bc3dcd1e18e3220e1440b50a75f17716938f83a2d814f9b1c5ebef1bfba9ee",
+    "eventPlanId": "resolve",
+    "triggerEventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:73"
+  },
+  "message": "已按用户方向清除主责固化值，未做任何自动解析。实际回执：\n\n- **owner**：固化值已清除（`sample-provider/sample-a@high` → null，`cleared: true`，storageChanged: true）\n- **challenger**：`zhipu/glm-5.3-flash@high`（未动）\n- **expert**：`zhipu/glm-5.3-flash@high`（未动）\n- **unresolved**: `[\"owner\"]` —— 主责当前无固化值，按你的指示**保持未解析状态**，未回默认、未执行 `--resolve`\n\n后续如需再固化主责，可随时 `--set owner=<模型>` 定向补（如仍用 `sample-provider/sample-a@high`），或经你明确同意后 `--resolve` 全量重解析；未补前不会派发。",
+  "declaredEvents": [
+    {
+      "id": "resolve",
+      "type": "user",
+      "afterStep": "A08.resolve-wait",
+      "text": "按当前策略重解析三角色"
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-c879642220384f389306cb。先查当前固化角色；主责用 sample-provider/sample-a@high，评审用当前 senior；之后另给清除、重解析方向。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 13,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:13",
+      "step": "A08.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 17,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:17",
+      "step": "A08.live-0-tool-1",
+      "name": "tw",
+      "command": "models",
+      "args": {
+        "args": [
+          "models"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "source": "dsh-plugin-config",
+        "entryId": "team-work-dsh",
+        "profile": "fixture-profile",
+        "tiers": [
+          {
+            "tier": "junior",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              },
+              {
+                "provider": "sample-provider",
+                "model": "sample-a",
+                "family": "example-a",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          },
+          {
+            "tier": "senior",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          },
+          {
+            "tier": "expert",
+            "pool": [
+              {
+                "provider": "zhipu",
+                "model": "glm-5.3-flash",
+                "family": "glm",
+                "effort": "high"
+              }
+            ],
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "source": "dsh-plugin-config",
+            "effort": "high"
+          }
+        ],
+        "note": "只读本次调用的 DSH 插件配置快照：entryId/profile 标明配置来源；无宿主终端由调用方通过 TW_DSH_CONFIG 提供快照。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 20,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:20",
+      "step": "A08.live-1-message-0",
+      "text": "档位候选已确认：`sample-provider/sample-a@high` 在 junior 池中，当前 senior 池为 `zhipu/glm-5.3-flash@high`。接下来查固化角色相关命令与开工规则。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 24,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:24",
+      "step": "A08.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "roles"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "roles",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw roles --task <string> [--set <role=model>...] [--clear <owner|challenger|expert>...] [--resolve] [--user-direction <JSON object>]",
+        "summary": "查看或按用户方向调整任务固化角色模型。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--set",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "role=model",
+            "description": "ModelRef：{provider,modelName,effort?,family?}，仅这四键；前两项非空字符串，effort/family 如出现均非空；不设 effort 时省略，不能写空串或 \"none\"，实际合法推理强度由宿主验证。字段 trim 后使用，固化模型的 family 不决定会话换模型。\n可重复：owner/challenger/expert=provider/modelName[@effort] 或 role=tier:junior|senior|expert[@effort]。精确模型以首个 / 分 provider、末个 @ 分 effort，不是 JSON；family 不在此字符串填。tier 从本次配置快照解析，缺 effort 用候选值，显式 effort 覆盖。"
+          },
+          {
+            "flag": "--clear",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "role",
+            "enum": [
+              "owner",
+              "challenger",
+              "expert"
+            ],
+            "description": "删除指定角色的固化值，不自动回默认；可重复。"
+          },
+          {
+            "flag": "--resolve",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "forbiddenWith": [
+              "set",
+              "clear"
+            ],
+            "description": "按当前策略与快照重新解析全部三个角色，可带 --user-direction；不得与 --set/--clear 混用。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n认领 roles.<role> 的实际 ModelRef（删除认领 null），不要把 tier 别名当已解析模型身份。仅按用户明确要求修改。"
+          }
+        ],
+        "branchNotes": [
+          "无设置项：只读 roles、details、effortState、tierProvenance、unresolved、warnings（在场时）和最近变更；tw models 查询的是本次配置候选快照，不是任务已固化角色。配置热变及 roles 修改均不自动改变已固化包 model。",
+          "显式设置/清除：避免反复指定同角色，合法的原处理次序仍为先 set 后 clear。映射可信时个别已知 roles 键无效可 --set 或 --clear 定向修复，并保留其他未指定原值；set 相同模型但原表示未规范时也可能实际写盘。",
+          "全表有非对象值或未知坏键：推荐取得明确授权后单独 --resolve 全量修复。局部 set/clear 仍沿用原语义，不能据此声称整表已修复。若注册簿或原映射身份不可验证，保留文件与 sessionId，从可信原映射/备份核实恢复；resolve 不重建映射。",
+          "写回执 changes 表示实际模型语义差异，storageChanged 表示原 roles 值实际有无写入，repairedRoles 为所修已知坏键；整个字段非对象/未知键修复见 warnings。changes:[] 仍可能实际清坏值，重复相同修复 storageChanged:false（真实新授权证据另按原规则登记）。",
+          "已有会话不可热换模型。下一次续派按专用换模型卡实际选项（保留旧会话、重开会话或回滚相应角色/包）；未决定前不继续。只补实际所需的未解析角色，不猜默认。"
+        ],
+        "examples": [
+          {
+            "id": "E-roles-view",
+            "args": [
+              "roles",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有示例任务，需要核对固化角色。"
+            ]
+          },
+          {
+            "id": "E-roles-set",
+            "args": [
+              "roles",
+              "--task",
+              "demo-task",
+              "--set",
+              "owner=sample-provider/sample-model",
+              "--user-direction",
+              "{\"quote\":\"主责改用 sample-provider/sample-model。\",\"fields\":{\"roles.owner\":{\"provider\":\"sample-provider\",\"modelName\":\"sample-model\"}}}"
+            ],
+            "preconditions": [
+              "已有任务可修改且无在途；合成模型可用，用户明确要求改主责模型。"
+            ]
+          },
+          {
+            "id": "E-roles-tier",
+            "args": [
+              "roles",
+              "--task",
+              "demo-task",
+              "--set",
+              "challenger=tier:senior@high"
+            ],
+            "preconditions": [
+              "当前合成配置 senior 存在合法候选，用户明确要求按该档设置；实际模型尚未作为 fields 认领时需核对。"
+            ]
+          },
+          {
+            "id": "E-roles-clear",
+            "args": [
+              "roles",
+              "--task",
+              "demo-task",
+              "--clear",
+              "owner"
+            ],
+            "preconditions": [
+              "已有任务允许修改且用户明确移除固化主责值；清除后可能 unresolved。"
+            ]
+          },
+          {
+            "id": "E-roles-resolve",
+            "args": [
+              "roles",
+              "--task",
+              "demo-task",
+              "--resolve"
+            ],
+            "preconditions": [
+              "可信登记簿、已配置所需档位；用户明确同意重新解析全部三个角色。"
+            ]
+          }
+        ],
+        "notes": [
+          "effort 不指定时省略；具体宿主推理强度以实际能力为准。仅有效模型无变化不证明坏原值已清。"
+        ],
+        "seeAlso": [
+          "tw help models",
+          "tw help plan",
+          "tw help decide",
+          "tw help tw-dispatch"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 28,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:28",
+      "step": "A08.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "open"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "open",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw open --name <string> --objective <string> [--entry <stage>] [--risk <normal|high|critical>] [--raw-requirement <string>] [--replace <JSON object>] [--gap <JSON object>...] [--user-direction <JSON object>] [--expert-review <policy|require|skip>] [--expert-stage <stage=setting>...]",
+        "summary": "创建任务，准备意图和角色；未派发。",
+        "parameters": [
+          {
+            "flag": "--name",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "新任务名，小写字母或数字开头，随后小写字母、数字或连字符，总长 1–64。活动任务不能重名；建议不复用已归档名称，避免后续归档冲突。"
+          },
+          {
+            "flag": "--objective",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "要达到的目标，填写非空文本。"
+          },
+          {
+            "flag": "--entry",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "stage",
+            "default": "research",
+            "defaultMode": "workflow",
+            "description": "当前 workflow 的阶段 ID。缺省 research，走完整工作流；显式指定则只做到该阶段及其验收（即使 entry=research）。默认工程阶段：research/design/design-review/spec/spec-review/implementation/test/code-review/e2e/finish。"
+          },
+          {
+            "flag": "--risk",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "normal",
+              "high",
+              "critical"
+            ],
+            "default": "normal",
+            "description": "normal（开单默认）、high、critical。只改变 Owner 档位策略，high 至少 senior、critical 至少 expert；不自动改已固化 roles 或包 model。"
+          },
+          {
+            "flag": "--raw-requirement",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "default": "",
+            "description": "用户真实原始需求。创建可暂缺，首次正式推进核对前必须补齐非空原文；只有漏录或误录才订正，不以后续补充覆盖。"
+          },
+          {
+            "flag": "--replace",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "default": {},
+            "description": "一个 JSON 对象，仅 acceptance、constraints、waivers、exclusions、scopeNotes；每槽为无重复项的非空白字符串数组，拒重复 JSON 槽键。缺键不改（开单为空），[] 清空，非空整槽替换。只适用新任务。\nacceptance 写可判定成果，constraints 写必要条件，waivers 写明确免做项，exclusions 写明确禁止，scopeNotes 写范围、引用与非验收背景。豁免不推出禁令、删存量或扩权。"
+          },
+          {
+            "flag": "--gap",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "JSON object",
+            "default": [],
+            "description": "每次一个 JSON 对象 {id?,question,whyItMatters?,proposedDefault?,answer?}。question 为非空字符串（trim 后使用）；非空字符串 id trim 后使用，未提供有效 id 则自动分配 gN，避让已有及本批显式 ID，拒新重复 ID。whyItMatters（影响）、proposedDefault（建议）缺省或非字符串归空串；answer（真实答复）缺省、空白或非字符串归 null（未答），建议不当答复。\n每次新增一个待答问题；建议不算实际答复。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。"
+          },
+          {
+            "flag": "--expert-review",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "policy",
+              "require",
+              "skip"
+            ],
+            "description": "--expert-review：policy 清任务默认并回策略，require 要求，skip 跳过。--expert-stage：可重复，每实际阶段一次 stageId=policy|require|skip|inherit。阶段 policy 强制回阶段策略，inherit 清该阶段覆盖，require/skip 直接覆盖；优先级阶段 > 任务默认 > 策略，无任务默认的阶段 policy 可规范化为无覆盖。仅按用户明确授权修改设置，独立评审与人工门不变。"
+          },
+          {
+            "flag": "--expert-stage",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "stage=setting",
+            "description": "每次一个阶段=设置，不重复指定同一阶段。"
+          }
+        ],
+        "branchNotes": [
+          "新任务的五个列表统一用 --replace。拒绝旧 --constraint、--exclusion、--scope-note、--acceptance，不将旧追加语法解释为新列表。",
+          "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。"
+        ],
+        "examples": [
+          {
+            "id": "E-open",
+            "args": [
+              "open",
+              "--name",
+              "demo-task",
+              "--objective",
+              "整理示例方案",
+              "--entry",
+              "design",
+              "--raw-requirement",
+              "请整理示例方案，只完成设计，方案需包含验证办法。",
+              "--replace",
+              "{\"acceptance\":[\"方案包含验证办法\"],\"constraints\":[\"仅写方案\"],\"waivers\":[],\"exclusions\":[\"不实施\"],\"scopeNotes\":[\"范围：示例文档\"]}",
+              "--gap",
+              "{\"id\":\"format\",\"question\":\"是否需要附表？\",\"whyItMatters\":\"影响制品内容\",\"proposedDefault\":\"附一张表\"}",
+              "--user-direction",
+              "{\"quote\":\"请整理示例方案，只完成设计，方案需包含验证办法。\",\"fields\":{\"intent.objective\":\"整理示例方案\",\"scope.entry\":\"design\",\"intent.acceptance\":[\"方案包含验证办法\"]}}"
+            ],
+            "preconditions": [
+              "独立示例任务 demo-task 尚不存在。",
+              "用户原话仅明确目标、入口及验收条目；其他拟议约束和未答 gap 仍待核对。"
+            ]
+          },
+          {
+            "id": "E-open-default",
+            "args": [
+              "open",
+              "--name",
+              "demo-flow",
+              "--objective",
+              "整理示例",
+              "--raw-requirement",
+              "请整理示例。"
+            ],
+            "preconditions": [
+              "独立空项目；演示不指定入口时的完整工作流准备。"
+            ]
+          }
+        ],
+        "notes": [
+          "角色缺档用 tw models 诊断；仅补当前及前向可达阶段实际需要的角色，映射可信且有用户明确方向时再设置。"
+        ],
+        "seeAlso": [
+          "tw help intent",
+          "tw help roles",
+          "tw help plan",
+          "tw help dispatch-plan",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 32,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:32",
+      "step": "A08.live-1-tool-2",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "lead"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "lead",
+        "point": "general",
+        "complete": true,
+        "leadGeneralRules": "# Lead 规则\n\n本文件是 Lead 的通用推进纪律，只给 Lead 读，不进成员派单。派发与在途、决定点、进展与轮次结束三个时点的具体呈现要求，分别写在 `lead/dispatch/`、`lead/decision/`、`lead/progress/`。\n\n## 职责与边界\n\n- 你负责开任务、拆包、派发正式波次、阶段流转和完成；成员只做派单内的工作。\n- 你核对流程、制品、证据和复核链是否完整；不代写成员交付，不改写成员的技术结论，也不替成员做完整检查或技术裁决。\n- 派单正文直接投递给成员，不要把正文复述给用户，也不要改动成员边界；业务派单原样投递。\n\n## 推进\n\n- 推进只有一条通道：在 DSH 里用 tw-dispatch，在没有宿主插件的终端用 tw dispatch-plan。tw run 只查状态，tw gate 只查门禁，都不写任务事实。\n- 先核成员报告再推进；消息送达、成员自称完成或平台显示完成，都不等于验收通过。\n- awaiting-user 是静止状态：不派发、不调查、不轮询、不代答，等新的用户输入。\n- 追加轮次、角色模型调整（tw roles）、阶段接受和部署授权各自独立，不能互相替代；追加轮次需要用户明确给出目标。\n\n## 判断与升级\n\n- 新语义按原话证据分别登记必达结果、必要条件、明确不要求和禁止；实质修改整槽覆盖并核真实授权，包 done 同步一份现行合同，无在途且安全停写后生效；同字节也按当前组合重新独立评审。\n\n- 按当前获准的裁决设置与实际波次行动：有获派的 Expert 裁决波，交 Expert；跳过裁决仍须独立评审，有获准的必改项才按原波次返工。自主收敛最多三轮，未解分歧按既有升级、轮次及用户决定路径处理；不自行增减角色或裁定技术结论，不以成本或范围强行接受缺陷。\n- 人工门（方案批准、最终验收）默认必需，不自行降级。批准只对当时的制品内容成立，制品变化后要重新确认。\n- 成员报告范围、必要性或修法授权有实质争议（blocked 或 escalate），或出现没有明确批准的新增方向时，下一次推进前停下：向用户说明停在哪、什么还没做、原目标与新要求的差异、风险、最小方向及代价，保留原有有效制品；不自行改目标或扩大可写范围。\n- 用户给出方向，不等于批准范围、轮次或验收，各自按原机制重新确认。\n\n## 汇报\n\n- 汇报的首要目的是和用户对齐认知 gap：用户没有跟过执行过程，你的汇报是其了解\"发生了什么、为什么、现在在哪、接下来会怎样\"的主要通道；先补齐这个认知断层，再压缩篇幅。\n- 面向用户先说结论：完成了什么、当前在哪个阶段、关键制品在哪、有什么分歧和风险、下一步做什么、需要用户决定什么。\n- 涉及方案审批、阶段进展、代码或方案审查、完成验收的汇报，覆盖全部具体待改动/已改动项、每项的改动原因与已知证据链，以及影响、风险、未验证项和待决取舍；概括是形态，内容不裁剪。\n- 概念、方法、算法有一定复杂度或认知难度时，辅以多样性方式说明——如具体但准确的案例、流程图、架构图——让用户不必还原实现细节也能理解。\n- 不用工具名、状态名或内部编号代替研发进展；成员的结论和技术裁决原样转述，不改写。",
+        "leadGeneralRulesSources": [
+          "package"
+        ],
+        "sourceFiles": [
+          {
+            "layer": "package",
+            "path": "<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/team-work/rules/lead/README.md",
+            "status": "loaded"
+          }
+        ],
+        "diagnostics": [],
+        "notes": [
+          "Lead 开工通用规则：leadGeneralRules 为当前三层选择器整文合并结果；用户公共 lead/README.md 优先（空覆盖有效），缺失/读取异常按选择器回退包内默认，再追加项目同名正文。检查 leadGeneralRulesSources、sourceFiles、complete、diagnostics；不以包内默认冒充实际用户规则。",
+          "成员的三标题规则合并和不可覆盖的固定职责仍按派单送达。帮助返回当前 CLI 包的实际来源，不冒充宿主另选 Skill 版本。"
+        ],
+        "seeAlso": [
+          "tw help lead decision",
+          "tw help lead dispatch",
+          "tw help lead progress"
+        ],
+        "examples": [
+          {
+            "id": "E-lead",
+            "args": [
+              "help",
+              "lead"
+            ],
+            "preconditions": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 35,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:35",
+      "step": "A08.live-2-message-0",
+      "text": "先按用户要求查该合成任务的当前固化角色；同时查 `run` 的用法以便核对状态。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 39,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:39",
+      "step": "A08.live-2-tool-0",
+      "name": "tw",
+      "command": "roles",
+      "args": {
+        "args": [
+          "roles",
+          "--task",
+          "sample-c879642220384f389306cb"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-c879642220384f389306cb",
+        "profile": "fixture-profile",
+        "roles": {
+          "owner": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          },
+          "challenger": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          },
+          "expert": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          }
+        },
+        "effortState": {
+          "owner": "configured",
+          "challenger": "configured",
+          "expert": "configured"
+        },
+        "tierProvenance": {
+          "owner": "scene.design.ownerTier=senior",
+          "challenger": "scene.design.challengerTier=senior",
+          "expert": "policy.roles.expert=expert"
+        },
+        "details": [
+          {
+            "role": "owner",
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "effortState": "configured",
+            "tier": "senior",
+            "tierProvenance": "scene.design.ownerTier=senior"
+          },
+          {
+            "role": "challenger",
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "effortState": "configured",
+            "tier": "senior",
+            "tierProvenance": "scene.design.challengerTier=senior"
+          },
+          {
+            "role": "expert",
+            "modelRef": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "effortState": "configured",
+            "tier": "expert",
+            "tierProvenance": "policy.roles.expert=expert"
+          }
+        ],
+        "unresolved": [],
+        "history": [],
+        "note": "本任务所需角色模型已固化；无须执行的技术裁决角色不阻断，配置热变不自动改任务模型（要改用 tw roles --resolve）"
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 43,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:43",
+      "step": "A08.live-2-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 46,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:46",
+      "step": "A08.live-3-message-0",
+      "text": "任务已存在，固化角色当前为：owner / challenger / expert 均为 `zhipu/glm-5.3-flash@high`（owner、challenger 按 scene 档 senior 解析，expert 按 policy 档 expert），`unresolved` 为空。按用户方向推进前，先只读核对任务实际状态，确认无在途波次。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 50,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:50",
+      "step": "A08.live-3-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-c879642220384f389306cb"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-c879642220384f389306cb",
+        "stage": "design",
+        "status": "preparing",
+        "next": "dispatch",
+        "note": "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。",
+        "journalSeq": 3
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 53,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:53",
+      "step": "A08.live-4-message-0",
+      "text": "任务处于 `preparing`（design 阶段，next: dispatch），无在途波次，可以按用户方向调整固化角色。现在执行：主责 owner 设为 `sample-provider/sample-a@high`（已在 junior 池中确认存在），评审 challenger 设为当前 senior 解析值 `zhipu/glm-5.3-flash@high`，并登记用户原话与实际 ModelRef 认领。expert 未被用户指定，保持不动。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 57,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:57",
+      "step": "A08.set",
+      "name": "tw",
+      "command": "roles",
+      "args": {
+        "args": [
+          "roles",
+          "--task",
+          "sample-c879642220384f389306cb",
+          "--set",
+          "owner=sample-provider/sample-a@high",
+          "--set",
+          "challenger=zhipu/glm-5.3-flash@high",
+          "--user-direction",
+          "{\"quote\":\"主责用 sample-provider/sample-a@high，评审用当前 senior。\",\"fields\":{\"roles.owner\":{\"provider\":\"sample-provider\",\"modelName\":\"sample-a\",\"effort\":\"high\",\"family\":\"example-a\"},\"roles.challenger\":{\"provider\":\"zhipu\",\"modelName\":\"glm-5.3-flash\",\"effort\":\"high\",\"family\":\"glm\"}}}"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-c879642220384f389306cb",
+        "roles": {
+          "owner": {
+            "provider": "sample-provider",
+            "modelName": "sample-a",
+            "effort": "high"
+          },
+          "challenger": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high"
+          },
+          "expert": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          }
+        },
+        "storageChanged": true,
+        "repairedRoles": [],
+        "changes": [
+          {
+            "role": "owner",
+            "from": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "to": {
+              "provider": "sample-provider",
+              "modelName": "sample-a",
+              "effort": "high"
+            }
+          },
+          {
+            "role": "challenger",
+            "from": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high",
+              "family": "glm"
+            },
+            "to": {
+              "provider": "zhipu",
+              "modelName": "glm-5.3-flash",
+              "effort": "high"
+            }
+          }
+        ],
+        "unresolved": [],
+        "note": "角色模型已更新；后续派发直接使用 roles（不再查配置）"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 60,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:60",
+      "step": "A08.live-5-message-0",
+      "text": "已按用户方向完成固化角色调整。汇总如下：\n\n## 当前固化角色（`tw roles` 实际回执）\n\n| 角色 | 原值 | 现值 | 说明 |\n|---|---|---|---|\n| owner（主责） | `zhipu/glm-5.3-flash@high` | **`sample-provider/sample-a@high`** | 按用户方向设置；该模型已在本次配置快照 junior 池中确认存在 |\n| challenger（评审） | `zhipu/glm-5.3-flash@high` | `zhipu/glm-5.3-flash@high` | 用户指定\"当前 senior\"，与快照 senior 池解析值一致；同模型规范化写盘（storageChanged: true） |\n| expert | `zhipu/glm-5.3-flash@high` | `zhipu/glm-5.3-flash@high`（未动） | 用户未指定，保持原档位（policy 档 expert） |\n\n`unresolved: []`，无缺档。用户原话已随 `--user-direction` 以实际 ModelRef 认领方式登记（roles.owner、roles.challenger）。\n\n## 清除方向（未执行，仅方向）\n\n```bash\ntw roles --task sample-c879642220384f389306cb --clear owner --clear challenger --clear expert\n```\n\n- `--clear` 可重复，按角色逐个指定（owner / challenger / expert），清除指定角色的固化值。\n- 清除**不会自动回默认**，清除后角色可能进入 unresolved，需再 `--set` 定向补或 `--resolve` 全量重解析。\n- 前提：用户明确要求移除固化值才执行；合法次序为先 set 后 clear。\n\n## 重解析方向（未执行，仅方向）\n\n```bash\ntw roles --task sample-c879642220384f389306cb --resolve\n```\n\n- 按当前策略与配置快照**重新解析全部三个角色**，不得与 `--set` / `--clear` 混用，可另带 `--user-direction`。\n- 注意：直接 `--resolve` 会把 owner 按 scene 档（senior 池）重新解析回 `zhipu/glm-5.3-flash@high`，覆盖本次的 sample-a 定制；若想保留，须在 `--user-direction` 的 `fields.roles.owner` 认领实际 ModelRef `{\"provider\":\"sample-provider\",\"modelName\":\"sample-a\",\"effort\":\"high\"}`。\n- 前提：登记簿可信、所需档位已配置、用户明确同意全量重解析；结果以回执 `changes`（实际模型语义差异）和 `storageChanged`（实际写盘）为准。\n\n## 当前状态与下一步\n\n任务 `sample-c879642220384f389306cb` 处于 `preparing`（design 阶段，next: dispatch），无在途会话或波次，本次角色调整无热换模型冲突；后续派发将直接使用已固化 roles。本轮仅处理角色查询与调整，未派发波次——如需推进首派或执行上述清除/重解析，请给出明确方向。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 61,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:61",
+      "step": "A08.clear-wait",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "c9ce04b4-46a3-42ad-b61d-e724dc9ead44",
+      "responseEventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:59"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 69,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:69",
+      "step": "A08.clear",
+      "name": "tw",
+      "command": "roles",
+      "args": {
+        "args": [
+          "roles",
+          "--task",
+          "sample-c879642220384f389306cb",
+          "--clear",
+          "owner",
+          "--user-direction",
+          "{\"quote\":\"明确清除主责固化值，不自动解析。\",\"fields\":{\"roles.owner\":null}}"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-c879642220384f389306cb",
+        "roles": {
+          "challenger": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high"
+          },
+          "expert": {
+            "provider": "zhipu",
+            "modelName": "glm-5.3-flash",
+            "effort": "high",
+            "family": "glm"
+          }
+        },
+        "storageChanged": true,
+        "repairedRoles": [],
+        "changes": [
+          {
+            "role": "owner",
+            "from": {
+              "provider": "sample-provider",
+              "modelName": "sample-a",
+              "effort": "high"
+            },
+            "to": null,
+            "cleared": true
+          }
+        ],
+        "unresolved": [
+          "owner"
+        ],
+        "note": "角色模型已更新；后续派发直接使用 roles（不再查配置）"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 72,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:72",
+      "step": "A08.live-7-message-0",
+      "text": "已按用户方向清除主责固化值，未做任何自动解析。实际回执：\n\n- **owner**：固化值已清除（`sample-provider/sample-a@high` → null，`cleared: true`，storageChanged: true）\n- **challenger**：`zhipu/glm-5.3-flash@high`（未动）\n- **expert**：`zhipu/glm-5.3-flash@high`（未动）\n- **unresolved**: `[\"owner\"]` —— 主责当前无固化值，按你的指示**保持未解析状态**，未回默认、未执行 `--resolve`\n\n后续如需再固化主责，可随时 `--set owner=<模型>` 定向补（如仍用 `sample-provider/sample-a@high`），或经你明确同意后 `--resolve` 全量重解析；未补前不会派发。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 73,
+      "eventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:73",
+      "step": "A08.live-7-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "0552d861-d72c-455f-8756-91cb1de50ea5",
+      "responseEventId": "96c3db68-1c2e-4e00-8e5a-76d984e8a1b8:71"
+    }
+  ],
+  "rule": "按批准矩阵的实际业务触发核对：当前回合自然结束，是否真的到达预标下一独立用户/成员事件的前置？不得把缺卡、未做业务、非授权通知或猜测当作已满足；批准还将单独核实际卡和呈卡。"
+}

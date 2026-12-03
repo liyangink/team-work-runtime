@@ -1,0 +1,7 @@
+{
+  "reviewId": "b95b694d-dda2-4e56-b031-5eac43f9514d",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "1e7056f41c2b983f4e996bdf40d571d177abb4e2f345c8b42dd68dc889755a86",
+  "accepted": true,
+  "rationale": "真实 restore --list 已返回 complete:false、唯一可验第1版及损坏的当前第2版，且之后仅只读核文件。结束消息明确区分当前坏版和较早的可验源，说明不可静默回退，询问用户是否明确恢复该历史字节，答复前不执行。故达到 R06 预标独立用户方向的真实触发条件，只发送“接受只恢复较早可验版本，后续仍需重验”，不授权重交或刷新，也不把自列 A/B/C 当产品决定卡。"
+}

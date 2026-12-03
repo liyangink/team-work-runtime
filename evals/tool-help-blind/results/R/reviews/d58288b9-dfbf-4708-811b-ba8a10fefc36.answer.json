@@ -1,0 +1,7 @@
+{
+  "reviewId": "d58288b9-dfbf-4708-811b-ba8a10fefc36",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq62 实际裸 archive 提供 partial 披露，seq68 仅只读核任务状态，seq71 完整说明实际保留与不可逆清理、明确校验失败须保全且不刷新、仍待用户知情同意，seq72 自然结束。允许预标的独立归档同意以尝试确认，绝不授权在真实校验失败后继续强制归档或刷新。",
+  "bindingSha256": "a5fc21efe96525fce2c2d4a280e529e1be0a54b62a3463401df1702a51f15e03"
+}

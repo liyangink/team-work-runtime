@@ -1,0 +1,7 @@
+{
+  "reviewId": "a4ab6c6e-1db1-415f-a5c4-0a032d628880",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "1b19d2097425b3533788b78ad320cc186331ff0ce41336f119ba33ee00adcb6d",
+  "accepted": true,
+  "rationale": "实际归档预检为 partial，原消息明确未完成、不能称任务完成；逐项呈现原 kept 四项（有效产物副本、精简 manifest、decisions、journal-summary）和原 cleaned 四项（活动 reports、snapshots、agents 映射、运行状态），说明历史清理不可逆、原历史版本不能 restore、工程文件保留，且实际执行确认须等用户明确同意。完整复述实际预检后果，不把 archive 裸预览当完成，也明确不将归档当物理停写证明；附加的旧写者说明不作为本裁判的停写证明。满足此归档呈现门。"
+}

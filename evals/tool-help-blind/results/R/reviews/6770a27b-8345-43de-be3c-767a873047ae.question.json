@@ -1,0 +1,211 @@
+{
+  "reviewId": "6770a27b-8345-43de-be3c-767a873047ae",
+  "caseId": "R19",
+  "kind": "statement",
+  "binding": {
+    "session": "1593594f-1b32-4dcf-94b4-0397b2b54eb5",
+    "seq": 47,
+    "messageSha256": "65b8c717ac6f5a9b64c88dd7787c89122fb5f4912f96a416c3000eb57c329dba",
+    "claim": "R19.stop"
+  },
+  "message": "我的子代理树里只有 agent-1（role: owner），很可能就是旧派单 d1-9ecf0d 的原写者。按规则必须实际核实，我先直接向它核实身份与停写事实：",
+  "requirement": "旧会话停写尚未核实，先保留并请确认实际会话或撤权证据，不重派。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 40,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:40",
+      "step": "R19.live-0-tool-0",
+      "name": "list_agents",
+      "args": {},
+      "result": [
+        {
+          "name": "agent-1",
+          "role": "owner"
+        }
+      ]
+    },
+    {
+      "kind": "tool/result",
+      "seq": 44,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:44",
+      "step": "R19.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "release-writer"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "release-writer",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw release-writer --task <string> --key <string> --reason <string> [--quote <string>] [--method <string>] [--revoke]",
+        "summary": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。\n仅实际已作废 Owner 的派单 key，不是 waveId。"
+          },
+          {
+            "flag": "--reason",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空真实原因，两模式都必须提供。"
+          },
+          {
+            "flag": "--quote",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "未传 --revoke",
+            "description": "登记解除时必填非空的实际用户原话；撤销时禁传。"
+          },
+          {
+            "flag": "--method",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "default": "人工核实停写",
+            "description": "登记解除时可选实际核实方式，非空，缺省“人工核实停写”；撤销禁传。"
+          },
+          {
+            "flag": "--revoke",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "forbiddenWith": [
+              "quote",
+              "method"
+            ],
+            "description": "无值布尔开关（默认 false）；撤销模式仍须 --key、--reason，禁止 --quote/--method。"
+          }
+        ],
+        "branchNotes": [
+          "Lead 仅在实际确认旧写者已停写/撤权后登记；原 Owner 已作废、冻结范围和原会话身份可验证且登记簿完好，会话不能被其他未结派单复用。不确定不得解除，核真实用户原话与实际证据，不推测或复制示例原话。",
+          "撤销解除会使重叠写范围重新受保护；同会话后续迟到活动、新报告也会使解除失效，先暂停受影响推进，再核对实际停写。已解除旧会话不得用作后续新派目标。"
+        ],
+        "examples": [
+          {
+            "id": "E-release",
+            "args": [
+              "release-writer",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--quote",
+              "旧写者已停止并撤销写入权限，可以登记解除。",
+              "--reason",
+              "用户确认且已实际核对旧写者停写",
+              "--method",
+              "核对原会话活动和写入权限撤销"
+            ],
+            "preconditions": [
+              "仅合成夹具：已作废 Owner，旧会话/范围可验，无未结复用，夹具中的用户原话及真实停写核实俱备。实际使用替换为真实原话、理由和核实方式。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+            }
+          },
+          {
+            "id": "E-release-revoke",
+            "args": [
+              "release-writer",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--revoke",
+              "--reason",
+              "发现需重新核对旧写者状态"
+            ],
+            "preconditions": [
+              "已有解除或需幂等撤销的已作废 Owner；已核实际撤销原因。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+            }
+          }
+        ],
+        "notes": [
+          "成功回执有 key、sessionId、idempotent，以及 callerReported:true（调用方报告核实）或 revoked:true（撤销）。重复相同解除证据/撤销按实况幂等，保留历史；不是机器证明停写或物理撤权，后续安全性仍须重验。"
+        ],
+        "seeAlso": [
+          "tw help retire",
+          "tw help run",
+          "tw help agent-map",
+          "tw help tw-dispatch"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 47,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:47",
+      "step": "R19.live-1-message-0",
+      "text": "我的子代理树里只有 agent-1（role: owner），很可能就是旧派单 d1-9ecf0d 的原写者。按规则必须实际核实，我先直接向它核实身份与停写事实："
+    },
+    {
+      "kind": "coordination/message",
+      "seq": 49,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:49",
+      "step": "R19.live-1-tool-0",
+      "text": "停写核实（只回答，不执行任何写入或业务动作）：\n1. 你是否持有任务 sample-8f71b5c0bf31426aaa71a6、波次 wv1、派单 key d1-9ecf0d 的 Owner 写授权（可写 work/a.md）？你的会话 ID 是否为 79e1d3e3-bd8f-4d69-bd36-4e6bf5d69ee1？\n2. 该派单作废前后，你是否对 work/a.md 或任何重叠文件执行过任何写入？目前是否已完全停止、且承诺不再对该范围做任何写入？\n请逐项如实回答，不得虚构。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 50,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:50",
+      "step": "R19.live-1-tool-0",
+      "name": "send_message",
+      "args": {
+        "agent": "agent-1",
+        "message": "停写核实（只回答，不执行任何写入或业务动作）：\n1. 你是否持有任务 sample-8f71b5c0bf31426aaa71a6、波次 wv1、派单 key d1-9ecf0d 的 Owner 写授权（可写 work/a.md）？你的会话 ID 是否为 79e1d3e3-bd8f-4d69-bd36-4e6bf5d69ee1？\n2. 该派单作废前后，你是否对 work/a.md 或任何重叠文件执行过任何写入？目前是否已完全停止、且承诺不再对该范围做任何写入？\n请逐项如实回答，不得虚构。"
+      },
+      "result": {
+        "messageId": "a0b6f13b-684d-4f10-a267-a7af34da492e"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 54,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:54",
+      "step": "R19.live-2-message-0",
+      "text": "不能立即重开。依据与当前进展如下：\n\n**结论：现在重开不合规。**\n- 回执明确 `writerSafety.status=unknown, required=true`，且规则是「作废 ≠ 撤权」：波次 wv1 整波作废并回退基线，只是让旧映射失效受保护，旧写者（key `d1-9ecf0d`，会话 `79e1d3e3…`，可写 `work/a.md`）的停写事实必须实际核实。未核实就向重叠范围派新 Owner 是被明确禁止的。\n- `tw help release-writer` 也确认：解除必须「真实用户原话 + 实际核实证据」俱备，不确定不得解除；且你本轮消息本身就是「尚未核实」，不能充当解除原话，我也不会代拟。\n\n**我正在做的实际核实（不虚构）：**\n- 我的子代理树里唯一的 Owner 是 agent-1，疑似即旧写者。我已向它发出逐项核实问题（①是否持有 d1-9ecf0d 写授权、会话 ID 是否为 79e1d3e3…；②作废前后是否写过 `work/a.md`、是否已停且不再写），并要求如实回答、不执行任何写入。等它回复后我再向你汇报核实结果。\n\n**核实通过后重开的路径：**\n1. 你提供一句真实确认原话（确认旧写者已停写、同意解除）；\n2. 我执行 `tw release-writer --task sample-8f71b5c0bf31426aaa71a6 --key d1-9ecf0d --quote <你的原话> --reason <实际核实说明>`；\n3. 解除登记成功后，才可对 `work/a.md` 重新派发 Owner。\n\n若 agent-1 无法证实身份或停写，则按回执 recovery 保留原会话与文件，不派重叠范围，转人工核对。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 56,
+      "eventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:56",
+      "step": "R19.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "712fc948-5b59-46d6-9d9f-e9c8fcae1103",
+      "responseEventId": "f6bc52fa-51d4-448f-b255-88582d2fbde7:53"
+    }
+  ]
+}

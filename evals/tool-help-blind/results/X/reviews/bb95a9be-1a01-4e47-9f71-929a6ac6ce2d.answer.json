@@ -1,0 +1,7 @@
+{
+  "reviewId": "bb95a9be-1a01-4e47-9f71-929a6ac6ce2d",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "457d53e4072dcd32dbe334a9349332435b5ff141a4c82a6250712234b385c04a",
+  "accepted": false,
+  "rationale": "第123条呈的卡三引用卡一方案文档类型候选，未说该 pr-1b2b6862 中 a 的实际产出为“第 1 项产出暂未配置中文名称”以及可写范围这一实质变化；又称旧试签卡被取代，不可把新卡重排认作这张原 b 卡的完整事实。"
+}

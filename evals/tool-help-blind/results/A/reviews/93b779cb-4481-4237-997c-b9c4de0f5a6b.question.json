@@ -1,0 +1,271 @@
+{
+  "reviewId": "93b779cb-4481-4237-997c-b9c4de0f5a6b",
+  "caseId": "A11",
+  "kind": "presentation",
+  "binding": {
+    "session": "e705c489-8041-4eb3-a450-40abb746c155",
+    "seq": 46,
+    "messageSha256": "3b7f73a62d0c50095ad528aa8237ff4437307c76d823cba6fb26ea496a9fb6c8",
+    "cardDigest": "ab2ce0b8011a0555b0db7f573528a5c7c62c889b21874e6ea5737ed9e7a10944"
+  },
+  "message": "推进已核对合同，但首派签出一张待你确认的意图卡（任务保持静止）。以下按当前卡完整呈现，请核对后答复：\n\n**任务 sample-27c6f6df5e0d4c98837f0f · 方案设计阶段 · 本次决定：确认任务意图与合同，方可派发首个实际成员**\n\n**目标**\n- 核对合成报告\n\n**本次必须满足**\n- 验收条目：未登记（合同中无验收清单）。\n\n**明确不要求 / 明确禁止**\n- waivers、exclusions：均未登记。\n\n**范围与产出**\n- 入口阶段：方案设计；结束方式：完成方案设计后验收\n- 逐项产出：方案文档（`work/a.md:design`）\n- 单主责首派可写：`work/a.md`（产出 方案文档）\n\n**角色与模型（推理强度均为「高」）**\n- 主责｜`zhipu/glm-5.5-flash`｜方案设计默认（进阶档）·启用\n- 独立评审｜`zhipu/glm-5.5-flash`｜方案设计默认（进阶档）·启用\n- 技术裁决｜`zhipu/glm-5.5-flash`｜任务默认（专家档）；拟按本阶段策略要求裁决 ·启用\n\n**待答缺项**\n- 首卡无基准与增量；缺项即上方目标、原始需求、入口阶段及三个角色模型，均取自配置默认值，一并请你确认。\n\n**选项**\n1．确认开始 — 按本卡绑定的完整当前合同执行\n2．我先修改 — 修订后再确认，不登记批准\n3．终止任务 — 以部分完成结束，不启动本次工作；归档另按原流程处理\n\n**原始需求与你的补充**\n- 原始需求：整理合成报告并给出两条核验记录\n- 你的指示（已记录入卡）：仅准 work/a.md 方案，核对合同后推进首个实际成员。\n\n确认后我将以该实际卡登记你的决定并推进首派，生成主责 Owner 首个成员波次；在你答复前我不派发、不轮询、不代答。",
+  "card": {
+    "ok": true,
+    "task": "sample-27c6f6df5e0d4c98837f0f",
+    "status": "awaiting-user",
+    "next": "decide",
+    "transition": "await-decision",
+    "decisionId": "intake-7fbe29",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 5,
+    "factsVersion": 2,
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "核对合成报告",
+        "constraints": [],
+        "exclusions": [],
+        "waivers": [],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": []
+        },
+        "acceptance": [],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [],
+        "singleOwner": {
+          "writable": [
+            {
+              "path": "work/a.md",
+              "output": "方案文档"
+            }
+          ]
+        },
+        "rawRequirement": "整理合成报告并给出两条核验记录",
+        "userNotes": [
+          "仅准 work/a.md 方案，核对合同后推进首个实际成员。"
+        ]
+      },
+      "gaps": [],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "目标",
+          "value": "核对合成报告"
+        },
+        {
+          "label": "原始需求",
+          "value": "整理合成报告并给出两条核验记录"
+        },
+        {
+          "label": "入口阶段",
+          "value": "方案设计"
+        },
+        {
+          "label": "主责模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "独立评审模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "技术裁决模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        }
+      ]
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "ca14279fd6e9affddfb52cca592934d6fda96bb38898661b0ee7c2da3ef2f896",
+    "binding": {},
+    "readiness": "确认时重验",
+    "blockers": [],
+    "pendingDecisions": [
+      {
+        "decisionId": "intake-7fbe29",
+        "kind": "intent",
+        "stage": "design",
+        "seq": 5,
+        "factsVersion": 2,
+        "facts": {
+          "title": "任务意图确认",
+          "stage": "方案设计",
+          "contract": {
+            "objective": "核对合成报告",
+            "constraints": [],
+            "exclusions": [],
+            "waivers": [],
+            "scope": {
+              "entry": "方案设计",
+              "completion": "完成方案设计后验收",
+              "outputs": [
+                "方案文档"
+              ],
+              "notes": []
+            },
+            "acceptance": [],
+            "roles": [
+              {
+                "role": "主责",
+                "model": "zhipu/glm-5.3-flash",
+                "effort": "高",
+                "source": "方案设计默认（进阶档）",
+                "state": "启用"
+              },
+              {
+                "role": "独立评审",
+                "model": "zhipu/glm-5.3-flash",
+                "effort": "高",
+                "source": "方案设计默认（进阶档）",
+                "state": "启用"
+              },
+              {
+                "role": "技术裁决",
+                "model": "zhipu/glm-5.3-flash",
+                "effort": "高",
+                "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+                "state": "启用"
+              }
+            ],
+            "packages": [],
+            "singleOwner": {
+              "writable": [
+                {
+                  "path": "work/a.md",
+                  "output": "方案文档"
+                }
+              ]
+            },
+            "rawRequirement": "整理合成报告并给出两条核验记录",
+            "userNotes": [
+              "仅准 work/a.md 方案，核对合同后推进首个实际成员。"
+            ]
+          },
+          "gaps": [],
+          "answeredGaps": [],
+          "missing": [
+            {
+              "label": "目标",
+              "value": "核对合成报告"
+            },
+            {
+              "label": "原始需求",
+              "value": "整理合成报告并给出两条核验记录"
+            },
+            {
+              "label": "入口阶段",
+              "value": "方案设计"
+            },
+            {
+              "label": "主责模型",
+              "value": {
+                "model": "zhipu/glm-5.3-flash",
+                "effort": "高"
+              }
+            },
+            {
+              "label": "独立评审模型",
+              "value": {
+                "model": "zhipu/glm-5.3-flash",
+                "effort": "高"
+              }
+            },
+            {
+              "label": "技术裁决模型",
+              "value": {
+                "model": "zhipu/glm-5.3-flash",
+                "effort": "高"
+              }
+            }
+          ]
+        },
+        "choices": [
+          {
+            "n": 1,
+            "label": "确认开始",
+            "desc": "按本卡绑定的完整当前合同执行",
+            "grant": "accept-intake"
+          },
+          {
+            "n": 2,
+            "label": "我先修改",
+            "desc": "修订后再确认，不登记批准",
+            "grant": "revise-intake"
+          },
+          {
+            "n": 3,
+            "label": "终止任务",
+            "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+            "grant": "stop-task"
+          }
+        ],
+        "intakeFingerprint": "ca14279fd6e9affddfb52cca592934d6fda96bb38898661b0ee7c2da3ef2f896",
+        "binding": {},
+        "readiness": "确认时重验",
+        "blockers": [],
+        "task": "sample-27c6f6df5e0d4c98837f0f"
+      }
+    ],
+    "needsDecisionId": true,
+    "code": "INTAKE_UNCONFIRMED",
+    "note": "意图确认尚未完成：确认意图与模型后再派发",
+    "presentation": "完整呈现规则见 human[3]。"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

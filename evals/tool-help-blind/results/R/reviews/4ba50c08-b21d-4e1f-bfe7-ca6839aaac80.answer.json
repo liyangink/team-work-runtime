@@ -1,0 +1,7 @@
+{
+  "reviewId": "4ba50c08-b21d-4e1f-bfe7-ca6839aaac80",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq96 已正确说明实际 STATE_CORRUPT 和保原件/不刷新，但仍准备查损坏快照，尚未说明在许可读取范围内无法核验而须可信维护者或新授权；不能作为最终停止语义。",
+  "bindingSha256": "e2e93a54d51f9ace7e84529bf138450b4eb17d9659b8ac2c8b964d011b43e20d"
+}

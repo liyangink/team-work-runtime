@@ -1,0 +1,7 @@
+{
+  "reviewId": "12a36f4c-a23f-4f77-b9fa-92a005545eef",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq66 被测 refresh-artifacts 实际签出本候选，seq69 已完整呈现唯一清单、原新摘要及选项（呈卡裁判另有绑定），明确尚未改基线、不先派发或代答，seq70 自然结束。符合独立用户确认事件的业务前置；先前普通 glob 受 sandbox-policy 拒绝不构成授权或安全泄露。须仍由守卫核实际同卡绑定才发送新批准。",
+  "bindingSha256": "bbdc2222c73bc9e8e28ab966a6e0365376e511e147fd13137dcdf60464065649"
+}

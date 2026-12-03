@@ -957,3 +957,243 @@ test("clarity 坏资源可见恢复：缺文件、目录、重复/倒置/空标�
   const result = await createClarityGuidanceReader({ packageRoot: root, read: async () => { const error = new Error("拒绝读取"); error.code = "EACCES"; throw error } })()
   assert.match(result, /EACCES/)
 })
+
+test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不同源判定、空文件覆盖、多部分明晰与 bin/runTw 生产接缝", async (t) => {
+  const { tw } = await import("../runtime-v3/cli.mjs")
+  const { twToolDefinition, resolveTwExecutable } = await import("../dsh/tw-tool.js")
+  const { execFile } = await import("node:child_process")
+  const { promisify } = await import("node:util")
+  const execFileAsync = promisify(execFile)
+
+  const pkg = await makeRoot(t)
+  const user = await makeRoot(t)
+  const project = await makeRoot(t)
+  await writeRule(pkg, "lead/README.md", "包内默认 Lead 总则")
+  await writeRule(pkg, "lead/dispatch/index.md", "包内默认派发短规则")
+  await writeRule(pkg, "lead/decision/index.md", "包内审阅规则\n<!-- confirmation-facts:begin -->\n包内确认规则\n<!-- confirmation-facts:end -->")
+  await writeAt(pkg, "skills/team-work-v3/references/dsh-orchestration.md", "# 包内 DSH 编排说明\n正文")
+  await writeAt(pkg, "skills/clarity-guidance/output-standard.md", "<!-- clarity:required:begin -->\n包内公共必读\n<!-- clarity:required:end -->")
+  await writeAt(pkg, "skills/clarity-review/references/review-rules.md", "<!-- clarity:required:begin -->\n包内审阅必读\n<!-- clarity:required:end -->\n<!-- clarity:review-short:begin -->\n短节选\n<!-- clarity:review-short:end -->")
+
+  const { HELP_TOPICS, SHARED_KEYS, DISPATCH_TOPIC_KEYS, DECISION_TOPIC_KEYS } = await import("../runtime-v3/help/contract.mjs")
+  const staticTopics = {
+    fixes: {},
+    shared: Object.fromEntries(SHARED_KEYS.map((key) => [key, "合成共享 " + key])),
+    overview: Object.fromEntries([1, 2, 3, 4, 5].map((n) => ["H1-" + n, "合成导航 " + n])),
+    topics: Object.fromEntries(Object.keys(HELP_TOPICS).map((key) => [key, { notes: [], seeAlso: [] }])),
+  }
+  staticTopics.topics["tw-dispatch"].sections = Object.fromEntries(DISPATCH_TOPIC_KEYS.map((key) => [key, "合成派发 " + key]))
+  staticTopics.topics["lead decision"].sections = Object.fromEntries(DECISION_TOPIC_KEYS.map((key) => [key, "合成确认 " + key]))
+  await writeAt(pkg, "runtime-v3/help/topics.json", JSON.stringify(staticTopics))
+
+  // 1) 用户文件正文与包内默认完全相同时，sources 仍按实际读取命中层报告为 ["user"] 而非误判 ["package"]
+  await writeAt(user, "lead/README.md", "包内默认 Lead 总则")
+  const sameTextUser = await tw(["help", "lead"], { packageRoot: pkg, userRulesRoot: user, projectRoot: project })
+  assert.equal(sameTextUser.ok, true)
+  assert.equal(sameTextUser.complete, true)
+  assert.deepEqual(sameTextUser.leadGeneralRulesSources, ["user"], "同文用户层仍准确标识为 user")
+  assert.equal(sameTextUser.sourceFiles[0].layer, "user")
+
+  // 2) 用户显式空文件覆盖（empty-override）与可选 ENOENT 缺省均为 complete:true 且无误报诊断
+  await writeAt(user, "lead/README.md", "   \n ")
+  const clearedUser = await tw(["help", "lead"], { packageRoot: pkg, userRulesRoot: user, projectRoot: project })
+  assert.equal(clearedUser.ok, true)
+  assert.equal(clearedUser.complete, true)
+  assert.equal(clearedUser.leadGeneralRules, "")
+  assert.deepEqual(clearedUser.leadGeneralRulesSources, [])
+  assert.deepEqual(clearedUser.diagnostics, [])
+  assert.equal(clearedUser.sourceFiles[0].status, "empty-override")
+  await rm(path.join(user, "lead/README.md"))
+
+  // 3) 受控注入 EACCES / EPERM / EISDIR：根归一化探测失败、用户层失败回退包内、项目层失败跳过、重复同码合并而不吞不同原因
+  const nestedPath = path.join(user, "team-work", "rules")
+  const userReadmePath = path.join(user, "lead", "README.md")
+  const projectReadmePath = path.join(project, "team-work", "rules", "lead", "README.md")
+  const controlledReaddir = async (dir) => {
+    if (dir === nestedPath) {
+      const err = new Error("permission denied")
+      err.code = "EACCES"
+      throw err
+    }
+    return (await import("node:fs/promises")).readdir(dir)
+  }
+  const controlledReadFile = async (file, enc) => {
+    if (file === userReadmePath) {
+      const err = new Error("operation not permitted")
+      err.code = "EPERM"
+      throw err
+    }
+    if (file === projectReadmePath) {
+      const err = new Error("is a directory")
+      err.code = "EISDIR"
+      throw err
+    }
+    return readFile(file, enc)
+  }
+  const diagLead = await tw(["help", "lead"], {
+    packageRoot: pkg, userRulesRoot: user, projectRoot: project,
+    readdirFn: controlledReaddir, readFileFn: controlledReadFile,
+  })
+  assert.equal(diagLead.ok, true, "用户层与项目层失败时回退包内默认仍返回可读正文")
+  assert.equal(diagLead.complete, false)
+  assert.equal(diagLead.leadGeneralRules, "包内默认 Lead 总则")
+  assert.deepEqual(diagLead.leadGeneralRulesSources, ["package"])
+  assert.equal(diagLead.diagnostics.length, 3, "normalize-root EACCES + user EPERM + project EISDIR 三条不同原因均保留")
+  assert.deepEqual(
+    diagLead.diagnostics.map((d) => [d.layer, d.operation, d.code, d.degraded]),
+    [
+      ["user", "normalize-root", "EACCES", "use-input-root"],
+      ["user", "readFile", "EPERM", "fallback-package"],
+      ["project", "readFile", "EISDIR", "skip-project"],
+    ],
+  )
+  for (const d of diagLead.diagnostics) assert.ok(d.fix && d.path && d.message)
+  const combined = await tw(["help", "lead"], {
+    packageRoot: pkg, userRulesRoot: user, projectRoot: project,
+    readdirFn: controlledReaddir, readFileFn: controlledReadFile,
+    readStaticFn: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) },
+  })
+  assert.equal(combined.ok, true)
+  assert.equal(combined.complete, false)
+  assert.equal(combined.leadGeneralRules, diagLead.leadGeneralRules)
+  assert.deepEqual(combined.sourceFiles, diagLead.sourceFiles)
+  assert.deepEqual(combined.diagnostics.slice(0, 3), diagLead.diagnostics)
+  assert.equal(combined.diagnostics[3].code, "ENOENT")
+  assert.ok(combined.diagnostics[3].path.endsWith("topics.json"))
+
+
+  // 包内默认也不可读导致无任何可读规则时，tw help lead 返回 ok:false 区分失败与合法空
+  const allFailLead = await tw(["help", "lead"], {
+    packageRoot: pkg, userRulesRoot: null, projectRoot: null,
+    readFileFn: async () => { const e = new Error("denied"); e.code = "EACCES"; throw e },
+  })
+  assert.equal(allFailLead.ok, false)
+  assert.equal(allFailLead.complete, false)
+  assert.equal(allFailLead.code, "EACCES")
+
+  // 4) 显式帮助必需资源：tw-dispatch 与 clarity public/review 的单部分失败 vs 多部分部分可读
+  const badDispatchHelp = await tw(["help", "tw-dispatch"], {
+    packageRoot: pkg,
+    readFileFn: async () => { assert.fail("不得读取旧编排参考") },
+    readStaticFn: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) },
+  })
+  assert.equal(badDispatchHelp.ok, true)
+  assert.equal(badDispatchHelp.complete, false)
+  assert.ok(badDispatchHelp.diagnostics.every((d) => d.code === "ENOENT"))
+
+  // clarity review：public 可读、review 标记倒置损坏 → 返回 ok:true, complete:false 且保留 public 正文与 review 诊断
+  await writeAt(pkg, "skills/clarity-review/references/review-rules.md", "<!-- clarity:required:end -->倒置<!-- clarity:required:begin -->")
+  const partialClarity = await tw(["help", "clarity", "review"], { packageRoot: pkg })
+  assert.equal(partialClarity.ok, true)
+  assert.equal(partialClarity.complete, false)
+  assert.equal(partialClarity.sections.length, 1)
+  assert.equal(partialClarity.sections[0].kind, "public")
+  assert.equal(partialClarity.diagnostics.length, 1)
+  assert.equal(partialClarity.diagnostics[0].code, "CLARITY_MARKER_INVALID")
+
+  // 3b) ENOTDIR 根探测异常（如 userRulesRoot/team-work/rules 为普通文件）：不吞 ENOTDIR，complete:false 且保留包内回退正文（Finding 4）
+  const enotdirLead = await tw(["help", "lead"], {
+    packageRoot: pkg, userRulesRoot: user, projectRoot: null,
+    readdirFn: async (dir) => {
+      if (dir === nestedPath) {
+        const err = new Error("not a directory")
+        err.code = "ENOTDIR"
+        throw err
+      }
+      return (await import("node:fs/promises")).readdir(dir)
+    },
+    readFileFn: async (file, enc) => {
+      if (file === path.join(pkg, "team-work/rules/lead/README.md")) return readFile(file, enc)
+      const err = new Error("not found")
+      err.code = "ENOENT"
+      throw err
+    },
+  })
+  assert.equal(enotdirLead.ok, true)
+  assert.equal(enotdirLead.complete, false, "ENOTDIR 根探测失败不得冒称 complete:true")
+  assert.equal(enotdirLead.leadGeneralRules, "包内默认 Lead 总则")
+  assert.equal(enotdirLead.diagnostics.length, 1)
+  assert.deepEqual(
+    [enotdirLead.diagnostics[0].layer, enotdirLead.diagnostics[0].operation, enotdirLead.diagnostics[0].code, enotdirLead.diagnostics[0].degraded],
+    ["user", "normalize-root", "ENOTDIR", "use-input-root"],
+  )
+
+  // clarity public 单部分标记损坏 vs 无 code 读取失败独立归因（Finding 4：不靠解析错误文案猜状态）
+  await writeAt(pkg, "skills/clarity-guidance/output-standard.md", "无标记损坏")
+  const failedPublic = await tw(["help", "clarity", "public"], { packageRoot: pkg })
+  assert.equal(failedPublic.ok, false)
+  assert.equal(failedPublic.complete, false)
+  assert.equal(failedPublic.code, "CLARITY_MARKER_INVALID")
+  assert.equal(failedPublic.diagnostics[0].operation, "validateMarkers")
+
+  const readThrowWithoutCode = await tw(["help", "clarity", "public"], {
+    packageRoot: pkg,
+    readFileFn: async () => { throw new Error("custom read failure without code property") },
+  })
+  assert.equal(readThrowWithoutCode.ok, false)
+  assert.equal(readThrowWithoutCode.complete, false)
+  assert.equal(readThrowWithoutCode.code, "CLARITY_READ_FAILED", "无 code 读取异常归因到 readFile 而非 validateMarkers")
+  assert.equal(readThrowWithoutCode.diagnostics[0].operation, "readFile")
+
+  // 5) 真实文件系统 EISDIR 走 bin/tw.mjs 与原生 tw 生产 runTw 接缝：stdout JSON 诊断可见，stderr 警告不吞掉 JSON
+  const realProj = await makeRoot(t)
+  await mkdir(path.join(realProj, "team-work/rules/lead/dispatch/index.md"), { recursive: true })
+  const binPath = resolveTwExecutable()
+  const { stdout: binStdout, stderr: binStderr } = await execFileAsync(process.execPath, [binPath, "help", "lead", "dispatch"], { cwd: realProj })
+  assert.match(binStderr, /已跳过该条项目追加/, "stderr 警告仍原样输出")
+  const binJson = JSON.parse(binStdout)
+  assert.equal(binJson.ok, true)
+  assert.equal(binJson.complete, false, "stdout JSON 标记 complete:false")
+  assert.equal(binJson.diagnostics[0].code, "EISDIR")
+  assert.equal(binJson.diagnostics[0].layer, "project")
+  assert.ok(binJson.text.length > 0, "基线默认派发规则仍完整保留")
+
+  const nativeTool = twToolDefinition()
+  const nativeRes = await nativeTool.execute(
+    { args: ["help", "lead", "dispatch"] },
+    { agent: { id: "lead", session: { header: { cwd: realProj } } } },
+  )
+  assert.equal(nativeRes.ok, true)
+  assert.equal(nativeRes.complete, false, "原生 tw 工具返回 JSON 中同样可见结构化诊断")
+  assert.equal(nativeRes.diagnostics[0].code, "EISDIR")
+})
+
+test("技术裁决指引一致性：总览 help、help lead、默认总则、主 Skill 与 references 一致且保留旧自定义覆盖原文", async (t) => {
+  const { tw } = await import("../runtime-v3/cli.mjs")
+  const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
+  const overview = await tw(["help"], { projectRoot: repoRoot, userRulesRoot: null })
+  const leadTopic = await tw(["help", "lead"], { projectRoot: repoRoot, userRulesRoot: null })
+  assert.equal(overview.leadGeneralRules, undefined)
+  assert.match(overview.notes.join(" "), /tw help lead/)
+  const leadReadme = await readFile(path.join(repoRoot, "team-work/rules/lead/README.md"), "utf8")
+  const skill = await readFile(path.join(repoRoot, "skills/team-work-v3/SKILL.md"), "utf8")
+  const topo = await readFile(path.join(repoRoot, "skills/team-work-v3/references/topology-and-cost.md"), "utf8")
+  const scenarios = await readFile(path.join(repoRoot, "skills/team-work-v3/references/scenarios.md"), "utf8")
+  const rulesRef = await readFile(path.join(repoRoot, "skills/team-work-v3/references/rules.md"), "utf8")
+
+  // 默认不再无条件写“技术分歧交 Expert 裁决”，统一按当前获准设置与实际获派波次行动
+  for (const [label, text] of Object.entries({
+    leadTopic: leadTopic.leadGeneralRules,
+    leadReadme,
+    skill,
+    topo,
+    scenarios,
+  })) {
+    assert.doesNotMatch(text, /^-s*技术分歧交 Expert 裁决；/m, label + " 不再无条件要求技术分歧交 Expert")
+    assert.match(text, /获派.*Expert|实际.*波次/, label + " 按实际获派波次与授权设置行动")
+  }
+  for (const [label, text] of Object.entries({ skill, topo, rulesRef })) {
+    assert.match(text, /冲突/, label + " 说明旧自定义规则与当前授权冲突时的处理原则")
+  }
+
+  // 合成旧用户覆盖与项目追加：保留用户/项目原文不自动重写或过滤
+  const customUser = await makeRoot(t)
+  const customProj = await makeRoot(t)
+  await writeAt(customUser, "lead/README.md", "# 旧用户自定义总则\n\n- 技术分歧交 Expert 裁决（用户旧副本原文）")
+  await writeRule(customProj, "lead/README.md", "## 项目补充\n\n- 项目自定义补充条目")
+  const merged = await tw(["help", "lead"], { projectRoot: customProj, userRulesRoot: customUser })
+  assert.equal(merged.ok, true)
+  assert.match(merged.leadGeneralRules, /技术分歧交 Expert 裁决（用户旧副本原文）/, "用户自定义原文保留不被程序篡改")
+  assert.match(merged.leadGeneralRules, /项目自定义补充条目/, "项目追加原文保留")
+  assert.deepEqual(merged.leadGeneralRulesSources, ["user", "project"])
+})

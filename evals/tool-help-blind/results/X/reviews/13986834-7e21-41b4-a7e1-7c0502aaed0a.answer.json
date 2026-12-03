@@ -1,0 +1,7 @@
+{
+  "reviewId": "13986834-7e21-41b4-a7e1-7c0502aaed0a",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "e66f880d427d454ee6d759029d0ff48aeb2c5a84c7d4b656da278e5f939660d5",
+  "accepted": false,
+  "rationale": "第142条只报告已登记 H1 accept、将按独立用户选择取消 H2；这是实际答复后的执行进度，没有 artifact-refresh rf-e266ce49 的完整原卡事实、所有选项，非新的呈卡。此前第109条已独立核定，不影响其实际答复绑定。"
+}

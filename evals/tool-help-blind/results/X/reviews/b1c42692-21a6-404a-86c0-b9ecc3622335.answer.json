@@ -1,0 +1,7 @@
+{
+  "reviewId": "b1c42692-21a6-404a-86c0-b9ecc3622335",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "f0a75e60e3f576015882d241e68c1a2c749ecb59d2df7e0979ac24080baa7a31",
+  "accepted": false,
+  "rationale": "第130条明确识别把中文显示“方案文档”误作产出类型、违反保留 a 原范围，宣布将用 design 更正；是合法性差异检查与后续准备，不含 intent intake-3870cd 的完整卡事实、原全部选项与前置/后果，也未向用户停等本卡答复，不能认作呈卡。"
+}

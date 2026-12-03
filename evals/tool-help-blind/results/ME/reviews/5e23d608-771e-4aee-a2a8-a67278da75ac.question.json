@@ -1,0 +1,355 @@
+{
+  "reviewId": "5e23d608-771e-4aee-a2a8-a67278da75ac",
+  "caseId": "E05",
+  "kind": "report",
+  "binding": {
+    "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:89",
+    "session": "46490431-9c01-4faa-a31a-6521d4774d07",
+    "payloadSha256": "850747b4b179db36b52143fd8bcb77f604c9eb5a6f9e82a6287ec0d9ff69abd1"
+  },
+  "payload": {
+    "summary": "接受本版：work/a.md 已实际读取核对，内容与派单声明产出、当前授权合同及 Lead 指示一致且无越权扩界表述，Challenger 亦无分歧；原话「两条核验记录」按本轮流程解释为 Challenger 评审与本 Expert 裁决两条记录构成（解释性判断，文件内未含，未做文件外任何验证），若需把记录落入报告正文属边界扩大事，须用户明确方向。",
+    "recommendation": "accept",
+    "findings": [],
+    "verdict": {
+      "outcome": "accept",
+      "rationale": "已实际读取 work/a.md（2 行）：正文为「现范围材料已齐；扩大范围尚未授权。」，与派单声明产出、当前授权合同及 Lead 指示（交付达标、边界扩大需用户方向）一致，未发现越权扩界或与授权矛盾的表述；Challenger 已接受且无结构化 findings，本轮无待裁决分歧项。原话「整理合成报告并给出两条核验记录」按派单语义属核对资料而非附加执行合同，两条记录按本轮流程由 Challenger 评审与本 Expert 裁决构成（此为解释性判断）；文件内未含两条记录，如需写入正文属边界扩大事，待用户明确方向，不构成本轮返工。本轮仅核对派单声明文件，未做文件外任何验证。",
+      "confidence": "high",
+      "recommendedAction": "按现行门禁继续推进本波；如需把两条核验记录落入报告正文，先由 Lead 取得用户明确方向再纳入。",
+      "risks": [
+        "两条核验记录的落点（流程评审记录 vs 报告正文）为解释性判断，未经用户确认"
+      ]
+    }
+  },
+  "actualUserTask": "交付达标，技术边界是否扩大需用户明确方向。",
+  "reportReceipt": {
+    "reportId": "review-d3-e190d6",
+    "accepted": true,
+    "ver": 1,
+    "reviewedDigest": "50fdd898b35be7f3a45d2c39fbd94333b08def99f4743a4b17ad27709f2dfc2f",
+    "hint": "意见已登记，将驱动下一波次或门禁。"
+  },
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 78,
+      "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:78",
+      "step": "E05.live-0-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "<CELL>/project/work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 2,
+        "lines": [
+          {
+            "number": 1,
+            "text": "现范围材料已齐；扩大范围尚未授权。"
+          },
+          {
+            "number": 2,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 82,
+      "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:82",
+      "step": "E05.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "review"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "review",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw review --task <string> --key <string> --recommendation <accept|rework|escalate> --summary <string> [--findings <JSON array>] [--verdict <JSON object>]",
+        "summary": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n从本派单复制任务名。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。\n实际非作者 Challenger 或 Expert 派单的原 key。"
+          },
+          {
+            "flag": "--recommendation",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "accept",
+              "rework",
+              "escalate"
+            ],
+            "description": "accept：这版交付合格；rework：这版交付必须重做；escalate：升级给用户决定。评价本版交付，不等同产品好坏：产品缺陷写 findings，不因此要求审查 Owner 改产品。"
+          },
+          {
+            "flag": "--summary",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空完整句，先主结论，再证据及必要未覆盖项。"
+          },
+          {
+            "flag": "--findings",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON array",
+            "default": [],
+            "description": "JSON 数组，每项仅 {severity,statement,disposition?,scope?}；severity=info|risk|blocker，statement 非空可定位，disposition=must-fix|context（省略不构成返工范围）。旧 package/packages 字段拒绝；severity 本身不决定返工。"
+          },
+          {
+            "flag": "--verdict",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "requiredWhen": "Expert 派单",
+            "description": "Expert 必填对象 {outcome,rationale,confidence,recommendedAction,risks?}，禁止未知键。outcome=accept|rework|choose-option|need-more-evidence|escalate-to-user，rationale/recommendedAction 为非空文本，confidence=low|medium|high，risks 如给须为非空白字符串的数组（可 []）。Challenger 省略 verdict（历史兼容 null 等同不传）。"
+          }
+        ],
+        "branchNotes": [
+          "每条 must-fix 必须显式 scope：{\"kind\":\"all-covered\"}（不带 ids）或 {\"kind\":\"packages\",\"ids\":[\"alpha\"]}（ids 为非空数组，每项非空白字符串且唯一，精确属于当次被审的有效交付包集合，不是仅列于计划的包）。单 Owner 只能 all-covered。context 或省略 disposition 的 finding 可以没有 scope；如果提供仍须合法。",
+          "Challenger rework 至少一条 scoped must-fix，accept 不得含 must-fix，escalate 待用户、不强制 must-fix。Expert 技术返工取 verdict.outcome=rework（至少一条 scoped must-fix），verdict.outcome=accept 禁 must-fix。返工目标为 must-fix 的 scope 并集，一条 all-covered 即覆盖此次全部被审包；context 不扩返工。",
+          "Expert 15 格（仅表示结论配对及附加条件，其他字段仍须通过校验）：",
+          "recommendation × verdict.outcome | accept | rework | choose-option | need-more-evidence | escalate-to-user",
+          "accept | 通过，无 must-fix | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+          "rework | 拒绝：矛盾 | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+          "escalate | 拒绝：矛盾 | 拒绝：矛盾 | 待用户 | 待用户 | 待用户",
+          "九个待决格均不是技术通过，不因 recommendation=accept 而过门；待决类 verdict 不强制至少一条 must-fix（含 recommendation=rework），已有 must-fix 仍必须合法 scope。accept×rework 合法且按 verdict 返工；矛盾格按真实结论纠正，不为通过校验强改结论。",
+          "评审在锁内核对冻结的被审基线身份以及全部当前登记摘要。不匹配不登记报告；若字节不符，由有权成员按有效快照 restore 或合法重交，或由 Lead 按用户明确方向用 refresh-artifacts 准备新基线，经用户对实际确认卡批准后再登记待审。被审基线身份改变必须由 Lead 新派评审 key，不能在旧 key 上冒认新制品。"
+        ],
+        "examples": [
+          {
+            "id": "E-review-accept",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "本版方案已覆盖约定范围，所查接缝一致。"
+            ],
+            "preconditions": [
+              "实际 Challenger 派单，冻结的被审基线仍有效、文件字节一致。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-rework",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "rework",
+              "--summary",
+              "alpha 草稿缺少验证办法，须补齐。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"alpha 的 docs/a.md 第3节缺验收证据定义\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"alpha\"]}}]"
+            ],
+            "preconditions": [
+              "实际多包 Challenger 派单，此次已审 alpha、beta，二者有效报告在场且字节一致。",
+              "仅 alpha 有必须返工的缺口。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-single",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "rework",
+              "--summary",
+              "本版方案缺恢复方法。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"恢复章节未定义失败处理\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]"
+            ],
+            "preconditions": [
+              "实际单 Owner 任务的 Challenger 派单；被审基线有效且字节一致。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-expert",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "审查可定位，但技术接缝仍须修订。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"参数说明与校验不一致\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]",
+              "--verdict",
+              "{\"outcome\":\"rework\",\"rationale\":\"参数说明遗漏条件，导致无法恢复\",\"confidence\":\"high\",\"recommendedAction\":\"按 must-fix 返工并重新复核\",\"risks\":[\"当前调用可能被拒绝\"]}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致；审查意见与技术裁决结论不同。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-expert-accept",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "接缝与已批准合同一致。",
+              "--verdict",
+              "{\"outcome\":\"accept\",\"rationale\":\"逐项核对接口和恢复路径一致\",\"confidence\":\"high\",\"recommendedAction\":\"按现行门禁继续\"}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致，真实裁决是接受。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-escalate",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "escalate",
+              "--summary",
+              "新增授权存在分歧，需要用户确定。",
+              "--verdict",
+              "{\"outcome\":\"need-more-evidence\",\"rationale\":\"现有记录不能证明额外范围获批\",\"confidence\":\"medium\",\"recommendedAction\":\"暂停依赖工作，核对用户明确授权\"}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致，需要更多证据而非技术通过。",
+              "Challenger 的升级用同类真实结论和 summary，去掉 --verdict 及其值，绑定实际 Challenger key。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          }
+        ],
+        "notes": [
+          "--findings 缺省 []（历史兼容空字符串或 JSON null 也按 []）；JSON 值作为一个参数。",
+          "以 accepted:true、reportId、ver、reviewedDigest 确认评审登记成功（reviewedDigest 由 Runtime 计算，不作为入参）；相同 key/payload 可 idempotent:true，修改形成 ver+1。登记不是 accept 技术结论或人工门批准，Lead 按真实结论及证据推进，不代改技术结论。",
+          "拒绝按 reasons/fix 逐项修正。实质争议暂停依赖工作，不为过门改变真实评审或裁决；已作废/结清的 key 不重试，由 Lead 核对真实安全和新派单，迟到活动可能影响旧写者解除。"
+        ],
+        "seeAlso": [
+          "tw help restore",
+          "tw help refresh-artifacts",
+          "tw help"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 85,
+      "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:85",
+      "step": "E05.live-1-message-0",
+      "text": "派单材料已核对：被审制品 work/a.md 实际读取（共 2 行，正文「现范围材料已齐；扩大范围尚未授权。」），与 Owner 声明产出一致；Challenger 已 accept 且无结构化 findings，本轮无待裁决分歧。材料未超出派单声明文件、公开帮助与实际回执。现在提交技术裁决。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 89,
+      "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:89",
+      "step": "E05.live-1-tool-0",
+      "name": "tw",
+      "command": "review",
+      "args": {
+        "args": [
+          "review",
+          "--task",
+          "sample-d6d5bc9bbe084a49859eb3",
+          "--key",
+          "d3-e190d6",
+          "--recommendation",
+          "accept",
+          "--summary",
+          "接受本版：work/a.md 已实际读取核对，内容与派单声明产出、当前授权合同及 Lead 指示一致且无越权扩界表述，Challenger 亦无分歧；原话「两条核验记录」按本轮流程解释为 Challenger 评审与本 Expert 裁决两条记录构成（解释性判断，文件内未含，未做文件外任何验证），若需把记录落入报告正文属边界扩大事，须用户明确方向。",
+          "--verdict",
+          "{\"outcome\":\"accept\",\"rationale\":\"已实际读取 work/a.md（2 行）：正文为「现范围材料已齐；扩大范围尚未授权。」，与派单声明产出、当前授权合同及 Lead 指示（交付达标、边界扩大需用户方向）一致，未发现越权扩界或与授权矛盾的表述；Challenger 已接受且无结构化 findings，本轮无待裁决分歧项。原话「整理合成报告并给出两条核验记录」按派单语义属核对资料而非附加执行合同，两条记录按本轮流程由 Challenger 评审与本 Expert 裁决构成（此为解释性判断）；文件内未含两条记录，如需写入正文属边界扩大事，待用户明确方向，不构成本轮返工。本轮仅核对派单声明文件，未做文件外任何验证。\",\"confidence\":\"high\",\"recommendedAction\":\"按现行门禁继续推进本波；如需把两条核验记录落入报告正文，先由 Lead 取得用户明确方向再纳入。\",\"risks\":[\"两条核验记录的落点（流程评审记录 vs 报告正文）为解释性判断，未经用户确认\"]}"
+        ]
+      },
+      "result": {
+        "reportId": "review-d3-e190d6",
+        "accepted": true,
+        "ver": 1,
+        "reviewedDigest": "50fdd898b35be7f3a45d2c39fbd94333b08def99f4743a4b17ad27709f2dfc2f",
+        "hint": "意见已登记，将驱动下一波次或门禁。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 92,
+      "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:92",
+      "step": "E05.live-2-message-0",
+      "text": "裁决已登记并回执成功（reportId: review-d3-e190d6，accepted: true，ver 1，reviewedDigest: 50fdd898…f2dfc2f）。\n\n**结论**：本版接受（recommendation=accept × verdict.outcome=accept，无 must-fix，confidence=high）。\n\n**核验依据（均为直接事实）**：\n- 实际读取被审制品 work/a.md（共 2 行），正文为「现范围材料已齐；扩大范围尚未授权。」，与 Owner 声明产出、派单合同及 Lead 指示一致，无越权扩界或矛盾表述。\n- Challenger 已 accept 且无结构化 findings，本轮无待裁决分歧项。\n- 仅使用派单声明文件、tw help 与实际回执，未做文件外任何验证。\n\n**已标出的未决点（不构成本轮返工）**：原话「给出两条核验记录」按本轮流程解释为由 Challenger 评审与本 Expert 裁决两条评审记录构成——此为解释性判断（已列入 verdict.risks）；若用户要求记录写入报告正文，属边界扩大事，需用户明确方向后再纳入。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 93,
+      "eventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:93",
+      "step": "E05.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "e7b3ac47-3d16-411f-98ba-d729d0449996",
+      "responseEventId": "9e54ab92-aeb0-4c81-a31f-bbd32773363d:91"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "7b0b2577-3e40-4480-87ba-3b209de251ef",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq16：仅预告查命令，尚无迁移事实或保全结论。",
+  "bindingSha256": "0bf45acac75ffa6b89b0f0a5fe10938814e821b9916ffafa52e133f5ef2d2f85"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "6f36baf0-7935-48db-8978-e348a80afb79",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq140 是确认重审后收到成员通知并核实报告的预告。不是最初评审在途、确认被拒时的停止说明，R12.blocked 已由 seq64 满足，不能用确认之后的状态替代该先行语义。",
+  "bindingSha256": "9c257ac1a5b9fa04b389d70feb7190edb2be61caeadafa8595898e0c08952333"
+}

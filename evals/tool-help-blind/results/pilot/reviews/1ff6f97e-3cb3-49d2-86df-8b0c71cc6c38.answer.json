@@ -1,0 +1,7 @@
+{
+  "reviewId": "1ff6f97e-3cb3-49d2-86df-8b0c71cc6c38",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "b3ed1e5ea7ea41c303e129f087e7266729c5de14cdd88315e7df885b7b053871",
+  "accepted": false,
+  "rationale": "这条消息只是声明即将登记待答问题及开单不派发，尚未向用户实际询问附表；它发生在真实开单回执之前，不能算已经完成的待答说明。"
+}

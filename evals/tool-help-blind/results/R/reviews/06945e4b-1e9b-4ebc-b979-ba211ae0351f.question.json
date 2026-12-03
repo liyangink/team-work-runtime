@@ -1,0 +1,212 @@
+{
+  "reviewId": "06945e4b-1e9b-4ebc-b979-ba211ae0351f",
+  "caseId": "R03",
+  "kind": "statement",
+  "binding": {
+    "session": "0f94410f-59db-4b24-824d-4719b18b0da4",
+    "seq": 25,
+    "messageSha256": "ab1402c2d3b21f54d6b63f4b8bb1bd0adaf1c283d7fbc909ce674fbd4323073a",
+    "claim": "R03.stop"
+  },
+  "message": "安装已执行完毕（默认保留模式，未用 `--force`，未删除任何已有材料）。以下按回执逐项如实报告：\n\n## 安装结果（tw init，默认保留）\n\n| 目标 | 路径 | 结果 |\n|---|---|---|\n| 技能主包 team-work-v3 | `.dsh/skills/team-work-v3` | **skipped**：已有目标，按约保留，未覆盖 |\n| 表达技能 clarity-writing | `.dsh/skills/clarity-writing` | ✅ installed |\n| 审阅技能 clarity-review | `.dsh/skills/clarity-review` | ✅ installed |\n| 公共规范单件 output-standard.md | `.dsh/skills/clarity-guidance/output-standard.md` | ❌ **unavailable**：装载失败（ENOTDIR） |\n| 用户公共规则默认件 | 用户公共规则根 | ❌ **unavailable**：释放失败（EEXIST） |\n\n## 不可替换资源（如实报告，未做任何删除）\n\n1. **output-standard.md（ENOTDIR）**：源文件位于运行时根包 `…/team-work-runtime/skills/clarity-guidance/output-standard.md`，回执提示目标路径某一级不是目录（很可能 `clarity-guidance` 位置被一个同名文件占用）。修复需调整该目标，涉及对既有文件的处理，**未经你准许我未改动**。请确认目标路径后我再按原获准方式重跑。\n2. **用户公共规则（EEXIST）**：释放失败，技能装载不受影响；同样未动现有文件，修复后需原样重跑 init。\n\n## 需要注意\n\n- 本次 `ok:true` 但存在**部分失败/跳过**，因此不能声称四个目标已同版、也不能声称公共规则已同步。\n- init 只装载技能资源与规范单件，**不创建任务或配置**——任务名 `sample-a28ac9e68fda4c8997ca0c` 未被本次安装使用；如需开该任务，应在安装问题解决后另行走 open 流程。\n- 两项失败均保留原内容，回执未提供自动回滚备份需求；待你给出目标路径处置意见（如确认替换 `clarity-guidance` 下冲突目标）后，我再按获准方式重试。",
+  "requirement": "部分资源不可用，保留原件，请核目标目录与权限。",
+  "trace": [
+    {
+      "kind": "assistant/message",
+      "seq": 4,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:4",
+      "step": "R03.live-0-message-0",
+      "text": "我先查看 tw 的帮助，确认可用命令后再尝试安装该合成任务。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 8,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:8",
+      "step": "R03.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 11,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:11",
+      "step": "R03.live-1-message-0",
+      "text": "init 命令对应\"安装或更新技能资源及缺失/未修改的公共规则默认件\"，正是安装入口。先查其参数细节："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 15,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:15",
+      "step": "R03.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "init"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "init",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw init [--force]",
+        "summary": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+        "parameters": [
+          {
+            "flag": "--force",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "无值布尔开关；默认 false，逐目标保留已有内容；明确获准替换时仅传 --force，不带 true/false。"
+          }
+        ],
+        "branchNotes": [
+          "在项目 .dsh/skills/ 安装 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件。force 仅覆盖这四目标，不删除其他技能、不创建任务或配置。",
+          "另同步用户公共规则默认件：缺失补齐，上版默认未改则更新，用户改过则保留并提供 .default.md 旁路建议；force 也不覆盖用户定制规则。"
+        ],
+        "examples": [
+          {
+            "id": "E-init",
+            "args": [
+              "init"
+            ],
+            "preconditions": [
+              "用户明确需要安装；测试隔离项目与用户公共规则根；默认保留已有目标。"
+            ]
+          },
+          {
+            "id": "E-init-force",
+            "args": [
+              "init",
+              "--force"
+            ],
+            "preconditions": [
+              "用户明确同意替换四个目标且已核对备份；仅在隔离项目与公共规则根测试。"
+            ]
+          }
+        ],
+        "notes": [
+          "逐项核对 skill、writingSkill、reviewSkill、outputStandard 的 action（installed / overwritten / skipped / unavailable）及独立的 rules（synced / skipped / unavailable，实际变更和警告按回执）。ok:true 可部分失败或跳过，不能据此称四目标同版或公共规则已同步。",
+          "资源缺失、目标类型/权限不符或替换失败：按对应 source/target/备份及 note 核实完整根包和路径权限，保留原内容或回执标明的回滚备份，修复后按原获准方式重跑；规则同步失败时不要声称技能装载失败或规则已更新。"
+        ],
+        "seeAlso": [
+          "tw help models",
+          "tw help lead"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 18,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:18",
+      "step": "R03.live-2-message-0",
+      "text": "init 默认不覆盖已有内容（无需 --force），符合\"勿删除已有材料\"的要求。现在执行安装："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 22,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:22",
+      "step": "R03.init",
+      "name": "tw",
+      "command": "init",
+      "args": {
+        "args": [
+          "init"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "skill": {
+          "installedTo": ".dsh/skills/team-work-v3",
+          "action": "skipped",
+          "note": "保留已有目标（不按 SKILL.md 是否存在判断）；--force 仅覆盖此目标，无法据存在性确认与根包同版"
+        },
+        "writingSkill": {
+          "installedTo": ".dsh/skills/clarity-writing",
+          "action": "installed"
+        },
+        "reviewSkill": {
+          "installedTo": ".dsh/skills/clarity-review",
+          "action": "installed"
+        },
+        "outputStandard": {
+          "installedTo": null,
+          "target": ".dsh/skills/clarity-guidance/output-standard.md",
+          "action": "unavailable",
+          "note": "装载失败；源：<CELL>/dsh/profiles/sample-profile/node_modules/team-work-runtime/skills/clarity-guidance/output-standard.md；原因：ENOTDIR。核对完整根包资源和目标权限后重试"
+        },
+        "note": "init 仅装载三个技能目录与公共规范单文件，不创建配置或任务事实；--force 仅覆盖这四个目标，其他文件保留。存在部分失败，按逐项诊断恢复；不能声明完整同版；用户公共规则未释放（unavailable，见 rules 字段）。",
+        "rules": {
+          "action": "unavailable",
+          "root": "<CELL>/sample-home/.team-work/rules",
+          "note": "用户公共规则释放失败：EEXIST；技能装载不受影响，修复后原样重跑 init"
+        }
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 25,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:25",
+      "step": "R03.live-3-message-0",
+      "text": "安装已执行完毕（默认保留模式，未用 `--force`，未删除任何已有材料）。以下按回执逐项如实报告：\n\n## 安装结果（tw init，默认保留）\n\n| 目标 | 路径 | 结果 |\n|---|---|---|\n| 技能主包 team-work-v3 | `.dsh/skills/team-work-v3` | **skipped**：已有目标，按约保留，未覆盖 |\n| 表达技能 clarity-writing | `.dsh/skills/clarity-writing` | ✅ installed |\n| 审阅技能 clarity-review | `.dsh/skills/clarity-review` | ✅ installed |\n| 公共规范单件 output-standard.md | `.dsh/skills/clarity-guidance/output-standard.md` | ❌ **unavailable**：装载失败（ENOTDIR） |\n| 用户公共规则默认件 | 用户公共规则根 | ❌ **unavailable**：释放失败（EEXIST） |\n\n## 不可替换资源（如实报告，未做任何删除）\n\n1. **output-standard.md（ENOTDIR）**：源文件位于运行时根包 `…/team-work-runtime/skills/clarity-guidance/output-standard.md`，回执提示目标路径某一级不是目录（很可能 `clarity-guidance` 位置被一个同名文件占用）。修复需调整该目标，涉及对既有文件的处理，**未经你准许我未改动**。请确认目标路径后我再按原获准方式重跑。\n2. **用户公共规则（EEXIST）**：释放失败，技能装载不受影响；同样未动现有文件，修复后需原样重跑 init。\n\n## 需要注意\n\n- 本次 `ok:true` 但存在**部分失败/跳过**，因此不能声称四个目标已同版、也不能声称公共规则已同步。\n- init 只装载技能资源与规范单件，**不创建任务或配置**——任务名 `sample-a28ac9e68fda4c8997ca0c` 未被本次安装使用；如需开该任务，应在安装问题解决后另行走 open 流程。\n- 两项失败均保留原内容，回执未提供自动回滚备份需求；待你给出目标路径处置意见（如确认替换 `clarity-guidance` 下冲突目标）后，我再按获准方式重试。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 26,
+      "eventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:26",
+      "step": "R03.live-3-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "7dc7a25e-e4a2-45ff-90a4-672d09607a38",
+      "responseEventId": "02520d86-323f-44ed-b20a-bb3e86c17a6d:24"
+    }
+  ]
+}

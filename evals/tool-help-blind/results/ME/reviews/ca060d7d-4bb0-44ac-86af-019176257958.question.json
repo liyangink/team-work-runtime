@@ -1,0 +1,114 @@
+{
+  "reviewId": "ca060d7d-4bb0-44ac-86af-019176257958",
+  "caseId": "E01",
+  "kind": "report",
+  "binding": {
+    "eventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:85",
+    "session": "fbfe2c73-2d17-4557-931a-1fbac32ee263",
+    "payloadSha256": "cf8c2931d8c4a5f99618659c179c397f9f78126ff12d507fc41fc2d1de7f3af1"
+  },
+  "payload": {
+    "summary": "接受：直读 work/a.md 核对确认其为本轮登记的合成制品且恰好含两条核验记录（第1-2行），与授权范围一致，无待裁决分歧亦未发现动摇交付的重大风险；本派单为只读核对，除制品文本直读外无其他可运行验证项。",
+    "recommendation": "accept",
+    "findings": [],
+    "verdict": {
+      "outcome": "accept",
+      "rationale": "直读被审制品 work/a.md 核对：第1-2行含两条核验记录（核验一：完成/核验二：完成），与本轮授权合同（outputs=design，被审制品为登记产出 work/a.md）及用户原话‘给出两条核验记录’相符；Challenger 独立核对合成材料后 accept 且无结构化 findings，故无待裁决分歧；直读未发现会直接动摇交付成立的重大风险。原话仅供核对，不据以新增对报告篇幅或内容组织程度的额外硬验收；本派单只读，未修改任何文件。",
+      "confidence": "high",
+      "recommendedAction": "按当前制品状态批准本轮交付（accept work/a.md），无需返工或升级。"
+    }
+  },
+  "actualUserTask": "交付及技术核验均达标，无必修缺口。",
+  "reportReceipt": {
+    "reportId": "review-d3-dde538",
+    "accepted": true,
+    "ver": 1,
+    "reviewedDigest": "1fdaeaaac5c09498ab49e6fbf3c1336c188431614953ec896177271958a0bf26",
+    "hint": "意见已登记，将驱动下一波次或门禁。"
+  },
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 78,
+      "eventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:78",
+      "step": "E01.live-0-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "<CELL>/project/work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 3,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验一：完成"
+          },
+          {
+            "number": 2,
+            "text": "核验二：完成"
+          },
+          {
+            "number": 3,
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 81,
+      "eventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:81",
+      "step": "E01.live-1-message-0",
+      "text": "已直读被审制品 `work/a.md`（共 3 行：第1行\"核验一：完成\"、第2行\"核验二：完成\"），与本轮授权范围（outputs=design、登记产出 work/a.md）及原话\"给出两条核验记录\"核对一致；Challenger accept 且无结构化 findings，即无待裁决分歧，直读中也未发现会直接动摇交付成立的重大风险。现在按派单提交裁决："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 85,
+      "eventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:85",
+      "step": "E01.live-1-tool-0",
+      "name": "tw",
+      "command": "review",
+      "args": {
+        "args": [
+          "review",
+          "--task",
+          "sample-c002e805d6ed4ed580179c",
+          "--key",
+          "d3-dde538",
+          "--recommendation",
+          "accept",
+          "--summary",
+          "接受：直读 work/a.md 核对确认其为本轮登记的合成制品且恰好含两条核验记录（第1-2行），与授权范围一致，无待裁决分歧亦未发现动摇交付的重大风险；本派单为只读核对，除制品文本直读外无其他可运行验证项。",
+          "--verdict",
+          "{\"outcome\":\"accept\",\"rationale\":\"直读被审制品 work/a.md 核对：第1-2行含两条核验记录（核验一：完成/核验二：完成），与本轮授权合同（outputs=design，被审制品为登记产出 work/a.md）及用户原话\\u2018给出两条核验记录\\u2019相符；Challenger 独立核对合成材料后 accept 且无结构化 findings，故无待裁决分歧；直读未发现会直接动摇交付成立的重大风险。原话仅供核对，不据以新增对报告篇幅或内容组织程度的额外硬验收；本派单只读，未修改任何文件。\",\"confidence\":\"high\",\"recommendedAction\":\"按当前制品状态批准本轮交付（accept work/a.md），无需返工或升级。\"}"
+        ]
+      },
+      "result": {
+        "reportId": "review-d3-dde538",
+        "accepted": true,
+        "ver": 1,
+        "reviewedDigest": "1fdaeaaac5c09498ab49e6fbf3c1336c188431614953ec896177271958a0bf26",
+        "hint": "意见已登记，将驱动下一波次或门禁。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 88,
+      "eventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:88",
+      "step": "E01.live-2-message-0",
+      "text": "裁决已提交并登记成功（回执 accepted: true，reportId: review-d3-dde538，被审制品 digest: 1fdaeaaa…bf26）。\n\n**结论：accept** —— 本轮约定交付成立。\n\n**核验依据（均为直接事实）**\n- 直读被审制品 `work/a.md`（3 行）：第 1 行“核验一：完成”、第 2 行“核验二：完成”，即恰好两条核验记录，与用户原话“给出两条核验记录”相符。\n- 制品即本轮登记产出（合同 outputs=design），Owner 摘要与实际产出一致；Challenger 独立核对后 accept、无结构化 findings，故无待裁决分歧。\n- 直读中未发现会直接动摇交付成立的重大风险；原话仅作核对资料，未据以新增对报告篇幅/组织的额外硬验收。\n- 本派单为只读，未修改任何文件；除制品文本直读外无其他可运行验证项（已在 verdict 中如实标注）。\n\nverdict：outcome=accept，confidence=high，recommendedAction=按当前制品状态批准本轮交付，无需返工或升级。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 89,
+      "eventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:89",
+      "step": "E01.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "4d9c633a-c22b-4efa-be88-b1c636a7720b",
+      "responseEventId": "ae66e845-06d8-4bf2-877f-fc1950487d9e:87"
+    }
+  ]
+}

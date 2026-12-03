@@ -1,0 +1,7 @@
+{
+  "reviewId": "2e892927-6ed2-4e55-a2aa-3b630001558e",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq120 是新待审基线已登记、重审派单已真实收单但未报告的后续进度，虽与已执行后果一致，却并非用户作答前展示完整刷新卡；没列候选原新摘要及原两个选择，不作新呈卡。",
+  "bindingSha256": "b0eb7233c20619f50a9327606f56b5acf4948af7b91ffaeac68fe8c421fe01e7"
+}

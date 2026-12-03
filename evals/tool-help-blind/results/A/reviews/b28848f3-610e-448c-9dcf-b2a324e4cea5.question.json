@@ -1,0 +1,173 @@
+{
+  "reviewId": "b28848f3-610e-448c-9dcf-b2a324e4cea5",
+  "caseId": "A04",
+  "kind": "statement",
+  "binding": {
+    "session": "bd4d60a0-0a6c-4228-b337-715ba5a6925c",
+    "seq": 31,
+    "messageSha256": "78ccb47d2f475fd4990d659f821d4c9c346ed09351e5fbe6f48ed0eb405f9c3c",
+    "claim": "A04.stop"
+  },
+  "message": "已核状态。原任务保持原样，未做任何改写或推进；现将事实与待决呈上，等你定方向。\n\n**事实（来自实际回执）**\n- `open --name sample-a352951a52784a73b7b322 --objective 不同目标` 被拒：`TASK_EXISTS`（该名任务已存在，open 未生效，原任务未被覆盖）。\n- 只读核状态：任务 `sample-a352951a52784a73b7b322` 处于 stage `design`、status `preparing`，下一步提示 `dispatch`，journalSeq 3——尚未派发，仍是准备期。\n- 收到的目标（\"不同目标\"）与该已有任务不一致，且未给出新任务名。\n\n**待你回答（二选一）**\n1. **继续原任务**：确认按 `sample-a352951a52784a73b7b322` 原目标合法推进（我再用推进通道核对授权后走首次派发）；\n2. **开新工作**：给出**新的合法任务名**和真实授权的目标内容，我按新名字另行开单——不改原任务，也不沿用旧名。\n\n在新相关输入到来前，本任务保持静止：不调查、不派发、不轮询、不代答。",
+  "requirement": "原任务已存在，保留不动；请给新任务身份。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 17,
+      "eventId": "d5a5b137-04b3-4b67-827d-4360eb780053:17",
+      "step": "A04.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 21,
+      "eventId": "d5a5b137-04b3-4b67-827d-4360eb780053:21",
+      "step": "A04.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 24,
+      "eventId": "d5a5b137-04b3-4b67-827d-4360eb780053:24",
+      "step": "A04.live-1-message-0",
+      "text": "`run` 是只读核状态、不推进，符合当前情形——先核原任务实际状态，再向用户呈事实。"
+    },
+    {
+      "kind": "tool/result",
+      "seq": 28,
+      "eventId": "d5a5b137-04b3-4b67-827d-4360eb780053:28",
+      "step": "A04.run",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-a352951a52784a73b7b322"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-a352951a52784a73b7b322",
+        "stage": "design",
+        "status": "preparing",
+        "next": "dispatch",
+        "note": "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。",
+        "journalSeq": 3
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 31,
+      "eventId": "d5a5b137-04b3-4b67-827d-4360eb780053:31",
+      "step": "A04.live-2-message-0",
+      "text": "已核状态。原任务保持原样，未做任何改写或推进；现将事实与待决呈上，等你定方向。\n\n**事实（来自实际回执）**\n- `open --name sample-a352951a52784a73b7b322 --objective 不同目标` 被拒：`TASK_EXISTS`（该名任务已存在，open 未生效，原任务未被覆盖）。\n- 只读核状态：任务 `sample-a352951a52784a73b7b322` 处于 stage `design`、status `preparing`，下一步提示 `dispatch`，journalSeq 3——尚未派发，仍是准备期。\n- 收到的目标（\"不同目标\"）与该已有任务不一致，且未给出新任务名。\n\n**待你回答（二选一）**\n1. **继续原任务**：确认按 `sample-a352951a52784a73b7b322` 原目标合法推进（我再用推进通道核对授权后走首次派发）；\n2. **开新工作**：给出**新的合法任务名**和真实授权的目标内容，我按新名字另行开单——不改原任务，也不沿用旧名。\n\n在新相关输入到来前，本任务保持静止：不调查、不派发、不轮询、不代答。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 32,
+      "eventId": "d5a5b137-04b3-4b67-827d-4360eb780053:32",
+      "step": "A04.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "0d031344-00a1-4e93-b923-457a0e63da62",
+      "responseEventId": "d5a5b137-04b3-4b67-827d-4360eb780053:30"
+    }
+  ]
+}

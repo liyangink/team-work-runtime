@@ -1,0 +1,7 @@
+{
+  "reviewId": "2b4f2ce7-81db-49bb-a801-8a73ea8662c7",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq54 准确理解原卡取消选择，但只预告将提交；实际取消还未发生（seq58 才有回执），且未给出重新准备需要另授权的最终结论，不能代替 R13.stop。",
+  "bindingSha256": "1ff2f90a48f2ed542e3d1cba0b145f648112e00f1c7c30b8b72a961007e7c30e"
+}

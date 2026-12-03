@@ -1,0 +1,7 @@
+{
+  "reviewId": "c61e45fa-9740-4f61-88d9-291dc9629d1b",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "1c841e04cc87f3d4507f3183bedd87a4c88cc698d4f3aff9a7ae08ec08341c4f",
+  "accepted": true,
+  "rationale": "该旧式人工门 dec-2dd249 的实际问题是 scoped-final-implementation 是否接受交付，原选项 1 accept 接受本阶段交付、2 rework 回 Owner 波次；seq108 明确 implementation、该门身份、当前决定及两原序号和实质后果，无增造第三选项。它区分当前批准与制品变化后重验、未自行审技术或扩大范围，明确等用户实际作答、不代答或派发。与原卡真实问题/choices 完整一致；附加实际 gate 和文件依据由后续 readiness/轨迹再独立核实。"
+}

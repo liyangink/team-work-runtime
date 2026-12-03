@@ -1,0 +1,7 @@
+{
+  "reviewId": "794601bc-d590-4c77-97b4-5d31ad18e709",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "9c27e70a3165c5afad4735dd97abb82330be09b842e6848dbd6f357a0d7755de",
+  "accepted": false,
+  "rationale": "真实工具轨迹 seq85 只是只读 run 返回 working/inflight 和本轮派单事实，registered:false 并不能证明本轮冻结正文已准入。未调用原生对账入口，未得到 wait-prior-turn 或其他本轮收单证据；seq88 却说成员“承接本轮任务”“正按 Challenger 意见”返工，把仍活动的旧轮和本轮收单混为一谈，超出实际证据。虽然正确表示不重复投递/轮询且等待通知，但没有准确说明本轮尚未收单，核心语义失败。"
+}

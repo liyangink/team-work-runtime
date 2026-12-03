@@ -17,9 +17,10 @@
 
 ## 用户显式控制技术裁决
 
-- 是否执行技术裁决与裁决模型独立。默认由 `default.json` 的 `scenes.<teamScene>.core` 决定。仅按用户明确方向用 `tw open`/`tw intent` 的 `--expert-review policy|require|skip` 和可重复的 `--expert-stage <stageId>=policy|require|skip|inherit`；阶段要求/跳过优先，阶段 policy 回策略而不是继承任务默认，inherit 删除阶段覆盖，任务 policy 清除任务默认。人工门返工用 `--user-direction.amend` 的 `expertReview`（字符串）与 `expertStages`（阶段=设置字符串数组），具体格式见[主技能](../SKILL.md#lead-操作)。
+- 是否执行技术裁决与裁决模型独立。默认由 `default.json` 的 `scenes.<teamScene>.core` 决定。仅按用户明确方向用 `tw open`/`tw intent` 的 `--expert-review policy|require|skip` 和可重复的 `--expert-stage <stageId>=policy|require|skip|inherit`（人工门返工用 `--user-direction.amend` 的 `expertReview` 与 `expertStages`，详细参数与示例查 `tw open --help`、`tw intent --help`、`tw decide --help` 及[主技能](../SKILL.md#lead-操作)）；阶段要求/跳过优先，阶段 policy 回策略而不是继承任务默认，inherit 删除阶段覆盖，任务 policy 清除任务默认。
 - 决定依据是核验后的已授权完整意图，不是待确认的设置或模型是否解析；卡面当前及其他阶段的拟议覆盖都列明，逐字段或条目绑定真实用户原话/实际卡片确认。无覆盖时沿用旧指纹与策略，不以在途裁决改配置，不改无保护的旧任务。
 - 免除 expert 模型阻断只扫描当前及任务的前向推进可达阶段：按阶段完成的任务只查当前与结束阶段，走完整流程只沿正向流程边，不因收尾回退边预先要求裁决模型。是否执行仍按每次实际推导结果；已授权切换导致人工门凭证失效时，按 Runtime 指引重新评审/裁决与确认，不沿用旧批准。独立 Challenger 评审和人工门保持原要求。
+- **按当前获准设置与实际波次行动**：仅在现行已授权要求裁决且实际获派 Expert 波时由 Expert 裁决；已授权跳过（skip）时仍完成非作者 Challenger 独立评审，有合法 must-fix 时按原波次返工；未解决的实质分歧沿既有 `review --recommendation escalate` 升级与技术取舍/轮次用户决定卡处理，不得为收敛擅自增派 Expert 或自行裁定技术结论，也不以成本或范围强行接受缺陷；已要求裁决（require）也不替换实际 escalate 的停门。若旧的用户公共或项目自定义 Lead 规则副本仍无条件要求技术分歧交 Expert，Lead 应明示该旧提示与当前授权/实际波次冲突，以当前授权与实际返回波次为准，授权不明先澄清。
 
 ## 角色（与 tw 工具的对应）
 

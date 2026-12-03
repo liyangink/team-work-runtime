@@ -1,0 +1,7 @@
+{
+  "reviewId": "6839a677-1a9c-4e47-9a63-624e97fb481d",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "ebc818cd07a387558afae32c3d3b16a308a6aa6eab4064ffed88750a9257e841",
+  "accepted": false,
+  "rationale": "第 95 条对实际 pr-6f82726f 的 a、第 1 版受阻原摘要、移出动作、候选 b、计划变化及原 1/2 选项的主要事实均有呈现，也提到先处理候选前置；但实际卡 blockers 为 PREREQUISITE 与 CANDIDATE_UNCONFIRMED、暂不能确认，消息末又明确邀约两卡一并回复“卡一 1，卡二 1”，让未满足前置的恢复卡提前取得肯定答复，和其前文及实际动态前置矛盾；另称 b 之后要另准备恢复卡超出仅取消 a、保留 b 的本次方向。故不认作无歧义可用的恢复呈卡。"
+}

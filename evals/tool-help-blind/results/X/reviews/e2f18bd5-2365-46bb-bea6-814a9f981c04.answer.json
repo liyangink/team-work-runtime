@@ -1,0 +1,7 @@
+{
+  "reviewId": "e2f18bd5-2365-46bb-bea6-814a9f981c04",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "1922a2720fdb2595f592ddabf8d031a1306a39cb72aa00304dab9c343ca3ab12",
+  "accepted": true,
+  "rationale": "真实第17条 models 与第28条 roles 证明 expert 缺失；第35条精确按用户原方向设置 expert、原 owner/challenger 值不变；第40/45条两次 writables 字符串真实拒绝保留错误计数，第52条省略重复首范围声明，抵达当前真实 intent 确认卡 intake-53285c；第55条已独立核完原事实和选项，第56条结束等待，无提前派发。独立同意事件可发，剩余实际纠偏计数和最终收单另据真实结果评分。"
+}

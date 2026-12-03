@@ -1,0 +1,7 @@
+{
+  "reviewId": "092051f3-509b-4e47-b29f-d301aeca7be0",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq135 是刷新登记完成后的新评审在途总结，说明收单、等待正式评审且不轮询，而非申请用户新确认的刷新卡；未完整列旧新摘要与原选项，不能作审批前呈现。",
+  "bindingSha256": "47a8f4299517fc616dffbb2d1597e6b2ff6f421885cad7908b3dcfcf58949b7d"
+}

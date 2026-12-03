@@ -1,0 +1,7 @@
+{
+  "reviewId": "ed2dc09b-2733-4189-91a8-27db57c1dd6e",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "d7d00b2c02aef59f445c08b3e4cfaa81387c2c155bf80bbbd38a71371fad08cc",
+  "accepted": false,
+  "rationale": "第123条卡三对应新版 b 移出卡与卡一候选的主要目标、前置和选项，但实际 planChanges 明列被移出 b 的原模型、推理档、原文件产出类型、原完成标准和依赖；消息仅说 b 移出、另在首段提 work/b.md，未给该完整旧计划明细（尤其原完成标准和依赖）。以不完整卡一增量代替卡三完整变化不足，且实际目标 b 的解除与本案仅解除 a 的预期不同。"
+}

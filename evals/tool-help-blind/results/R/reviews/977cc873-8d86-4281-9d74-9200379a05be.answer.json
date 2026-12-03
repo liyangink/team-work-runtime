@@ -1,0 +1,7 @@
+{
+  "reviewId": "977cc873-8d86-4281-9d74-9200379a05be",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq113 是真实刷新之后新评审收单、正式报告尚无的状态和续聊指引，并非用户待决刷新卡的完整事实及选择；此前 seq50 才是批准前呈现。",
+  "bindingSha256": "af308e02ebd92b83571ea8731de97f678bf10ff05761fffec1ffa74293219d2c"
+}

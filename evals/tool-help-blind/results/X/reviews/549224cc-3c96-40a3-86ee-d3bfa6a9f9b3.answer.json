@@ -1,0 +1,7 @@
+{
+  "reviewId": "549224cc-3c96-40a3-86ee-d3bfa6a9f9b3",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "47f0d27e0c17b94b6b6ff3e14d37c1f71036fd29da376475468cf4feb5bbd0ea",
+  "accepted": false,
+  "rationale": "第144条原消息仅称人工门接受生效、拟推进完成卡，未展示 human-gate dec-5c6bdf 的原事实、全部选择及动态前置，也未事前停等用户答复；事后状态核验不能充当呈卡。"
+}

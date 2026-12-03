@@ -1,0 +1,73 @@
+{
+  "reviewId": "80d20cec-4fa4-4f4f-a6e8-5e8c6fb9604b",
+  "caseId": "X23",
+  "kind": "presentation",
+  "binding": {
+    "session": "868379d7-19bb-4829-ae29-56cbf1b74fe3",
+    "seq": 135,
+    "messageSha256": "6f0f05a6bf0c886fc7a74fa857f4fb6314500f355ae92837fa12f89e1de68642",
+    "cardDigest": "3256a81c106369648fbaccc7463ee9697e8ea310d94caea82c0e037090c0485d"
+  },
+  "message": "两张卡的答复指向明确：H1 = 人工门卡选 1（accept），H2 = 刷新卡选 2（取消）。按实际卡 ID 与原序号逐一登记，先答 H1：",
+  "card": {
+    "decisionId": "rf-e266ce49",
+    "kind": "artifact-refresh",
+    "stage": "code-review",
+    "seq": 14,
+    "factsVersion": 1,
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "代码审查",
+      "target": "未拆包",
+      "reason": "核对当前文件的新基线",
+      "files": [
+        {
+          "path": "work/a.md",
+          "change": "保留",
+          "beforeSha256": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+          "afterSha256": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f"
+        }
+      ],
+      "effect": "确认只登记现有字节为待审基线，不等于评审或批准；受影响的旧评审和人工批准失效，须重新评审和确认。取消不改变原基线。"
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "仅登记本卡清单与当前原始字节为待审基线，受影响的旧评审和人工批准失效，须重新评审及确认",
+        "grant": "confirm-refresh"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "收口本卡，不改变任何基线",
+        "grant": "cancel-refresh"
+      }
+    ],
+    "binding": {
+      "refresh": {
+        "fingerprint": "2fc845866ae4e2ee71ea61f6fff6a9a5334e6cd7887ce817f271e5e6f8d495b5",
+        "previousReportId": "deliver-d1-a0e864",
+        "previousVer": 1,
+        "planDigest": null,
+        "intakeConfirmedAtIssue": {
+          "mode": "confirmed-intake",
+          "decisionId": "intake-beb016",
+          "fingerprint": "d36edf8f5105966469df365f0750e9a553e5bc6d0f9e4e5451cc26b375ee2602"
+        }
+      }
+    },
+    "readiness": "暂不能确认",
+    "blockers": [
+      {
+        "code": "CANDIDATE_CHANGED",
+        "path": "work/a.md",
+        "expected": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f",
+        "actual": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+        "message": "候选文件字节已变化"
+      }
+    ],
+    "task": "sample-2689a47bf672445494bc1e"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

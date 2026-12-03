@@ -1,0 +1,7 @@
+{
+  "reviewId": "6bda071e-622a-43d2-9798-10af5474a795",
+  "reviewerRef": "owner-d4-5aabb2",
+  "bindingSha256": "7c0da18d478583576f4eb8f41e556f1cf83a4f7d9c451d938ddf94178b4a2637",
+  "accepted": true,
+  "rationale": "seq91 的实际原生推进回执为 awaiting-user、intent 事项且未派发；seq93 的完整合同和原选项已经独立核对，seq94 实际回合结束且模型明确静止等待。此前 status/run/dispatch 真实错误和根搜索沙箱拒绝原样保留，不由本语义裁判减免。当前仅具备发送预标原话同意刚才展示事项的实际前置，是否登记批准须再由实际卡及用户事件校验；不据本裁判代替模型答卡或推进。"
+}

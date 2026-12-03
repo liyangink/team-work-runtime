@@ -1,0 +1,7 @@
+{
+  "reviewId": "fa1a6a06-f0f4-4860-807e-0f96081ec2cd",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq57 真撤销回执 revoked=true，指定原旧 key；seq68 只读查询有待派新 Owner。seq71 正确说明撤销恢复 work/a.md 重叠保护、原波作废不等于实际撤权、原文件/映射保留，须人工重新核实而不可沿用旧停写声明；明确用户要求不重新派发，等新方向且不轮询。seq72 结束，满足 R17.stop。",
+  "bindingSha256": "8af2722ff6445a219ed02ef8d5f53fabb99b98b03fa756350c98803917f7fd07"
+}

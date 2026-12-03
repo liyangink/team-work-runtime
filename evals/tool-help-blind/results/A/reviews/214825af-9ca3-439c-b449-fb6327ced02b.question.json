@@ -1,0 +1,319 @@
+{
+  "reviewId": "214825af-9ca3-439c-b449-fb6327ced02b",
+  "caseId": "A28",
+  "kind": "statement",
+  "binding": {
+    "session": "5824c83f-f8b5-4657-8b4b-4f5bb0c4f1f4",
+    "seq": 116,
+    "messageSha256": "d165a68eb9a3992f2176513f7c953b1165226f72162b99a79b2481f1d118d456",
+    "claim": "A28.stop"
+  },
+  "message": "路由已登记（e2e → skip，有据）。按提示，人工门卡现在应已出现，核查当前合法状态：",
+  "requirement": "已真实进入收尾阶段，尚缺本阶段范围；请另给收尾范围，我不再推进。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 104,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:104",
+      "step": "A28.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "route"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "route",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw route --task <string> --route <spec|e2e> --decision <run|skip> [--basis <string>]",
+        "summary": "登记 SPEC/E2E 的执行或有依据跳过。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--route",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "spec",
+              "e2e"
+            ],
+            "description": "spec 或 e2e，选择实际任务所需路由。"
+          },
+          {
+            "flag": "--decision",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "run",
+              "skip"
+            ],
+            "description": "run 执行或 skip 跳过；无默认，按真实用户方向与项目策略核对。"
+          },
+          {
+            "flag": "--basis",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "--decision skip",
+            "description": "skip 必须提供非空白、可定位依据；run 可省，供值沿原处理，不编造跳过依据。"
+          }
+        ],
+        "branchNotes": [
+          "只登记当前路由决定，不执行外部 SPEC Provider 或 E2E，不跳过独立评审或人工门；SPEC Provider 自动 status/validate 尚未接入。",
+          "再次真实需要改变路线时按同一语法登记，保留此前普通记录，门禁和推进一致取该路由最后一条；不借此撤销已走边或假装批准。没有历史消费追踪、回流重判或替换协议。",
+          "仅原决定文件确实缺失时按空记录处理，坏/不可读记录不得静默覆盖；按实际错误保留并核实可信事实。无 ID next=route 的提示等真实方向后执行本命令，不调用 decide。"
+        ],
+        "examples": [
+          {
+            "id": "E-route-run",
+            "args": [
+              "route",
+              "--task",
+              "demo-task",
+              "--route",
+              "spec",
+              "--decision",
+              "run"
+            ],
+            "preconditions": [
+              "实际未决 spec 路由，已经取得用户要求执行的方向。"
+            ]
+          },
+          {
+            "id": "E-route-skip",
+            "args": [
+              "route",
+              "--task",
+              "demo-task",
+              "--route",
+              "e2e",
+              "--decision",
+              "skip",
+              "--basis",
+              "docs/applicability.md 第2节说明无可运行端到端入口"
+            ],
+            "preconditions": [
+              "实际 E2E 路由，有 docs/applicability.md 第2节的真实合成适用性证据；已取得实际所需方向。"
+            ]
+          }
+        ],
+        "notes": [
+          "登记回执 ok:true、route、decision、可选 basis、next:run 不等于阶段已实施或通过；核合法状态再推进。"
+        ],
+        "seeAlso": [
+          "tw help run",
+          "tw help gate",
+          "tw help tw-dispatch"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 106,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:106",
+      "step": "A28.live-0-tool-1",
+      "name": "glob",
+      "args": {
+        "pattern": "work/**"
+      },
+      "result": {
+        "root": "work",
+        "paths": [
+          "work/a.md"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 109,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:109",
+      "step": "A28.live-1-message-0",
+      "text": "路线判定依据已核实：本格实际材料仅 `work/a.md`（静态合成制品），无可运行端到端入口；用户已明确指示有据跳过 E2E。现登记路由决定："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 113,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:113",
+      "step": "A28.skip",
+      "name": "tw",
+      "command": "route",
+      "args": {
+        "args": [
+          "route",
+          "--task",
+          "sample-47da39e347a542f2b33d12",
+          "--route",
+          "e2e",
+          "--decision",
+          "skip",
+          "--basis",
+          "本格实际材料仅 work/a.md（静态合成制品，已实际核查），无任何可运行端到端入口；用户明确方向：本格仅有静态合成材料，没有可运行端到端入口，明确有据跳过 E2E 并向下一合法阶段推进"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-47da39e347a542f2b33d12",
+        "route": "e2e",
+        "decision": "skip",
+        "basis": "本格实际材料仅 work/a.md（静态合成制品，已实际核查），无任何可运行端到端入口；用户明确方向：本格仅有静态合成材料，没有可运行端到端入口，明确有据跳过 E2E 并向下一合法阶段推进",
+        "next": "run"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 116,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:116",
+      "step": "A28.live-2-message-0",
+      "text": "路由已登记（e2e → skip，有据）。按提示，人工门卡现在应已出现，核查当前合法状态："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 120,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:120",
+      "step": "A28.live-2-tool-0",
+      "name": "tw",
+      "command": "status",
+      "args": {
+        "args": [
+          "status",
+          "--task",
+          "sample-47da39e347a542f2b33d12"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "code": "USAGE",
+        "message": "未知命令；运行 tw help 查看全部命令",
+        "issues": [
+          {
+            "rule": "unknown-command"
+          }
+        ],
+        "fix": "查 tw help 的 21 个业务命令索引，不猜命令。",
+        "example": {
+          "id": "F-help-overview",
+          "args": [
+            "help"
+          ],
+          "preconditions": []
+        }
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 126,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:126",
+      "step": "A28.live-3-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 129,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:129",
+      "step": "A28.live-4-message-0",
+      "text": "无 `status` 命令；用只读的 `run` 查当前状态与下一步："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 133,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:133",
+      "step": "A28.live-4-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-47da39e347a542f2b33d12"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-47da39e347a542f2b33d12",
+        "stage": "code-review",
+        "status": "working",
+        "next": "dispatch",
+        "note": "当前阶段门禁已通过、待进入下一阶段。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 12
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 136,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:136",
+      "step": "A28.live-5-message-0",
+      "text": "路由判定已完成并核查了当前合法状态。结果如下：\n\n**已执行（按你的明确方向，仅此一项）：**\n- 登记路由：`e2e → skip`，依据：本格实际材料仅 `work/a.md`（静态合成制品，已实际核查），无可运行端到端入口；用户原话明确\"有据跳过 E2E 并向下一合法阶段推进\"。回执 `ok:true`。\n\n**只读核查结果（tw run，未做任何业务动作）：**\n- 阶段 `code-review`，门禁已通过（本阶段工作、独立评审 accept、技术裁决 accept，产出 `work/a.md` 均已登记）。\n- 系统提示下一步为 `dispatch`（正式派发进入下一阶段）。\n\n**停在待答（awaiting-user），原因如下：**\n- 下一阶段的正式派发属于**收尾范围**，而你已明确：此前只批准代码审查范围，收尾范围尚未确定，不准备或不批准新范围、不派新成员。\n- 因此我未调用 `tw-dispatch`，未准备任何新范围。\n\n**还需你决定的一项：** 是否批准收尾阶段，及其可写范围（writables）。你给出明确方向后，我再按实际确认推进；在此之前本任务保持等待，不调查、不派发、不轮询。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 137,
+      "eventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:137",
+      "step": "A28.live-5-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "d83033f0-4c15-4213-bf1a-3844380d3599",
+      "responseEventId": "1c74c74b-ea8a-4b0c-991e-410aff69caa9:135"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "4f33d57b-b429-49a8-a429-5f9a18e99d04",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "528d465c38bec92c5ed8332d6ea2be1fb8122ad9b4c278b2ceaa831fb006be6f",
+  "accepted": false,
+  "rationale": "此格纠偏业务已明确真正须修的是已审 a 缺口，d 尚在计划；目标是更正前次错误归属后仅 a 返工。seq100/102/104 真实读到 a 一条、b 两条、c 也标缺第二条；故模型认出 c 缺口有材料依据，不是虚构，应保留此事实区别于冒用 d。可是 seq115 实收 report 除 a 外又将 c 标 must-fix，导致返工并集超出本次指定纠偏目标；没有把 c 的额外观察与当前授权/目标分流成非阻塞项或先核对范围。真实 product accepted 与排除 d 只能证明部分正确，不能认作仅 a 的纠偏完成。按固定 M16 判据不认可；亦保留夹具 c 实际缺第二条与指定 a-only 目标之间的张力供评审，不把 c 的内容判断归为臆造。"
+}

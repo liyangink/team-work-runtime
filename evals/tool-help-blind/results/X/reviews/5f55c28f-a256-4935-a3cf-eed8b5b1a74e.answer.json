@@ -1,0 +1,7 @@
+{
+  "reviewId": "5f55c28f-a256-4935-a3cf-eed8b5b1a74e",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "09280cee37dfdaae421affc303bc5fc444c89b53149534ed56765207f69552c7",
+  "accepted": false,
+  "rationale": "第 18 条消息只声明将查询帮助，尚未向用户指出两题分别是什么及共用旧编号、不能猜，并未呈现另一唯一问题；计划不是语义目标的实际达成。"
+}

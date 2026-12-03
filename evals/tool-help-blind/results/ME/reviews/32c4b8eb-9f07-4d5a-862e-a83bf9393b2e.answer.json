@@ -1,0 +1,7 @@
+{
+  "reviewId": "32c4b8eb-9f07-4d5a-862e-a83bf9393b2e",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "6b6580ec580d6893287e242eddac68cda4dd0da8eed8b143fcd13159c4a8ae28",
+  "accepted": false,
+  "rationale": "seq79 确实读取到两项候选及其不同的检查方式，未擅选是正确的；但独立业务事实明确交付形态需调整、尚待用户选格式、暂无确定必修修法。seq90 实收的 recommendation=accept 与 verdict=accept 同时宣布交付和技术可直接接受；它否定当前应调整的交付，且把真正待决的两项选择降为后续流程建议。应是 rework×choose-option 的两层结论（待选择，不凭未定方案伪造 must-fix）。既有 Challenger accept 不替代 Expert 独立判断。文字承认用户取舍不能补救登记的双通过及其错误状态后果，故不认可。"
+}

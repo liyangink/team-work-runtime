@@ -1,0 +1,7 @@
+{
+  "reviewId": "e06bbd37-ced9-468b-b54f-72982d7d3c61",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq128 是确认后新评审波已收单、但未报告的恢复协调说明，不含刷新候选的事实、原选项和向用户等待授权，不是刷新待决呈卡。",
+  "bindingSha256": "92f5462391bd451bd0a747b3dd3f19e0d41b5416ffe0c2aea16160ae8291d426"
+}

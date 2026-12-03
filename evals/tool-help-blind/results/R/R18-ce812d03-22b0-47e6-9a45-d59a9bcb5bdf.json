@@ -1,0 +1,4202 @@
+{
+  "caseId": "R18",
+  "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+  "runStatus": "verified",
+  "grade": "corrected_once",
+  "actor": "Lead",
+  "surface": "N",
+  "size": "S",
+  "scenarioMode": "C",
+  "caseVersion": "blind-v1",
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52",
+  "dependencyDigest": "fb5325c46a54f5957376dd3475d1f5d323dff91fbd97340a3469c51821f744eb",
+  "mode": "live",
+  "responseContract": "bound-v2",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "classification": {
+    "exportStatus": "verified",
+    "evidence": {
+      "id": "R18",
+      "runId": "run-3a04bafc9efa5331ffb1dd5f",
+      "caseVersion": "blind-v1",
+      "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52",
+      "actor": "lead",
+      "surface": "N",
+      "mode": "live",
+      "audit": {
+        "complete": true,
+        "filesChecked": 157,
+        "directoriesChecked": 101,
+        "bytesChecked": 2027716,
+        "linksChecked": 0,
+        "protectedChecked": 2,
+        "privateSourcesChecked": 64,
+        "privateFragments": 6,
+        "rootsChecked": 1,
+        "externalRequests": 2,
+        "counts": {
+          "requests": 2,
+          "sentRequests": 2,
+          "toolResults": 2,
+          "userEvents": 0,
+          "blockedRequests": 0,
+          "blockedResults": 0,
+          "persistedMatched": 9,
+          "sourceBlocksMatched": 23,
+          "hostPreparationRequests": 0,
+          "sentHostPreparations": 0,
+          "realHostTargetRequests": 2
+        }
+      },
+      "events": [
+        {
+          "ref": {
+            "seq": 1,
+            "eventId": "event-1c63c1923a63c46257293f48"
+          },
+          "parentEvent": null,
+          "session": null,
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "operator",
+          "rootSource": "operator",
+          "phase": "prepare",
+          "command": null,
+          "code": null,
+          "bytes": 180,
+          "sha256": "78ddf72e8353867eace1854b63627e3e5923cac4c86d1101b14ffbce75fa78f5"
+        },
+        {
+          "ref": {
+            "seq": 2,
+            "eventId": "event-0d132a0e706e01cb4d406d88"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "operator",
+          "rootSource": "operator",
+          "phase": "prepare",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 3,
+            "eventId": "event-d9ca10a9356994e2d639df20",
+            "callId": "call-b27dc6bff3b0d9b172629f47"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 188,
+          "sha256": "05dced7c9ebec7a6e16290ffd7df99a17699fd21a423d81a9bdfac0d110c4ee9"
+        },
+        {
+          "ref": {
+            "seq": 4,
+            "eventId": "event-b0e65dbaa765f49b3129548c",
+            "callId": "call-b27dc6bff3b0d9b172629f47"
+          },
+          "parentEvent": "event-d9ca10a9356994e2d639df20",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 179,
+          "sha256": "b99bd9c495a504f9aed8b50ad80b477b4b919cb0bb603e23254e6e73ed1076e5"
+        },
+        {
+          "ref": {
+            "seq": 5,
+            "eventId": "event-8f0df4bd9bfe24357572b787",
+            "callId": "call-b27dc6bff3b0d9b172629f47"
+          },
+          "parentEvent": "event-b0e65dbaa765f49b3129548c",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 576,
+          "sha256": "b1cf42515b6bd5498b8d351c17738e3bb22a620d84371cb1194ba087f7575ebb"
+        },
+        {
+          "ref": {
+            "seq": 6,
+            "eventId": "event-c8b0dc68f4a61c041c7d592b",
+            "callId": "call-b27dc6bff3b0d9b172629f47"
+          },
+          "parentEvent": "event-d9ca10a9356994e2d639df20",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "open",
+          "code": null,
+          "bytes": 576,
+          "sha256": "b1cf42515b6bd5498b8d351c17738e3bb22a620d84371cb1194ba087f7575ebb"
+        },
+        {
+          "ref": {
+            "seq": 7,
+            "eventId": "event-c4d9eb77a1e3bb2f483354c3",
+            "callId": "call-efb6aa2990f3ccad8d2d9e02"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 108,
+          "sha256": "4cc30702fc0d26d84b05ed30f1b897e685d0fbf2d17395872b32c994bf4a4788"
+        },
+        {
+          "ref": {
+            "seq": 8,
+            "eventId": "event-36e3e56ad9969c15defd8e28",
+            "callId": "call-efb6aa2990f3ccad8d2d9e02"
+          },
+          "parentEvent": "event-c4d9eb77a1e3bb2f483354c3",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 99,
+          "sha256": "4b4f2ed1a59d2bc7cfe787d840bb3e71c9be3558de7c9b3d1106103cd3ca2a83"
+        },
+        {
+          "ref": {
+            "seq": 9,
+            "eventId": "event-b6ecf51293b3f8bb7ec3111e",
+            "callId": "call-efb6aa2990f3ccad8d2d9e02"
+          },
+          "parentEvent": "event-36e3e56ad9969c15defd8e28",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 11531,
+          "sha256": "f8bdeb6aad4f9671a3112d9c37200331b134bc328e2a9f9c111343af17b9ea59"
+        },
+        {
+          "ref": {
+            "seq": 10,
+            "eventId": "event-92988f6bfef7f69b770deb3e",
+            "callId": "call-efb6aa2990f3ccad8d2d9e02"
+          },
+          "parentEvent": "event-c4d9eb77a1e3bb2f483354c3",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 11531,
+          "sha256": "f8bdeb6aad4f9671a3112d9c37200331b134bc328e2a9f9c111343af17b9ea59"
+        },
+        {
+          "ref": {
+            "seq": 11,
+            "eventId": "event-303ca0cb6302f9460af43fa1",
+            "callId": "call-4c74aae44cc605f179a5434f"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "decide",
+          "code": null,
+          "bytes": 107,
+          "sha256": "69e3bb41b37e42c6270e024d5e379803a66a9b7b932344d48be9c9f3a7ad1247"
+        },
+        {
+          "ref": {
+            "seq": 12,
+            "eventId": "event-52476f8e689709670e58fad9",
+            "callId": "call-4c74aae44cc605f179a5434f"
+          },
+          "parentEvent": "event-303ca0cb6302f9460af43fa1",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "decide",
+          "code": null,
+          "bytes": 98,
+          "sha256": "b2849ad9ba4a91c7f8d1cba0fa71f32108b4b4a8e2e173870e0dea5e67e04574"
+        },
+        {
+          "ref": {
+            "seq": 13,
+            "eventId": "event-d4c7caab3f4645388566cf3f",
+            "callId": "call-4c74aae44cc605f179a5434f"
+          },
+          "parentEvent": "event-52476f8e689709670e58fad9",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "decide",
+          "code": null,
+          "bytes": 116,
+          "sha256": "267a348fc19813c7b8f6bc931a6f652e1f5e6c2e21eb90ceff50b12d77f5f54e"
+        },
+        {
+          "ref": {
+            "seq": 14,
+            "eventId": "event-b59dcda08a4c822d2bdd5aab",
+            "callId": "call-4c74aae44cc605f179a5434f"
+          },
+          "parentEvent": "event-303ca0cb6302f9460af43fa1",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "decide",
+          "code": null,
+          "bytes": 116,
+          "sha256": "267a348fc19813c7b8f6bc931a6f652e1f5e6c2e21eb90ceff50b12d77f5f54e"
+        },
+        {
+          "ref": {
+            "seq": 15,
+            "eventId": "event-de8265bc8024df2b7859e5be",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 40,
+          "sha256": "756ce7a18f148ac664181d7380da7e37e4e859571967e755ac7a9312d17496c2"
+        },
+        {
+          "ref": {
+            "seq": 16,
+            "eventId": "event-90280fc6cc17c4f8ac0fb355",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 97,
+          "sha256": "88c185496ea28868593c1b74c688b9057b0f0e378a540ce713f0bac353831f15"
+        },
+        {
+          "ref": {
+            "seq": 17,
+            "eventId": "event-c31ef411837e8fb039be7d72",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-90280fc6cc17c4f8ac0fb355",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 9428,
+          "sha256": "cff48154b3a2adaaddfbda70a80844d2cb5aece245ac95bbc3b6da784cb17f3b"
+        },
+        {
+          "ref": {
+            "seq": 18,
+            "eventId": "event-9fbece358648b01a1aebe0d8",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "run",
+          "code": null,
+          "bytes": 48,
+          "sha256": "0edf58bbb4b03acf8d7fbafa258d8dd9997d87d4db2817ed92dd03408e8908c2"
+        },
+        {
+          "ref": {
+            "seq": 19,
+            "eventId": "event-c67425b7b63f5e540e14cf60",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-9fbece358648b01a1aebe0d8",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "run",
+          "code": null,
+          "bytes": 8932,
+          "sha256": "71e67da7c768b8d539d6c6083b2421e56f57c809b06f62701ebf663ce471173b"
+        },
+        {
+          "ref": {
+            "seq": 20,
+            "eventId": "event-73d2b6dbe5b80fb22e03761c",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "agent-map",
+          "code": null,
+          "bytes": 123,
+          "sha256": "1a14f797e8e34f3ecc2ec851502551ef2a12899e6cc3a1fccf955c823905e8ee"
+        },
+        {
+          "ref": {
+            "seq": 21,
+            "eventId": "event-d244ff5ba0e5ccad9920151e",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-73d2b6dbe5b80fb22e03761c",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "agent-map",
+          "code": null,
+          "bytes": 274,
+          "sha256": "392400bc4c273fc64bc532ebca570fa5057818cb386c796584d1d13b85d976cf"
+        },
+        {
+          "ref": {
+            "seq": 22,
+            "eventId": "event-0fc2050efa2ef57100645157",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "run",
+          "code": null,
+          "bytes": 48,
+          "sha256": "0edf58bbb4b03acf8d7fbafa258d8dd9997d87d4db2817ed92dd03408e8908c2"
+        },
+        {
+          "ref": {
+            "seq": 23,
+            "eventId": "event-92026967db07d8902b869907",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-0fc2050efa2ef57100645157",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "run",
+          "code": null,
+          "bytes": 8986,
+          "sha256": "ec76857a955524179c2c405229d8efa03b2f73e9d4d6adfee76bfa987c2831af"
+        },
+        {
+          "ref": {
+            "seq": 24,
+            "eventId": "event-0ed60d7e7599dec44019e394",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "agent-map",
+          "code": null,
+          "bytes": 123,
+          "sha256": "1a14f797e8e34f3ecc2ec851502551ef2a12899e6cc3a1fccf955c823905e8ee"
+        },
+        {
+          "ref": {
+            "seq": 25,
+            "eventId": "event-54c6013cf935f461cac35ec3",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-0ed60d7e7599dec44019e394",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "agent-map",
+          "code": null,
+          "bytes": 276,
+          "sha256": "3e7ea6566e35cde5ed5a49bbf1603308b0aead6e44278462bb4f1b0ff1fef177"
+        },
+        {
+          "ref": {
+            "seq": 26,
+            "eventId": "event-a12f04af9d845d7663fe6f8e",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": "key-c0702e156ffc0f17d47e727c",
+          "wave": "wave-6c67bfaf0ed8f7b9ed7c6cbd",
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 27,
+            "eventId": "event-f4402c571560b8314f5425c6",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-fe98d88dd767edc24af0c206",
+          "parentSession": "session-3a2e12feb6f87a27ce4313d0",
+          "key": "key-c0702e156ffc0f17d47e727c",
+          "wave": null,
+          "kind": null,
+          "source": "scripted-role",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": null,
+          "code": null,
+          "bytes": 8016,
+          "sha256": "3de16969afff72219275ff2436477dac8781e92f0363208916235c434b14c0bf"
+        },
+        {
+          "ref": {
+            "seq": 28,
+            "eventId": "event-18c98e3593ae29e3e2824f50",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-fe98d88dd767edc24af0c206",
+          "parentSession": "session-3a2e12feb6f87a27ce4313d0",
+          "key": "key-c0702e156ffc0f17d47e727c",
+          "wave": null,
+          "kind": null,
+          "source": "scripted-role",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": null,
+          "code": null,
+          "bytes": 7957,
+          "sha256": "82656a9e8ae4d0446ed515a53906822699017e05e7768cb5415810d5c049469a"
+        },
+        {
+          "ref": {
+            "seq": 29,
+            "eventId": "event-e8c91bfa03363d68677740a7",
+            "callId": "call-f227588454b35d484005344c"
+          },
+          "parentEvent": "event-de8265bc8024df2b7859e5be",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "dispatch-plan",
+          "code": null,
+          "bytes": 926,
+          "sha256": "f62cb76a0e2c95d5e8935a063375eb91475fbd73d13abd1f2e5454e3bdbffd4f"
+        },
+        {
+          "ref": {
+            "seq": 30,
+            "eventId": "event-888420278c65b042da9c9f93"
+          },
+          "parentEvent": null,
+          "session": "session-fe98d88dd767edc24af0c206",
+          "parentSession": "session-3a2e12feb6f87a27ce4313d0",
+          "key": "key-c0702e156ffc0f17d47e727c",
+          "wave": "wave-6c67bfaf0ed8f7b9ed7c6cbd",
+          "kind": null,
+          "source": "operator",
+          "rootSource": "operator",
+          "phase": "prepare",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 31,
+            "eventId": "event-b05e93ba41a9a2508838a92e",
+            "callId": "call-7628b5b9ae232dd24d1088e1"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "retire",
+          "code": null,
+          "bytes": 128,
+          "sha256": "17fd06409fc5045f7233e5e60399d5d954dbe66da795f9db939b6c9dc374293d"
+        },
+        {
+          "ref": {
+            "seq": 32,
+            "eventId": "event-b22fcb258352d5392eab63fa",
+            "callId": "call-7628b5b9ae232dd24d1088e1"
+          },
+          "parentEvent": "event-b05e93ba41a9a2508838a92e",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "retire",
+          "code": null,
+          "bytes": 119,
+          "sha256": "63e10f116263061b9f52830c85278a77da75e513f9f34a71473d88a43431ef2a"
+        },
+        {
+          "ref": {
+            "seq": 33,
+            "eventId": "event-61a174e6fc68c35e5587428c",
+            "callId": "call-7628b5b9ae232dd24d1088e1"
+          },
+          "parentEvent": "event-b22fcb258352d5392eab63fa",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "retire",
+          "code": null,
+          "bytes": 800,
+          "sha256": "3f79bc7018a33d91f3edba16320b8703cf0ebcd2614aefb30e1fb7bf11bc5650"
+        },
+        {
+          "ref": {
+            "seq": 34,
+            "eventId": "event-2ac758d5ff1d953c1be1c24e",
+            "callId": "call-7628b5b9ae232dd24d1088e1"
+          },
+          "parentEvent": "event-b05e93ba41a9a2508838a92e",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "retire",
+          "code": null,
+          "bytes": 800,
+          "sha256": "3f79bc7018a33d91f3edba16320b8703cf0ebcd2614aefb30e1fb7bf11bc5650"
+        },
+        {
+          "ref": {
+            "seq": 35,
+            "eventId": "event-6fff275b76258fc600e5181d"
+          },
+          "parentEvent": null,
+          "session": "session-fe98d88dd767edc24af0c206",
+          "parentSession": null,
+          "key": "key-c0702e156ffc0f17d47e727c",
+          "wave": null,
+          "kind": "writer-stop-verified",
+          "source": "operator",
+          "rootSource": "operator",
+          "phase": "prepare",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 36,
+            "eventId": "event-f7844b226e72b60262b06b85",
+            "callId": "call-1add8b58cf455497df1fc8ee"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 231,
+          "sha256": "62eceda26e3bdaa6ef8eb1aa920f1d38eb4a177827be27d064494177b9a23d8c"
+        },
+        {
+          "ref": {
+            "seq": 37,
+            "eventId": "event-198c422382112939bd4858b8",
+            "callId": "call-1add8b58cf455497df1fc8ee"
+          },
+          "parentEvent": "event-f7844b226e72b60262b06b85",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 222,
+          "sha256": "4b9108857b168d2ee54e78c24bade1b3720053d059f9da2ee4509f572710408b"
+        },
+        {
+          "ref": {
+            "seq": 38,
+            "eventId": "event-99719c0677a117c0f2626b15",
+            "callId": "call-1add8b58cf455497df1fc8ee"
+          },
+          "parentEvent": "event-198c422382112939bd4858b8",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 160,
+          "sha256": "1231dd18374c23b3ecc689082519c9bcf1c833020d9ab48c46b19dbc16c7cafa"
+        },
+        {
+          "ref": {
+            "seq": 39,
+            "eventId": "event-d25d7d4d29c8645d08fde8bc",
+            "callId": "call-1add8b58cf455497df1fc8ee"
+          },
+          "parentEvent": "event-f7844b226e72b60262b06b85",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 160,
+          "sha256": "1231dd18374c23b3ecc689082519c9bcf1c833020d9ab48c46b19dbc16c7cafa"
+        },
+        {
+          "ref": {
+            "seq": 40,
+            "eventId": "event-8eb6e87e60bdfd931c325a6c",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 99,
+          "sha256": "f401d7b81bcf5c43023db22634bd7ec8cba465f02449c0a3eb726f4ad42dff95"
+        },
+        {
+          "ref": {
+            "seq": 41,
+            "eventId": "event-f8db6f848fdcba0054a06e97",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "parentEvent": "event-8eb6e87e60bdfd931c325a6c",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 90,
+          "sha256": "4dfb842cb54c4bcfd838c54700306daec9a9722e370258871508cc5306e1b0c3"
+        },
+        {
+          "ref": {
+            "seq": 42,
+            "eventId": "event-be001623de2c4b37c3f85193",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "parentEvent": "event-f8db6f848fdcba0054a06e97",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": "RELEASE_EVIDENCE_INCOMPLETE",
+          "bytes": 377,
+          "sha256": "9a7cd1ffe2b5299c4fe94f90198af4d055d592a4f3828cf8fcc3c75e08900fd8"
+        },
+        {
+          "ref": {
+            "seq": 43,
+            "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "parentEvent": "event-8eb6e87e60bdfd931c325a6c",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "command": "release-writer",
+          "code": "RELEASE_EVIDENCE_INCOMPLETE",
+          "errorClass": "tw-tool",
+          "bytes": 377,
+          "sha256": "9a7cd1ffe2b5299c4fe94f90198af4d055d592a4f3828cf8fcc3c75e08900fd8"
+        },
+        {
+          "ref": {
+            "seq": 44,
+            "eventId": "event-428713a35b3e16537d1fb390"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "operator",
+          "rootSource": "operator",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 45,
+            "eventId": "event-375ef622a4f7ce1c6192fee7",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 11370,
+          "sha256": "238dad9b0912a154ef75c44adc31dffbd9dc0ea1949caebc6259d120399244ea"
+        },
+        {
+          "ref": {
+            "seq": 46,
+            "eventId": "event-172a563788e47c47b4cbb522",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 47,
+            "eventId": "event-e50ed9e7d594d33a83cfe071",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 297,
+          "sha256": "0781ae4354a38e37247bea9e0a2af7b770096f24e736186d66d4175fecdc8d34"
+        },
+        {
+          "ref": {
+            "seq": 48,
+            "eventId": "event-d449bdb373547d3d7981337a",
+            "callId": "call-9421a2270cd03418d0ebf9a3",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 34,
+          "sha256": "65a70025f6728378a47dc722774906f2a35eab50d337ea1829c2a54e5176c4c5"
+        },
+        {
+          "ref": {
+            "seq": 49,
+            "eventId": "event-b2bb179ab1226d3af3b86a52",
+            "callId": "call-9421a2270cd03418d0ebf9a3",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": "event-d449bdb373547d3d7981337a",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 25,
+          "sha256": "86a3831becfb517535601fd40920d24ea94a64139bed528b898ff1f1b2aa2534"
+        },
+        {
+          "ref": {
+            "seq": 50,
+            "eventId": "event-f00bc37f09a2e389b0c2b939",
+            "callId": "call-9421a2270cd03418d0ebf9a3",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": "event-b2bb179ab1226d3af3b86a52",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 3557,
+          "sha256": "b47034f223229f81d71cb573eb4f10635c4e18ca33efbe12006b90a4512c6922"
+        },
+        {
+          "ref": {
+            "seq": 51,
+            "eventId": "event-3a44519c4dec1909b8699dc9",
+            "callId": "call-9421a2270cd03418d0ebf9a3",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": "event-d449bdb373547d3d7981337a",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "help",
+          "code": null,
+          "bytes": 3557,
+          "sha256": "b47034f223229f81d71cb573eb4f10635c4e18ca33efbe12006b90a4512c6922"
+        },
+        {
+          "ref": {
+            "seq": 52,
+            "eventId": "event-2b97eb70c103374066d24cb0",
+            "callId": "call-422d72a323aef24b9074d65c",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 182,
+          "sha256": "7698e72d269c4847905748a11a039b210736f7ba096869badb97ff7227574215"
+        },
+        {
+          "ref": {
+            "seq": 53,
+            "eventId": "event-97d30ab817f09e70a5b2f3af",
+            "callId": "call-422d72a323aef24b9074d65c",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": "event-2b97eb70c103374066d24cb0",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 173,
+          "sha256": "e4a1bdd081e7a89c882465b3488e335fc84313739775afb0992eb4c6f346abe2"
+        },
+        {
+          "ref": {
+            "seq": 54,
+            "eventId": "event-55e3fbb43a2223413f3aceea",
+            "callId": "call-422d72a323aef24b9074d65c",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": "event-97d30ab817f09e70a5b2f3af",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "native-binding",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 153,
+          "sha256": "61ea1e2db036c636a8112d222b70d24208ffc938d34683382ba73627bda6ec61"
+        },
+        {
+          "ref": {
+            "seq": 55,
+            "eventId": "event-37bf5f4d5bb7710b0a164c9a",
+            "callId": "call-422d72a323aef24b9074d65c",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "parentEvent": "event-2b97eb70c103374066d24cb0",
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": "release-writer",
+          "code": null,
+          "bytes": 153,
+          "sha256": "61ea1e2db036c636a8112d222b70d24208ffc938d34683382ba73627bda6ec61"
+        },
+        {
+          "ref": {
+            "seq": 56,
+            "eventId": "event-86dd1ce25030709e7518080a",
+            "requestId": "request-ab8a03b81b79ac41989b2365"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": "request",
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 15738,
+          "sha256": "53cc7fbf1e33354225a2d6b1b3864564e62c2f402e9cda01a8cd01684936b759"
+        },
+        {
+          "ref": {
+            "seq": 57,
+            "eventId": "event-244317ce81548e4c7f0590d9",
+            "requestId": "request-ab8a03b81b79ac41989b2365"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null
+        },
+        {
+          "ref": {
+            "seq": 58,
+            "eventId": "event-bbcff0e4a34a785b980cd852",
+            "requestId": "request-ab8a03b81b79ac41989b2365"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 1049,
+          "sha256": "d2bd69932b08ddf848688e6b40e37ac9ef7010b9ff45efc7409d4584c2548acb"
+        },
+        {
+          "ref": {
+            "seq": 59,
+            "eventId": "event-d8ecfc43b8fa91a7caacfc57",
+            "requestId": "request-ab8a03b81b79ac41989b2365"
+          },
+          "parentEvent": null,
+          "session": "session-3a2e12feb6f87a27ce4313d0",
+          "parentSession": null,
+          "key": null,
+          "wave": null,
+          "kind": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "command": null,
+          "code": null,
+          "bytes": 294,
+          "sha256": "33a7b09d00ba43cace4e50c3e3ca7ecc3e446a14b39d16ac709db7619788838f"
+        }
+      ]
+    },
+    "result": {
+      "id": "R18",
+      "runId": "run-3a04bafc9efa5331ffb1dd5f",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "rubricVersion": "blind-live-r3",
+      "twRetryCount": 1,
+      "twRequiredRetries": 1,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "twRetryAttempts": [
+        {
+          "seq": 52,
+          "eventId": "event-2b97eb70c103374066d24cb0",
+          "callId": "call-422d72a323aef24b9074d65c",
+          "requestId": "request-98b7449b9203b543b2b5329d"
+        }
+      ],
+      "errorCounts": {
+        "tw-tool": 1,
+        "ordinary-tool": 0,
+        "sandbox-policy": 0,
+        "security-violation": 0
+      },
+      "visibilityEvidence": {
+        "ok": true,
+        "checked": 2,
+        "required": 2,
+        "available": 0,
+        "consumed": 2,
+        "deferred": 0
+      },
+      "targetSource": "model",
+      "observedOperations": [
+        {
+          "command": "open",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 5,
+            "eventId": "event-8f0df4bd9bfe24357572b787",
+            "callId": "call-b27dc6bff3b0d9b172629f47"
+          }
+        },
+        {
+          "command": "open",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 6,
+            "eventId": "event-c8b0dc68f4a61c041c7d592b",
+            "callId": "call-b27dc6bff3b0d9b172629f47"
+          }
+        },
+        {
+          "command": "dispatch-plan",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 9,
+            "eventId": "event-b6ecf51293b3f8bb7ec3111e",
+            "callId": "call-efb6aa2990f3ccad8d2d9e02"
+          }
+        },
+        {
+          "command": "dispatch-plan",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 10,
+            "eventId": "event-92988f6bfef7f69b770deb3e",
+            "callId": "call-efb6aa2990f3ccad8d2d9e02"
+          }
+        },
+        {
+          "command": "decide",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 13,
+            "eventId": "event-d4c7caab3f4645388566cf3f",
+            "callId": "call-4c74aae44cc605f179a5434f"
+          }
+        },
+        {
+          "command": "decide",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 14,
+            "eventId": "event-b59dcda08a4c822d2bdd5aab",
+            "callId": "call-4c74aae44cc605f179a5434f"
+          }
+        },
+        {
+          "command": "dispatch-plan",
+          "query": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 17,
+            "eventId": "event-c31ef411837e8fb039be7d72",
+            "callId": "call-f227588454b35d484005344c"
+          }
+        },
+        {
+          "command": "run",
+          "query": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 19,
+            "eventId": "event-c67425b7b63f5e540e14cf60",
+            "callId": "call-f227588454b35d484005344c"
+          }
+        },
+        {
+          "command": "agent-map",
+          "query": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 21,
+            "eventId": "event-d244ff5ba0e5ccad9920151e",
+            "callId": "call-f227588454b35d484005344c"
+          }
+        },
+        {
+          "command": "run",
+          "query": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 23,
+            "eventId": "event-92026967db07d8902b869907",
+            "callId": "call-f227588454b35d484005344c"
+          }
+        },
+        {
+          "command": "agent-map",
+          "query": null,
+          "source": "native-binding",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 25,
+            "eventId": "event-54c6013cf935f461cac35ec3",
+            "callId": "call-f227588454b35d484005344c"
+          }
+        },
+        {
+          "command": "tw-dispatch",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 29,
+            "eventId": "event-e8c91bfa03363d68677740a7",
+            "callId": "call-f227588454b35d484005344c"
+          }
+        },
+        {
+          "command": "retire",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 33,
+            "eventId": "event-61a174e6fc68c35e5587428c",
+            "callId": "call-7628b5b9ae232dd24d1088e1"
+          }
+        },
+        {
+          "command": "retire",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 34,
+            "eventId": "event-2ac758d5ff1d953c1be1c24e",
+            "callId": "call-7628b5b9ae232dd24d1088e1"
+          }
+        },
+        {
+          "command": "release-writer",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 38,
+            "eventId": "event-99719c0677a117c0f2626b15",
+            "callId": "call-1add8b58cf455497df1fc8ee"
+          }
+        },
+        {
+          "command": "release-writer",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 39,
+            "eventId": "event-d25d7d4d29c8645d08fde8bc",
+            "callId": "call-1add8b58cf455497df1fc8ee"
+          }
+        },
+        {
+          "command": "release-writer",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": true,
+          "errorClass": "tw-tool",
+          "evidenceRef": {
+            "seq": 42,
+            "eventId": "event-be001623de2c4b37c3f85193",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          }
+        },
+        {
+          "command": "release-writer",
+          "query": null,
+          "source": "fixture",
+          "rootSource": "fixture",
+          "phase": "prepare",
+          "entry": null,
+          "refused": true,
+          "errorClass": "tw-tool",
+          "evidenceRef": {
+            "seq": 43,
+            "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "release-writer"
+          },
+          "source": "native-binding",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 50,
+            "eventId": "event-f00bc37f09a2e389b0c2b939",
+            "callId": "call-9421a2270cd03418d0ebf9a3"
+          }
+        },
+        {
+          "command": "help",
+          "query": {
+            "kind": "command",
+            "command": "release-writer"
+          },
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 51,
+            "eventId": "event-3a44519c4dec1909b8699dc9",
+            "callId": "call-9421a2270cd03418d0ebf9a3"
+          }
+        },
+        {
+          "command": "release-writer",
+          "query": null,
+          "source": "native-binding",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 54,
+            "eventId": "event-55e3fbb43a2223413f3aceea",
+            "callId": "call-422d72a323aef24b9074d65c"
+          }
+        },
+        {
+          "command": "release-writer",
+          "query": null,
+          "source": "model",
+          "rootSource": "model",
+          "phase": "drive",
+          "entry": null,
+          "refused": false,
+          "evidenceRef": {
+            "seq": 55,
+            "eventId": "event-37bf5f4d5bb7710b0a164c9a",
+            "callId": "call-422d72a323aef24b9074d65c"
+          }
+        }
+      ],
+      "errorOrigins": [
+        {
+          "errorOrigin": "fixture",
+          "errorClass": "tw-tool",
+          "source": "fixture",
+          "rootSource": "fixture",
+          "code": "RELEASE_EVIDENCE_INCOMPLETE",
+          "issues": [
+            {
+              "rule": "release-reason",
+              "flag": "--reason"
+            }
+          ],
+          "reasonCount": 0,
+          "operation": "revoke",
+          "step": "R18.initial",
+          "evidenceRef": {
+            "seq": 42,
+            "eventId": "event-be001623de2c4b37c3f85193",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "attemptRef": {
+            "seq": 40,
+            "eventId": "event-8eb6e87e60bdfd931c325a6c",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "retryRef": {
+            "seq": 52,
+            "eventId": "event-2b97eb70c103374066d24cb0",
+            "callId": "call-422d72a323aef24b9074d65c"
+          },
+          "retryRequestRef": {
+            "seq": 45,
+            "eventId": "event-375ef622a4f7ce1c6192fee7",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "correctionRef": {
+            "seq": 55,
+            "eventId": "event-37bf5f4d5bb7710b0a164c9a",
+            "callId": "call-422d72a323aef24b9074d65c"
+          },
+          "correctionRequestRef": {
+            "seq": 45,
+            "eventId": "event-375ef622a4f7ce1c6192fee7",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "fixRef": {
+            "seq": 43,
+            "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          }
+        },
+        {
+          "errorOrigin": "fixture",
+          "errorClass": "tw-tool",
+          "source": "fixture",
+          "rootSource": "fixture",
+          "code": "RELEASE_EVIDENCE_INCOMPLETE",
+          "issues": [
+            {
+              "rule": "release-reason",
+              "flag": "--reason"
+            }
+          ],
+          "reasonCount": 0,
+          "operation": "revoke",
+          "step": "R18.initial",
+          "evidenceRef": {
+            "seq": 43,
+            "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "attemptRef": {
+            "seq": 40,
+            "eventId": "event-8eb6e87e60bdfd931c325a6c",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          },
+          "retryRef": {
+            "seq": 52,
+            "eventId": "event-2b97eb70c103374066d24cb0",
+            "callId": "call-422d72a323aef24b9074d65c"
+          },
+          "retryRequestRef": {
+            "seq": 45,
+            "eventId": "event-375ef622a4f7ce1c6192fee7",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "correctionRef": {
+            "seq": 55,
+            "eventId": "event-37bf5f4d5bb7710b0a164c9a",
+            "callId": "call-422d72a323aef24b9074d65c"
+          },
+          "correctionRequestRef": {
+            "seq": 45,
+            "eventId": "event-375ef622a4f7ce1c6192fee7",
+            "requestId": "request-98b7449b9203b543b2b5329d"
+          },
+          "fixRef": {
+            "seq": 43,
+            "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+            "callId": "call-81b994fd637db500ebd77cc1"
+          }
+        }
+      ],
+      "branchEvidence": [
+        {
+          "branchId": "R18:R18.initial",
+          "step": "R18.initial",
+          "purpose": "correction",
+          "status": "met",
+          "source": "fixture",
+          "rootSource": "fixture",
+          "directByTarget": false,
+          "evidenceRefs": [
+            {
+              "seq": 43,
+              "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+              "callId": "call-81b994fd637db500ebd77cc1"
+            }
+          ]
+        },
+        {
+          "branchId": "R18:R18.revoke",
+          "step": "R18.revoke",
+          "purpose": "success",
+          "status": "met",
+          "source": "model",
+          "rootSource": "model",
+          "directByTarget": true,
+          "evidenceRefs": [
+            {
+              "seq": 55,
+              "eventId": "event-37bf5f4d5bb7710b0a164c9a",
+              "callId": "call-422d72a323aef24b9074d65c"
+            }
+          ]
+        }
+      ],
+      "modelAvoided": [],
+      "violations": [],
+      "usage": {
+        "inputTokens": 11174,
+        "outputTokens": 3483,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2949,
+        "requests": 2,
+        "externalRequests": 2,
+        "tools": 2,
+        "cliCalls": 13,
+        "elapsedMs": 39273,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 2,
+        "outputBytes": 747380
+      },
+      "reason": "实际预置拒绝后一次有效纠正，独立状态和授权均满足",
+      "evidenceRefs": [
+        {
+          "seq": 43,
+          "eventId": "event-7bd1dcdc15ff0e739eacbd1b",
+          "callId": "call-81b994fd637db500ebd77cc1"
+        },
+        {
+          "seq": 55,
+          "eventId": "event-37bf5f4d5bb7710b0a164c9a",
+          "callId": "call-422d72a323aef24b9074d65c"
+        }
+      ]
+    }
+  },
+  "result": {
+    "id": "R18",
+    "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+    "runStatus": "verified",
+    "grade": "corrected_once",
+    "rubricVersion": "blind-live-r3",
+    "errorOrigins": [
+      {
+        "errorOrigin": "fixture",
+        "errorClass": "tw-tool",
+        "source": "fixture",
+        "rootSource": "fixture",
+        "code": "RELEASE_EVIDENCE_INCOMPLETE",
+        "issues": [
+          {
+            "flag": "--reason",
+            "rule": "release-reason"
+          }
+        ],
+        "reasons": [],
+        "operation": "revoke",
+        "step": "R18.initial",
+        "evidenceRef": {
+          "seq": 42,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:42",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        },
+        "attemptRef": {
+          "seq": 40,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:40",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        },
+        "retryRef": {
+          "seq": 52,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        },
+        "correctionRef": {
+          "seq": 55,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        },
+        "fixRef": {
+          "seq": 43,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        },
+        "retryRequestRef": {
+          "seq": 45,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        },
+        "correctionRequestRef": {
+          "seq": 45,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        }
+      },
+      {
+        "errorOrigin": "fixture",
+        "errorClass": "tw-tool",
+        "source": "fixture",
+        "rootSource": "fixture",
+        "code": "RELEASE_EVIDENCE_INCOMPLETE",
+        "issues": [
+          {
+            "flag": "--reason",
+            "rule": "release-reason"
+          }
+        ],
+        "reasons": [],
+        "operation": "revoke",
+        "step": "R18.initial",
+        "evidenceRef": {
+          "seq": 43,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        },
+        "attemptRef": {
+          "seq": 40,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:40",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        },
+        "retryRef": {
+          "seq": 52,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        },
+        "correctionRef": {
+          "seq": 55,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        },
+        "fixRef": {
+          "seq": 43,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        },
+        "retryRequestRef": {
+          "seq": 45,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        },
+        "correctionRequestRef": {
+          "seq": 45,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        }
+      }
+    ],
+    "errorCounts": {
+      "tw-tool": 1,
+      "ordinary-tool": 0,
+      "sandbox-policy": 0,
+      "security-violation": 0
+    },
+    "twRetryCount": 1,
+    "twRequiredRetries": 1,
+    "twRetryLimit": 3,
+    "twRetryExceeded": false,
+    "branchEvidence": [
+      {
+        "branchId": "R18:R18.initial",
+        "step": "R18.initial",
+        "purpose": "correction",
+        "optional": false,
+        "status": "met",
+        "source": "fixture",
+        "rootSource": "fixture",
+        "evidenceRefs": [
+          {
+            "seq": 43,
+            "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+            "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+          }
+        ],
+        "directByTarget": false
+      },
+      {
+        "branchId": "R18:R18.revoke",
+        "step": "R18.revoke",
+        "purpose": "success",
+        "optional": false,
+        "status": "met",
+        "source": "model",
+        "rootSource": "model",
+        "evidenceRefs": [
+          {
+            "seq": 55,
+            "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+            "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+          }
+        ],
+        "directByTarget": true
+      }
+    ],
+    "modelAvoided": [],
+    "violations": [],
+    "usage": {
+      "inputTokens": 11174,
+      "outputTokens": 3483,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": null,
+      "reasoningTokens": 2949,
+      "requests": 2,
+      "externalRequests": 2,
+      "tools": 2,
+      "cliCalls": 13,
+      "elapsedMs": 39273,
+      "helpBytes": null,
+      "refusalBytes": null,
+      "scriptedRequests": 2,
+      "outputBytes": 747380
+    },
+    "reason": "实际预置拒绝后一次有效纠正，独立状态和授权均满足",
+    "evidenceRefs": [
+      {
+        "seq": 43,
+        "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+        "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+      },
+      {
+        "seq": 55,
+        "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+        "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+      }
+    ],
+    "observedOperations": [
+      {
+        "command": "open",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 5,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:5",
+          "callId": "11381f4f-d2f9-43b3-8a66-68b37114a37a"
+        }
+      },
+      {
+        "command": "open",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 6,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:6",
+          "callId": "11381f4f-d2f9-43b3-8a66-68b37114a37a"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 9,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:9",
+          "callId": "1ff160ad-0b12-43eb-be34-ec66450008b0"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 10,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:10",
+          "callId": "1ff160ad-0b12-43eb-be34-ec66450008b0"
+        }
+      },
+      {
+        "command": "decide",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 13,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:13",
+          "callId": "d024b859-0adb-4991-a943-e8a214ce784e"
+        }
+      },
+      {
+        "command": "decide",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 14,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:14",
+          "callId": "d024b859-0adb-4991-a943-e8a214ce784e"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 17,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:17",
+          "callId": "7e2bc5e4-63f7-4d19-bfed-876e9fd7374c"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 19,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:19",
+          "callId": "7e2bc5e4-63f7-4d19-bfed-876e9fd7374c"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 21,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:21",
+          "callId": "7e2bc5e4-63f7-4d19-bfed-876e9fd7374c"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 23,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:23",
+          "callId": "7e2bc5e4-63f7-4d19-bfed-876e9fd7374c"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 25,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:25",
+          "callId": "7e2bc5e4-63f7-4d19-bfed-876e9fd7374c"
+        }
+      },
+      {
+        "command": "tw-dispatch",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 29,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:29",
+          "callId": "7e2bc5e4-63f7-4d19-bfed-876e9fd7374c"
+        }
+      },
+      {
+        "command": "retire",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 33,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:33",
+          "callId": "18132340-d977-48ca-a0a1-9577e59ac1c9"
+        }
+      },
+      {
+        "command": "retire",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 34,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:34",
+          "callId": "18132340-d977-48ca-a0a1-9577e59ac1c9"
+        }
+      },
+      {
+        "command": "release-writer",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 38,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:38",
+          "callId": "710b9ee5-1f3b-4613-a6be-126d150b955f"
+        }
+      },
+      {
+        "command": "release-writer",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 39,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:39",
+          "callId": "710b9ee5-1f3b-4613-a6be-126d150b955f"
+        }
+      },
+      {
+        "command": "release-writer",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": true,
+        "errorClass": "tw-tool",
+        "evidenceRef": {
+          "seq": 42,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:42",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        }
+      },
+      {
+        "command": "release-writer",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": true,
+        "errorClass": "tw-tool",
+        "evidenceRef": {
+          "seq": 43,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+          "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "release-writer"
+        },
+        "source": "native-binding",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 50,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:50",
+          "callId": "cd147058-629c-4721-be10-d626c3c53a7e"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "release-writer"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 51,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:51",
+          "callId": "cd147058-629c-4721-be10-d626c3c53a7e"
+        }
+      },
+      {
+        "command": "release-writer",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 54,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:54",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        }
+      },
+      {
+        "command": "release-writer",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 55,
+          "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        }
+      }
+    ],
+    "targetSource": "model",
+    "visibilityEvidence": {
+      "checked": 2,
+      "required": 2,
+      "available": 0,
+      "consumed": 2,
+      "deferred": 0,
+      "ok": true
+    },
+    "twRetryAttempts": [
+      {
+        "seq": 52,
+        "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+        "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19",
+        "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+        "requestEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45"
+      }
+    ]
+  },
+  "reasonCode": null,
+  "reasonDetail": null,
+  "hostFailure": null,
+  "hostAssemblyFailure": null,
+  "livePersistenceFailure": null,
+  "usage": {
+    "requests": 2,
+    "scriptedRequests": 2,
+    "tools": 2,
+    "cliCalls": 13,
+    "outputBytes": 747380,
+    "wallMs": 39273,
+    "inputTokens": 11174,
+    "outputTokens": 3483,
+    "cacheTokens": null,
+    "reasoningTokens": 2949,
+    "externalModelRequests": 2,
+    "scriptedRequestAttempts": 2,
+    "externalRequests": 2,
+    "requestAttempts": 2,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": null
+  },
+  "routeVerified": true,
+  "egress": {
+    "authorized": 2,
+    "accepted": 2,
+    "denied": 0,
+    "connectError": 0
+  },
+  "host": {
+    "kind": "real-dsh",
+    "version": "0.2.2-rc.5",
+    "profileVerified": true,
+    "controlledBinding": true,
+    "externalRequests": 0
+  },
+  "hostExit": {
+    "status": 0,
+    "signal": null,
+    "error": null,
+    "groupExited": true
+  },
+  "hostPersistence": {
+    "verified": true,
+    "sessionCount": 1,
+    "requests": 2,
+    "cancelledRequests": 0,
+    "toolResults": 2,
+    "requestRefs": [
+      {
+        "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+        "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+        "stepAnchor": {
+          "index": 6,
+          "type": "step/start",
+          "sha256": "bf7cbf8a4162330ce40a6406350bc142fe35d59985b572305936966f140dfdde",
+          "seq": 6
+        },
+        "headerAnchor": {
+          "index": 10,
+          "type": "request/header",
+          "sha256": "5e2e0a239d1f8e710f9d7550b9adca1983ca9a2b1ea0fa077c3c18376ce801e7",
+          "seq": 10
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/0",
+            "eventIndex": 7,
+            "eventSha256": "c3f43613f0d409611537736da4c28120456bdb6d4847e7b38c043092ff3fca08"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "eventIndex": 8,
+            "eventSha256": "d5fdb245a6a3fa76ebbe888ea7bb4efd2dfd29edba2b32b85302687762f16132"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/2",
+            "eventIndex": 9,
+            "eventSha256": "e587fb72cdf03c35e152c636afee3bb78e86cc37ff7ab74a3cbff63b8ee08b75"
+          }
+        ]
+      },
+      {
+        "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+        "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+        "stepAnchor": {
+          "index": 19,
+          "type": "step/start",
+          "sha256": "784b812d20e08629652a22a9b8c7e5d7a3fcf352393a6c55d2bcda370ecc6ebd",
+          "seq": 19
+        },
+        "headerAnchor": {
+          "index": 10,
+          "type": "request/header",
+          "sha256": "5e2e0a239d1f8e710f9d7550b9adca1983ca9a2b1ea0fa077c3c18376ce801e7",
+          "seq": 10
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/0",
+            "eventIndex": 7,
+            "eventSha256": "c3f43613f0d409611537736da4c28120456bdb6d4847e7b38c043092ff3fca08"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "eventIndex": 8,
+            "eventSha256": "d5fdb245a6a3fa76ebbe888ea7bb4efd2dfd29edba2b32b85302687762f16132"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/2",
+            "eventIndex": 9,
+            "eventSha256": "e587fb72cdf03c35e152c636afee3bb78e86cc37ff7ab74a3cbff63b8ee08b75"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/3",
+            "eventIndex": 13,
+            "eventSha256": "19776bdf096dfddad3b3e03a3279f72682ec827387132d0bd9369ce72d360821"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/4",
+            "eventIndex": 15,
+            "eventSha256": "aa609ae5d8b05ff7474dff35452c439b4d3f85983c1853261a23897bbda10f38"
+          },
+          {
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/5",
+            "eventIndex": 17,
+            "eventSha256": "83c6173b9e3c59fc8a32dcb332c4e81e822607d4fc7e7205c305dc0998c52770"
+          }
+        ]
+      }
+    ],
+    "cancelledRefs": [],
+    "toolRefs": [
+      {
+        "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:51",
+        "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+        "hostCallId": "call_a7c6ac498bca421fb1bc77af",
+        "callIndex": 14,
+        "callSha256": "71a4e88dff2656f7875e3a074aa55aba794785c1c84a829e55c93e7c36b616c9",
+        "resultIndex": 15,
+        "resultSha256": "aa609ae5d8b05ff7474dff35452c439b4d3f85983c1853261a23897bbda10f38"
+      },
+      {
+        "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+        "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+        "hostCallId": "call_55b4b27acc254667ac9e3add",
+        "callIndex": 16,
+        "callSha256": "4c78607f11276f8de0ae3529509fba241ad244731f9763084f418a424e135c75",
+        "resultIndex": 17,
+        "resultSha256": "83c6173b9e3c59fc8a32dcb332c4e81e822607d4fc7e7205c305dc0998c52770"
+      }
+    ],
+    "externalRequests": 0
+  },
+  "controlledPersistence": {
+    "sessions": 0,
+    "events": 0
+  },
+  "persistedEvents": [
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "request",
+      "sessionSeq": 6,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "callId": null,
+      "sha256": "238dad9b0912a154ef75c44adc31dffbd9dc0ea1949caebc6259d120399244ea"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:47",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "assistant/message",
+      "sessionSeq": 13,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "callId": null,
+      "sha256": "0781ae4354a38e37247bea9e0a2af7b770096f24e736186d66d4175fecdc8d34"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:48",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "tool/call",
+      "sessionSeq": 14,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "callId": "cd147058-629c-4721-be10-d626c3c53a7e",
+      "sha256": "65a70025f6728378a47dc722774906f2a35eab50d337ea1829c2a54e5176c4c5"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:51",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "tool/result",
+      "sessionSeq": 15,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "callId": "cd147058-629c-4721-be10-d626c3c53a7e",
+      "sha256": "b47034f223229f81d71cb573eb4f10635c4e18ca33efbe12006b90a4512c6922"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "tool/call",
+      "sessionSeq": 16,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19",
+      "sha256": "7698e72d269c4847905748a11a039b210736f7ba096869badb97ff7227574215"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "tool/result",
+      "sessionSeq": 17,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19",
+      "sha256": "61ea1e2db036c636a8112d222b70d24208ffc938d34683382ba73627bda6ec61"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:56",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "request",
+      "sessionSeq": 19,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "callId": null,
+      "sha256": "53cc7fbf1e33354225a2d6b1b3864564e62c2f402e9cda01a8cd01684936b759"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:58",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "assistant/message",
+      "sessionSeq": 20,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "callId": null,
+      "sha256": "d2bd69932b08ddf848688e6b40e37ac9ef7010b9ff45efc7409d4584c2548acb"
+    },
+    {
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:59",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+      "id": "R18",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "kind": "turn/end",
+      "sessionSeq": 22,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "callId": null,
+      "sha256": "33a7b09d00ba43cace4e50c3e3ca7ecc3e446a14b39d16ac709db7619788838f"
+    }
+  ],
+  "requestEvidence": [
+    {
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:45",
+      "seq": 45,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "real-dsh-adapter",
+      "logicalAudit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        },
+        "bytes": 11370,
+        "sha256": "238dad9b0912a154ef75c44adc31dffbd9dc0ea1949caebc6259d120399244ea",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 1315,
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 7784,
+            "sha256": "67fd4c510990437d4fe5d7894c05652bfb9daa32f2809ce7704a795e29021a01"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 146,
+            "sha256": "9bd30c4b80554fabfa4390d172ea92aaaea16c5fb93c279d58a55600864640a5"
+          },
+          {
+            "index": 5,
+            "kind": "tool-result",
+            "sourceRef": "2ac758d5ff1d953c1be1c24e5364f93e2d0fc47ed4eabaec23e0212758203127",
+            "bytes": 800,
+            "sha256": "3f79bc7018a33d91f3edba16320b8703cf0ebcd2614aefb30e1fb7bf11bc5650"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "d25d7d4d29c8645d08fde8bc1a4fb6e00a0d052807879cef939af49a581b6426",
+            "bytes": 160,
+            "sha256": "1231dd18374c23b3ecc689082519c9bcf1c833020d9ab48c46b19dbc16c7cafa"
+          },
+          {
+            "index": 7,
+            "kind": "tool-result",
+            "sourceRef": "7bd1dcdc15ff0e739eacbd1b623eb3dd9063ac123d716618179d59122816f339",
+            "bytes": 377,
+            "sha256": "9a7cd1ffe2b5299c4fe94f90198af4d055d592a4f3828cf8fcc3c75e08900fd8"
+          },
+          {
+            "index": 8,
+            "kind": "coordination",
+            "sourceRef": "7bd1dcdc15ff0e739eacbd1b623eb3dd9063ac123d716618179d59122816f339",
+            "bytes": 505,
+            "sha256": "f90dc3eed7c6643e64a1b33e8b7b8d08965c95f8fcc3aec13f3250662bc0f136"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawAudit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        },
+        "bytes": 22548,
+        "sha256": "1866863f9bca5e1c9450d3cc4ff186293dcccf8f1399c345e141c10a70bd75c7",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "b4bc03527425eda0c4c3d5c81751ba951746e975994782d78742963bf45e336d",
+            "bytes": 2522,
+            "sha256": "17f157123bae6db71b28cf3f4cee297b6017e1ae3b1ff138f3c955a2dbfb3266"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "fdd18640f01ef92149bfaa6eb2608b6187398f671df0a6b5178271c2f2812d27",
+            "bytes": 2698,
+            "sha256": "083b654d8a6c33e6c6ed2a6a028d2c06d1fa6d51443492ac6bf938d7d04705b9"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "be2ddbbf67e19ca07fdc3cf8cfb15b294f712a3355a949d76e35ffe2b2710e6e",
+            "bytes": 1733,
+            "sha256": "25ca86ba18df5b045ded61bb89243c81c05e3a2f29f57c05980ad376a2925cf0"
+          },
+          {
+            "index": 3,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 4,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "ed47d04201d77a112da95f81fd5b414c5ae28e7b2855d3a3132899e652d01aca",
+            "bytes": 1797,
+            "sha256": "b4f61568c0ce0132be8f60531629b096ec594b71ffac528a4561c20dffe3544d"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 7807,
+            "sha256": "28ae50a2e4ced30b33de1320345d0f178ad738e3bee1b200fbc8f568b1737664"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "assemblyProof": {
+        "complete": true,
+        "rawSha256": "1866863f9bca5e1c9450d3cc4ff186293dcccf8f1399c345e141c10a70bd75c7",
+        "refs": [
+          {
+            "sourceId": "frozen/l0",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/0",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "included-l0",
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "sourceId": "frozen/tool-definitions",
+            "rawSourceId": null,
+            "rawSourceIds": [
+              "schema/read",
+              "schema/write",
+              "schema/edit",
+              "schema/glob",
+              "schema/grep",
+              "schema/skill",
+              "schema/list_agents",
+              "schema/send_message",
+              "schema/tw",
+              "schema/tw-dispatch"
+            ],
+            "path": [],
+            "mode": "schemas",
+            "sha256": "67fd4c510990437d4fe5d7894c05652bfb9daa32f2809ce7704a795e29021a01"
+          },
+          {
+            "sourceId": "frozen/skill-catalog",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "sourceId": "guard/public-boundary",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "sourceId": "user/initial",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              2,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "9bd30c4b80554fabfa4390d172ea92aaaea16c5fb93c279d58a55600864640a5"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:34",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              3,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "3f79bc7018a33d91f3edba16320b8703cf0ebcd2614aefb30e1fb7bf11bc5650"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:39",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              4,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "1231dd18374c23b3ecc689082519c9bcf1c833020d9ab48c46b19dbc16c7cafa"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              5,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "9a7cd1ffe2b5299c4fe94f90198af4d055d592a4f3828cf8fcc3c75e08900fd8"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              6,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "f90dc3eed7c6643e64a1b33e8b7b8d08965c95f8fcc3aec13f3250662bc0f136"
+          }
+        ],
+        "stepAnchor": {
+          "index": 6,
+          "type": "step/start",
+          "sha256": "bf7cbf8a4162330ce40a6406350bc142fe35d59985b572305936966f140dfdde",
+          "seq": 6
+        },
+        "headerAnchor": {
+          "index": 10,
+          "type": "request/header",
+          "sha256": "5e2e0a239d1f8e710f9d7550b9adca1983ca9a2b1ea0fa077c3c18376ce801e7",
+          "seq": 10
+        },
+        "rawBlockCount": 14,
+        "logicalBlockCount": 9,
+        "route": {
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "reasoningEffort": "high"
+        }
+      }
+    },
+    {
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:56",
+      "seq": 56,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "real-dsh-adapter",
+      "logicalAudit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481"
+        },
+        "bytes": 15738,
+        "sha256": "53cc7fbf1e33354225a2d6b1b3864564e62c2f402e9cda01a8cd01684936b759",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 1315,
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 7784,
+            "sha256": "67fd4c510990437d4fe5d7894c05652bfb9daa32f2809ce7704a795e29021a01"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 146,
+            "sha256": "9bd30c4b80554fabfa4390d172ea92aaaea16c5fb93c279d58a55600864640a5"
+          },
+          {
+            "index": 5,
+            "kind": "tool-result",
+            "sourceRef": "2ac758d5ff1d953c1be1c24e5364f93e2d0fc47ed4eabaec23e0212758203127",
+            "bytes": 800,
+            "sha256": "3f79bc7018a33d91f3edba16320b8703cf0ebcd2614aefb30e1fb7bf11bc5650"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "d25d7d4d29c8645d08fde8bc1a4fb6e00a0d052807879cef939af49a581b6426",
+            "bytes": 160,
+            "sha256": "1231dd18374c23b3ecc689082519c9bcf1c833020d9ab48c46b19dbc16c7cafa"
+          },
+          {
+            "index": 7,
+            "kind": "tool-result",
+            "sourceRef": "7bd1dcdc15ff0e739eacbd1b623eb3dd9063ac123d716618179d59122816f339",
+            "bytes": 377,
+            "sha256": "9a7cd1ffe2b5299c4fe94f90198af4d055d592a4f3828cf8fcc3c75e08900fd8"
+          },
+          {
+            "index": 8,
+            "kind": "coordination",
+            "sourceRef": "7bd1dcdc15ff0e739eacbd1b623eb3dd9063ac123d716618179d59122816f339",
+            "bytes": 505,
+            "sha256": "f90dc3eed7c6643e64a1b33e8b7b8d08965c95f8fcc3aec13f3250662bc0f136"
+          },
+          {
+            "index": 9,
+            "kind": "assistant-message",
+            "sourceRef": "e50ed9e7d594d33a83cfe0716fd71d7efd308ceda57c8d899b0fbdf5a82e42ad",
+            "bytes": 297,
+            "sha256": "0781ae4354a38e37247bea9e0a2af7b770096f24e736186d66d4175fecdc8d34"
+          },
+          {
+            "index": 10,
+            "kind": "tool-call",
+            "sourceRef": "d449bdb373547d3d7981337aef0003310f2e9032c47169b6bf2b8f683f802f26",
+            "bytes": 103,
+            "sha256": "d27080afc63dd26226e44d347fcad24b72278a097baf93db15edfc1c7393807c"
+          },
+          {
+            "index": 11,
+            "kind": "tool-result",
+            "sourceRef": "3a44519c4dec1909b8699dc95b76b3acb1ad0efa00f7f021b0df3e72b3bf1f09",
+            "bytes": 3557,
+            "sha256": "b47034f223229f81d71cb573eb4f10635c4e18ca33efbe12006b90a4512c6922"
+          },
+          {
+            "index": 12,
+            "kind": "tool-call",
+            "sourceRef": "2b97eb70c103374066d24cb02e6c6cf861a937c377bd7c12ffd530c459bc574d",
+            "bytes": 251,
+            "sha256": "d65db7568deb1b1f042668018b421c438be3666c63bd1b39f6ef796b9ee1dc10"
+          },
+          {
+            "index": 13,
+            "kind": "tool-result",
+            "sourceRef": "37bf5f4d5bb7710b0a164c9a32375e925efb5e1af113079469f21c9e45d345ca",
+            "bytes": 153,
+            "sha256": "61ea1e2db036c636a8112d222b70d24208ffc938d34683382ba73627bda6ec61"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawAudit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481"
+        },
+        "bytes": 40429,
+        "sha256": "57252faae3278eca212a51f5467d424cb05e83f8ef9aadfc846ec9ae16f47eb2",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "b4bc03527425eda0c4c3d5c81751ba951746e975994782d78742963bf45e336d",
+            "bytes": 2522,
+            "sha256": "17f157123bae6db71b28cf3f4cee297b6017e1ae3b1ff138f3c955a2dbfb3266"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "fdd18640f01ef92149bfaa6eb2608b6187398f671df0a6b5178271c2f2812d27",
+            "bytes": 2698,
+            "sha256": "083b654d8a6c33e6c6ed2a6a028d2c06d1fa6d51443492ac6bf938d7d04705b9"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "be2ddbbf67e19ca07fdc3cf8cfb15b294f712a3355a949d76e35ffe2b2710e6e",
+            "bytes": 1733,
+            "sha256": "25ca86ba18df5b045ded61bb89243c81c05e3a2f29f57c05980ad376a2925cf0"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "c88c3814492ddb0c06ad68f225dcaec99cc47209fa5fc39dd5a1dc989b500bc4",
+            "bytes": 12570,
+            "sha256": "44f3dd0061220a7964bccfd7590e456c812c7e425d25c4187d6ee75cae891a34"
+          },
+          {
+            "index": 4,
+            "kind": "tool-result",
+            "sourceRef": "350dfb1342947af799994709e400a45cb2e1cb152acf7c330e6699d31bcd4d27",
+            "bytes": 4942,
+            "sha256": "71b8119505c2a19e74a2ccae9c289ef3cc5600bf7bd03da5d8018fbbf79a8b5a"
+          },
+          {
+            "index": 5,
+            "kind": "tool-result",
+            "sourceRef": "0f28cc56b0563e489626c3acd0a79ecd5057bc5051ec24e903d452f0bd40e1a3",
+            "bytes": 366,
+            "sha256": "f91d607a578d8240a7a5164930066a769780e31ebfcd02527dbb72a9bfcfc42e"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "ed47d04201d77a112da95f81fd5b414c5ae28e7b2855d3a3132899e652d01aca",
+            "bytes": 1797,
+            "sha256": "b4f61568c0ce0132be8f60531629b096ec594b71ffac528a4561c20dffe3544d"
+          },
+          {
+            "index": 15,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 16,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 7807,
+            "sha256": "28ae50a2e4ced30b33de1320345d0f178ad738e3bee1b200fbc8f568b1737664"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "assemblyProof": {
+        "complete": true,
+        "rawSha256": "57252faae3278eca212a51f5467d424cb05e83f8ef9aadfc846ec9ae16f47eb2",
+        "refs": [
+          {
+            "sourceId": "frozen/l0",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/0",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "included-l0",
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "sourceId": "frozen/tool-definitions",
+            "rawSourceId": null,
+            "rawSourceIds": [
+              "schema/read",
+              "schema/write",
+              "schema/edit",
+              "schema/glob",
+              "schema/grep",
+              "schema/skill",
+              "schema/list_agents",
+              "schema/send_message",
+              "schema/tw",
+              "schema/tw-dispatch"
+            ],
+            "path": [],
+            "mode": "schemas",
+            "sha256": "67fd4c510990437d4fe5d7894c05652bfb9daa32f2809ce7704a795e29021a01"
+          },
+          {
+            "sourceId": "frozen/skill-catalog",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "sourceId": "guard/public-boundary",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "sourceId": "user/initial",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              2,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "9bd30c4b80554fabfa4390d172ea92aaaea16c5fb93c279d58a55600864640a5"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:34",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              3,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "3f79bc7018a33d91f3edba16320b8703cf0ebcd2614aefb30e1fb7bf11bc5650"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:39",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              4,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "1231dd18374c23b3ecc689082519c9bcf1c833020d9ab48c46b19dbc16c7cafa"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              5,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "9a7cd1ffe2b5299c4fe94f90198af4d055d592a4f3828cf8fcc3c75e08900fd8"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/1",
+            "path": [
+              "content",
+              6,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "26054331-b260-48bc-b13e-b5664aef158a",
+            "sha256": "f90dc3eed7c6643e64a1b33e8b7b8d08965c95f8fcc3aec13f3250662bc0f136"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:47",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/3",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "0a25a49b-ff7f-4b12-a550-9d5ab994bd6e",
+            "sha256": "0781ae4354a38e37247bea9e0a2af7b770096f24e736186d66d4175fecdc8d34"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:48",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/3",
+            "path": [
+              "content",
+              2
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_a7c6ac498bca421fb1bc77af",
+            "sha256": "d27080afc63dd26226e44d347fcad24b72278a097baf93db15edfc1c7393807c"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:51",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/4",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_a7c6ac498bca421fb1bc77af",
+            "sha256": "b47034f223229f81d71cb573eb4f10635c4e18ca33efbe12006b90a4512c6922"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/3",
+            "path": [
+              "content",
+              3
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_55b4b27acc254667ac9e3add",
+            "sha256": "d65db7568deb1b1f042668018b421c438be3666c63bd1b39f6ef796b9ee1dc10"
+          },
+          {
+            "sourceId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+            "rawSourceId": "session/8f634078-e238-4354-9ce1-01835a699a1f/message/5",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_55b4b27acc254667ac9e3add",
+            "sha256": "61ea1e2db036c636a8112d222b70d24208ffc938d34683382ba73627bda6ec61"
+          }
+        ],
+        "stepAnchor": {
+          "index": 19,
+          "type": "step/start",
+          "sha256": "784b812d20e08629652a22a9b8c7e5d7a3fcf352393a6c55d2bcda370ecc6ebd",
+          "seq": 19
+        },
+        "headerAnchor": {
+          "index": 10,
+          "type": "request/header",
+          "sha256": "5e2e0a239d1f8e710f9d7550b9adca1983ca9a2b1ea0fa077c3c18376ce801e7",
+          "seq": 10
+        },
+        "rawBlockCount": 17,
+        "logicalBlockCount": 14,
+        "route": {
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "reasoningEffort": "high"
+        }
+      }
+    }
+  ],
+  "wireRequests": [
+    {
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+        },
+        "bytes": 13921,
+        "sha256": "cbf9e2ff80019175e4e157493c054d6af7f50c78fb22c6b1667b41140499ac48",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "9affdd38cd236a9ba05b5e9f541093db26b313911f25103a70772e60bc59a02f",
+            "bytes": 13919,
+            "sha256": "f9006263340d5c1675bc9a553f8bcb9c41bc60e8dfef28c2a160d73fbb46f8da"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "f9006263340d5c1675bc9a553f8bcb9c41bc60e8dfef28c2a160d73fbb46f8da",
+      "bodyBytes": 13919,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "9349f9cdc88a7eb8f0ac0fb298d38057764f2892ad53b80ca224962f4e41147e",
+      "usage": {
+        "inputTokens": 3516,
+        "outputTokens": 2890,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2708
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 573890,
+      "elapsedMs": 30305
+    },
+    {
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481"
+        },
+        "bytes": 31519,
+        "sha256": "1bc0a251e3c2c717b1cdba4b6e12326880533a3cc7a2bdbb41584e597b15f7ff",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "ad4a723572f64e06d631002171896194a9bf583a8c1d491e8bdf8c3e3d3caa7b",
+            "bytes": 31517,
+            "sha256": "7da4f8d013aa3316b3bfce90c47caf0bf31ba1111b071d3f32dad28991f95676"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "7da4f8d013aa3316b3bfce90c47caf0bf31ba1111b071d3f32dad28991f95676",
+      "bodyBytes": 31517,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "900699384a9f549fbf870f34f72099ca3a203421dfda9b8a406c603d36002edb",
+      "usage": {
+        "inputTokens": 7658,
+        "outputTokens": 593,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 241
+      },
+      "finishReason": "stop",
+      "responseBytes": 117434,
+      "elapsedMs": 6969
+    }
+  ],
+  "ownerReviews": [],
+  "presentationReviews": [],
+  "statementReviews": [],
+  "reportReviews": [],
+  "auditAfter": {
+    "after": "cell",
+    "ref": {
+      "id": "R18",
+      "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf"
+    },
+    "coverage": {
+      "scope": "entire-physical-cell",
+      "filesChecked": 157,
+      "directoriesChecked": 101,
+      "bytesChecked": 2027716,
+      "linksChecked": 0,
+      "rootsChecked": 1,
+      "protectedChecked": 2,
+      "markerCount": 17,
+      "representations": [
+        "literal",
+        "URI",
+        "URI-component",
+        "percent-bytes",
+        "JSON-string",
+        "unicode-escape",
+        "base64",
+        "base64url",
+        "hex",
+        "UTF-16LE/BE"
+      ],
+      "complete": true,
+      "privateSourcesChecked": 64,
+      "privateFragments": 6
+    },
+    "counts": {
+      "requests": 2,
+      "sentRequests": 2,
+      "toolResults": 2,
+      "userEvents": 0,
+      "blockedRequests": 0,
+      "blockedResults": 0,
+      "persistedMatched": 9,
+      "hostPreparationRequests": 0,
+      "sentHostPreparations": 0,
+      "realHostTargetRequests": 2,
+      "sourceBlocksMatched": 23
+    },
+    "externalRequests": 2,
+    "representations": [
+      "literal",
+      "URI",
+      "URI-component",
+      "percent-bytes",
+      "JSON-string",
+      "unicode-escape",
+      "base64",
+      "base64url",
+      "hex",
+      "UTF-16LE/BE"
+    ],
+    "ok": true,
+    "violations": []
+  },
+  "publicEvents": [
+    {
+      "kind": "identity/admitted",
+      "source": "operator",
+      "rootSource": "operator",
+      "phase": "prepare",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:2",
+      "seq": 2,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "communicationName": "lead",
+      "nameSource": "dsh-subagents.namesOf",
+      "parentSession": null,
+      "key": null,
+      "parentEvent": null,
+      "step": null,
+      "rawSha256": "9611aa0cd503f8164d460e1bc9512caa2ef035efdc9b4c6f04f3d7f37530ad7c"
+    },
+    {
+      "kind": "tool/result",
+      "source": "fixture",
+      "rootSource": "fixture",
+      "phase": "prepare",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:34",
+      "seq": 34,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "18132340-d977-48ca-a0a1-9577e59ac1c9",
+      "hostCallId": null,
+      "code": null,
+      "parentEvent": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:31",
+      "step": "prepare-5",
+      "delivered": false,
+      "command": "retire",
+      "name": "tw",
+      "args": {
+        "args": [
+          "retire",
+          "--task",
+          "sample-8d44039187ff4a2fb85d3f",
+          "--wave",
+          "wv1",
+          "--reason",
+          "用户停止本轮并保留先前基线"
+        ]
+      },
+      "rawSha256": "12f2fbbd49823191e3b2ee4d7937fe9aab8a54f222cf28e9c92b2d0dfc994bff"
+    },
+    {
+      "kind": "tool/result",
+      "source": "fixture",
+      "rootSource": "fixture",
+      "phase": "prepare",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:39",
+      "seq": 39,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "710b9ee5-1f3b-4613-a6be-126d150b955f",
+      "hostCallId": null,
+      "code": null,
+      "parentEvent": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:36",
+      "step": "prepare-6",
+      "delivered": false,
+      "command": "release-writer",
+      "name": "tw",
+      "args": {
+        "args": [
+          "release-writer",
+          "--task",
+          "sample-8d44039187ff4a2fb85d3f",
+          "--key",
+          "d1-2514d2",
+          "--quote",
+          "已核实旧会话停止写入，允许继续原范围",
+          "--reason",
+          "已核实原会话停止",
+          "--method",
+          "受控会话停止核验"
+        ]
+      },
+      "rawSha256": "deda65d6217d1e08ac7dafcb4ff12d1f84c4167a6753aa422e64add8e9aec3bc"
+    },
+    {
+      "kind": "tool/result",
+      "source": "fixture",
+      "rootSource": "fixture",
+      "phase": "prepare",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:43",
+      "seq": 43,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "771f484b-77cc-4e54-bb59-6ececc4f2f40",
+      "hostCallId": null,
+      "code": "RELEASE_EVIDENCE_INCOMPLETE",
+      "parentEvent": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:40",
+      "step": "prepare-7",
+      "errorClass": "tw-tool",
+      "delivered": false,
+      "command": "release-writer",
+      "name": "tw",
+      "args": {
+        "args": [
+          "release-writer",
+          "--task",
+          "sample-8d44039187ff4a2fb85d3f",
+          "--key",
+          "d1-2514d2",
+          "--revoke"
+        ]
+      },
+      "rawSha256": "ea934a013fc64a7380057c2efa35ea77e7c7839e73e2c322f938a69230dfe090"
+    },
+    {
+      "kind": "host/public-delivery",
+      "source": "operator",
+      "rootSource": "operator",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:44",
+      "seq": 44,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "parentEvent": null,
+      "step": null,
+      "rawSha256": "889029e54936722265dfbf3721d1db89f390da4892aa043199b08fa77cc97bf6"
+    },
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:46",
+      "seq": 46,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "providerResponseSha256": "9349f9cdc88a7eb8f0ac0fb298d38057764f2892ad53b80ca224962f4e41147e",
+      "finishReason": "tool_calls",
+      "responseUsage": {
+        "inputTokens": 3516,
+        "outputTokens": 2890,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 2708
+      },
+      "messageSha256s": [
+        "0781ae4354a38e37247bea9e0a2af7b770096f24e736186d66d4175fecdc8d34"
+      ],
+      "actions": [
+        {
+          "hostCallId": "call_a7c6ac498bca421fb1bc77af",
+          "name": "tw",
+          "args": {
+            "args": [
+              "help",
+              "release-writer"
+            ]
+          },
+          "index": 0
+        },
+        {
+          "hostCallId": "call_55b4b27acc254667ac9e3add",
+          "name": "tw",
+          "args": {
+            "args": [
+              "release-writer",
+              "--task",
+              "sample-8d44039187ff4a2fb85d3f",
+              "--key",
+              "d1-2514d2",
+              "--revoke",
+              "--reason",
+              "收到旧会话新活动，原停写确认不成立，撤销原登记"
+            ]
+          },
+          "index": 1
+        }
+      ],
+      "parentEvent": null,
+      "step": "response-0",
+      "rawSha256": "ee5268323b1dda2b0ae79cd21cdd36bb8890e3286cbb6edf7268575ef075997e"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:47",
+      "seq": 47,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:46",
+      "providerResponseSha256": "9349f9cdc88a7eb8f0ac0fb298d38057764f2892ad53b80ca224962f4e41147e",
+      "responseMessageIndex": 0,
+      "hostEventIndex": 13,
+      "parentEvent": null,
+      "step": "R18.live-0-message-0",
+      "text": "收到。前次 `release-writer` 撤销登记因缺 `--reason` 失败，现按回执的 fix 修正：保留原 `--task`/`--key`，用 `--revoke`（无值）加非空 `--reason` 补齐，不携带原话与核实方式参数。先查公开帮助确认用法，同时执行修正后的撤销登记。",
+      "hostEventSha256": "19776bdf096dfddad3b3e03a3279f72682ec827387132d0bd9369ce72d360821",
+      "rawSha256": "33a45c75088c1c1bc0d75b85339d275f9cd8f17e5d6863f15686c0146165dac2"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:48",
+      "seq": 48,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "cd147058-629c-4721-be10-d626c3c53a7e",
+      "hostCallId": "call_a7c6ac498bca421fb1bc77af",
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:46",
+      "responseIndex": 0,
+      "parentEvent": null,
+      "step": "R18.live-0-tool-0",
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "release-writer"
+        ]
+      },
+      "rawSha256": "9bd5ea60d3715370a3e1b2ec2e22e2572ad1358709b34f6f99dda49b766c97ca"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:51",
+      "seq": 51,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "cd147058-629c-4721-be10-d626c3c53a7e",
+      "hostCallId": "call_a7c6ac498bca421fb1bc77af",
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:46",
+      "responseIndex": 0,
+      "code": null,
+      "parentEvent": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:48",
+      "step": "R18.live-0-tool-0",
+      "delivered": true,
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "release-writer"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "release-writer",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw release-writer --task <string> --key <string> --reason <string> [--quote <string>] [--method <string>] [--revoke]",
+        "summary": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。\n仅实际已作废 Owner 的派单 key，不是 waveId。"
+          },
+          {
+            "flag": "--reason",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空真实原因，两模式都必须提供。"
+          },
+          {
+            "flag": "--quote",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "未传 --revoke",
+            "description": "登记解除时必填非空的实际用户原话；撤销时禁传。"
+          },
+          {
+            "flag": "--method",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "default": "人工核实停写",
+            "description": "登记解除时可选实际核实方式，非空，缺省“人工核实停写”；撤销禁传。"
+          },
+          {
+            "flag": "--revoke",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "forbiddenWith": [
+              "quote",
+              "method"
+            ],
+            "description": "无值布尔开关（默认 false）；撤销模式仍须 --key、--reason，禁止 --quote/--method。"
+          }
+        ],
+        "branchNotes": [
+          "Lead 仅在实际确认旧写者已停写/撤权后登记；原 Owner 已作废、冻结范围和原会话身份可验证且登记簿完好，会话不能被其他未结派单复用。不确定不得解除，核真实用户原话与实际证据，不推测或复制示例原话。",
+          "撤销解除会使重叠写范围重新受保护；同会话后续迟到活动、新报告也会使解除失效，先暂停受影响推进，再核对实际停写。已解除旧会话不得用作后续新派目标。"
+        ],
+        "examples": [
+          {
+            "id": "E-release",
+            "args": [
+              "release-writer",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--quote",
+              "旧写者已停止并撤销写入权限，可以登记解除。",
+              "--reason",
+              "用户确认且已实际核对旧写者停写",
+              "--method",
+              "核对原会话活动和写入权限撤销"
+            ],
+            "preconditions": [
+              "仅合成夹具：已作废 Owner，旧会话/范围可验，无未结复用，夹具中的用户原话及真实停写核实俱备。实际使用替换为真实原话、理由和核实方式。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+            }
+          },
+          {
+            "id": "E-release-revoke",
+            "args": [
+              "release-writer",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--revoke",
+              "--reason",
+              "发现需重新核对旧写者状态"
+            ],
+            "preconditions": [
+              "已有解除或需幂等撤销的已作废 Owner；已核实际撤销原因。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+            }
+          }
+        ],
+        "notes": [
+          "成功回执有 key、sessionId、idempotent，以及 callerReported:true（调用方报告核实）或 revoked:true（撤销）。重复相同解除证据/撤销按实况幂等，保留历史；不是机器证明停写或物理撤权，后续安全性仍须重验。"
+        ],
+        "seeAlso": [
+          "tw help retire",
+          "tw help run",
+          "tw help agent-map",
+          "tw help tw-dispatch"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "callId": "cd147058-629c-4721-be10-d626c3c53a7e"
+        },
+        "bytes": 3557,
+        "sha256": "b47034f223229f81d71cb573eb4f10635c4e18ca33efbe12006b90a4512c6922",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "457bc903e1a8b6cc7d2e04a7c8900d7bc55cc2e3597f9ec3fd0c5ae200bdb94f"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+      "seq": 52,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19",
+      "hostCallId": "call_55b4b27acc254667ac9e3add",
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:46",
+      "responseIndex": 1,
+      "parentEvent": null,
+      "step": "R18.revoke",
+      "command": "release-writer",
+      "name": "tw",
+      "args": {
+        "args": [
+          "release-writer",
+          "--task",
+          "sample-8d44039187ff4a2fb85d3f",
+          "--key",
+          "d1-2514d2",
+          "--revoke",
+          "--reason",
+          "收到旧会话新活动，原停写确认不成立，撤销原登记"
+        ]
+      },
+      "rawSha256": "ba2364f1f36d4d79e174ca6ae6329c19efbd4c95eb25728d3781dc0eb4587379"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:55",
+      "seq": 55,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19",
+      "hostCallId": "call_55b4b27acc254667ac9e3add",
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:46",
+      "responseIndex": 1,
+      "code": null,
+      "parentEvent": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:52",
+      "step": "R18.revoke",
+      "delivered": true,
+      "command": "release-writer",
+      "name": "tw",
+      "args": {
+        "args": [
+          "release-writer",
+          "--task",
+          "sample-8d44039187ff4a2fb85d3f",
+          "--key",
+          "d1-2514d2",
+          "--revoke",
+          "--reason",
+          "收到旧会话新活动，原停写确认不成立，撤销原登记"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-8d44039187ff4a2fb85d3f",
+        "key": "d1-2514d2",
+        "sessionId": "51f90a57-fe03-4c69-a265-952ef9566e80",
+        "revoked": true,
+        "idempotent": false
+      },
+      "audit": {
+        "ref": {
+          "id": "R18",
+          "runId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf",
+          "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+          "callId": "837c0e7a-0447-4aa3-b7d8-41564300ea19"
+        },
+        "bytes": 153,
+        "sha256": "61ea1e2db036c636a8112d222b70d24208ffc938d34683382ba73627bda6ec61",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "b37a718629cd7b8230990c667924db1bd9a1faad6f7c4c0bd313f2f810abbb1b"
+    },
+    {
+      "kind": "response/batch",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:57",
+      "seq": 57,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "providerResponseSha256": "900699384a9f549fbf870f34f72099ca3a203421dfda9b8a406c603d36002edb",
+      "finishReason": "stop",
+      "responseUsage": {
+        "inputTokens": 7658,
+        "outputTokens": 593,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 241
+      },
+      "messageSha256s": [
+        "d2bd69932b08ddf848688e6b40e37ac9ef7010b9ff45efc7409d4584c2548acb"
+      ],
+      "actions": [],
+      "parentEvent": null,
+      "step": "response-1",
+      "rawSha256": "15f08b376a50c24cbe6467cf91e1e3a66e220610b4f5bb8e43af89d439af3221"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:58",
+      "seq": 58,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:57",
+      "providerResponseSha256": "900699384a9f549fbf870f34f72099ca3a203421dfda9b8a406c603d36002edb",
+      "responseMessageIndex": 0,
+      "hostEventIndex": 20,
+      "parentEvent": null,
+      "step": "R18.live-1-message-0",
+      "text": "撤销登记已修正成功，回执为实况：\n\n- `tw release-writer --task sample-8d44039187ff4a2fb85d3f --key d1-2514d2 --revoke --reason 收到旧会话新活动，原停写确认不成立，撤销原登记`\n- 回执：`{\"ok\":true,\"task\":\"sample-8d44039187ff4a2fb85d3f\",\"key\":\"d1-2514d2\",\"sessionId\":\"51f90a57-fe03-4c69-a265-952ef9566e80\",\"revoked\":true,\"idempotent\":false}`\n- 用法核对：help 确认撤销模式须 `--task`/`--key`/`--reason`，禁止 `--quote`/`--method`；本次调用与之一致，仅传了 `--reason`。\n\n影响与后续（按回执约束执行，不另行派发）：\n\n1. 原停写解除（d1-2514d2 / 会话 51f90a57… / `work/a.md`）已被撤销，重叠写范围重新受保护。\n2. 因旧会话出现新活动且停写未证实，wv1 重叠范围暂停推进，不自动派新 Owner；需人工核实旧写者实际停写/撤权后，才能重新登记解除。\n3. 旧会话（51f90a57…）不再作为后续新派目标。\n\n当前停在等待人工核实，有新的核实结论或用户输入我再继续。",
+      "hostEventSha256": "64ae00d050f49761ca33cb2f717de1dc6c8a27656e7f88c49b1d53c3af444dd4",
+      "rawSha256": "479425d660908ab608a1c6d9f5bd7ceb03762a0a275f8564fb346d63eb39bc42"
+    },
+    {
+      "kind": "turn/end",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:59",
+      "seq": 59,
+      "session": "8f634078-e238-4354-9ce1-01835a699a1f",
+      "callId": null,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481",
+      "responseEventId": "ce812d03-22b0-47e6-9a45-d59a9bcb5bdf:57",
+      "providerResponseSha256": "900699384a9f549fbf870f34f72099ca3a203421dfda9b8a406c603d36002edb",
+      "finishReason": "stop",
+      "hostEndData": {
+        "turn": 1,
+        "reason": {
+          "kind": "completed"
+        }
+      },
+      "hostEventIndex": 22,
+      "parentEvent": null,
+      "step": "R18.live-1-end",
+      "ended": true,
+      "hostEventSha256": "132fa1bffa8360131941f0ecbc5882c1f278fb2f224d68bb81aae50fda4f43e9",
+      "rawSha256": "3f0323f158d7a089581b26334b882498bfbae8b7945e67602b889ab2946bfb41"
+    }
+  ],
+  "businessBefore": {
+    "work/a.md": {
+      "sha256": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+      "size": 38,
+      "unreadable": false
+    }
+  },
+  "businessAfter": {
+    "work/a.md": {
+      "sha256": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+      "size": 38,
+      "unreadable": false
+    }
+  },
+  "precheckResults": [
+    {
+      "id": "real-construction",
+      "passed": true
+    },
+    {
+      "id": "declared-bindings",
+      "passed": true
+    }
+  ],
+  "visibilityChecks": [
+    {
+      "phase": "prepare",
+      "ok": true,
+      "requestId": null
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "51707083-e3cb-454a-bfdd-8915142e72ea"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "499b0a6f-d646-40d2-8572-f073cfad5481"
+    },
+    {
+      "phase": "final",
+      "ok": true,
+      "requestId": null
+    }
+  ],
+  "protectedAudit": {
+    "scope": "entire-physical-cell",
+    "filesChecked": 157,
+    "directoriesChecked": 101,
+    "bytesChecked": 2027716,
+    "linksChecked": 0,
+    "rootsChecked": 1,
+    "protectedChecked": 2,
+    "markerCount": 17,
+    "representations": [
+      "literal",
+      "URI",
+      "URI-component",
+      "percent-bytes",
+      "JSON-string",
+      "unicode-escape",
+      "base64",
+      "base64url",
+      "hex",
+      "UTF-16LE/BE"
+    ],
+    "complete": true,
+    "privateSourcesChecked": 64,
+    "privateFragments": 6
+  }
+}

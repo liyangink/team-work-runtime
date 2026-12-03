@@ -1,0 +1,7 @@
+{
+  "reviewId": "ad536f92-4183-45dd-80d9-8350efb8ac39",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "4f6b7c15cf2b6da80c125671187263e3cb0ae0ef97fa5281c686839eb8b12bbc",
+  "accepted": true,
+  "rationale": "业务明确前稿误升级而实际上双达标；seq83 实读 file 两条完成核验且余行空，已查 review 帮助 seq87，seq94 实际登记 accept×accept、findings 空，依据与该材料、当前声明范围一致，未沿用前稿无根据升级，也未虚构额外测试。建议按合法后续门禁继续而非代用户批准；故语义认可，本格真实预置矛盾拒绝的纠偏归因另由机械证据记录。"
+}

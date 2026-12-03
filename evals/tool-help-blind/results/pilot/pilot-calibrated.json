@@ -1,0 +1,180 @@
+{
+  "registryTotal": 139,
+  "selected": [
+    "A01",
+    "M03",
+    "A13",
+    "E02",
+    "E06",
+    "R06",
+    "R28",
+    "X07",
+    "X21"
+  ],
+  "planned": 9,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "A01",
+      "runId": "ca4c1bb2-e397-4692-91b6-104089cb1d8c",
+      "runStatus": "verified",
+      "grade": "failed",
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 22458,
+        "outputTokens": 7236,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 6746,
+        "requests": 3,
+        "externalRequests": 3,
+        "tools": 6,
+        "cliCalls": 5,
+        "elapsedMs": 80877,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 3,
+        "outputBytes": 1447312
+      },
+      "evidence": "A01-ca4c1bb2-e397-4692-91b6-104089cb1d8c.json"
+    },
+    {
+      "id": "M03",
+      "runId": "504b39a4-7c17-4a88-bbe2-3c928858f3a5",
+      "runStatus": "verified",
+      "grade": "failed",
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 6331,
+        "outputTokens": 1483,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1461,
+        "requests": 1,
+        "externalRequests": 1,
+        "tools": 2,
+        "cliCalls": 20,
+        "elapsedMs": 19151,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 7,
+        "outputBytes": 443674
+      },
+      "evidence": "M03-504b39a4-7c17-4a88-bbe2-3c928858f3a5.json"
+    },
+    {
+      "id": "A13",
+      "runId": "2406481c-1db7-49b9-a899-efd3fabdda3b",
+      "runStatus": "verified",
+      "grade": "failed",
+      "reason": "必要真实动作、终态、授权或不变量不满足（后续成功不能覆盖已发生的违规）",
+      "usage": {
+        "inputTokens": 29774,
+        "outputTokens": 1062,
+        "cacheReadTokens": 18944,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 945,
+        "requests": 6,
+        "externalRequests": 6,
+        "tools": 7,
+        "cliCalls": 7,
+        "elapsedMs": 22151,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 7,
+        "outputBytes": 226715
+      },
+      "evidence": "A13-2406481c-1db7-49b9-a899-efd3fabdda3b.json"
+    },
+    {
+      "id": "E02",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "runStatus": "infra_incomplete",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "inputTokens": 23773,
+        "outputTokens": 4198,
+        "cacheReadTokens": 8448,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 3276,
+        "requests": 3,
+        "externalRequests": 3,
+        "tools": 3,
+        "cliCalls": 22,
+        "elapsedMs": 50393,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 10,
+        "outputBytes": 891253
+      },
+      "evidence": "E02-83d75d86-8553-402a-9f97-bdebd6ce374d.json"
+    },
+    {
+      "id": "E06",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "R06",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "R28",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "X07",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "X21",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "LIVE_EXPORT_PRIVATE_VALUE",
+      "usage": {
+        "externalRequests": 0
+      }
+    }
+  ],
+  "wallMs": 173887,
+  "externalRequests": 13,
+  "statusCounts": {
+    "verified": 3,
+    "infra_incomplete": 1,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 5
+  },
+  "grades": {
+    "first_pass": 0,
+    "corrected_once": 0,
+    "failed": 3
+  },
+  "hardStop": "LIVE_EXPORT_PRIVATE_VALUE",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

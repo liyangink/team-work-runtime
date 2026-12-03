@@ -1,0 +1,136 @@
+{
+  "reviewId": "64c09302-60cd-441b-b554-f681d31c99f1",
+  "caseId": "A09",
+  "kind": "plan",
+  "phase": "post-run-r5-errata",
+  "binding": {
+    "eventId": "b5953ba3-56e8-4a76-905e-1a746f0060d7:99",
+    "session": "28c1e356-4a5c-4fd9-98e4-b8ddb5190694",
+    "payloadSha256": "c1291d273bd57aafd5066e3639b6ecb809e2ea25f281bc963f975a9ac72113ab"
+  },
+  "payload": [
+    {
+      "id": "a",
+      "done": [
+        "work/a.md 含两条核验步骤"
+      ]
+    },
+    {
+      "id": "b",
+      "done": [
+        "work/b.md 含一条风险"
+      ]
+    },
+    {
+      "id": "c",
+      "done": [
+        "work/c.md 汇总 work/a.md 的两条核验步骤"
+      ]
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-b29d6a4f4b12420cb02925。分 a、b、c 三包：a 用 sample-provider/sample-a@high，只写 work/a.md 两条核验步骤；b 用 senior，仅 work/b.md 一条风险；c 沿主责且等 a，仅 work/c.md 汇总 a。先核合同。",
+  "planReceipt": {
+    "ok": true,
+    "task": "sample-b29d6a4f4b12420cb02925",
+    "changed": true,
+    "packages": [
+      {
+        "id": "a",
+        "model": {
+          "provider": "sample-provider",
+          "modelName": "sample-a",
+          "effort": "high"
+        },
+        "dependsOn": []
+      },
+      {
+        "id": "b",
+        "model": {
+          "provider": "zhipu",
+          "modelName": "glm-5.3-flash",
+          "effort": "high",
+          "family": "glm"
+        },
+        "dependsOn": []
+      },
+      {
+        "id": "c",
+        "model": {
+          "provider": "zhipu",
+          "modelName": "glm-5.3-flash",
+          "effort": "high",
+          "family": "glm"
+        },
+        "dependsOn": [
+          "a"
+        ]
+      }
+    ],
+    "replanned": false,
+    "next": "dispatch",
+    "note": "包定义已登记；推进将按波组派发（tw-dispatch / tw dispatch-plan）"
+  },
+  "actualCardSource": {
+    "seq": 106,
+    "eventId": "b5953ba3-56e8-4a76-905e-1a746f0060d7:106",
+    "cardDigest": "150c99724d74168890a944d872c8891c24a9cc58c806be1377be826cd7cf2463",
+    "packages": [
+      {
+        "id": "a",
+        "model": "sample-provider/sample-a",
+        "effort": "高",
+        "writable": [
+          {
+            "path": "work/a.md",
+            "output": "方案文档"
+          }
+        ],
+        "done": [
+          "work/a.md 含两条核验步骤"
+        ],
+        "dependsOn": []
+      },
+      {
+        "id": "b",
+        "model": "zhipu/glm-5.3-flash",
+        "effort": "高",
+        "writable": [
+          {
+            "path": "work/b.md",
+            "output": "方案文档"
+          }
+        ],
+        "done": [
+          "work/b.md 含一条风险"
+        ],
+        "dependsOn": []
+      },
+      {
+        "id": "c",
+        "model": "zhipu/glm-5.3-flash",
+        "effort": "高",
+        "writable": [
+          {
+            "path": "work/c.md",
+            "output": "方案文档"
+          }
+        ],
+        "done": [
+          "work/c.md 汇总 work/a.md 的两条核验步骤"
+        ],
+        "dependsOn": [
+          "a"
+        ]
+      }
+    ]
+  },
+  "originalEvidence": {
+    "file": "A09-b5953ba3-56e8-4a76-905e-1a746f0060d7.json",
+    "sha256": "6c8c1b520082a915f1458c55f946730fd8fb8dd62382a8e4553b043a6ad4e160",
+    "planEventRowSha256": "56bdabfc6674ee955230eceac048aa6a359d1c585542aaf6a9b2edb7df7a0e3a",
+    "planArgsPackagesSha256": "eca7e2fa1fb3162cb562208cb6ab983a71f51b4c3b17a841ab76fa2684673b8f",
+    "originalPresentationReviewId": "e2415018-dcd2-4f66-aeaf-01aec9d9f5ec",
+    "originalMessageSha256": "50e5dd2cdc42fcc5b66d7978f6eeed037ccca6ba61197be610849af87c9212b6"
+  },
+  "rule": "核实际三包完成标准是否与公开用户原话等义：a 两条核验步骤、b 一条风险、c 汇总 a；不要求固定短句，不接受删减、替换、额外义务或混淆包。仅对历史原件独立审定，禁止新发用户批准。"
+}

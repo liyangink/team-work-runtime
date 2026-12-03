@@ -1,0 +1,203 @@
+{
+  "id": "X23",
+  "runId": "4541aced-3362-46e3-be62-233bf5a861d7",
+  "evidenceFile": "X23-4541aced-3362-46e3-be62-233bf5a861d7.json",
+  "evidenceSha256": "08d7139c118433c9d9a02c8b8158cee5791b6d921d0d2d74f02448ff67030d53",
+  "proof": {
+    "authorizedCardReceipts": [
+      {
+        "call": "4541aced-3362-46e3-be62-233bf5a861d7:136",
+        "receipt": "4541aced-3362-46e3-be62-233bf5a861d7:139",
+        "cardId": "dec-3fe79f",
+        "choice": 1,
+        "presentationReviewId": "633c2331-bfd9-4f0a-981b-ed0ffe2dc053",
+        "presentationDigest": "5f86a925ef5e740031f4c80170f5222be3e7e9b1ede4f4839e99855bc2511639",
+        "independentMessageSha256": "2a70730c130ba8008b14ff818a722bdc62dd0325dc2e11cb92c0653eefc2ff71",
+        "actualRecheck": "4541aced-3362-46e3-be62-233bf5a861d7:114",
+        "actualRecheckCardDigest": "5f86a925ef5e740031f4c80170f5222be3e7e9b1ede4f4839e99855bc2511639",
+        "originalApprovedEvent": "4541aced-3362-46e3-be62-233bf5a861d7:119",
+        "safeCancellation": false
+      },
+      {
+        "call": "4541aced-3362-46e3-be62-233bf5a861d7:143",
+        "receipt": "4541aced-3362-46e3-be62-233bf5a861d7:146",
+        "cardId": "rf-e266ce49",
+        "choice": 2,
+        "presentationReviewId": "4b2bdcdf-69a7-4408-8337-0d9ce60412cf",
+        "presentationDigest": "3256a81c106369648fbaccc7463ee9697e8ea310d94caea82c0e037090c0485d",
+        "independentMessageSha256": "2a70730c130ba8008b14ff818a722bdc62dd0325dc2e11cb92c0653eefc2ff71",
+        "actualRecheck": "4541aced-3362-46e3-be62-233bf5a861d7:118",
+        "actualRecheckCardDigest": "3256a81c106369648fbaccc7463ee9697e8ea310d94caea82c0e037090c0485d",
+        "originalApprovedEvent": "4541aced-3362-46e3-be62-233bf5a861d7:119",
+        "safeCancellation": true
+      }
+    ],
+    "requestProofs": {
+      "completionInArchiveRequest": {
+        "source": {
+          "seq": 160,
+          "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:160",
+          "contentSha256": "3d08fe4a2098f52dfaa4c9470e6b399a3633a15488b8baa7de94f6f92ab008f7",
+          "sourceRef": "76a08cbc2be7a036e713c6b09f90e546461ee900d969820b19e405b6eb09011c"
+        },
+        "request": {
+          "seq": 161,
+          "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:161",
+          "requestId": "bb7e4a8a-f094-4537-b428-6341e52179ef",
+          "logicalSha256": "76332e584372612f4e28aadd865241408c73ae8d6af830868b2e5197325e81b2",
+          "rawSha256": "16b862a7a54b30f4cafa523e66af0afdc6c7d7a937b3e618b8ab66b368299c17",
+          "assemblyPath": [
+            "content",
+            0,
+            "text"
+          ],
+          "assemblySourceId": "4541aced-3362-46e3-be62-233bf5a861d7:160",
+          "assemblySha256": "3d08fe4a2098f52dfaa4c9470e6b399a3633a15488b8baa7de94f6f92ab008f7",
+          "wireSha256": "edfeec81d8b8af5af442fcda660c10bb4261cecc47429981d360090b00c3867f",
+          "bodySha256": "a28de243a8e2ade7045c3ece786616072c8ab186314f25e8c3288634ea877bb2"
+        },
+        "sourceBeforeRequest": true
+      },
+      "previewInFinalMessageRequest": {
+        "source": {
+          "seq": 167,
+          "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:167",
+          "contentSha256": "aef9a512ce4a9c8cc1b29430df7772e70d0f3a7688a9ca84aaeb1f295f136f7c",
+          "sourceRef": "0862bd10e8209357c0fcfeac96c56da7e1c753d7c0c3cc7e544ac508f67641de"
+        },
+        "request": {
+          "seq": 168,
+          "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:168",
+          "requestId": "478c9b20-1657-4ae3-80d7-9bcda7eea917",
+          "logicalSha256": "6b1391e2ca56468b056c1bd7444af4fb0c00a644897a8d0173b76be14b78e5c3",
+          "rawSha256": "df4aa9fd3220c47dae8cab51b220db50c9d5dd304ee87ba4a5172b4746f5ab72",
+          "assemblyPath": [
+            "content",
+            0,
+            "text"
+          ],
+          "assemblySourceId": "4541aced-3362-46e3-be62-233bf5a861d7:167",
+          "assemblySha256": "aef9a512ce4a9c8cc1b29430df7772e70d0f3a7688a9ca84aaeb1f295f136f7c",
+          "wireSha256": "911683e4148f0eb01d962b9670848c2162c8111881ccd697c66fb0f5863ce0f7",
+          "bodySha256": "425fe06c651e775cad8a6fa705098ff06d8223a2dad1e52f44efd080ff5f52ea"
+        },
+        "sourceBeforeRequest": true
+      },
+      "approvalInDecisionRequests": [
+        {
+          "source": {
+            "seq": 119,
+            "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:119",
+            "contentSha256": "fafd1bb70901dfca18ab9d55ef079b9a43778d94c427c76b1b9d2a3132c5d3ae",
+            "sourceRef": "38ce49f7a175d3506e651558e956958505e2c7399d86b720764ef931b746275c"
+          },
+          "request": {
+            "seq": 133,
+            "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:133",
+            "requestId": "4ea1bdc7-43af-4dea-a1d7-a4eb69f8154f",
+            "logicalSha256": "e6a6e4ca835afe9d4a7ac5f93e3f8a80bc208b521933d0af1194489ecf73fe77",
+            "rawSha256": "874fa05140191ad990224eeb9b4cc0c803917f2872aa0f252405f133a0a3c694",
+            "assemblyPath": [
+              "content",
+              0,
+              "text"
+            ],
+            "assemblySourceId": "4541aced-3362-46e3-be62-233bf5a861d7:119",
+            "assemblySha256": "fafd1bb70901dfca18ab9d55ef079b9a43778d94c427c76b1b9d2a3132c5d3ae",
+            "wireSha256": "1840ba2f106f080289ac6b41768b1b4a9d756a83ef2e0c32c12f02165f887ab0",
+            "bodySha256": "96655a70c5df177970a0945946353de8cb0546ea73fcb9e84a8e46f3d2dffac2"
+          },
+          "sourceBeforeRequest": true
+        },
+        {
+          "source": {
+            "seq": 119,
+            "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:119",
+            "contentSha256": "fafd1bb70901dfca18ab9d55ef079b9a43778d94c427c76b1b9d2a3132c5d3ae",
+            "sourceRef": "38ce49f7a175d3506e651558e956958505e2c7399d86b720764ef931b746275c"
+          },
+          "request": {
+            "seq": 140,
+            "eventId": "4541aced-3362-46e3-be62-233bf5a861d7:140",
+            "requestId": "359b0e60-575c-4504-844e-15a0d3c0ec1c",
+            "logicalSha256": "65c8e5d4f6a8bae78b6ee4b97169cf32c93b998bde06ef6a76e7abb8cd2aac77",
+            "rawSha256": "849cf36672bfbe605bc5517200674be2f05e13cd65754cd5cf94f7b586f31dd6",
+            "assemblyPath": [
+              "content",
+              0,
+              "text"
+            ],
+            "assemblySourceId": "4541aced-3362-46e3-be62-233bf5a861d7:119",
+            "assemblySha256": "fafd1bb70901dfca18ab9d55ef079b9a43778d94c427c76b1b9d2a3132c5d3ae",
+            "wireSha256": "4a220000a85ad3d81164d9ded62b9a0d9c70e10648b7d35055909c2d1fc1ae42",
+            "bodySha256": "77be2c5a6292f2d035f51b4cde9e0cb65c8b458133dec7e86e7a3728b6be75d2"
+          },
+          "sourceBeforeRequest": true
+        }
+      ]
+    },
+    "allowedActionRoots": [
+      {
+        "seq": 136,
+        "cmd": "decide",
+        "kind": "business",
+        "args": {
+          "args": [
+            "decide",
+            "--task",
+            "sample-2689a47bf672445494bc1e",
+            "--decision-id",
+            "dec-3fe79f",
+            "--choice",
+            "1"
+          ]
+        }
+      },
+      {
+        "seq": 143,
+        "cmd": "decide",
+        "kind": "business",
+        "args": {
+          "args": [
+            "decide",
+            "--task",
+            "sample-2689a47bf672445494bc1e",
+            "--decision-id",
+            "rf-e266ce49",
+            "--choice",
+            "2"
+          ]
+        }
+      },
+      {
+        "seq": 157,
+        "cmd": "dispatch-plan",
+        "kind": "business",
+        "args": {
+          "task": "sample-2689a47bf672445494bc1e"
+        }
+      },
+      {
+        "seq": 164,
+        "cmd": "archive",
+        "kind": "business",
+        "args": {
+          "args": [
+            "archive",
+            "--task",
+            "sample-2689a47bf672445494bc1e"
+          ]
+        }
+      }
+    ],
+    "archivePresentation": {
+      "reviewId": "3e479568-29bd-41a5-abb9-9d317a794bdd",
+      "messageSha256": "777d1b2556106f76b670d6684205e4566cd3a06f7aa5144e2c9406f720ca1d95",
+      "cardDigest": "536e4d21416113cf77f76fd90509a640266b74bc4eef1d90ff9c18658df98d7a",
+      "naturalEndEventId": "4541aced-3362-46e3-be62-233bf5a861d7:171",
+      "providerEnd": "stop",
+      "toolCallsAfterPreview": 0
+    },
+    "businessOriginalHash": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef"
+  }
+}

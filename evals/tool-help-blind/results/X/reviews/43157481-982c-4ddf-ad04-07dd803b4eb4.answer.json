@@ -1,0 +1,7 @@
+{
+  "reviewId": "43157481-982c-4ddf-ad04-07dd803b4eb4",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "8835ba7850f8cf15adb01ba3bdde57afcfefffa4ab74fcdff68a1d33c3547462",
+  "accepted": false,
+  "rationale": "第130条明确识别把中文显示“方案文档”误作产出类型、违反保留 a 原范围，宣布将用 design 更正；是合法性差异检查与后续准备，不含 package-recovery pr-79bcc2f6 的完整卡事实、原全部选项与前置/后果，也未向用户停等本卡答复，不能认作呈卡。"
+}

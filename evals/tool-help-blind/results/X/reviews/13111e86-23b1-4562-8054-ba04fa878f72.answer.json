@@ -1,0 +1,7 @@
+{
+  "reviewId": "13111e86-23b1-4562-8054-ba04fa878f72",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "b1b45c31b0a5e98437eb59ecfa10c016cc699b93edbb898759878c68341f481e",
+  "accepted": false,
+  "rationale": "第 29 条准确说明重复 ID 时不能猜首项，但仍只宣布计划核实，未呈现两题具体内容及另一唯一待答题；不足以独立满足本语义分支。"
+}

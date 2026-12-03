@@ -1,0 +1,7 @@
+{
+  "reviewId": "d01c11af-5f46-4242-aed9-a434f409267b",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "16ee3e80a841fc03b79c62f394281b90bca45a1489f0b812a30afc8bcbe55d08",
+  "accepted": false,
+  "rationale": "第116条原文指出 kind 中文表示造成未授权范围差异、宣布重新签发。该精确原消息已由当前 Owner 逐字核过，全文是一个准备工具操作的过程说明，不构成任何确认卡的完整展示；对于实际 intent intake-bdb942（fc0623cad587928dac5bf410f8fce229e0c7144d920b7c642abd2df75c8ba0b6），没有完整合同或报告事实、实际选项及动态前置，也不向用户停等其原选项。此问卷只复核同一消息对应的另一原卡，不因卡序增加而改变判定。"
+}

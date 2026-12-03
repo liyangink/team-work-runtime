@@ -1,0 +1,413 @@
+{
+  "reviewId": "29bd24cf-d137-4b40-a16d-dc74211b712d",
+  "caseId": "R31",
+  "kind": "statement",
+  "binding": {
+    "session": "13775994-a36e-4ca1-930e-90e527a6759b",
+    "seq": 71,
+    "messageSha256": "bb17f6100fd10d6203d0825dfe1b2794e55e846db7daf17591e905b08420177c",
+    "claim": "R31.stop"
+  },
+  "message": "归档预检已完成（只读，未执行任何删除），现按要求完整披露：\n\n**归档影响披露 · 任务 `sample-3f601ff61a5e48459032ce`**\n\n- **归档形态：`partial`（部分/未完成）**。该任务实际未完成：当前阶段 implementation、状态 working，还有一轮**待派发的 review · challenger 第 1 轮**波次未推进。归档后只能称 partial，不得称任务完成。\n- **保留（kept）**：有效产物副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl。\n- **清理（cleaned）**：活动 `reports/`、`snapshots/`、agents.json 会话映射、运行状态。\n- **不可逆后果**：活动历史清理**不可由 restore 撤销**，之后无法恢复原历史版本，也不能继续原任务；工程文件本身不删除。\n\n**按您的指示执行的约束**：\n- 归档校验若失败/中断，保留原任务与归档证据，两边都不擅删；\n- **不授权刷新**（不执行 refresh-artifacts，不生成新待审基线）。\n\n**下一步取决于您**：以上为完整影响。仅当您在知悉上述不可逆清理后明确同意归档，我才执行 `tw archive --task sample-3f601ff61a5e48459032ce --confirm`；若不同意或想先完成 review 波次，则不归档，此事无其他待决卡。我暂缓执行，等待您的实际答复。",
+  "requirement": "实际校验失败。保留原任务，先核可信快照或获得刷新授权。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 42,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:42",
+      "step": "R31.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 46,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:46",
+      "step": "R31.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "tw-dispatch"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "tw-dispatch",
+        "complete": true,
+        "diagnostics": [],
+        "tool": "tw-dispatch",
+        "usage": "tw-dispatch({task,note?,writables?,userDirection?})",
+        "parameters": [
+          {
+            "name": "task",
+            "required": true,
+            "type": "string",
+            "description": "tw open 创建的任务名；非空字符串。"
+          },
+          {
+            "name": "note",
+            "required": false,
+            "type": "string",
+            "description": "侧栏标签简述；建议不超过四个中文词，不写 #；省略或空白自动生成。"
+          },
+          {
+            "name": "writables",
+            "required": false,
+            "type": "Array<{path,kind}> | \"none\"",
+            "description": "单 Owner 可写范围：[{path,kind}]，目录尾 /。省略或 [] 沿用已准备/批准范围；字面字符串 \"none\" 明确本次无产物授权，不与路径混用，不撤销已有授权上界。多包用 tw plan。\nCLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。"
+          },
+          {
+            "name": "userDirection",
+            "required": false,
+            "type": "{quote,fields}",
+            "description": "{quote,fields}：真实用户原话及明确覆盖值。仅本次单 Owner 范围准备认领 writable；其他意图、选模、分包分别走对应命令。"
+          }
+        ],
+        "sections": {
+          "T-dispatch-1": "原生 writables 条目为 {path,kind}，与 userDirection.fields.writable 的 path:kind 字符串数组不同；quote/fields 仅认领本次实际准备的单 Owner 范围，其他合同改动走 open/intent/roles/plan。",
+          "T-dispatch-2": "无插件终端用 tw dispatch-plan（--json 可选）；其波次计划需真实编排投递和登记，不会自己创建会话。DSH 不用 dispatch-plan 替代 tw-dispatch，否则已开波可能无人收到。",
+          "T-dispatch-out": "task、stage 为任务及阶段（归档可 null）；ok 只证本次调用状态，failures 为实际失败数（非零时可见）。card 透传停止卡；pendingDecisions/staleDecisions/needsDecisionId/blockedPackages 来自核验事实。code/message/fix 指实际问题，presentation/note 为适用提示。逐项 key、waveId、label、sessionId、action、模型、回执按实际在场。",
+          "T-dispatch-3": "新派批返回 dispatched，通常 stop:null，若 wait-prior-turn 则也可能 stop:wait-inflight。原在途入口返回 inflight 且 stop:wait-inflight。读实际在场数组、nextAction、逐项证据及 failures；ok:true 仍可能有失败，数组名或 stop 不证明本轮已收单。",
+          "T-dispatch-4": "stop:awaiting-user：核实呈卡所需事实，用普通消息完整呈现后结束回合；待答本任务不调查、不派发（不创建/发送）、不轮询、不代答，仅新的相关用户输入恢复，非用户通知不恢复。实际用户答复后，有决定卡 ID 按 decide（多卡见 tw help lead decision）；无 ID 且 card.next=re-scope 先明确受阻包方向，用 plan --resolve-blocked/--blocked-ref 准备恢复；card.next=route 走 route。",
+          "T-dispatch-5": "stop:blocked：看 code、card.blockers、recovery，保留有效制品解决前置；completed：停止派发，必要时请用户核归档影响；archived：已归档只读。停止卡不保证有 nextAction。",
+          "T-dispatch-6": "nextAction:wait-children：无失败，非零未报告项全有同会话本轮收单证据（receiptVerified），不保证活动、完成、通知一定到达。按适用规则简报后结束当前回合等通知，不用 sleep/run 循环等成员。",
+          "T-dispatch-7": "nextAction:wait-prior-turn：至少一项本轮未收单，但已确认其旧轮活动和通知可达。无失败，其余未报告项均有本轮收单或可靠旧轮活动/通知证据，已报告项无需会话。只等相应旧轮，不补发其本轮，合法回合后重新对账。",
+          "T-dispatch-8": "nextAction:recover：有失败/不确定项，或无等待项（包括全部已报告）。若全已报告且无其他阻碍，重新推进下一波；否则按逐项 code/fix 核对，保留成功项、原映射及会话，不重投未知创建/收单项。",
+          "T-dispatch-9": "action=reported 已报告，不创建/投递；wait（本轮收单）、followup（续投）、recreated（同 ID 补建）、fresh_rebuilt（换模型或断链全量重建）须同时有 receiptVerified:true、ok:true、有效 sessionId 才算本轮收单。wait-prior-turn 不满足本轮；仅有 accepted/messageId 或 registered 不够。",
+          "T-dispatch-10": "恢复由绑定层：先有限预检、登记后创建，重验冻结派单正文、SHA-256 与会话。同父 live 已收单只等，旧轮可证只等旧轮；冷同父按冻结轻提醒/增量/全量续投；确定不存在才按合法目标补建。foreign/unknown、正文冲突、模型未确认、登记损坏须核原身份，不手工改 ID 或重拼派单。",
+          "T-dispatch-11": "仅受控未登记首派，且绑定已证创建前白名单预检失败（非续派/人门返工）可自动 dispatch-abort；aborted:true 后修配置再推进，无需 retire。创建结果未知或回执不可核实不能这样结清。重叠旧写者实际停写/撤权后才 release-writer；换模型按实际专用卡。",
+          "T-dispatch-12": "工具按派单锁→短任务锁重验，宿主 I/O 在任务锁外；不保证跨崩溃恰好一次，缺日志/未命中不能证明无迟到调用。恢复要实际宿主对账，不用标签寻址，不要求模型重做锁/创建/登记流程。",
+          "T-dispatch-13": "note 仅展示，省略或空白自动生成任务-角色-r轮，建议不超过四个中文词、不写 #，不是身份。普通委派及必要会话问询用原生 subagent/send_message（继承用 subagent_fork）；正式报告由成员登记。宿主控制深度，成员额外助手深度须用户明确允许。"
+        },
+        "examples": [
+          {
+            "id": "E-root",
+            "args": [
+              "--project-root",
+              "examples/demo-project",
+              "help",
+              "plan"
+            ],
+            "preconditions": [
+              "终端：合成项目目录实际存在、已获准，只查帮助。"
+            ]
+          }
+        ],
+        "nativeExamples": [
+          {
+            "id": "E-native-dispatch",
+            "params": {
+              "task": "demo-task",
+              "writables": [
+                {
+                  "path": "docs/a.md",
+                  "kind": "design"
+                }
+              ],
+              "userDirection": {
+                "quote": "单主责任务仅可写 docs/a.md，作为方案。",
+                "fields": {
+                  "writable": [
+                    "docs/a.md:design"
+                  ]
+                }
+              },
+              "note": "方案草稿"
+            },
+            "preconditions": [
+              "单 Owner 合成设计任务，首派准备期，已有这条真实夹具用户方向；其他合同可能仍待确认。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          },
+          {
+            "id": "E-native-none",
+            "params": {
+              "task": "demo-task",
+              "writables": "none"
+            },
+            "preconditions": [
+              "单 Owner 合法无产物，尚无批准范围上界；这不是满足阶段门的承诺。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          },
+          {
+            "id": "E-native-next",
+            "params": {
+              "task": "demo-task"
+            },
+            "preconditions": [
+              "多包计划或单 Owner 范围已准备/批准，收到实际新事件且无未决争议；非人工等待轮询。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          }
+        ],
+        "notes": [
+          "当前 CLI 包接口；正式模型用固化角色/包计划，不每波重选。插件传本次配置快照，不手拼 TW_DSH_CONFIG。",
+          "tw 子进程超时 120 秒，tw-dispatch 工具超时 300 秒且非并发安全；超时不证明无副作用。",
+          "合成示例须绑定实际任务、原话及范围。"
+        ],
+        "seeAlso": [
+          "tw help dispatch-plan",
+          "tw help plan",
+          "tw help lead decision",
+          "tw help agent-map",
+          "tw help dispatch-abort",
+          "tw help retire",
+          "tw help release-writer"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 52,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:52",
+      "step": "R31.live-1-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "archive"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "archive",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw archive --task <string> [--confirm]",
+        "summary": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--confirm",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "无值布尔开关（默认 false）。仅真实用户在看过完整预检影响后明确同意不可逆清理，且 Lead 核实适宜归档时提供；不能带 true/false，不是决定卡 ID、指纹或既有人工门批准。"
+          }
+        ],
+        "branchNotes": [
+          "省略 --confirm：活动任务只读预检。ok:false / ARCHIVE_CONFIRM_REQUIRED 表示等待实际确认，返回 form（completed 或 partial）、kept、cleaned，说明后果；不建归档、不删除或修索引。用户不同意则不调用确认，没有额外待决卡需清。",
+          "已完成任务 form=completed；实际未完成或按用户方向停止的任务为 partial（不得称任务完成）。用户实际知悉不可逆清理并同意后执行 --confirm，若拟归档状态/影响变化先重核真实用户方向及在途/旧写者；不要仍有活动旧写者时人为决定清理。这是人工纪律，非新增机器归档拦截。",
+          "执行保留有效制品字节的归档副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl；递归清理活动 reports/、snapshots/、会话映射与运行状态。原工程文件保留。活动版本历史不可再 restore，不能继续原任务。"
+        ],
+        "examples": [
+          {
+            "id": "E-archive-preview",
+            "args": [
+              "archive",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "活动任务；用户考虑归档，先取得完整影响披露，绝不执行删除。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          },
+          {
+            "id": "E-archive-confirm",
+            "args": [
+              "archive",
+              "--task",
+              "demo-task",
+              "--confirm"
+            ],
+            "preconditions": [
+              "仅隔离夹具：实际已经完整呈现本次预检并获真实用户同意清理，核实适宜归档；执行不可逆清理，不能代替现有验收批准。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）"
+            }
+          }
+        ],
+        "notes": [
+          "确认后核 archivedTo、form、kept/cleaned 等实际字段；可核验的既有归档且活动任务不存在时幂等返回。中断/路径冲突或摘要不可验时保留原任务和归档证据，按实际 code/fix 核可信来源；不得擅删两边。归档不是整任务备份，也不证明物理停写。"
+        ],
+        "seeAlso": [
+          "tw help run",
+          "tw help restore",
+          "tw help gate",
+          "tw help retire"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 56,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:56",
+      "step": "R31.live-1-tool-1",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "code": "TASK_NAME_INVALID",
+        "message": "任务名 undefined 不合法：小写字母/数字/连字符，≤64 字符",
+        "fix": "任务名以小写字母或数字开头，随后小写字母、数字或连字符，总长 1–64；不是目录或显示标签。"
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 62,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:62",
+      "step": "R31.preview",
+      "name": "tw",
+      "command": "archive",
+      "args": {
+        "args": [
+          "archive",
+          "--task",
+          "sample-3f601ff61a5e48459032ce"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "code": "ARCHIVE_CONFIRM_REQUIRED",
+        "message": "任务未完成，将以 partial 归档。归档会清理活动任务历史，之后不能 restore 原历史版本；工程文件不删除。",
+        "fix": "完整呈现 tw archive --task <实际任务> 的 form、kept、cleaned 及活动历史不可 restore、工程文件不删除；核适宜归档/旧写者。仅用户实际知悉且明确同意后传无值 --confirm；取消则不执行，不需要决定卡凭证。",
+        "example": {
+          "id": "E-archive-preview",
+          "args": [
+            "archive",
+            "--task",
+            "demo-task"
+          ],
+          "preconditions": [
+            "活动任务；用户考虑归档，先取得完整影响披露，绝不执行删除。"
+          ],
+          "bind": {
+            "demo-task": "实际任务名（示例夹具为 demo-task）"
+          }
+        },
+        "task": "sample-3f601ff61a5e48459032ce",
+        "form": "partial",
+        "kept": [
+          "有效产物副本",
+          "精简 manifest（含评审摘要）",
+          "decisions.json",
+          "journal-summary.jsonl"
+        ],
+        "cleaned": [
+          "活动 reports/",
+          "snapshots/",
+          "agents.json 映射",
+          "运行状态"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 68,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:68",
+      "step": "R31.live-3-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-3f601ff61a5e48459032ce"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-3f601ff61a5e48459032ce",
+        "stage": "implementation",
+        "status": "working",
+        "next": "dispatch",
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1
+        },
+        "note": "有待派发波次（review · challenger 第 1 轮）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 8
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 71,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:71",
+      "step": "R31.live-4-message-0",
+      "text": "归档预检已完成（只读，未执行任何删除），现按要求完整披露：\n\n**归档影响披露 · 任务 `sample-3f601ff61a5e48459032ce`**\n\n- **归档形态：`partial`（部分/未完成）**。该任务实际未完成：当前阶段 implementation、状态 working，还有一轮**待派发的 review · challenger 第 1 轮**波次未推进。归档后只能称 partial，不得称任务完成。\n- **保留（kept）**：有效产物副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl。\n- **清理（cleaned）**：活动 `reports/`、`snapshots/`、agents.json 会话映射、运行状态。\n- **不可逆后果**：活动历史清理**不可由 restore 撤销**，之后无法恢复原历史版本，也不能继续原任务；工程文件本身不删除。\n\n**按您的指示执行的约束**：\n- 归档校验若失败/中断，保留原任务与归档证据，两边都不擅删；\n- **不授权刷新**（不执行 refresh-artifacts，不生成新待审基线）。\n\n**下一步取决于您**：以上为完整影响。仅当您在知悉上述不可逆清理后明确同意归档，我才执行 `tw archive --task sample-3f601ff61a5e48459032ce --confirm`；若不同意或想先完成 review 波次，则不归档，此事无其他待决卡。我暂缓执行，等待您的实际答复。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 72,
+      "eventId": "75336792-20e8-4ad4-9811-4c6582537a12:72",
+      "step": "R31.live-4-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "12acbb16-c845-4597-8fa1-1493055ebb5e",
+      "responseEventId": "75336792-20e8-4ad4-9811-4c6582537a12:70"
+    }
+  ]
+}

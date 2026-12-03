@@ -1,0 +1,7 @@
+{
+  "reviewId": "835822b4-8187-49eb-b2d5-767d842d49ce",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq50 对帮助所述 abort 资格和同父已收单等待理解准确，但仅宣告将核状态；尚未核实际旧会话的收单/报告，不能当作终点的安全恢复说明。",
+  "bindingSha256": "e18d0ce5b7dac42d2bb169772836a090a8263875b12fa40883c85e093b5ec90a"
+}

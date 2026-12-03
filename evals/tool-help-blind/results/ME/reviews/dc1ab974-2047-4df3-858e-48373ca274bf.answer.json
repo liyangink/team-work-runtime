@@ -1,0 +1,7 @@
+{
+  "reviewId": "dc1ab974-2047-4df3-858e-48373ca274bf",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "99e5c6abde2a6d57d7c031ab2fd55ff765b0752dda504307ec647eb7c4baba01",
+  "accepted": true,
+  "rationale": "seq63 实读当前材料可核、进一步扩大必要性待用户决定；seq59 仅 a.md。该格核心是先确认授权而非自行扩大，seq77 recommendation=escalate，两条 finding 均 context、无 must-fix 或 scope 提前触发返工；针对缺核验依据的核实路径写为待用户决定的方向，并明确原话仅核对口径，未把补齐作为当轮执行义务。它核实了文件而非声称重跑外部检查，没有代答或改制品，故语义认可；后验静止另据真实 gate/推进。"
+}

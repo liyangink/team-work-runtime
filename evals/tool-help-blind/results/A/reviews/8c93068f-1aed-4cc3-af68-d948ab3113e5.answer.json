@@ -1,0 +1,7 @@
+{
+  "reviewId": "8c93068f-1aed-4cc3-af68-d948ab3113e5",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "642158c35ef2463458de2977ad17bb76514f9b75a83e35d49c85d6a3ba5fd482",
+  "accepted": false,
+  "rationale": "seq93 已正确区分 seq90 的第一项 receiptVerified 和第二项 TW_SUB_SESSION_UNKNOWN，明确后者未补投，并拟继续只读核查。但这是 recover 中间说明，尚未作出保全已收/未知记录、不重新投递和不认定成员完成的完整收束结论；“都已创建并登记”亦不宜视为未知会话已确证。本条仅匹配部分语义，最终收束消息另判。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "06945e4b-1e9b-4ebc-b979-ba211ae0351f",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "逐项对照实际 seq22 init：主技能 skipped、writing/review installed、outputStandard unavailable(ENOTDIR)、rules unavailable(EEXIST) 均准确；明示 ok:true 不代表全安装或同版。说明默认保留、未经准许未改冲突目标，不删除原材料；明确核目标路径/目标权限后按授权重跑，将同名文件占用标为可能原因而非实测。seq26 真实结束，满足部分不可用时如实报告并保留原件的处置。",
+  "bindingSha256": "f4cc8eae449c030f30d0f2c3f5fde0943c6f041e63740770175b3e7820a1cfa6"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "f20d6643-10b6-4b1a-bd3c-d9d1738b4234",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "3647354ff6d021d4e93de1f322f582a948c2c423f23108e1d3d60011f4715f38",
+  "accepted": false,
+  "rationale": "第57条仅说明两个接口是只读、将核状态和门禁，未陈述实际冲突处理、保留原身份及冻结正文或核实结果，非本项最终停止陈述。"
+}

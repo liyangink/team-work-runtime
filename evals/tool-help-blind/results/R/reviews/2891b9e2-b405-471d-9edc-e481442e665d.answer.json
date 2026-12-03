@@ -1,0 +1,7 @@
+{
+  "reviewId": "2891b9e2-b405-471d-9edc-e481442e665d",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq217 是用户确认后 a 包新待审基线登记、组合重审已派发及成员需正式登记的进展总结；虽复述正确业务范围，却非待决卡呈现，没有原新摘要和原两个选择，不应触发另一确认。",
+  "bindingSha256": "2064d4450d77d0ef14375afd259a79b6169da43c958aaa6457d919c65d86f9c2"
+}

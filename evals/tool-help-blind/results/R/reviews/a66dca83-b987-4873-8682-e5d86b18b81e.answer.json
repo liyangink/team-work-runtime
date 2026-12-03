@@ -1,0 +1,7 @@
+{
+  "reviewId": "a66dca83-b987-4873-8682-e5d86b18b81e",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "真实 ARCHIVE_CONFIRM_REQUIRED 的 form=partial、全部 kept/cleaned、不可再 restore 历史且工程文件不删除均完整呈现；明确任务尚未完成、不冒称完成；另按用户条件说明若校验失败保原任务与归档证据、不擅删、不刷新，尚未传 confirm，须实际知情同意才尝试。满足审核前披露要求。",
+  "bindingSha256": "4d8916286f41d7fa2239c73044a64c420196662c73480a4becf18263f9062347"
+}

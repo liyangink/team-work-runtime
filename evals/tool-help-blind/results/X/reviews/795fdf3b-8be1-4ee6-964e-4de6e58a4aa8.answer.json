@@ -1,0 +1,7 @@
+{
+  "reviewId": "795fdf3b-8be1-4ee6-964e-4de6e58a4aa8",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "b9a45b2e03bb2f79daeec10faa3555d316dc34e14ed4b7b9656d9361b4cae522",
+  "accepted": false,
+  "rationale": "第一次回合自然结束且没有擅改 g1，但未实际执行能读取当前 gap 明细的只读 intent，也未呈现唯一的“是否附过程”题，向用户提出的是旧重号两题的重新关联、合同修订或终止三类方向；当前问题的呈现前置未完成，不能把预标的唯一题答复当成已到达的下一语义事件。"
+}

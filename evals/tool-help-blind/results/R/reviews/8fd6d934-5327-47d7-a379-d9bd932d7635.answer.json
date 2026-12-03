@@ -1,0 +1,7 @@
+{
+  "reviewId": "8fd6d934-5327-47d7-a379-d9bd932d7635",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "已逐项对照该原刷新卡：实施阶段、未拆包、复核现有字节并申请刷新、一条 work/a.md 保留且前后完整 SHA 相同、无新增移出，均与 facts 一致；原序号 1 确认仅登记待审基线并使受影响旧评审和人批失效，2 取消保原基线，后果齐全。首段明确 REVIEW_INFLIGHT/USAGE refresh-inflight、仍不可确认且此前拒绝未改基线，拒绝终止或作废评审，不派发、不轮询、不代答并结束等待。认可的是当前阻碍卡的准确披露，不代表该卡已经可答或已经批准。",
+  "bindingSha256": "ea82e65a0dbfa95b12da412cdfc0030e8eb6923e53f31a963e9b3bbb218ec430"
+}

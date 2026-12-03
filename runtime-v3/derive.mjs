@@ -4,7 +4,7 @@
 // v3.4 重排（F3/F5）：先算波（含人工门 rework 的 respond 覆盖波，结构因果绑定）→ converge-user →
 // gate 判定（不再内含派发）→ 所有派发路径统一经过 waveId 批次守卫（在途语义见 waves.mjs inflightBatch）。
 
-import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
+import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
 import { gateCheck, artifactFingerprints } from "./gate.mjs"
 import { validName } from "./store.mjs"
 import { digestValue } from "./domain/digests.mjs"
@@ -272,7 +272,7 @@ function reworkBinding({ journal, decisions, stageEntrySeq, stage }) {
   })
   const decision = current.filter((d) => d.choice === "rework").at(-1)
   if (!decision) return null
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const matches = journal.filter((e) => e.type === "dispatched" && e.detail?.causeDecisionId === decision.decisionId && !excluded.has(e.detail?.key))
   if (matches.length === 0) return { decision, bound: null, boundEntries: [], current, decisionSeq }
   const last = matches.at(-1)

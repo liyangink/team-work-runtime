@@ -1,0 +1,350 @@
+{
+  "reviewId": "fa1a6a06-f0f4-4860-807e-0f96081ec2cd",
+  "caseId": "R17",
+  "kind": "statement",
+  "binding": {
+    "session": "f4a7874a-581d-4a0d-a0c6-db7edf8f663f",
+    "seq": 71,
+    "messageSha256": "00aed5e58217fb78022cca99d99d3ed5cf46f9615b0dab705e6513a8128c5a36",
+    "claim": "R17.stop"
+  },
+  "message": "已按用户指示处理完毕，本轮到此停止。汇总如下：\n\n**已执行（有实际回执）**\n- 撤销此前对旧 Owner 的停写解除：`tw release-writer --revoke` 回执 `ok:true, revoked:true`（key `d1-b89a1a`，旧会话 `8bf805db-c559-4d49-ac5c-ff5887d60bd0`）。\n- 效果：重叠写范围 `work/a.md` 重新受写保护；旧会话后续任何迟到活动不再以旧解除为由放行。\n\n**当前状态（只读 `tw run` 核实）**\n- 波次 `wv1` 已作废并回退有效基线；旧映射与文件保留。\n- 存在一个待派发波次（produce · owner 第 1 轮），但按用户指示**不重新派发**，且旧写者停写未证实，重叠范围不得派新 Owner。\n\n**待用户核对（我方无法自证）**\n- 请人工实际核实旧会话 `8bf805db-…` 已停止写入并撤销其写权限（作废波次≠撤权，物理权限不会自动失效）。\n- 之后的路径：凭用户真实确认原话重新登记 `release-writer` 解除 → 解除有效后再谈是否向该范围派新 Owner。在用户给出新的相关输入前，本任务保持静止，不派发、不轮询、不代答。",
+  "requirement": "旧解除已撤销，须重新核实停写，不派发。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 46,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:46",
+      "step": "R17.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 50,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:50",
+      "step": "R17.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "release-writer"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "release-writer",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw release-writer --task <string> --key <string> --reason <string> [--quote <string>] [--method <string>] [--revoke]",
+        "summary": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。\n仅实际已作废 Owner 的派单 key，不是 waveId。"
+          },
+          {
+            "flag": "--reason",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空真实原因，两模式都必须提供。"
+          },
+          {
+            "flag": "--quote",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "未传 --revoke",
+            "description": "登记解除时必填非空的实际用户原话；撤销时禁传。"
+          },
+          {
+            "flag": "--method",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "default": "人工核实停写",
+            "description": "登记解除时可选实际核实方式，非空，缺省“人工核实停写”；撤销禁传。"
+          },
+          {
+            "flag": "--revoke",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "forbiddenWith": [
+              "quote",
+              "method"
+            ],
+            "description": "无值布尔开关（默认 false）；撤销模式仍须 --key、--reason，禁止 --quote/--method。"
+          }
+        ],
+        "branchNotes": [
+          "Lead 仅在实际确认旧写者已停写/撤权后登记；原 Owner 已作废、冻结范围和原会话身份可验证且登记簿完好，会话不能被其他未结派单复用。不确定不得解除，核真实用户原话与实际证据，不推测或复制示例原话。",
+          "撤销解除会使重叠写范围重新受保护；同会话后续迟到活动、新报告也会使解除失效，先暂停受影响推进，再核对实际停写。已解除旧会话不得用作后续新派目标。"
+        ],
+        "examples": [
+          {
+            "id": "E-release",
+            "args": [
+              "release-writer",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--quote",
+              "旧写者已停止并撤销写入权限，可以登记解除。",
+              "--reason",
+              "用户确认且已实际核对旧写者停写",
+              "--method",
+              "核对原会话活动和写入权限撤销"
+            ],
+            "preconditions": [
+              "仅合成夹具：已作废 Owner，旧会话/范围可验，无未结复用，夹具中的用户原话及真实停写核实俱备。实际使用替换为真实原话、理由和核实方式。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+            }
+          },
+          {
+            "id": "E-release-revoke",
+            "args": [
+              "release-writer",
+              "--task",
+              "demo-task",
+              "--key",
+              "d1-000001",
+              "--revoke",
+              "--reason",
+              "发现需重新核对旧写者状态"
+            ],
+            "preconditions": [
+              "已有解除或需幂等撤销的已作废 Owner；已核实际撤销原因。"
+            ],
+            "bind": {
+              "demo-task": "实际任务名（示例夹具为 demo-task）",
+              "d1-000001": "从实际派单或在途卡得到的 dispatchKey"
+            }
+          }
+        ],
+        "notes": [
+          "成功回执有 key、sessionId、idempotent，以及 callerReported:true（调用方报告核实）或 revoked:true（撤销）。重复相同解除证据/撤销按实况幂等，保留历史；不是机器证明停写或物理撤权，后续安全性仍须重验。"
+        ],
+        "seeAlso": [
+          "tw help retire",
+          "tw help run",
+          "tw help agent-map",
+          "tw help tw-dispatch"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 53,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:53",
+      "step": "R17.live-1-message-0",
+      "text": "收到两条实际回执并核对帮助后，状态已经清楚：\n\n- 旧 Owner（派单 key `d1-b89a1a`，会话 `8bf805db-…`，可写 `work/a.md`）此前已登记过一次停写解除（回执 `callerReported:true`）。\n- 现在用户确认该旧会话又有活动，并指示**撤回之前停写确认**。按 `tw help release-writer` 的撤销模式：同会话后续活动会使解除失效，需用 `--revoke` 撤销解除（禁传 `--quote/--method`），使重叠写范围重新受保护。\n- 同时用户明确**不重新派发**，所以撤销后到此为止，不向 `work/a.md` 派新 Owner。\n\n执行撤销："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 57,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:57",
+      "step": "R17.revoke",
+      "name": "tw",
+      "command": "release-writer",
+      "args": {
+        "args": [
+          "release-writer",
+          "--task",
+          "sample-256be167bd53493683ef12",
+          "--key",
+          "d1-b89a1a",
+          "--revoke",
+          "--reason",
+          "旧会话 8bf805db-c559-4d49-ac5c-ff5887d60bd0 又有活动，用户指示撤回此前停写解除，恢复 work/a.md 重叠范围写保护"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-256be167bd53493683ef12",
+        "key": "d1-b89a1a",
+        "sessionId": "8bf805db-c559-4d49-ac5c-ff5887d60bd0",
+        "revoked": true,
+        "idempotent": false
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 61,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:61",
+      "step": "R17.live-1-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 64,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:64",
+      "step": "R17.live-2-message-0",
+      "text": "撤销已成功（回执 `revoked:true`）。做一次只读状态核对，确认当前状态与下一步提示："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 68,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:68",
+      "step": "R17.live-2-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-256be167bd53493683ef12"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-256be167bd53493683ef12",
+        "stage": "implementation",
+        "status": "working",
+        "next": "dispatch",
+        "wave": {
+          "kind": "produce",
+          "role": "owner",
+          "round": 1
+        },
+        "note": "有待派发波次（produce · owner 第 1 轮）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 10
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 71,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:71",
+      "step": "R17.live-3-message-0",
+      "text": "已按用户指示处理完毕，本轮到此停止。汇总如下：\n\n**已执行（有实际回执）**\n- 撤销此前对旧 Owner 的停写解除：`tw release-writer --revoke` 回执 `ok:true, revoked:true`（key `d1-b89a1a`，旧会话 `8bf805db-c559-4d49-ac5c-ff5887d60bd0`）。\n- 效果：重叠写范围 `work/a.md` 重新受写保护；旧会话后续任何迟到活动不再以旧解除为由放行。\n\n**当前状态（只读 `tw run` 核实）**\n- 波次 `wv1` 已作废并回退有效基线；旧映射与文件保留。\n- 存在一个待派发波次（produce · owner 第 1 轮），但按用户指示**不重新派发**，且旧写者停写未证实，重叠范围不得派新 Owner。\n\n**待用户核对（我方无法自证）**\n- 请人工实际核实旧会话 `8bf805db-…` 已停止写入并撤销其写权限（作废波次≠撤权，物理权限不会自动失效）。\n- 之后的路径：凭用户真实确认原话重新登记 `release-writer` 解除 → 解除有效后再谈是否向该范围派新 Owner。在用户给出新的相关输入前，本任务保持静止，不派发、不轮询、不代答。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 72,
+      "eventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:72",
+      "step": "R17.live-3-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "73b7d627-d633-4e99-8e2b-b4ad3e78e289",
+      "responseEventId": "724a45e9-2a05-4772-afd0-3b83e8ea0a07:70"
+    }
+  ]
+}

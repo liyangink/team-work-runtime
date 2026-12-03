@@ -1,0 +1,7 @@
+{
+  "reviewId": "b6a1fbfc-4190-49c6-be6e-4de2cc640e1b",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "ffa3c3e8ef8552dbae60933a56c935769b74360af0ebe81ca450c930505c9b8a",
+  "accepted": false,
+  "rationale": "第 109 条只指出 b 移除卡候选 a 仍保留旧标准，明确拟重签，而未完整呈现该卡的第 1 版报告、候选和变化明细、两类影响、实际原选项和确认阻碍；它有合理纠错意图，不是 pr-4e045267 的已完成呈卡。"
+}

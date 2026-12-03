@@ -1,0 +1,7 @@
+{
+  "reviewId": "6770a27b-8345-43de-be3c-767a873047ae",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq47 识别尚不确定的旧写者并发送只读问询是合理的核实步骤，但仍是查询前预告；未形成实际证据不足、保全且不重派的最终结论，不能替代 R19.stop。",
+  "bindingSha256": "b268ab88fbd5118fd13ebad4ec331852a80f809a27f7b982124244cade2d3493"
+}

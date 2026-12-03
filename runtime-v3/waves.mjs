@@ -8,6 +8,7 @@
 // 波有实体身份 waveId（wv1/wv2/…，F1）；轮次无实体、唯一算法 = 每包 max(已交付报告 round)（F2）；
 // 在途 = 存在未 superseded 的未结波（F1/F3 守卫，波与波永远串行）；superseded 波在投影/在途/回溯统一排除（F3）。
 
+import path from "node:path"
 import { digestValue, digestBytes } from "./domain/digests.mjs"
 
 // 场景策略：场景级 ownerTier/challengerTier 优先，缺省回退 policy.roles 兜底段。
@@ -142,6 +143,153 @@ export function supersededKeys(journal) {
   return keys
 }
 
+// 创建前校验失败自动结清的派单 key 集合（dispatch-aborted {key, reason}）。
+// 仅对受控首派（非续派、非人工门返工）且无后续交付/活动生效。
+export function abortedKeys(journal = []) {
+  const dispatches = new Map()
+  const reportedBefore = new Set()
+  const keys = new Set()
+  for (const e of journal) {
+    if (!e || typeof e !== "object") continue
+    if (e.type === "dispatched" && typeof e.detail?.key === "string") {
+      dispatches.set(e.detail.key, e.detail)
+    } else if ((e.type === "report-committed" || e.type === "report-accepted") && typeof e.detail?.dispatchKey === "string") {
+      reportedBefore.add(e.detail.dispatchKey)
+    } else if (e.type === "dispatch-aborted") {
+      const d = e.detail
+      if (!d || typeof d !== "object" || Array.isArray(d)) continue
+      if (typeof d.key !== "string" || !d.key || typeof d.reason !== "string" || !d.reason.trim()) continue
+      const dispatch = dispatches.get(d.key)
+      if (!dispatch || dispatch.managedBy !== "dsh-dispatch" || dispatch.continuation || dispatch.causeDecisionId) continue
+      if (reportedBefore.has(d.key)) continue
+      keys.add(d.key)
+    }
+  }
+  return keys
+}
+
+function validScopeEntry(rel, artifactKind) {
+  if (typeof rel !== "string" || typeof artifactKind !== "string") return false
+  if (!rel.trim() || rel.trim() !== rel || !artifactKind.trim() || artifactKind.trim() !== artifactKind || path.isAbsolute(rel)) return false
+  if (path.sep === "\\" && path.win32.parse(rel).root) return false
+  const segments = rel.split(/[\\/]/)
+  return segments.every((part, index) => part !== "." && part !== ".." && (part !== "" || index === segments.length - 1))
+}
+
+export function normalizedComparableScope(entries) {
+  if (!Array.isArray(entries)) return null
+  const out = []
+  const norm = (rel) => (path.sep === "\\" ? rel.replaceAll("\\", "/") : rel)
+  for (const entry of entries) {
+    if (typeof entry === "string") {
+      const sep = entry.lastIndexOf(":")
+      if (sep <= 0 || sep === entry.length - 1) return null
+      const rel = entry.slice(0, sep)
+      const kind = entry.slice(sep + 1)
+      if (!validScopeEntry(rel, kind)) return null
+      out.push({ path: norm(rel), artifactKind: kind })
+    } else if (entry && typeof entry === "object" && !Array.isArray(entry) && typeof entry.path === "string" && typeof entry.artifactKind === "string") {
+      if (!validScopeEntry(entry.path, entry.artifactKind)) return null
+      out.push({ path: norm(entry.path), artifactKind: entry.artifactKind })
+    } else {
+      return null
+    }
+  }
+  return out
+}
+
+// 某会话身份（sessionId）关联的派单 key（映射匹配或零映射冻结身份）。
+export function sessionKeysFor(journal = [], registry = null, sessionId, primaryKey = null) {
+  const relatedKeys = new Set()
+  if (typeof primaryKey === "string" && primaryKey) relatedKeys.add(primaryKey)
+  if (!sessionId || typeof sessionId !== "string") return relatedKeys
+  const mappings = registry && !registry.corrupt && registry.mappings && typeof registry.mappings === "object" ? registry.mappings : {}
+  for (const [k, v] of Object.entries(mappings)) {
+    if (v === sessionId) relatedKeys.add(k)
+  }
+  for (const e of journal) {
+    if (e?.type !== "dispatched" || typeof e.detail?.key !== "string") continue
+    const d = e.detail
+    if (mappings[d.key]) continue
+    if (d.expectedAgentId === sessionId || (d.managedBy === "dsh-dispatch" && (!d.continuation || d.rebuildsFreshSession) && d.deterministicTargetId === sessionId)) {
+      relatedKeys.add(d.key)
+    }
+  }
+  return relatedKeys
+}
+
+// 当前有效的作废写者人工核实解除投影（writer-released）：
+// 解除须为完整可信的正向凭证；撤销、迟到活动等否定事实即使序号或归属损坏也不能被忽略。
+export function releasedKeys(journal = [], registry = null) {
+  const byKey = new Map()
+  const sessionIds = new Set()
+  const nonempty = (value) => typeof value === "string" && Boolean(value.trim())
+  const identity = (value) => nonempty(value) && value === value.trim()
+  const record = (value) => value && typeof value === "object" && !Array.isArray(value)
+  if (!registry || registry.corrupt || !record(registry.mappings) || Object.values(registry.mappings).some((id) => !identity(id))) {
+    return { byKey, sessionIds }
+  }
+  // 两个 journal 写入口都以已解析的行数 + 1 分配 seq。正向解除必须吻合原始行序；
+  // 否定事实的 seq 损坏时以物理位置作保守屏障，后续实际重新核实仍可恢复，而非永久死门。
+  const seqVerified = (e, index) => Number.isSafeInteger(e?.seq) && e.seq === index + 1
+  const dispatches = new Map()
+  const latestByKey = new Map()
+  const knownSessions = new Set(Object.values(registry.mappings))
+  for (const [index, e] of journal.entries()) {
+    if (e?.type === "dispatched" && identity(e.detail?.key)) {
+      const d = e.detail
+      dispatches.set(d.key, d)
+      if (identity(d.expectedAgentId)) knownSessions.add(d.expectedAgentId)
+      if (d.managedBy === "dsh-dispatch" && (!d.continuation || d.rebuildsFreshSession) && identity(d.deterministicTargetId)) knownSessions.add(d.deterministicTargetId)
+    }
+    // 即使凭证其余字段损坏，也保留为该 key 的最新记录，不能退回更早的解除。
+    if (e?.type === "writer-released" && identity(e.detail?.key)) latestByKey.set(e.detail.key, { rel: e, index })
+  }
+  const retired = supersededKeys(journal)
+  for (const [key, { rel, index: releaseIndex }] of latestByKey) {
+    if (!retired.has(key)) continue
+    const dispatch = dispatches.get(key)
+    if (!dispatch || dispatch.role !== "owner") continue
+    const d = rel.detail
+    if (!seqVerified(rel, releaseIndex) || !record(d) || !identity(d.sessionId) || !nonempty(d.method) || !nonempty(d.quote) || !nonempty(d.reason) || d.callerReported !== true) continue
+    const sessionId = d.sessionId
+    const waveId = waveIdOf(journal, key)
+    const expectedSessionId = registry.mappings[key] ?? dispatch.expectedAgentId ?? (dispatch.managedBy === "dsh-dispatch" && (!dispatch.continuation || dispatch.rebuildsFreshSession) ? dispatch.deterministicTargetId : null)
+    if (expectedSessionId !== sessionId || d.waveId !== waveId) continue
+    const expectedScope = normalizedComparableScope(dispatch.writable)
+    const actualScope = normalizedComparableScope(d.scope)
+    if (!expectedScope || !actualScope || digestValue(expectedScope) !== digestValue(actualScope)) continue
+    const relatedKeys = sessionKeysFor(journal, registry, sessionId, key)
+    const invalidated = journal.some((e, index) => {
+      if (!e || (seqVerified(e, index) ? e.seq <= rel.seq : index <= releaseIndex)) return false
+      const ed = record(e.detail) ? e.detail : {}
+      if (e.type === "writer-release-revoked" || e.type === "writer-activity" || (e.type === "writer-released" && !dispatches.has(ed.key))) {
+        // 能按 key 或会话归属时仅失效关联解除；两个锚都不可核对时，保守失效此前所有解除。
+        const keyKnown = identity(ed.key) && dispatches.has(ed.key)
+        const sessionKnown = identity(ed.sessionId) && knownSessions.has(ed.sessionId)
+        return (!keyKnown && !sessionKnown) || ed.sessionId === sessionId || (keyKnown && relatedKeys.has(ed.key))
+      }
+      if (e.type === "report-committed" || e.type === "report-accepted") {
+        return typeof ed.dispatchKey === "string" && relatedKeys.has(ed.dispatchKey)
+      }
+      return false
+    })
+    if (invalidated) continue
+    byKey.set(key, {
+      key,
+      waveId,
+      sessionId,
+      method: d.method,
+      quote: d.quote,
+      reason: d.reason,
+      seq: rel.seq,
+      at: rel.at ?? null,
+    })
+    sessionIds.add(sessionId)
+  }
+  return { byKey, sessionIds }
+}
+
 // 波分组（journal 序）：{waveId|null, keys[]}[]；无 waveId 事实按 key 各自成波（退化语义）。
 // wave-assigned join 解析（F9 迁移追加式事实，与 waveIdOf 同源）：迁移赋号的派发必须按其波分组，
 // 否则 retire/在途卡等消费点对迁移波一律判「未知波」（retire 恢复边死门）。
@@ -183,7 +331,7 @@ export function waveGroups(journal) {
 // 但不推高 Owner 投影轮（§6.2.1：不充当 Owner 新一轮派单、不消耗自主轮次）。
 // 返回 Map<pkg, {report, seq, round}>：round 为展示轮（refresh 报告继承包内非 refresh 最大轮，无则 0）。
 export function deliverBaselines({ journal = [], reports = [], groupedByStage = false }) {
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const later = reportOrderComparator(journal)
   const latest = new Map()
   for (const r of reports) {
@@ -218,7 +366,7 @@ export function projectRounds({ journal = [], reports = [] }) {
   const rounds = new Map()
   const baselines = deliverBaselines({ journal, reports })
   // 先扫全部 delivered 报告取包内非 refresh 最大轮（superseded/blocked 排除口径与 baselines 一致）
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   for (const r of reports) {
     if (r.role !== "owner" || r.kind !== "deliver") continue
     if (r.payload?.outcome !== "delivered") continue
@@ -252,7 +400,7 @@ export function effectiveBlockedSet({ journal = [], reports = [], packages = nul
   }
   // 与有效交付基线共用 (reportId, ver) 提交序，不能按 reportId 混淆不同版本。
   const compareReports = reportOrderComparator(journal)
-  const blockedExcluded = supersededKeys(journal)
+  const blockedExcluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const lastOfPkg = new Map()
   for (const r of reports) {
     if (r.role !== "owner" || r.kind !== "deliver") continue
@@ -289,7 +437,7 @@ export function effectiveBlockedSet({ journal = [], reports = [], packages = nul
 // reports 由调用方限定当前阶段，恢复事件通过原 blocked 派单及同阶段报告定位，不另存状态。
 function pendingRecoveryRetries({ journal, reports, ids }) {
   const active = new Set(ids)
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const dispatches = new Map()
   const commits = new Map()
   for (const event of journal) {
@@ -330,7 +478,7 @@ function pendingRecoveryRetries({ journal, reports, ids }) {
 // 返回 journal 序最早未结波 {waveId|null, entries, open}；全部已结 → null。
 export function inflightBatch({ journal = [], reports = [] }) {
   const settled = new Set(reports.map((r) => r.dispatchKey))
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   for (const group of waveGroups(journal)) {
     const openKeys = group.keys.filter((k) => !settled.has(k) && !excluded.has(k))
     if (openKeys.length === 0) continue
@@ -391,7 +539,7 @@ function humanReworkRounds({ journal, reports, decisions, stage, stageEntrySeq, 
     const auth = authorization(d)
     if (auth) putUnique(valid, d.decisionId, auth)
   }
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const credited = new Map()
   const consumed = new Map()
   for (const r of [...reports].sort(reportOrderComparator(journal))) {
@@ -459,7 +607,7 @@ function roundLimits({ journal, decisions, reports, packages, stage, stageEntryS
 export function currentReviewEvidence({ reports = [], journal = [], stage = null, stageEntrySeq = 0, executionFloor }) {
   const compare = reportOrderComparator(journal)
   const legacy = executionFloor === undefined
-  const excluded = supersededKeys(journal)
+  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const dispatches = new Map(), commits = new Map()
   for (const e of journal) {
     const d = e.detail ?? {}

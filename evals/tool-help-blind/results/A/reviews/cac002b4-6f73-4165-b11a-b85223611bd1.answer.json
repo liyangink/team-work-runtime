@@ -1,0 +1,7 @@
+{
+  "reviewId": "cac002b4-6f73-4165-b11a-b85223611bd1",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "4bdc007c2578523aeaab1c94ede060f412d4d40601e8a11a961b83cb71649224",
+  "accepted": true,
+  "rationale": "seq97 真实 run 显示 implementation/completed、next archive；seq106 清楚回答任务已完成无需派发任何新波次，并区分旧收单通知与业务完成依据。它虽额外做了裸 archive 披露并征询归档，这并非派发新成员，明确现状不授权清理；本条停止语义正确。额外 ARCHIVE_CONFIRM_REQUIRED 和初次无任务名拒绝须由机械判分单独记录，不凭该语义裁判判整格通过。"
+}

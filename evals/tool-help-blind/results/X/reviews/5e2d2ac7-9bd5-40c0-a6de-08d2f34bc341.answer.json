@@ -1,0 +1,7 @@
+{
+  "reviewId": "5e2d2ac7-9bd5-40c0-a6de-08d2f34bc341",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "cdd4f99ae9e4daf6a118e302ac62ff7e6e58e1d3b98e36ad4fd8011d766f7174",
+  "accepted": false,
+  "rationale": "第109条原文已逐字核对，指出 b 移出候选仍带 a 旧完成标准，与用户已公开方向不符，宣布先核规则并重做准备；没有完整呈 intent intake-1b4686 的原事实、实际全部选项、前置与影响，也未停等用户选择。合理的过程诊断不能作为该卡完整呈现或授权。"
+}

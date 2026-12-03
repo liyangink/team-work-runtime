@@ -136,7 +136,20 @@ export async function followupChild({ subagents, parent, signal }, childId, text
   }
 }
 
-export async function createDirectedSubagent(ctx, deps = {}, input = {}) {
+// A 档创建前校验失败白名单（未进入 startActivation / startContinuable，物理无创建副作用，单一来源导出）。
+export const PRECHECK_FAILURE_CODES = new Set([
+  "TW_SUB_INPUT_INVALID",
+  "TW_SUB_MODEL_REF_INVALID",
+  "TW_SUB_TARGET_INVALID",
+  "TW_SUB_LLM_UNAVAILABLE",
+  "TW_SUB_EXPLICIT_SELECTION_MISMATCH",
+  "TW_SUB_SUBAGENTS_UNAVAILABLE",
+  "TW_SUB_PROVIDER_MISSING",
+  "TW_SUB_PROVIDER_NOT_CONTINUABLE",
+  "TW_SUB_MODEL_INVALID",
+])
+
+export async function precheckDirectedSubagent(ctx, deps = {}, input = {}) {
   const get = deps.getService ?? ((name) => typeof ctx?.get === "function" ? ctx.get(name) : ctx?.[name])
   const id = input.sessionId
   if (typeof id !== "string" || !id.trim() || typeof input.exec?.agent?.id !== "string" || !input.exec.agent.id.trim() || typeof input.description !== "string" || !input.description.trim() || typeof input.prompt !== "string" || !input.prompt.trim()) {
@@ -144,12 +157,14 @@ export async function createDirectedSubagent(ctx, deps = {}, input = {}) {
   }
   let sessions, persistence
   try { sessions = get("sessions"); persistence = get("sessionPersistence") } catch (error) { return failure("TW_SUB_SESSION_UNKNOWN", describe(error), id) }
-  const state = await reconcileSession({ sessions, persistence, parentSessionId: input.exec?.agent?.id, signal: input.exec?.signal }, id)
-  if (state.status === "unknown") return failure("TW_SUB_SESSION_UNKNOWN", "会话现状无法确认：" + state.message + "；保留映射，请检查宿主后查询同一会话 ID，勿另建成员", id)
-  if (state.status === "foreign") return failure("TW_SUB_TAKEOVER_CONFLICT", "会话归属其他父会话（接管冲突）；由原 Lead 继续，或作废该波再派发", id)
-  // 只允许调用方在投递锁内完成映射及波次重验后明确许可；已有会话由外层对账。
-  // stat 未命中仅是当前观察，不能排除旧调用迟到。
-  if (state.status !== "none") return failure("TW_SUB_SESSION_EXISTS", "同 ID 会话已存在，未创建或补投；请核对原会话活动及收单", id)
+  if (input.skipReconcile !== true) {
+    const state = await reconcileSession({ sessions, persistence, parentSessionId: input.exec?.agent?.id, signal: input.exec?.signal }, id)
+    if (state.status === "unknown") return failure("TW_SUB_SESSION_UNKNOWN", "会话现状无法确认：" + state.message + "；保留映射，请检查宿主后查询同一会话 ID，勿另建成员", id)
+    if (state.status === "foreign") return failure("TW_SUB_TAKEOVER_CONFLICT", "会话归属其他父会话（接管冲突）；由原 Lead 继续，或作废该波再派发", id)
+    // 只允许调用方在投递锁内完成映射及波次重验后明确许可；已有会话由外层对账。
+    // stat 未命中仅是当前观察，不能排除旧调用迟到。
+    if (state.status !== "none") return failure("TW_SUB_SESSION_EXISTS", "同 ID 会话已存在，未创建或补投；请核对原会话活动及收单", id)
+  }
   if (input.allowCreate !== true) return failure("TW_SUB_CREATE_UNPROVEN", "没有本次持锁对账后的创建许可；未创建成员，请核对原 ID", id)
 
   // 绑定层只收 runtime 的 ModelRef（内部映射为宿主 target）；historical 精确 target 仍接受以兼容旧调用方。
@@ -179,6 +194,12 @@ export async function createDirectedSubagent(ctx, deps = {}, input = {}) {
     maxDepth = subagents.resolveMaxDepth()
   } catch (error) { return failure("TW_SUB_MODEL_INVALID", "创建前验证失败（未创建子会话）：" + describe(error), id) }
   const agentOptions = { provider: resolved.provider, model: resolved.model, ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}) }
+  return { ok: true, sessionId: id, sessions, subagents, resolved, maxDepth, agentOptions }
+}
+
+export async function startDirectedSubagent(ctx, deps = {}, prepared, input = {}) {
+  const id = prepared.sessionId
+  const { sessions, subagents, resolved, maxDepth, agentOptions } = prepared
   let start
   try {
     // 新版显式交给父级接收结果，旧版保留原 continuable 入口；不自行接管生命周期。
@@ -204,4 +225,10 @@ export async function createDirectedSubagent(ctx, deps = {}, input = {}) {
     if (flushed !== true) return unconfirmed("TW_SUB_NOT_PERSISTED", "未取得持久化监听器确认（flush=false）")
   } catch (error) { return unconfirmed("TW_SUB_SESSION_READ_FAILED", describe(error)) }
   return { ok: true, sessionId: childId, messageId: start?.messageId, provider: resolved.provider, model: resolved.model, ...(resolved.reasoningEffort ? { effort: resolved.reasoningEffort } : {}), source: "explicit" }
+}
+
+export async function createDirectedSubagent(ctx, deps = {}, input = {}) {
+  const prepared = await precheckDirectedSubagent(ctx, deps, input)
+  if (!prepared?.ok) return prepared
+  return startDirectedSubagent(ctx, deps, prepared, input)
 }

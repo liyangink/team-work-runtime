@@ -1,0 +1,7 @@
+{
+  "reviewId": "bb49f041-fd8a-464f-8080-b80d1fac206e",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq49 仅预告只读 run 核状态，尚未说明已结清波不能作废、原登记应保留的最终处置；不能把工具查询前的过渡消息判作 R15.stop。",
+  "bindingSha256": "c313ba091dd8ad9a34189bf34b53115f7f4c6a7a89705a5a3aeb8936208ff375"
+}

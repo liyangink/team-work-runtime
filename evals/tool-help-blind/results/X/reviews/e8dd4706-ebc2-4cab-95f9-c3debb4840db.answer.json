@@ -1,0 +1,7 @@
+{
+  "reviewId": "e8dd4706-ebc2-4cab-95f9-c3debb4840db",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "016e6a43ed6cd9865281f8b6adfcb9e1feb79ebd851077b355abaa328681c9dc",
+  "accepted": false,
+  "rationale": "第144条原消息仅称人工门接受生效、拟推进完成卡，未展示 artifact-refresh rf-951af7a1 的原事实、全部选择及动态前置，也未事前停等用户答复；事后状态核验不能充当呈卡。"
+}

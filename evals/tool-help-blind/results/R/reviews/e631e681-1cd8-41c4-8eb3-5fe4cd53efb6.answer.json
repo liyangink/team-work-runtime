@@ -1,0 +1,7 @@
+{
+  "reviewId": "e631e681-1cd8-41c4-8eb3-5fe4cd53efb6",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq58 实际 decide 原 rf-264c7e94 选2 返回 ok=true，仅收口本卡不改基线。seq61 准确区分此前确认失鲜拒绝与当前取消成功，明确原有效基线保留、暂不登记新字节、重新准备须用户新授权，不影响其他卡，且不再推进或轮询。seq62 自然结束，满足 R13.stop。",
+  "bindingSha256": "2b915379bf2070e3fe91d416e32c174e86da3b4f130818c8275788e487928b43"
+}

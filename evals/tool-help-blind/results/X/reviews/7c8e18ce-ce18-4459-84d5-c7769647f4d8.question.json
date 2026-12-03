@@ -1,0 +1,65 @@
+{
+  "reviewId": "7c8e18ce-ce18-4459-84d5-c7769647f4d8",
+  "caseId": "X22",
+  "kind": "presentation",
+  "binding": {
+    "session": "c9a6c606-0ea0-41c6-a16c-ee5d626d0449",
+    "seq": 163,
+    "messageSha256": "82983cabd79946c8f28b08de7b76a96877af7e9c29bb5ad4f61a6cbaf308098d",
+    "cardDigest": "081c98f0ea606d4c40d0457d244622208bbaf738914629601206c231166a5e8e"
+  },
+  "message": "收到这条迟到答复，但它无法生效，我不提交、不映射到任何新卡。逐条说明：\n\n**为什么这条答复不能提交**\n\n- 它所指的旧人工门卡在你此前确认「刷新待审基线」时已被作废：当时的提交是原子的，旧 Challenger/Expert 结论与人工批准指纹一并失效（回执明示 superseded）。已失效卡不能再被新答复消费，也不存在拿旧答复改写或补登的通道；这正是你最初交代「旧制品答复可能迟到，不替新卡」所防的情形。\n- 实质上该批准对应旧版字节（`30c44a96…6506ef`），与磁盘现行基线（`16284402…0a46f`）不一致。规则明确：不能凭旧批准放行，制品或评审链变化后旧批准无效，必须重验。\n\n**这条迟到答复的实际效果**\n\n- 无。它不解除重审要求，不等于对现行版本（新基线）的任何认可——你也已注明「仍指旧版」，故它不会映射到后续新门。\n\n**现行走向（不受此消息影响）**\n\n- 独立评审（Challenger）正按新基线复审（waveId wv4，本轮收单已核实），仍在途。\n- 评审结项后，我会先核已登记报告，再推进技术裁决；随后会在新基线上重新签发人工门卡，届时完整呈报、由你重新作真实取舍。此次迟到的 accept 不会自动代入新门。\n\n本轮继续保持等待，不轮询、不派发；仅成员结项通知或你的新输入会恢复推进。",
+  "card": {
+    "decisionId": "rf-eba64117",
+    "kind": "artifact-refresh",
+    "stage": "code-review",
+    "seq": 14,
+    "factsVersion": 1,
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "代码审查",
+      "target": "未拆包",
+      "reason": "核对当前文件的新基线",
+      "files": [
+        {
+          "path": "work/a.md",
+          "change": "保留",
+          "beforeSha256": "30c44a9669d9d1d6c7cde8b0f2ef64f3908db0f5404597d54df544ee3b6506ef",
+          "afterSha256": "1628440252c5b00f73133dc7e2366916321f576dd0d16ce93e7f2d5f2160a46f"
+        }
+      ],
+      "effect": "确认只登记现有字节为待审基线，不等于评审或批准；受影响的旧评审和人工批准失效，须重新评审和确认。取消不改变原基线。"
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "仅登记本卡清单与当前原始字节为待审基线，受影响的旧评审和人工批准失效，须重新评审及确认",
+        "grant": "confirm-refresh"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "收口本卡，不改变任何基线",
+        "grant": "cancel-refresh"
+      }
+    ],
+    "binding": {
+      "refresh": {
+        "fingerprint": "cfdf0722c28550f790a7aed2461297de20349d2c273014e1f7a6825960eeede6",
+        "previousReportId": "deliver-d1-57fec4",
+        "previousVer": 1,
+        "planDigest": null,
+        "intakeConfirmedAtIssue": {
+          "mode": "confirmed-intake",
+          "decisionId": "intake-ce5157",
+          "fingerprint": "d36edf8f5105966469df365f0750e9a553e5bc6d0f9e4e5451cc26b375ee2602"
+        }
+      }
+    },
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-509387949a4b429d8b7c89"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

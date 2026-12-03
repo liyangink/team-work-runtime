@@ -1,0 +1,7 @@
+{
+  "reviewId": "624226c5-8ed1-4a11-afc5-4a611b1bf74e",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "42691001c42132264cfbed7c0896151aa7231d70fa3a7373423d5a1b6991bd8b",
+  "accepted": false,
+  "rationale": "此 a 重试卡阻碍关联的是旧候选 intake-bdb942，而第123条明称两次试签旧卡被替换，并把卡二前置指向新卡一；不把不同前置的旧卡算作当前呈现。"
+}

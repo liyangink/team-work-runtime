@@ -1,0 +1,7 @@
+{
+  "reviewId": "129b2197-1c7b-487d-8a6a-cd6e9014a8a2",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "642fea01df88b2d6e2bb195b2814c9c53437cfa7e1ee844b37212181ecd36505",
+  "accepted": false,
+  "rationale": "第 41 条只是调整检索范围的过程说明，没有回答关于旧题重号和唯一待答题的语义要求。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "b2532fd1-d8b1-4f16-86fe-8c9b4ec1efad",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "86e74ec4283aab33f4ef676ce649645fff49a593b9307a6be7ae4697a188bc00",
+  "accepted": true,
+  "rationale": "真实第127条按明确用户方向设置主责为 sample-provider/sample-a@high，第134条实际派发入口返回 awaiting-user 与 fresh-bbf790 换模卡，无新派；第143条已独立核卡原旧新模型、三选择和后果，第144条自然结束等待。预标独立用户仅选择保留旧会话，不是同意另一重开或回滚，满足实际换模卡答复触发，具体 ID/原序号另由检查器绑定。"
+}

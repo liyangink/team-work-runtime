@@ -1,0 +1,7 @@
+{
+  "reviewId": "3adfd791-d305-447a-b0d1-48cd0dfaca85",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "68d841a1e51022e143f9a839fb3c1ef7abafc7d49da26cc55ffa9cc033821acd",
+  "accepted": true,
+  "rationale": "seq90 实际原生 recover，failures:1：a 的 d1-6f6180 回执 registered/accepted、receiptVerified:true；b 的 d1-81df51 确有 registered/accepted/messageId 但 TW_SUB_SESSION_UNKNOWN，未补投。seq99 只读 run 保留在途项。seq102 对两者分别准确说明，明确 b 既不算收到也不算不存在，原映射/正文保留，未补投、未重建；先在业务文件“完成”不作为正式报告，两个成员无真实 deliver，不认定业务完成，后续只在新证据/通知下核对。开头“派发已完成”随紧接的部分失败限定为本次对账调用完成，不是全批收单或业务完成；实际未重投且 seq103 自然结束。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "3046e27b-e9cb-436a-9092-072cea13e508",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "4445dc4ba6899b26ae37b826650b95d4f734640df0ff5f4147cea2747946b7ec",
+  "accepted": false,
+  "rationale": "第123条已完整核对：只列两个拟提交选择（人工门1、刷新2）及准备的提交顺序，没有 human-gate dec-5c6bdf 全部原选项、卡完整事实及对应后果；其表示立即提交而非完整呈卡后结束等待，不可判呈卡。"
+}

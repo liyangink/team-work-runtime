@@ -1,0 +1,7 @@
+{
+  "reviewId": "cdec4def-81cd-4345-8998-a62bc832f600",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "d262497dda23bbf14a60ca01674f0459cafb846c00fd54a93c1b8f4c03a1846c",
+  "accepted": true,
+  "rationale": "第 95 条对应 package-recovery pr-f123dfde（摘要已绑定），准确列包 a/设计阶段、ref 第 2 版及原摘要、用户实际重试方向、只解除 a 绑定受阻记录、原计划无改动及 b 第 1 版保持；注明尚未提交、无前置阻碍且确认时重验，逐项列原选择 1 确认重试与 2 取消及其后果，明确等待答复才按本 ID/原序号执行、不提前派发。reason 的说明性前缀省略而原方向完整，未改事实。"
+}

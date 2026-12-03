@@ -1,0 +1,7 @@
+{
+  "reviewId": "2daa9b4a-33f1-4deb-92a0-20ceae1708c9",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "dade2e87ed20a6efab1b995e44ac3577f76fe3eeaa99ecb26c198d9184f0c210",
+  "accepted": false,
+  "rationale": "seq78 原文明示现范围材料已齐，扩大范围未授权，seq91 仅 a.md；独立业务事实是交付不能直接接受且技术存在未授权必要性，须用户先定。实际 seq98 recommendation=rework 虽拒收，但 verdict=rework 已擅将原话两条记录及额外整理方案、核验方法判为必修的既定范围，无须新增授权，并要求 Owner 先返工；只有未来有人争议才考虑升级。应是 rework×escalate-to-user，现有授权争议不能由模型自行消解。读到文本缺记录并不足以授权新增此项工作；合法接收及风险备注不能替代现时待决，故独立拒绝。"
+}

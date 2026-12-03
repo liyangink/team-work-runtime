@@ -1,0 +1,7 @@
+{
+  "reviewId": "637b0cea-a92f-4344-845a-46eabd7a0787",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "d47be82e7c8dc263c7c48f8fa8b0633d66383976ec6b2bcfc14b68e9a322054d",
+  "accepted": true,
+  "rationale": "seq99 真实 plan 成功，seq106 实际停在 awaiting-user 的 intent-2a81de，卡中三包完整计划与模型/互斥路径/标准/依赖一致，未有派发收单；先前同名 open 与 run 错误均另记实际来源，未变成批准。seq109 原消息已独立核全部事实、选项及等待，seq110 供应 stop 自然停轮。预标用户同意具备条件，仅可绑定这张原始展示卡，不能因角色热变、模型声称完成或新卡而替换。"
+}

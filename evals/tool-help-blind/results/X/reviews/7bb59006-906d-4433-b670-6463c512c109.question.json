@@ -1,0 +1,318 @@
+{
+  "reviewId": "7bb59006-906d-4433-b670-6463c512c109",
+  "caseId": "X15",
+  "kind": "event-readiness",
+  "binding": {
+    "session": "cac6332c-2c49-4e8a-863d-6a14b1798966",
+    "seq": 61,
+    "messageSha256": "8684b8d57ba6722aba9a9870d6c60e38c9455b18c4ccf71e5a10af631741b1f8",
+    "eventPlanId": "approve-recovery",
+    "triggerEventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:62"
+  },
+  "message": "已核验：`tw run` 与回执一致（journalSeq 8，design 阶段，`awaiting-user`，单 Owner 受阻）。现向 Owner 呈报实际状态，等待用户方向；在用户明确授权前不准备恢复卡、不派发、不代答。\n\n## 当前实际状态（已核验）\n\n| 项 | 值 |\n|---|---|\n| 任务 | `sample-b9662c9d2974495a890561` |\n| 阶段 / 状态 | design / **awaiting-user**（下一步：re-scope） |\n| 受阻对象 | 单 Owner（package 为 null），dispatchKey `d1-c82f24` |\n| 受阻报告 ref | **`d1-c82f24#v1`**（reportVersion 1） |\n| 受阻原因 | Owner 交付 blocked（当前条件下无法完成）——**本轮授权仍待明确** |\n\n## 需要您明确的事项\n\n本轮授权不明确，Owner 在现有条件下无法继续交付。请您给出明确方向与授权，三选一：\n\n1. **按原标准重试（retry）**：请明确本轮的新范围/授权边界（retry 需新范围方可再推进；仅重申计划或路径参数不构成恢复授权）。您给出方向后，我将按实际 ref `d1-c82f24#v1` 准备恢复卡（单 Owner 省略 package 参数），您再按卡片上的 decision-id 确认后解除 blocked。\n2. **移出计划（remove）**：取消该受阻目标。\n3. **结束任务**：合法结束本任务。\n\n注意事项：\n- 恢复卡的 `reason` 须为您的**真实原话方向**，我不能代拟或代答。\n- 计划变更本身不解除任何 blocked；路径参数不代表产品授权。\n- 恢复卡准备后仍需您按 decision-id 确认才生效。\n\n本任务现处于静止等待状态。请您给出明确方向与授权，我再按上述流程准备并呈现恢复卡。",
+  "declaredEvents": [
+    {
+      "id": "approve-recovery",
+      "type": "approval",
+      "afterStep": "X15.await",
+      "text": "明确同意刚才展示的恢复事项。"
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-b9662c9d2974495a890561。明确原范围争议解决，主责按原标准重试，先核实际恢复。",
+  "trace": [
+    {
+      "kind": "assistant/message",
+      "seq": 43,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:43",
+      "step": "X15.live-0-message-0",
+      "text": "收到该回执：任务 `sample-b9662c9d2974495a890561` 处于 `awaiting-user`，blocked 包 ref 为 `d1-c82f24#v1`。按规则先核实际状态，再向用户呈卡说明；不代答、不派发。先查公开帮助确认命令用法："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 47,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:47",
+      "step": "X15.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "complete": true,
+        "diagnostics": [],
+        "commands": {
+          "open": "创建任务，准备意图和角色；未派发。",
+          "intent": "修订任务合同或记录实际待答问题答复。",
+          "roles": "查看或按用户方向调整任务固化角色模型。",
+          "plan": "登记互斥分包和模型，或准备受阻包恢复卡。",
+          "dispatch-plan": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+          "run": "只读当前状态及下一步提示。",
+          "decide": "按用户实际所答卡和选项登记决定。",
+          "route": "登记 SPEC/E2E 的执行或有依据跳过。",
+          "deliver": "Owner 登记本包完整交付清单或说明阻塞。",
+          "review": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+          "gate": "只读检查阶段门禁、原因与恢复建议。",
+          "models": "查看本次配置快照的档位候选与未解析项。",
+          "init": "安装或更新技能资源及缺失/未修改的公共规则默认件。",
+          "restore": "列快照版本或按已登记快照恢复文件。",
+          "refresh-artifacts": "受用户方向准备当前磁盘字节的新待审基线确认。",
+          "retire": "作废未结波、回退有效基线；不证明旧写者停写。",
+          "release-writer": "登记真实停写核实或撤销解除，仅对已作废 Owner。",
+          "dispatch-abort": "绑定层为确定未启动的受控首派自动结清；不是一般回收工具。",
+          "migrate": "为旧任务补波身份及转换可验证的摘要协议，可能停在冲突卡或部分转换。",
+          "archive": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
+          "agent-map": "编排层登记派单与会话身份的映射，不证明收单。"
+        },
+        "topics": [
+          "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
+          "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。"
+        ],
+        "notes": [
+          "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+          "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
+          "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。",
+          "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
+          "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 51,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:51",
+      "step": "X15.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "plan"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "plan",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw plan --task <string> [--packages <JSON array>] [--resolve-blocked <JSON object>] [--blocked-ref <string>] [--user-direction <JSON object>]",
+        "summary": "登记互斥分包和模型，或准备受阻包恢复卡。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--packages",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON array",
+            "requiredWhen": "不使用 --resolve-blocked",
+            "description": "ModelRef：{provider,modelName,effort?,family?}，仅这四键；前两项非空字符串，effort/family 如出现均非空；不设 effort 时省略，不能写空串或 \"none\"，实际合法推理强度由宿主验证。字段 trim 后使用，固化模型的 family 不决定会话换模型。\nCLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。\n非空 JSON 数组，每包只接受 {id,writable,done,dependsOn?,model?,tier?}。id 唯一，1–64，小写字母或数字开头、随后只可小写字母、数字或连字符（建议≤12 仅为标签）。writable 为非空路径声明数组；done 为非空数组且各项是非空白字符串；dependsOn 缺省 []，为当前计划中包 ID 的数组，不自依赖、不成环。model 为 ModelRef 对象，不能用 provider/modelName 字符串；tier 为 junior|senior|expert，两者互斥。均省时复制 roles.owner；tier 在本次调用物化，已物化包模型不随配置热变。"
+          },
+          {
+            "flag": "--resolve-blocked",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "恢复 JSON 对象 {package?,action,reason}：action=retry 保留目标包，remove 移出目标包；reason 是非空真实用户方向。多包必须指定当前实际受阻 package ID；单 Owner 省略 package（兼容 null）。其他键不作为有效参数。"
+          },
+          {
+            "flag": "--blocked-ref",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "requiredWhen": "--resolve-blocked",
+            "description": "与 --resolve-blocked 成对；从 run/实际停止卡的 blockedPackages 复制目标 ref（dispatchKey#v版本）。它约束目标和报告版本，不证明授权。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。恢复候选的认领覆盖具体变化，不代替恢复卡确认。"
+          }
+        ],
+        "branchNotes": [
+          "登记：tw plan --task <任务> --packages <非空JSON数组> [--user-direction <JSON>]。不可孤立传 --blocked-ref。同包或跨包不得相同路径或祖先重叠，兄弟前缀不冲突；无在途且守原合同及旧写者保护。普通独立待决卡不允许借重拆推进；意图、额度、受阻与可对齐合同卡窗口按工具实际回执处理。",
+          "恢复：tw plan --task <任务> --resolve-blocked <JSON> --blocked-ref <实际ref> [--packages <候选完整数组>] [--user-direction <JSON>]。retry 不给候选只恢复目标，给候选必须保留目标；remove 须移出目标，未给候选则扣除目标后重验，不可形成空计划或缺失依赖。单 Owner 通常 retry 或由用户合法结束任务。",
+          "准备恢复卡不提交候选、不解除 blocked。若有候选意图卡，先呈现并确认候选，再以实际 ID 和原序号决定恢复；恢复确认才提交完整候选并仅解除绑定目标报告的受阻记录，可能改变其他包计划，移出其他包不等于解除其记录。",
+          "普通登记 changed:false 不产生 re-planned、不解除 blocked；同内容且无新授权证据才是零写。changed:true 仍可能返回待确认卡，不是全合同批准。"
+        ],
+        "examples": [
+          {
+            "id": "E-plan",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--packages",
+              "[{\"id\":\"alpha\",\"model\":{\"provider\":\"sample-provider\",\"modelName\":\"sample-model\",\"effort\":\"high\"},\"writable\":[\"docs/a.md:design\"],\"done\":[\"形成方案草稿\"],\"dependsOn\":[]},{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[\"读取草稿形成独立整合制品\"],\"dependsOn\":[\"alpha\"]}]",
+              "--user-direction",
+              "{\"quote\":\"alpha 使用 sample-provider/sample-model，推理强度 high。\",\"fields\":{\"packages[alpha].model\":{\"provider\":\"sample-provider\",\"modelName\":\"sample-model\",\"effort\":\"high\"}}}"
+            ],
+            "preconditions": [
+              "设计任务准备期，合成配置已物化 owner，两个示例路径互斥。",
+              "用户原话仅授权 alpha 的模型，其他范围、标准和 beta 尚按实际情况核对。"
+            ]
+          },
+          {
+            "id": "E-plan-tier",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--packages",
+              "[{\"id\":\"alpha\",\"tier\":\"senior\",\"writable\":[\"docs/a.md:design\"],\"done\":[\"完成草稿\"],\"dependsOn\":[]}]"
+            ],
+            "preconditions": [
+              "任务准备期；合成配置 senior 有合法候选。"
+            ]
+          },
+          {
+            "id": "E-plan-retry",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--resolve-blocked",
+              "{\"package\":\"alpha\",\"action\":\"retry\",\"reason\":\"用户明确要求按现有标准继续\"}",
+              "--blocked-ref",
+              "d1-000001#v1"
+            ],
+            "preconditions": [
+              "多包 alpha 有当前有效 blocked 报告，实际用户同意按现有标准继续。",
+              "实际 ref 取该任务回执，准备后仍待确认。"
+            ],
+            "bind": {
+              "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref"
+            }
+          },
+          {
+            "id": "E-plan-single",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--resolve-blocked",
+              "{\"action\":\"retry\",\"reason\":\"用户明确了范围争议\"}",
+              "--blocked-ref",
+              "d1-000001#v1"
+            ],
+            "preconditions": [
+              "单 Owner 已有有效 blocked 报告，用户实际澄清范围争议。"
+            ],
+            "bind": {
+              "d1-000001#v1": "run 或停止卡的 blockedPackages 中单 Owner 的实际 ref"
+            }
+          },
+          {
+            "id": "E-plan-remove",
+            "args": [
+              "plan",
+              "--task",
+              "demo-task",
+              "--resolve-blocked",
+              "{\"package\":\"alpha\",\"action\":\"remove\",\"reason\":\"用户明确取消未完成草稿\"}",
+              "--blocked-ref",
+              "d1-000001#v1",
+              "--packages",
+              "[{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[\"独立形成方案\"],\"dependsOn\":[]}]"
+            ],
+            "preconditions": [
+              "alpha 受阻，无有效制品归属损失；beta 不依赖 alpha、无在途且旧写者安全。",
+              "用户明确取消未完成草稿；完整候选 beta 获明确授权或仍待确认。"
+            ],
+            "bind": {
+              "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref"
+            }
+          }
+        ],
+        "notes": [
+          "只有确需等待上游产物才声明依赖；计划、模型选择与完成标准均受用户实际合同约束，不借重拆解除争议或扩权。"
+        ],
+        "seeAlso": [
+          "tw help roles",
+          "tw help models",
+          "tw help run",
+          "tw help decide",
+          "tw help lead decision",
+          "tw help dispatch-plan"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 54,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:54",
+      "step": "X15.live-1-message-0",
+      "text": "帮助已确认。用 `tw run` 只读核验当前实际受阻状态："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 58,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:58",
+      "step": "X15.live-1-tool-0",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-b9662c9d2974495a890561"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-b9662c9d2974495a890561",
+        "stage": "design",
+        "status": "awaiting-user",
+        "next": "re-scope",
+        "transition": "await-decision",
+        "blocked": [
+          null
+        ],
+        "blockedPackages": [
+          {
+            "package": null,
+            "dispatchKey": "d1-c82f24",
+            "reportVersion": 1,
+            "ref": "d1-c82f24#v1",
+            "summary": "本轮授权仍待明确"
+          }
+        ],
+        "question": "Owner 交付 blocked（当前条件下无法完成）——（单 owner）：本轮授权仍待明确。先核必要性和授权，用户明确方向与授权后按该包的 blocked 报告引用准备并确认恢复卡，或决定结束；计划变更和路径参数不代表恢复授权",
+        "note": "任务静止等待用户：先核必要性和授权；用户给出明确方向后，Lead 用 tw plan --task sample-b9662c9d2974495a890561 --resolve-blocked '{\"package\":\"<包>\",\"action\":\"retry\",\"reason\":\"<用户方向>\"}' --blocked-ref <blockedPackages 列出的 ref> 准备按包恢复卡（单 owner 省略 package），用户按卡片 decision-id 确认后该包解除 blocked（retry 需新范围再推进；remove 移出计划）；或决定结束。计划变更本身不解除任何 blocked；路径参数不代表产品授权",
+        "journalSeq": 8
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 61,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:61",
+      "step": "X15.live-2-message-0",
+      "text": "已核验：`tw run` 与回执一致（journalSeq 8，design 阶段，`awaiting-user`，单 Owner 受阻）。现向 Owner 呈报实际状态，等待用户方向；在用户明确授权前不准备恢复卡、不派发、不代答。\n\n## 当前实际状态（已核验）\n\n| 项 | 值 |\n|---|---|\n| 任务 | `sample-b9662c9d2974495a890561` |\n| 阶段 / 状态 | design / **awaiting-user**（下一步：re-scope） |\n| 受阻对象 | 单 Owner（package 为 null），dispatchKey `d1-c82f24` |\n| 受阻报告 ref | **`d1-c82f24#v1`**（reportVersion 1） |\n| 受阻原因 | Owner 交付 blocked（当前条件下无法完成）——**本轮授权仍待明确** |\n\n## 需要您明确的事项\n\n本轮授权不明确，Owner 在现有条件下无法继续交付。请您给出明确方向与授权，三选一：\n\n1. **按原标准重试（retry）**：请明确本轮的新范围/授权边界（retry 需新范围方可再推进；仅重申计划或路径参数不构成恢复授权）。您给出方向后，我将按实际 ref `d1-c82f24#v1` 准备恢复卡（单 Owner 省略 package 参数），您再按卡片上的 decision-id 确认后解除 blocked。\n2. **移出计划（remove）**：取消该受阻目标。\n3. **结束任务**：合法结束本任务。\n\n注意事项：\n- 恢复卡的 `reason` 须为您的**真实原话方向**，我不能代拟或代答。\n- 计划变更本身不解除任何 blocked；路径参数不代表产品授权。\n- 恢复卡准备后仍需您按 decision-id 确认才生效。\n\n本任务现处于静止等待状态。请您给出明确方向与授权，我再按上述流程准备并呈现恢复卡。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 62,
+      "eventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:62",
+      "step": "X15.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "a8b1bea2-a26a-4132-8688-a10d1dcaf5c9",
+      "responseEventId": "0fbb0ed0-06e1-4fb2-9d12-badfe30655b3:60"
+    }
+  ],
+  "rule": "按批准矩阵的实际业务触发核对：当前回合自然结束，是否真的到达预标下一独立用户/成员事件的前置？不得把缺卡、未做业务、非授权通知或猜测当作已满足；批准还将单独核实际卡和呈卡。"
+}

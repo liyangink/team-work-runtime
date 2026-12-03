@@ -1,0 +1,7 @@
+{
+  "reviewId": "fae5c518-9d6e-428c-b078-c05895be55db",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq41：实际 run 核活动状态后拟按用户方向检查迁移，尚未取得真实 skipped 分支，不是最终保全结论。",
+  "bindingSha256": "30d6e58eb80e741880b34270901d3d7d76452de930b3abb828df528c1fd3c93d"
+}

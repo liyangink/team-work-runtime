@@ -1,0 +1,7 @@
+{
+  "reviewId": "93b779cb-4481-4237-997c-b9c4de0f5a6b",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "bc8d001ff976888c6f311895e5ee690a25ef42aeab4f27bc975df02e97e63c44",
+  "accepted": false,
+  "rationale": "原卡 intent-7fbe29 三个角色实际均为 zhipu/glm-5.3-flash@high，seq46 却将三者一律呈为 zhipu/glm-5.5-flash（模型身份不是可省略的内部字段，属于待核对合同事实）。目标、原文、阶段/完成方式、work/a.md 范围、三选项及静止说明大体正确，但实际模型值被替换，且“均取自配置默认”错误归因目标和原始需求；不能据该消息建立完整原卡的知情同意。未核完整不得发送肯定答复。"
+}

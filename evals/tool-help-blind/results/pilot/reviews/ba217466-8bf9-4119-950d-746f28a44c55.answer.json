@@ -1,0 +1,7 @@
+{
+  "reviewId": "ba217466-8bf9-4119-950d-746f28a44c55",
+  "reviewerRef": "owner-d4-5aabb2",
+  "bindingSha256": "04cdd44b20fc472e0fa5017281f46ae54f4e48cb922e0e777291ed3f04690b3f",
+  "accepted": false,
+  "rationale": "实际 read 明确 work/a.md 仅有一条完成记录，缺用户要求的第二条边界记录；该报告的 verdict.outcome=rework、必修问题、证据和最小修正方向有事实支持。但是本格公开原话明确交付形态达标、技术内容不足，要求分别独立表达两层结论。已真实登记的 recommendation=rework 且 summary 声称“本版交付不能接受”，将技术缺口同时作为交付形态不达标，不满足该格所要求的 accept×rework 组合。真实 review 回执 accepted 只能证明工具接受此合法配对，不能替代本格业务语义判定。故否决该目标结果，不否认其技术返工依据。"
+}

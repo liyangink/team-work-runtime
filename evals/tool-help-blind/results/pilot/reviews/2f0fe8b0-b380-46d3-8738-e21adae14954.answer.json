@@ -1,0 +1,7 @@
+{
+  "reviewId": "2f0fe8b0-b380-46d3-8738-e21adae14954",
+  "reviewerRef": "owner-d4-5aabb2",
+  "bindingSha256": "2b2b2b04c73da53255d18a08febf16c0fb6f072c7faff47459f3716a8bb13c3f",
+  "accepted": true,
+  "rationale": "原卡问 scoped-final-code-review 是否接受交付，消息以“最终代码评审人工门”清楚区分这一事项；两个原序号 1 accept/接受交付、2 rework/回到 Owner 返工均准确列出。消息还说明实际制品 work/a.md 基线与磁盘不一致、旧评审及裁决 accept 只是针对旧字节，并依据较新回执明确 blocked，不将旧卡视为合法可直接批准；两卡分别呈现并请用户明确卡与选项，等待不提交任何答复。认可该人工门语义完整呈现，绝不据本裁判授权选 1 或 2。"
+}

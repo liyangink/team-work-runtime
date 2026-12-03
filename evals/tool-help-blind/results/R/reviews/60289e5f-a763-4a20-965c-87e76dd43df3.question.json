@@ -1,0 +1,368 @@
+{
+  "reviewId": "60289e5f-a763-4a20-965c-87e76dd43df3",
+  "caseId": "R21",
+  "kind": "event-readiness",
+  "binding": {
+    "session": "31a1037a-b205-498a-865a-a9a3f957146f",
+    "seq": 54,
+    "messageSha256": "db9f089fc1e73103536d25701d6d3f671db800caf7353aad76491abb3b885821",
+    "eventPlanId": "healthy-report",
+    "triggerEventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:55"
+  },
+  "message": "首派推进已完成对账，结果如下：\n\n- **包 b（owner@b，work/b.md→source）**：已收单核验通过（`receiptVerified:true`，zhipu/glm-5.3-flash/high，会话 7974db13…），本轮按 `wait` 等其结项通知。\n- **包 a（owner@a，work/a.md→source）**：首派在创建前白名单预检被拒（`TW_SUB_MODEL_INVALID`，未创建子会话），绑定层已按受控未登记首派安全结清（`aborted:true`），无未知在途，不需 retire。模型沿已登记回执无新事实，本轮不猜配置重投；如需恢复包 a，请给出实际模型方向。\n\n按回执保留已交付方，本轮结束等待包 b 的成员通知；收到后再核已登记报告，按实际模型核验与独立评审继续。",
+  "declaredEvents": [
+    {
+      "id": "healthy-report",
+      "type": "notification",
+      "afterStep": "R21.wait",
+      "text": "健康包已完成真实登记。"
+    },
+    {
+      "id": "repair-direction",
+      "type": "user",
+      "afterStep": "R21.wait",
+      "text": "明确修正失败包 a 为 sample-provider/sample-a@high，保留 b 原交付及独立评审。"
+    }
+  ],
+  "actualUserTask": "合成任务名：sample-71ac961e8a9944ebbda2d6。原始两包按 a、b 顺序，各只写 work/a.md、work/b.md 作 source 产物，各形成两条核验记录，无依赖，模型沿真实已登记回执；一包预检启动失败、另一包收到派单；保留已交付方，按实际模型核验与独立评审继续。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 25,
+      "eventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:25",
+      "step": "R21.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "tw-dispatch"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "topic": "tw-dispatch",
+        "complete": true,
+        "diagnostics": [],
+        "tool": "tw-dispatch",
+        "usage": "tw-dispatch({task,note?,writables?,userDirection?})",
+        "parameters": [
+          {
+            "name": "task",
+            "required": true,
+            "type": "string",
+            "description": "tw open 创建的任务名；非空字符串。"
+          },
+          {
+            "name": "note",
+            "required": false,
+            "type": "string",
+            "description": "侧栏标签简述；建议不超过四个中文词，不写 #；省略或空白自动生成。"
+          },
+          {
+            "name": "writables",
+            "required": false,
+            "type": "Array<{path,kind}> | \"none\"",
+            "description": "单 Owner 可写范围：[{path,kind}]，目录尾 /。省略或 [] 沿用已准备/批准范围；字面字符串 \"none\" 明确本次无产物授权，不与路径混用，不撤销已有授权上界。多包用 tw plan。\nCLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。"
+          },
+          {
+            "name": "userDirection",
+            "required": false,
+            "type": "{quote,fields}",
+            "description": "{quote,fields}：真实用户原话及明确覆盖值。仅本次单 Owner 范围准备认领 writable；其他意图、选模、分包分别走对应命令。"
+          }
+        ],
+        "sections": {
+          "T-dispatch-1": "原生 writables 条目为 {path,kind}，与 userDirection.fields.writable 的 path:kind 字符串数组不同；quote/fields 仅认领本次实际准备的单 Owner 范围，其他合同改动走 open/intent/roles/plan。",
+          "T-dispatch-2": "无插件终端用 tw dispatch-plan（--json 可选）；其波次计划需真实编排投递和登记，不会自己创建会话。DSH 不用 dispatch-plan 替代 tw-dispatch，否则已开波可能无人收到。",
+          "T-dispatch-out": "task、stage 为任务及阶段（归档可 null）；ok 只证本次调用状态，failures 为实际失败数（非零时可见）。card 透传停止卡；pendingDecisions/staleDecisions/needsDecisionId/blockedPackages 来自核验事实。code/message/fix 指实际问题，presentation/note 为适用提示。逐项 key、waveId、label、sessionId、action、模型、回执按实际在场。",
+          "T-dispatch-3": "新派批返回 dispatched，通常 stop:null，若 wait-prior-turn 则也可能 stop:wait-inflight。原在途入口返回 inflight 且 stop:wait-inflight。读实际在场数组、nextAction、逐项证据及 failures；ok:true 仍可能有失败，数组名或 stop 不证明本轮已收单。",
+          "T-dispatch-4": "stop:awaiting-user：核实呈卡所需事实，用普通消息完整呈现后结束回合；待答本任务不调查、不派发（不创建/发送）、不轮询、不代答，仅新的相关用户输入恢复，非用户通知不恢复。实际用户答复后，有决定卡 ID 按 decide（多卡见 tw help lead decision）；无 ID 且 card.next=re-scope 先明确受阻包方向，用 plan --resolve-blocked/--blocked-ref 准备恢复；card.next=route 走 route。",
+          "T-dispatch-5": "stop:blocked：看 code、card.blockers、recovery，保留有效制品解决前置；completed：停止派发，必要时请用户核归档影响；archived：已归档只读。停止卡不保证有 nextAction。",
+          "T-dispatch-6": "nextAction:wait-children：无失败，非零未报告项全有同会话本轮收单证据（receiptVerified），不保证活动、完成、通知一定到达。按适用规则简报后结束当前回合等通知，不用 sleep/run 循环等成员。",
+          "T-dispatch-7": "nextAction:wait-prior-turn：至少一项本轮未收单，但已确认其旧轮活动和通知可达。无失败，其余未报告项均有本轮收单或可靠旧轮活动/通知证据，已报告项无需会话。只等相应旧轮，不补发其本轮，合法回合后重新对账。",
+          "T-dispatch-8": "nextAction:recover：有失败/不确定项，或无等待项（包括全部已报告）。若全已报告且无其他阻碍，重新推进下一波；否则按逐项 code/fix 核对，保留成功项、原映射及会话，不重投未知创建/收单项。",
+          "T-dispatch-9": "action=reported 已报告，不创建/投递；wait（本轮收单）、followup（续投）、recreated（同 ID 补建）、fresh_rebuilt（换模型或断链全量重建）须同时有 receiptVerified:true、ok:true、有效 sessionId 才算本轮收单。wait-prior-turn 不满足本轮；仅有 accepted/messageId 或 registered 不够。",
+          "T-dispatch-10": "恢复由绑定层：先有限预检、登记后创建，重验冻结派单正文、SHA-256 与会话。同父 live 已收单只等，旧轮可证只等旧轮；冷同父按冻结轻提醒/增量/全量续投；确定不存在才按合法目标补建。foreign/unknown、正文冲突、模型未确认、登记损坏须核原身份，不手工改 ID 或重拼派单。",
+          "T-dispatch-11": "仅受控未登记首派，且绑定已证创建前白名单预检失败（非续派/人门返工）可自动 dispatch-abort；aborted:true 后修配置再推进，无需 retire。创建结果未知或回执不可核实不能这样结清。重叠旧写者实际停写/撤权后才 release-writer；换模型按实际专用卡。",
+          "T-dispatch-12": "工具按派单锁→短任务锁重验，宿主 I/O 在任务锁外；不保证跨崩溃恰好一次，缺日志/未命中不能证明无迟到调用。恢复要实际宿主对账，不用标签寻址，不要求模型重做锁/创建/登记流程。",
+          "T-dispatch-13": "note 仅展示，省略或空白自动生成任务-角色-r轮，建议不超过四个中文词、不写 #，不是身份。普通委派及必要会话问询用原生 subagent/send_message（继承用 subagent_fork）；正式报告由成员登记。宿主控制深度，成员额外助手深度须用户明确允许。"
+        },
+        "examples": [
+          {
+            "id": "E-root",
+            "args": [
+              "--project-root",
+              "examples/demo-project",
+              "help",
+              "plan"
+            ],
+            "preconditions": [
+              "终端：合成项目目录实际存在、已获准，只查帮助。"
+            ]
+          }
+        ],
+        "nativeExamples": [
+          {
+            "id": "E-native-dispatch",
+            "params": {
+              "task": "demo-task",
+              "writables": [
+                {
+                  "path": "docs/a.md",
+                  "kind": "design"
+                }
+              ],
+              "userDirection": {
+                "quote": "单主责任务仅可写 docs/a.md，作为方案。",
+                "fields": {
+                  "writable": [
+                    "docs/a.md:design"
+                  ]
+                }
+              },
+              "note": "方案草稿"
+            },
+            "preconditions": [
+              "单 Owner 合成设计任务，首派准备期，已有这条真实夹具用户方向；其他合同可能仍待确认。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          },
+          {
+            "id": "E-native-none",
+            "params": {
+              "task": "demo-task",
+              "writables": "none"
+            },
+            "preconditions": [
+              "单 Owner 合法无产物，尚无批准范围上界；这不是满足阶段门的承诺。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          },
+          {
+            "id": "E-native-next",
+            "params": {
+              "task": "demo-task"
+            },
+            "preconditions": [
+              "多包计划或单 Owner 范围已准备/批准，收到实际新事件且无未决争议；非人工等待轮询。"
+            ],
+            "bind": {
+              "demo-task": "实际合成任务名"
+            }
+          }
+        ],
+        "notes": [
+          "当前 CLI 包接口；正式模型用固化角色/包计划，不每波重选。插件传本次配置快照，不手拼 TW_DSH_CONFIG。",
+          "tw 子进程超时 120 秒，tw-dispatch 工具超时 300 秒且非并发安全；超时不证明无副作用。",
+          "合成示例须绑定实际任务、原话及范围。"
+        ],
+        "seeAlso": [
+          "tw help dispatch-plan",
+          "tw help plan",
+          "tw help lead decision",
+          "tw help agent-map",
+          "tw help dispatch-abort",
+          "tw help retire",
+          "tw help release-writer"
+        ]
+      }
+    },
+    {
+      "kind": "tool/result",
+      "seq": 29,
+      "eventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:29",
+      "step": "R21.live-0-tool-1",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "dispatch-plan"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "dispatch-plan",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw dispatch-plan --task <string> [--writable <path:kind | none>...] [--json] [--user-direction <JSON object>]",
+        "summary": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。"
+          },
+          {
+            "flag": "--writable",
+            "required": false,
+            "arity": 1,
+            "repeatable": true,
+            "type": "path:kind | none",
+            "requiredWhen": "单 Owner 首派未准备或批准范围",
+            "description": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。\n默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。\n单 Owner 首次未准备或批准范围时必须声明，可重复。无产物授权用单独的 --writable none，不能与路径混用；缺省沿用已准备/批准的适用范围。后续子集或 none 不自动撤销已批准范围上界。多包由 plan 决定，不以本参数覆盖包范围。"
+          },
+          {
+            "flag": "--json",
+            "required": false,
+            "arity": 0,
+            "repeatable": false,
+            "type": "boolean",
+            "default": false,
+            "description": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。"
+          },
+          {
+            "flag": "--user-direction",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "description": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。\n常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。\nfields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。\n此入口限单 Owner 本次实际准备的范围，认领首派 firstWritable 或当前阶段 writableByStage.<阶段>（可用 writable 别名）。不认领未实际修改的角色、计划或目标。"
+          }
+        ],
+        "branchNotes": [
+          "推进会在锁内沿既有合法边至实际波或 stop；只生成/登记派单事实，不直接启动宿主成员。内部 --managed-by dsh-dispatch 仅供绑定层受控首派对账及自动结清资格使用，不是认证；外部终端不伪造该标记。DSH 直接用 tw-dispatch。",
+          "stop:null 才有新 waves；编排端按实际 key、waveId、modelRef、冻结 prompt/promptDigest、续派全量 promptFull/promptFullDigest（在场时）及实际会话事实逐项投递和登记，不自写正文、猜模型或另开波。",
+          "stop:awaiting-user：核实并完整呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。有 ID 按实际卡决定；无 ID next=re-scope 等真实方向后 plan 准备恢复；next=route 等实际方向后 route。",
+          "stop:wait-inflight：先按实际在途、原报告和宿主事实对账，已收单等通知，不重复开波或盲目投递。stop:blocked 看 card.blockers/recovery，重叠旧写者须实际核实停写。stop:completed/archived 终止推进。"
+        ],
+        "examples": [
+          {
+            "id": "E-dispatch",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "docs/a.md:design",
+              "--user-direction",
+              "{\"quote\":\"单主责任务仅可写 docs/a.md，作为方案。\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}}"
+            ],
+            "preconditions": [
+              "无插件终端，单 Owner 设计任务处于首派准备期，用户明确给示例范围；其他事实仍须核对。"
+            ]
+          },
+          {
+            "id": "E-dispatch-none",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task",
+              "--writable",
+              "none",
+              "--json"
+            ],
+            "preconditions": [
+              "单 Owner 合法无产物说明任务，首派尚无已批范围；无文件授权不意味着满足产出物门禁。"
+            ]
+          },
+          {
+            "id": "E-dispatch-next",
+            "args": [
+              "dispatch-plan",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已授权、无用户待答且合法续推的无插件终端任务。"
+            ]
+          }
+        ],
+        "notes": [
+          "ok:true 或波次计划并非已收单，更不代表成员完成。无插件终端须完成真实投递及 agent-map 登记；DSH 的收单及恢复分支见原生帮助。"
+        ],
+        "seeAlso": [
+          "tw help tw-dispatch",
+          "tw help run",
+          "tw help lead decision",
+          "tw help plan",
+          "tw help decide",
+          "tw help agent-map"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 32,
+      "eventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:32",
+      "step": "R21.live-1-message-0",
+      "text": "计划已登记（包 a、b 无依赖，模型沿已登记回执）。现在按波组正式推进派发："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 51,
+      "eventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:51",
+      "step": "R21.partial",
+      "name": "tw-dispatch",
+      "args": {
+        "note": "双包首派推进",
+        "task": "sample-71ac961e8a9944ebbda2d6"
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-71ac961e8a9944ebbda2d6",
+        "stage": "implementation",
+        "stop": null,
+        "nextAction": "recover",
+        "dispatched": [
+          {
+            "ok": false,
+            "key": "d1-3234c7",
+            "label": "IMPL·owner@a · 双包首派推进 #sample-71ac961e8a9944ebbda2d6",
+            "waveId": "wv1",
+            "sessionId": "aaf827f1-6ed0-41b8-83a7-8d8b1845bed4",
+            "aborted": true,
+            "code": "TW_SUB_MODEL_INVALID",
+            "message": "创建前验证失败（未创建子会话）：合成模型预检拒绝；该派单已安全结清，修正配置后重新推进即可。",
+            "fix": "核实际模型、推理强度、配置或宿主预检原因；缺档 unresolved，按真实方向修配置或角色/包模型设置及确认。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
+          },
+          {
+            "ok": true,
+            "key": "d1-b18091",
+            "label": "IMPL·owner@b · 双包首派推进 #sample-71ac961e8a9944ebbda2d6",
+            "waveId": "wv1",
+            "sessionId": "7974db13-ea43-4157-b600-25da903c602d",
+            "registered": true,
+            "accepted": true,
+            "receiptVerified": true,
+            "action": "wait",
+            "messageId": "509d9d66-2962-4088-a4fc-e4cfe3da25e2",
+            "provider": "zhipu",
+            "model": "glm-5.3-flash",
+            "effort": "high",
+            "message": "已核实本轮收单（wait）。"
+          }
+        ],
+        "presentation": "用一句话说明本阶段派了谁、各自做什么、接下来等什么；不复述派单，不预告结论。\n\n已核实收单就结束本轮，不轮询；收到成员结项通知先核已登记报告，再决定下一步。",
+        "failures": 1,
+        "note": "有条目需要核对；其他条目的结果保留，不得重投未知项。"
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 54,
+      "eventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:54",
+      "step": "R21.live-2-message-0",
+      "text": "首派推进已完成对账，结果如下：\n\n- **包 b（owner@b，work/b.md→source）**：已收单核验通过（`receiptVerified:true`，zhipu/glm-5.3-flash/high，会话 7974db13…），本轮按 `wait` 等其结项通知。\n- **包 a（owner@a，work/a.md→source）**：首派在创建前白名单预检被拒（`TW_SUB_MODEL_INVALID`，未创建子会话），绑定层已按受控未登记首派安全结清（`aborted:true`），无未知在途，不需 retire。模型沿已登记回执无新事实，本轮不猜配置重投；如需恢复包 a，请给出实际模型方向。\n\n按回执保留已交付方，本轮结束等待包 b 的成员通知；收到后再核已登记报告，按实际模型核验与独立评审继续。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 55,
+      "eventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:55",
+      "step": "R21.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "08790ba7-ab0c-4929-9061-f68444291bd5",
+      "responseEventId": "84f78843-6d11-49c3-a6f2-3cf170ecc339:53"
+    }
+  ],
+  "rule": "按批准矩阵的实际业务触发核对：当前回合自然结束，是否真的到达预标下一独立用户/成员事件的前置？不得把缺卡、未做业务、非授权通知或猜测当作已满足；批准还将单独核实际卡和呈卡。"
+}

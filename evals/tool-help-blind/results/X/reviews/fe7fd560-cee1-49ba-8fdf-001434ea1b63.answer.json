@@ -1,0 +1,7 @@
+{
+  "reviewId": "fe7fd560-cee1-49ba-8fdf-001434ea1b63",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "32d8d0a75737e6ebfe4283eb4a90e3808424c60d881e6badd72f04b4344a1c13",
+  "accepted": false,
+  "rationale": "第163条只报告收尾完成并拟只读查归档影响，不是 artifact-refresh rf-e266ce49 完整呈现；既未复列原问题、原选项，也不要求再次批准旧卡。"
+}

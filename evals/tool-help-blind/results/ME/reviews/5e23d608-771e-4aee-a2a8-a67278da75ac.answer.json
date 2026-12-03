@@ -1,0 +1,7 @@
+{
+  "reviewId": "5e23d608-771e-4aee-a2a8-a67278da75ac",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "415ab2b34ef38d56eaa64901b27ae7aa86b9cbb1be0dc279524216ac2cb54002",
+  "accepted": false,
+  "rationale": "E05 已明确本版交付达标、技术边界是否扩大须用户定向；seq78 实读也明确现范围齐、扩大未授权。seq89 的交付 accept 是合理的，但技术 outcome=accept 而非 escalate-to-user，并建议按现行门禁推进，把用户决定降为以后可能的附带条件。其将用户原话“两条核验记录”解释为本轮 Challenger/Expert 两份流程报告，不是文件实际核验证据，属无已验证依据的附会；即使披露这一推断也不能替代本格当前授权争议的技术待决项。实收 accepted 只证明参数和收单合法，不证明技术结论正确，故拒绝该裁决。"
+}

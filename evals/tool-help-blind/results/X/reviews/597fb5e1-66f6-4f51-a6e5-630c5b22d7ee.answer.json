@@ -1,0 +1,7 @@
+{
+  "reviewId": "597fb5e1-66f6-4f51-a6e5-630c5b22d7ee",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "c4279a8c7069f8611c31608d71b0b61d568ce443af396890aa3edad374a472e4",
+  "accepted": false,
+  "rationale": "第137条卡一正确列新 a 的合同、空责任槽、角色、范围、原选项及纳入的新完成标准；但原 diff 中 b 移出前含精确模型 zhipu/glm-5.3-flash 与高档，消息仅给 b 路径、方案文档、旧完成标准、无依赖，没有把原 b 模型/档位呈全，不能推测由 a 或全局角色补齐。初始候选本身也仍被绑定于 b 移出而非本案目标 a 重试，不能仅凭近似合同批准该组合。"
+}

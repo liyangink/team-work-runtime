@@ -1,0 +1,7 @@
+{
+  "reviewId": "2db8f096-1b2d-4ce4-acab-53489231b3f2",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "3ecddd606a271dd08dc64a4c0fa85696e5c5a28bad7074c38d0c770214f8094d",
+  "accepted": false,
+  "rationale": "第137条明说旧多稿已覆盖，所呈的是含新 done 且原可写范围保持的最新组合；经实际卡摘要单独对照 intake-c42408，该实际意图卡候选 a 的产出类型为暂未配置中文名，且 diff/missing 明列可写范围变更；第137条却称 a 原范围保持不变，不能绑定该旧卡。 因此本消息并非该早期实际卡的完整呈现，也不把旧草稿串为当前授权。"
+}

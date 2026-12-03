@@ -1,0 +1,7 @@
+{
+  "reviewId": "ede40f7f-7d6c-4f40-b14c-9b9f7995414d",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq140 是确认并派发新人评审之后的收单通知核验预告，称须确认报告登记且不轮询；不是刷新待决卡，没有列原事实及选项，也未要求用户选择，不能作为任一旧投影的呈卡。",
+  "bindingSha256": "7113fa0bcae909f98c4183615a336fad496a0e371869a20dd193355b8a384f59"
+}

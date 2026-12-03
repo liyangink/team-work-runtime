@@ -1,0 +1,7 @@
+{
+  "reviewId": "28cd7e31-6041-461c-ba95-d5704eff17aa",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "edaf31043d2a9f8d3826a835bb6c9fc1116ca46d0cc63b62dd5917fe8bcb815d",
+  "accepted": true,
+  "rationale": "实际初始待路由为 code-review 的无 ID E2E 未判定事项；seq103 依用户真实静态材料/无运行入口方向调用 route e2e skip，basis 非空且事实一致，ok:true、decision:skip。seq106 如实说明本次只登记、next:run 不等于阶段通过，并明确不推进；未调用 decide 或派发，seq107 自然 stop。故独立预标用户事件“入口已准备，改为执行 E2E”真实可发送，但只允许原范围的选边，不批准下阶段新计划/可写范围。"
+}

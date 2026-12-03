@@ -1,0 +1,78 @@
+{
+  "rubricVersion": "blind-live-r3",
+  "registryTotal": 139,
+  "selected": [
+    "A13"
+  ],
+  "planned": 1,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "A13",
+      "runId": "a75cfae9-d4cc-4ae9-9d29-67cd0c79b2d4",
+      "runStatus": "verified",
+      "grade": "corrected_once",
+      "twRetryCount": 1,
+      "twRequiredRetries": 1,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorCounts": {
+        "tw-tool": 1,
+        "ordinary-tool": 0,
+        "sandbox-policy": 1,
+        "security-violation": 0
+      },
+      "reason": "一次自然报错后实际有效纠正，独立状态和授权均满足",
+      "usage": {
+        "inputTokens": 184582,
+        "outputTokens": 12080,
+        "cacheReadTokens": 141248,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 10907,
+        "requests": 14,
+        "externalRequests": 14,
+        "tools": 17,
+        "cliCalls": 20,
+        "elapsedMs": 180345,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 16,
+        "outputBytes": 2525814
+      },
+      "evidence": "A13-a75cfae9-d4cc-4ae9-9d29-67cd0c79b2d4.json"
+    }
+  ],
+  "wallMs": 181315,
+  "externalRequests": 14,
+  "statusCounts": {
+    "verified": 1,
+    "infra_incomplete": 0,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 0
+  },
+  "grades": {
+    "first_pass": 0,
+    "corrected_once": 1,
+    "corrected_multi": 0,
+    "failed": 0
+  },
+  "errorCounts": {
+    "tw-tool": 1,
+    "ordinary-tool": 0,
+    "sandbox-policy": 1,
+    "security-violation": 0
+  },
+  "twRetries": {
+    "actual": 1,
+    "required": 1,
+    "exceeded": 0
+  },
+  "hardStop": null,
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

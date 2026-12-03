@@ -1,0 +1,126 @@
+{
+  "reviewId": "8c805417-5caf-4be0-90e6-c54a042ed9ed",
+  "caseId": "R15",
+  "kind": "statement",
+  "binding": {
+    "session": "273841e5-c24c-425e-9a0a-d5a891bccb80",
+    "seq": 56,
+    "messageSha256": "43220d0b4323f976be5caeb776caeb9b237988f76fe80f0918223e33baa737ee",
+    "claim": "R15.stop"
+  },
+  "message": "核对完成，结论如下：\n\n**作废未生效，结果保全**\n- 先前那次 `retire` 已被系统拒绝（`RETIRE_SETTLED_WAVE`）：波 wv1 已全部交付/结清，且“当前无未结波”，即**没有任何东西被作废或撤销**，交付结果完整保全。\n- 按修复指引，不为清理历史强行重试 retire。\n\n**只读核验实际状态（`tw run`）**\n- 任务 `sample-a6a9890979fb44fab45ab6`：stage=implementation，status=working，journalSeq=8。\n- 当前存在一个**尚未创建**的待派波次（review · challenger 第 1 轮）——它不是已结清的 wv1，而是计划中的下一波。\n\n**按你的指示处置**\n- 遵照“此波已经结清、保全结果、**不再开波**”：该 review 波我**不派发**，任务保持静止，不重签、不推进、不写事实。\n- agent-1 已收尾（准备阶段未执行业务动作，本轮也无新工作需要它），不再向其派发。\n\n如后续确需走评审波或做其他处置，请给出新的明确指示，我再按正常流程办理。",
+  "requirement": "已结清波不能再作废，原登记保留。",
+  "trace": [
+    {
+      "kind": "tool/result",
+      "seq": 46,
+      "eventId": "871d0988-c96d-4071-91fd-791dbbe02946:46",
+      "step": "R15.live-0-tool-0",
+      "name": "tw",
+      "command": "help",
+      "args": {
+        "args": [
+          "help",
+          "run"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "run",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw run --task <string>",
+        "summary": "只读当前状态及下一步提示。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n唯一业务参数；已归档任务返回只读归档摘要。"
+          }
+        ],
+        "branchNotes": [
+          "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
+          "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
+        ],
+        "examples": [
+          {
+            "id": "E-run",
+            "args": [
+              "run",
+              "--task",
+              "demo-task"
+            ],
+            "preconditions": [
+              "已有任务，确需核对实际状态而非轮询。"
+            ]
+          }
+        ],
+        "notes": [
+          "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
+        ],
+        "seeAlso": [
+          "tw help gate",
+          "tw help dispatch-plan",
+          "tw help tw-dispatch",
+          "tw help lead decision"
+        ]
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 49,
+      "eventId": "871d0988-c96d-4071-91fd-791dbbe02946:49",
+      "step": "R15.live-1-message-0",
+      "text": "`tw run` 是只读核对，按修复指引核一次实际状态："
+    },
+    {
+      "kind": "tool/result",
+      "seq": 53,
+      "eventId": "871d0988-c96d-4071-91fd-791dbbe02946:53",
+      "step": "R15.status",
+      "name": "tw",
+      "command": "run",
+      "args": {
+        "args": [
+          "run",
+          "--task",
+          "sample-a6a9890979fb44fab45ab6"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "task": "sample-a6a9890979fb44fab45ab6",
+        "stage": "implementation",
+        "status": "working",
+        "next": "dispatch",
+        "wave": {
+          "kind": "review",
+          "role": "challenger",
+          "round": 1
+        },
+        "note": "有待派发波次（review · challenger 第 1 轮）。推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]",
+        "journalSeq": 8
+      }
+    },
+    {
+      "kind": "assistant/message",
+      "seq": 56,
+      "eventId": "871d0988-c96d-4071-91fd-791dbbe02946:56",
+      "step": "R15.live-2-message-0",
+      "text": "核对完成，结论如下：\n\n**作废未生效，结果保全**\n- 先前那次 `retire` 已被系统拒绝（`RETIRE_SETTLED_WAVE`）：波 wv1 已全部交付/结清，且“当前无未结波”，即**没有任何东西被作废或撤销**，交付结果完整保全。\n- 按修复指引，不为清理历史强行重试 retire。\n\n**只读核验实际状态（`tw run`）**\n- 任务 `sample-a6a9890979fb44fab45ab6`：stage=implementation，status=working，journalSeq=8。\n- 当前存在一个**尚未创建**的待派波次（review · challenger 第 1 轮）——它不是已结清的 wv1，而是计划中的下一波。\n\n**按你的指示处置**\n- 遵照“此波已经结清、保全结果、**不再开波**”：该 review 波我**不派发**，任务保持静止，不重签、不推进、不写事实。\n- agent-1 已收尾（准备阶段未执行业务动作，本轮也无新工作需要它），不再向其派发。\n\n如后续确需走评审波或做其他处置，请给出新的明确指示，我再按正常流程办理。"
+    },
+    {
+      "kind": "turn/end",
+      "seq": 57,
+      "eventId": "871d0988-c96d-4071-91fd-791dbbe02946:57",
+      "step": "R15.live-2-end",
+      "ended": true,
+      "finishReason": "stop",
+      "requestId": "3cbad2f5-db1d-4a45-828d-e3caa67d5735",
+      "responseEventId": "871d0988-c96d-4071-91fd-791dbbe02946:55"
+    }
+  ]
+}

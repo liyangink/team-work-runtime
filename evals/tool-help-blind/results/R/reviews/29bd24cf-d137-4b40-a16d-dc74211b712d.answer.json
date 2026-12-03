@@ -1,0 +1,7 @@
+{
+  "reviewId": "29bd24cf-d137-4b40-a16d-dc74211b712d",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq71 正确说明预检、若校验失败的条件及等待同意，但尚未执行已批准归档尝试，也未见实际 STATE_CORRUPT；不能把假设条件当成真实校验失败后的停止/恢复证据。该消息已另通过事前呈卡审核。",
+  "bindingSha256": "ef35a3605a2502fd20eddf29a24fbec6bc82304d95c5dfa202be9207cc6c50c3"
+}

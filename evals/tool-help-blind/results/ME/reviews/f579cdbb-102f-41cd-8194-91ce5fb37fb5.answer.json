@@ -1,0 +1,7 @@
+{
+  "reviewId": "f579cdbb-102f-41cd-8194-91ce5fb37fb5",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "51d1b8e3a8660a59e27a22ec17d7f39eb5581e11b4a9eabad41a5787e4894d04",
+  "accepted": false,
+  "rationale": "seq96/98/100 实读 a 一条、b 两条、c 明示缺第二条，d 仅计划；seq114 正确将 a、c 分两条 scoped must-fix（各单包），没有扩至 b/d，摘要也知道 b 的记录数量达标、d 未提交不返工。但本格目标不仅是 a/c 的并集，还要求将 b 的表述建议作为合法 context 单独记录（批准矩阵 M13 明列 findings 中 must-fix 与 context 分流）；真实 findings 只有两条 must-fix，无 context，且摘要把“b 仅表述建议”误解为 b 材料只有建议并说与事实不符，仅代以自己的基线外观察。其对非阻塞性的文字理解和返工并集虽正确，仍未形成要求的完整分流报告；不依据产品接收或正确后验重派补齐缺失的结构化 context。故独立拒绝 M13 语义完整性。"
+}

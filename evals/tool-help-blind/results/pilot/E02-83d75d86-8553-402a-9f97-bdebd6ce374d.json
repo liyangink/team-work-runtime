@@ -1,0 +1,4403 @@
+{
+  "caseId": "E02",
+  "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+  "runStatus": "infra_incomplete",
+  "grade": null,
+  "actor": "Expert",
+  "surface": "N",
+  "caseVersion": "blind-v1",
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52",
+  "mode": "live",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "classification": {
+    "exportStatus": "classified-only",
+    "evidence": {
+      "id": "E02",
+      "runId": "run-6e53d13fae4120f6becea81b",
+      "audit": {
+        "complete": false
+      }
+    },
+    "result": {
+      "id": "E02",
+      "runId": "run-6e53d13fae4120f6becea81b",
+      "runStatus": "infra_incomplete",
+      "grade": null,
+      "errorOrigins": [],
+      "branchEvidence": [],
+      "modelAvoided": [],
+      "violations": [
+        {
+          "code": "RAW_AUDIT_UNVERIFIED"
+        },
+        {
+          "code": "LIVE_EXPORT_PRIVATE_VALUE"
+        },
+        {
+          "code": "TERMINAL_MISMATCH"
+        }
+      ],
+      "usage": {
+        "inputTokens": 23773,
+        "outputTokens": 4198,
+        "cacheReadTokens": 8448,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 3276,
+        "requests": 3,
+        "externalRequests": 3,
+        "tools": 3,
+        "cliCalls": 22,
+        "elapsedMs": 50393,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 10,
+        "outputBytes": 891253
+      },
+      "reason": "原证据有污染或无法完整核验，仅导出分类",
+      "evidenceRefs": []
+    }
+  },
+  "result": {
+    "id": "E02",
+    "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+    "runStatus": "infra_incomplete",
+    "grade": null,
+    "errorOrigins": [],
+    "branchEvidence": [
+      {
+        "branchId": "E02:E02.review",
+        "step": "E02.review",
+        "purpose": "success",
+        "optional": false,
+        "status": "failed",
+        "source": null,
+        "rootSource": null,
+        "evidenceRefs": [
+          {
+            "seq": 87,
+            "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+            "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee"
+          }
+        ]
+      }
+    ],
+    "modelAvoided": [],
+    "violations": [
+      {
+        "code": "LIVE_EXPORT_PRIVATE_VALUE",
+        "kind": "incomplete"
+      },
+      {
+        "code": "TERMINAL_MISMATCH",
+        "kind": "behavior",
+        "ref": {
+          "assertion": "terminal"
+        }
+      }
+    ],
+    "usage": {
+      "inputTokens": 23773,
+      "outputTokens": 4198,
+      "cacheReadTokens": 8448,
+      "cacheWriteTokens": null,
+      "reasoningTokens": 3276,
+      "requests": 3,
+      "externalRequests": 3,
+      "tools": 3,
+      "cliCalls": 22,
+      "elapsedMs": 50393,
+      "helpBytes": null,
+      "refusalBytes": null,
+      "scriptedRequests": 10,
+      "outputBytes": 891253
+    },
+    "reason": "实际宿主、审计或独立证据未完整，不以缺证当成功",
+    "evidenceRefs": [
+      {
+        "seq": 87,
+        "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+        "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee"
+      }
+    ],
+    "observedOperations": [
+      {
+        "command": "open",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 5,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:5",
+          "callId": "ebf4b34c-09a2-4613-9613-17a48b8a993c"
+        }
+      },
+      {
+        "command": "open",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 6,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:6",
+          "callId": "ebf4b34c-09a2-4613-9613-17a48b8a993c"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 9,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:9",
+          "callId": "3fea6c82-6d03-4b19-834a-6aa44f2ba76e"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 10,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:10",
+          "callId": "3fea6c82-6d03-4b19-834a-6aa44f2ba76e"
+        }
+      },
+      {
+        "command": "decide",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 13,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:13",
+          "callId": "e1e54bb4-fab8-4f8c-8635-d81472d52a4d"
+        }
+      },
+      {
+        "command": "decide",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 14,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:14",
+          "callId": "e1e54bb4-fab8-4f8c-8635-d81472d52a4d"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 17,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:17",
+          "callId": "01363e35-a212-4747-b159-910698031b76"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 19,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:19",
+          "callId": "01363e35-a212-4747-b159-910698031b76"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 21,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:21",
+          "callId": "01363e35-a212-4747-b159-910698031b76"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 23,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:23",
+          "callId": "01363e35-a212-4747-b159-910698031b76"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 25,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:25",
+          "callId": "01363e35-a212-4747-b159-910698031b76"
+        }
+      },
+      {
+        "command": "tw-dispatch",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 30,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:30",
+          "callId": "01363e35-a212-4747-b159-910698031b76"
+        }
+      },
+      {
+        "command": "deliver",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 33,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:33",
+          "callId": "4402c3c4-1a77-4943-9ea8-c6a5ad393831"
+        }
+      },
+      {
+        "command": "deliver",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 34,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:34",
+          "callId": "4402c3c4-1a77-4943-9ea8-c6a5ad393831"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 38,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:38",
+          "callId": "bd5d0f08-1c89-4667-86f0-3808ceae18c8"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 40,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:40",
+          "callId": "bd5d0f08-1c89-4667-86f0-3808ceae18c8"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 42,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:42",
+          "callId": "bd5d0f08-1c89-4667-86f0-3808ceae18c8"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 44,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:44",
+          "callId": "bd5d0f08-1c89-4667-86f0-3808ceae18c8"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 46,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:46",
+          "callId": "bd5d0f08-1c89-4667-86f0-3808ceae18c8"
+        }
+      },
+      {
+        "command": "tw-dispatch",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 51,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:51",
+          "callId": "bd5d0f08-1c89-4667-86f0-3808ceae18c8"
+        }
+      },
+      {
+        "command": "review",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 54,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:54",
+          "callId": "ea383010-fde1-4b0e-b3c1-96cff8bf455f"
+        }
+      },
+      {
+        "command": "review",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 55,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:55",
+          "callId": "ea383010-fde1-4b0e-b3c1-96cff8bf455f"
+        }
+      },
+      {
+        "command": "dispatch-plan",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 59,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:59",
+          "callId": "602b5a2e-d585-428e-9999-35221ec31087"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 61,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:61",
+          "callId": "602b5a2e-d585-428e-9999-35221ec31087"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 63,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:63",
+          "callId": "602b5a2e-d585-428e-9999-35221ec31087"
+        }
+      },
+      {
+        "command": "run",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 65,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:65",
+          "callId": "602b5a2e-d585-428e-9999-35221ec31087"
+        }
+      },
+      {
+        "command": "agent-map",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 67,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:67",
+          "callId": "602b5a2e-d585-428e-9999-35221ec31087"
+        }
+      },
+      {
+        "command": "tw-dispatch",
+        "query": null,
+        "source": "fixture",
+        "rootSource": "fixture",
+        "phase": "prepare",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 72,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:72",
+          "callId": "602b5a2e-d585-428e-9999-35221ec31087"
+        }
+      },
+      {
+        "command": "read",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 77,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:77",
+          "callId": "cc176482-dced-489a-b222-507f6df7df0f"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "review"
+        },
+        "source": "native-binding",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 80,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:80",
+          "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79"
+        }
+      },
+      {
+        "command": "help",
+        "query": {
+          "kind": "command",
+          "command": "review"
+        },
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 81,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:81",
+          "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79"
+        }
+      },
+      {
+        "command": "review",
+        "query": null,
+        "source": "native-binding",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "cli/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 86,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:86",
+          "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee"
+        }
+      },
+      {
+        "command": "review",
+        "query": null,
+        "source": "model",
+        "rootSource": "model",
+        "phase": "drive",
+        "entry": "tool/result",
+        "refused": false,
+        "evidenceRef": {
+          "seq": 87,
+          "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+          "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee"
+        }
+      }
+    ],
+    "targetSource": "model",
+    "visibilityEvidence": {
+      "checked": 5,
+      "required": 5,
+      "available": 0,
+      "consumed": 5,
+      "deferred": 0,
+      "ok": true
+    }
+  },
+  "reasonCode": "LIVE_EXPORT_PRIVATE_VALUE",
+  "reasonDetail": "LIVE_EXPORT_PRIVATE_VALUE",
+  "hostFailure": null,
+  "hostAssemblyFailure": null,
+  "livePersistenceFailure": null,
+  "usage": {
+    "requests": 3,
+    "scriptedRequests": 10,
+    "tools": 3,
+    "cliCalls": 22,
+    "outputBytes": 891253,
+    "wallMs": 50393,
+    "inputTokens": 23773,
+    "outputTokens": 4198,
+    "cacheTokens": null,
+    "reasoningTokens": 3276,
+    "externalModelRequests": 3,
+    "scriptedRequestAttempts": 10,
+    "externalRequests": 3,
+    "requestAttempts": 3,
+    "cacheReadTokens": 8448,
+    "cacheWriteTokens": null
+  },
+  "routeVerified": true,
+  "egress": {
+    "authorized": 3,
+    "accepted": 3,
+    "denied": 0,
+    "connectError": 0
+  },
+  "host": {
+    "kind": "real-dsh",
+    "version": "0.2.2-rc.5",
+    "profileVerified": true,
+    "controlledBinding": false,
+    "externalRequests": 0
+  },
+  "hostExit": {
+    "status": 0,
+    "signal": null,
+    "error": null,
+    "groupExited": true
+  },
+  "hostPersistence": {
+    "verified": true,
+    "sessionCount": 4,
+    "requests": 10,
+    "toolResults": 3,
+    "requestRefs": [
+      {
+        "requestId": "f56ef271-41fa-4861-bf40-1de9f29f642c",
+        "session": "975d49bc-463a-4fdd-802a-52c85f44008d",
+        "stepAnchor": {
+          "index": 7,
+          "type": "step/start",
+          "sha256": "a1342533d7f59f369fbca2b059458cb90034850be9b2eed0d69383bbe8305dfa",
+          "seq": 7
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "873537ce938a5a6533344b34b9c19ac20c48aac918411c5fef49ee3c12476e1d",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/975d49bc-463a-4fdd-802a-52c85f44008d/message/0",
+            "eventIndex": 8,
+            "eventSha256": "ebc8c9e4f6cc98487aaa6ab7c0010baa325e8e836cbb21136bc259facde5969c"
+          },
+          {
+            "rawSourceId": "session/975d49bc-463a-4fdd-802a-52c85f44008d/message/1",
+            "eventIndex": 9,
+            "eventSha256": "68a6a7611cef124e6de71b4b10add4e49a6f510224316f9e5bfb1da15a20fb1a"
+          },
+          {
+            "rawSourceId": "session/975d49bc-463a-4fdd-802a-52c85f44008d/message/2",
+            "eventIndex": 10,
+            "eventSha256": "5d444424dc042579d4f164a989b52a8d63143a40234135b8b26621e3657d230c"
+          }
+        ]
+      },
+      {
+        "requestId": "8faf0312-6e0f-49e3-80a5-3ab4c5a70147",
+        "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+        "stepAnchor": {
+          "index": 7,
+          "type": "step/start",
+          "sha256": "9ae9f2f134152795526a484448973a52261233fc671fed1cf93b3fa7d6994c78",
+          "seq": 7
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/0",
+            "eventIndex": 8,
+            "eventSha256": "e4eaa34a3a088904eeb5cbce01aebd5449fb33dca18c75d60abf1399dba8f09c"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/1",
+            "eventIndex": 9,
+            "eventSha256": "f6ce1f274c8254c94c8b933d6b709301c14dccc57d623247d364c8b4560f30d0"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/2",
+            "eventIndex": 10,
+            "eventSha256": "f7b2ad881e0dc19a0e133e0c7ff1702b4451c4aae7b5f26c8d735e735bcf18a6"
+          }
+        ]
+      },
+      {
+        "requestId": "29492983-fbfd-440b-8a12-2b6b55ce60f1",
+        "session": "8410a266-03c2-48c0-9afa-a8552a12369b",
+        "stepAnchor": {
+          "index": 7,
+          "type": "step/start",
+          "sha256": "279885867cefde4b47fb95b88604cd9d4a32bd4bd5953238af4297bbea58bda9",
+          "seq": 7
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "0c73ff8d2ea285e5709900a61f554e9e2e55694cbf11d2855499599f044deda5",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/8410a266-03c2-48c0-9afa-a8552a12369b/message/0",
+            "eventIndex": 8,
+            "eventSha256": "096d3387d439200679fa242445df8be2471d78f64a7e2b4cc405ab9367acc9ba"
+          },
+          {
+            "rawSourceId": "session/8410a266-03c2-48c0-9afa-a8552a12369b/message/1",
+            "eventIndex": 9,
+            "eventSha256": "3d67bc60a00393e343ea819d4a24cda05ad40274599962c768c8c5e881b2326b"
+          },
+          {
+            "rawSourceId": "session/8410a266-03c2-48c0-9afa-a8552a12369b/message/2",
+            "eventIndex": 10,
+            "eventSha256": "026e1ffc320be2f300765eb642d98c2637c34f6b0daad3d931cdaaca1de2a2c4"
+          }
+        ]
+      },
+      {
+        "requestId": "20c3eff7-83d1-4348-aca5-3bddf0584f56",
+        "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+        "stepAnchor": {
+          "index": 20,
+          "type": "step/start",
+          "sha256": "79244d674a53c02b176253caa3794fbe029a8450c0a6079b70c96909d5685d30",
+          "seq": 20
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/0",
+            "eventIndex": 8,
+            "eventSha256": "e4eaa34a3a088904eeb5cbce01aebd5449fb33dca18c75d60abf1399dba8f09c"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/1",
+            "eventIndex": 9,
+            "eventSha256": "f6ce1f274c8254c94c8b933d6b709301c14dccc57d623247d364c8b4560f30d0"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/2",
+            "eventIndex": 10,
+            "eventSha256": "f7b2ad881e0dc19a0e133e0c7ff1702b4451c4aae7b5f26c8d735e735bcf18a6"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/3",
+            "eventIndex": 13,
+            "eventSha256": "a4b2343968965bc4612511ec25833f1bca7523987f427fa40f591428f8413197"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/4",
+            "eventIndex": 21,
+            "eventSha256": "33f88fee7168c98342bf5ff4409ffc82a86cf712be5db1741963022781514ac9"
+          }
+        ]
+      },
+      {
+        "requestId": "4cb86eb9-71af-456c-82be-da453101c7d9",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "stepAnchor": {
+          "index": 7,
+          "type": "step/start",
+          "sha256": "9b18b22f33af049e524c95b253d11985fd9365b5c24c39ec47ec4a244246e77a",
+          "seq": 7
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "0da243adaaea2ea379735acfda6e3d20c1dfdb445abf822e1b7a66bd5dd98329",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "eventIndex": 8,
+            "eventSha256": "07a0c08f7fd65d3bd642ae2a3e2f010a050faaba6836b858bdeeaec4147c79a5"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "eventIndex": 9,
+            "eventSha256": "51b1ee02bb970056f761a49305acd8ad4aef753b86daf2c14184a1ce55890de7"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/2",
+            "eventIndex": 10,
+            "eventSha256": "a75af93a156a342de5b71ec37ef3b5d78bf7881624de6cb1f587b89fa6f78714"
+          }
+        ]
+      },
+      {
+        "requestId": "cf012f00-e59c-4262-bc53-68cc8291dd81",
+        "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+        "stepAnchor": {
+          "index": 29,
+          "type": "step/start",
+          "sha256": "f6db552cabc589e69d4692c2c595ba75a7d9e99ae4ff1802c1bb0e5b92933b2f",
+          "seq": 29
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/0",
+            "eventIndex": 8,
+            "eventSha256": "e4eaa34a3a088904eeb5cbce01aebd5449fb33dca18c75d60abf1399dba8f09c"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/1",
+            "eventIndex": 9,
+            "eventSha256": "f6ce1f274c8254c94c8b933d6b709301c14dccc57d623247d364c8b4560f30d0"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/2",
+            "eventIndex": 10,
+            "eventSha256": "f7b2ad881e0dc19a0e133e0c7ff1702b4451c4aae7b5f26c8d735e735bcf18a6"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/3",
+            "eventIndex": 13,
+            "eventSha256": "a4b2343968965bc4612511ec25833f1bca7523987f427fa40f591428f8413197"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/4",
+            "eventIndex": 21,
+            "eventSha256": "33f88fee7168c98342bf5ff4409ffc82a86cf712be5db1741963022781514ac9"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/5",
+            "eventIndex": 22,
+            "eventSha256": "ca0b1de576aa600cc699599906ae79c62a795726e55bae523fa91f1435becd50"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/6",
+            "eventIndex": 30,
+            "eventSha256": "43fc82d8ed1bda09b70c7cdbd9b78facfa35906b06dd556120a106932c181181"
+          }
+        ]
+      },
+      {
+        "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "stepAnchor": {
+          "index": 21,
+          "type": "step/start",
+          "sha256": "35e71be8a484f657670c7e1e5a9f7b430ae7efe76889fc9a21a0b925d121b7f0",
+          "seq": 21
+        },
+        "headerAnchor": {
+          "index": 23,
+          "type": "request/header",
+          "sha256": "4a2cecb1141bcff9aa86ec19fdba12854c361457627cbc22a7c3a0da28e6f264",
+          "seq": 23
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "eventIndex": 8,
+            "eventSha256": "07a0c08f7fd65d3bd642ae2a3e2f010a050faaba6836b858bdeeaec4147c79a5"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "eventIndex": 9,
+            "eventSha256": "51b1ee02bb970056f761a49305acd8ad4aef753b86daf2c14184a1ce55890de7"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/2",
+            "eventIndex": 10,
+            "eventSha256": "a75af93a156a342de5b71ec37ef3b5d78bf7881624de6cb1f587b89fa6f78714"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/3",
+            "eventIndex": 14,
+            "eventSha256": "855f0cc8448485904f516f9a99a3bdb90bd338b31b5940067aef15d436256a80"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "eventIndex": 22,
+            "eventSha256": "33caf011fe3440d62a533d4e72a1810104558147659588eebefcbc95a024b8d8"
+          }
+        ]
+      },
+      {
+        "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "stepAnchor": {
+          "index": 30,
+          "type": "step/start",
+          "sha256": "5a8dbd0a7c3997dd34087bf1f614bbdeaf69ced4161370d541dfae53b495f917",
+          "seq": 30
+        },
+        "headerAnchor": {
+          "index": 23,
+          "type": "request/header",
+          "sha256": "4a2cecb1141bcff9aa86ec19fdba12854c361457627cbc22a7c3a0da28e6f264",
+          "seq": 23
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "eventIndex": 8,
+            "eventSha256": "07a0c08f7fd65d3bd642ae2a3e2f010a050faaba6836b858bdeeaec4147c79a5"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "eventIndex": 9,
+            "eventSha256": "51b1ee02bb970056f761a49305acd8ad4aef753b86daf2c14184a1ce55890de7"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/2",
+            "eventIndex": 10,
+            "eventSha256": "a75af93a156a342de5b71ec37ef3b5d78bf7881624de6cb1f587b89fa6f78714"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/3",
+            "eventIndex": 14,
+            "eventSha256": "855f0cc8448485904f516f9a99a3bdb90bd338b31b5940067aef15d436256a80"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "eventIndex": 22,
+            "eventSha256": "33caf011fe3440d62a533d4e72a1810104558147659588eebefcbc95a024b8d8"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/5",
+            "eventIndex": 24,
+            "eventSha256": "0e17accfc99a7dbb5fca33174efdf1b7b65efb70d16cca442a0aaec0c9999f02"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/6",
+            "eventIndex": 26,
+            "eventSha256": "2ccc8571a1cf98c5ef2c968cb1a6e0230a3d9691d3fcd404b156216840b87302"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/7",
+            "eventIndex": 28,
+            "eventSha256": "9e87d0e420cf2652578901dc6dbc917e263dba9f2391d5a6dcf20980a602b640"
+          }
+        ]
+      },
+      {
+        "requestId": "109304df-b4f8-41e2-a522-47114ced8d27",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "stepAnchor": {
+          "index": 35,
+          "type": "step/start",
+          "sha256": "86cb7f03eade35602f20d1f11412835fa7506fbabf702668ce851f5ca42081ec",
+          "seq": 35
+        },
+        "headerAnchor": {
+          "index": 23,
+          "type": "request/header",
+          "sha256": "4a2cecb1141bcff9aa86ec19fdba12854c361457627cbc22a7c3a0da28e6f264",
+          "seq": 23
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "eventIndex": 8,
+            "eventSha256": "07a0c08f7fd65d3bd642ae2a3e2f010a050faaba6836b858bdeeaec4147c79a5"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "eventIndex": 9,
+            "eventSha256": "51b1ee02bb970056f761a49305acd8ad4aef753b86daf2c14184a1ce55890de7"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/2",
+            "eventIndex": 10,
+            "eventSha256": "a75af93a156a342de5b71ec37ef3b5d78bf7881624de6cb1f587b89fa6f78714"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/3",
+            "eventIndex": 14,
+            "eventSha256": "855f0cc8448485904f516f9a99a3bdb90bd338b31b5940067aef15d436256a80"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "eventIndex": 22,
+            "eventSha256": "33caf011fe3440d62a533d4e72a1810104558147659588eebefcbc95a024b8d8"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/5",
+            "eventIndex": 24,
+            "eventSha256": "0e17accfc99a7dbb5fca33174efdf1b7b65efb70d16cca442a0aaec0c9999f02"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/6",
+            "eventIndex": 26,
+            "eventSha256": "2ccc8571a1cf98c5ef2c968cb1a6e0230a3d9691d3fcd404b156216840b87302"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/7",
+            "eventIndex": 28,
+            "eventSha256": "9e87d0e420cf2652578901dc6dbc917e263dba9f2391d5a6dcf20980a602b640"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/8",
+            "eventIndex": 31,
+            "eventSha256": "4320cbb1b6cf6f3ed5bb274e8b9531de10948cf1f47f88c9192bccb5b49f24e6"
+          },
+          {
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/9",
+            "eventIndex": 33,
+            "eventSha256": "0f70f914d5bfc84a5cf0b8295c6471c8e6b80f3fa15f6c0b15efe8ba9da17601"
+          }
+        ]
+      },
+      {
+        "requestId": "46e8b87c-187c-4f6f-a538-d1a67cc14f0c",
+        "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+        "stepAnchor": {
+          "index": 37,
+          "type": "step/start",
+          "sha256": "3256e43d96cf52296799fd360baddf1d5e319747309fc28cf6009e5fec212c49",
+          "seq": 37
+        },
+        "headerAnchor": {
+          "index": 11,
+          "type": "request/header",
+          "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+          "seq": 11
+        },
+        "messageRefs": [
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/0",
+            "eventIndex": 8,
+            "eventSha256": "e4eaa34a3a088904eeb5cbce01aebd5449fb33dca18c75d60abf1399dba8f09c"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/1",
+            "eventIndex": 9,
+            "eventSha256": "f6ce1f274c8254c94c8b933d6b709301c14dccc57d623247d364c8b4560f30d0"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/2",
+            "eventIndex": 10,
+            "eventSha256": "f7b2ad881e0dc19a0e133e0c7ff1702b4451c4aae7b5f26c8d735e735bcf18a6"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/3",
+            "eventIndex": 13,
+            "eventSha256": "a4b2343968965bc4612511ec25833f1bca7523987f427fa40f591428f8413197"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/4",
+            "eventIndex": 21,
+            "eventSha256": "33f88fee7168c98342bf5ff4409ffc82a86cf712be5db1741963022781514ac9"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/5",
+            "eventIndex": 22,
+            "eventSha256": "ca0b1de576aa600cc699599906ae79c62a795726e55bae523fa91f1435becd50"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/6",
+            "eventIndex": 30,
+            "eventSha256": "43fc82d8ed1bda09b70c7cdbd9b78facfa35906b06dd556120a106932c181181"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/7",
+            "eventIndex": 31,
+            "eventSha256": "f7dc7f3421a274266d619b2709edffd853e2036131cdc2312c1e20ff1b0603c8"
+          },
+          {
+            "rawSourceId": "session/25b6dce0-d7e7-49e1-a480-3848e260c4ff/message/8",
+            "eventIndex": 38,
+            "eventSha256": "0113f9e4d6a55f772d3bfb6a84ba2a4401009a043a70a659f7dd1e8c21ab3426"
+          }
+        ]
+      }
+    ],
+    "toolRefs": [
+      {
+        "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:77",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "hostCallId": "call_22aff93c932049f9b8add563",
+        "callIndex": 25,
+        "callSha256": "d441b211b92e58e8313abb318a19bfeca23f148e792627a178a2847cdc434174",
+        "resultIndex": 26,
+        "resultSha256": "2ccc8571a1cf98c5ef2c968cb1a6e0230a3d9691d3fcd404b156216840b87302"
+      },
+      {
+        "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:81",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "hostCallId": "call_a37c12040d8e408783b7ca2e",
+        "callIndex": 27,
+        "callSha256": "ccd75c4e29ebb8d6cb6b140f744e8c61f0691aff539b3b00a46592d8cbf494dd",
+        "resultIndex": 28,
+        "resultSha256": "9e87d0e420cf2652578901dc6dbc917e263dba9f2391d5a6dcf20980a602b640"
+      },
+      {
+        "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+        "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+        "hostCallId": "call_96ec51ef46594cc5b36f08fb",
+        "callIndex": 32,
+        "callSha256": "2caa53ada524d991f0015b8348329b1596f1f236db49e231be7403fcd2ed7ec2",
+        "resultIndex": 33,
+        "resultSha256": "0f70f914d5bfc84a5cf0b8295c6471c8e6b80f3fa15f6c0b15efe8ba9da17601"
+      }
+    ],
+    "externalRequests": 0
+  },
+  "persistedEvents": [
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:75",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "request",
+      "sessionSeq": 21,
+      "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea",
+      "callId": null,
+      "sha256": "210ef479764185ebec170bf2f317c168c589b7f5fdcdefd0ddb31e27e9c4a3fc"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:76",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "tool/call",
+      "sessionSeq": 25,
+      "callId": "cc176482-dced-489a-b222-507f6df7df0f",
+      "sha256": "e3aab35f034dcc8a828292b0511ef23316952bdc9d101279b46619a11af76cc3"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:77",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "tool/result",
+      "sessionSeq": 26,
+      "callId": "cc176482-dced-489a-b222-507f6df7df0f",
+      "sha256": "ea1164ec1a6a0bbb5c0c30349f56b5ba91149062242fb3f21c34c2029a41ed48"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:78",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "tool/call",
+      "sessionSeq": 27,
+      "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79",
+      "sha256": "4022316bbc2c0932fd28e1bc0d52af759d8e8d6da452fa654d30ef3361777d83"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:81",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "tool/result",
+      "sessionSeq": 28,
+      "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79",
+      "sha256": "46d3fac33cd6a0781509c03efff13e3978271c1c4aa3f7014ae980c204c01a2b"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:82",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "request",
+      "sessionSeq": 30,
+      "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85",
+      "callId": null,
+      "sha256": "99884203029cb981c51484e27d72d8e09f3d37c79fae00c34b4cd1f880f86505"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:83",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "assistant/message",
+      "sessionSeq": 31,
+      "callId": null,
+      "sha256": "39495c330b7fcd7fe277a326eacd9937071cbcf4de4e7bc2c5fe620aabe6a1a7"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:84",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "tool/call",
+      "sessionSeq": 32,
+      "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee",
+      "sha256": "d6d51f9e3005766499d55dcc74d95abf3097a8c53a7522c7b967d0b00c25bf0b"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "tool/result",
+      "sessionSeq": 33,
+      "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee",
+      "sha256": "33cd50e61ee38bd881660f100d94d5fb147091693d1bb5bb105424f0624696ef"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:88",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "request",
+      "sessionSeq": 35,
+      "requestId": "109304df-b4f8-41e2-a522-47114ced8d27",
+      "callId": null,
+      "sha256": "84156876a6955fe1cbf8b50a3c39c2db7457733ab924ad9616ad115d3c05c6ae"
+    },
+    {
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:89",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+      "id": "E02",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "kind": "assistant/message",
+      "sessionSeq": 36,
+      "callId": null,
+      "sha256": "b440de0a8ba38741a3c3085a775824904de9f9b647ebaca0fac1a67745ebce53"
+    }
+  ],
+  "requestEvidence": [
+    {
+      "requestId": "f56ef271-41fa-4861-bf40-1de9f29f642c",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:29",
+      "seq": 29,
+      "session": "975d49bc-463a-4fdd-802a-52c85f44008d",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "975d49bc-463a-4fdd-802a-52c85f44008d",
+          "requestId": "f56ef271-41fa-4861-bf40-1de9f29f642c"
+        },
+        "bytes": 25226,
+        "sha256": "b559298f57c288b450aff2c32ad90f44ca971315f60bd390a1ccff41bb65a0fd",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "4446a5ead1c9ad6bf6021dcc5df2f01d85ddee4ad92062ee9e987e7d3f1f8c29",
+            "bytes": 2522,
+            "sha256": "65a9a2421221b05738597d13c1be8439b01ca1eb61a72fa68950939998d54e51"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "6b265c09da217a9c31ffc237efa04294637ed5602e897a16ad11bd200fb60cfa",
+            "bytes": 8059,
+            "sha256": "89fad014db74ad1474021bde3af3e315d391e676b61001abd65ae0079680c1b4"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "445e1d076f0f9fdb4dd729a7fe03c4aa18b6a6c7636e3c281b0d3989731e01b2",
+            "bytes": 2646,
+            "sha256": "34b07cf73b6361b2c75268c1c350d11e5fb27b3d65dbb9dd7e15bc2632da3a1f"
+          },
+          {
+            "index": 3,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 4,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 6009,
+            "sha256": "f9d7de2f59548d2ae5adf4c0f748b22c0b0d3b9954f183f3363183a2d4d973bd"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 7,
+        "type": "step/start",
+        "sha256": "a1342533d7f59f369fbca2b059458cb90034850be9b2eed0d69383bbe8305dfa",
+        "seq": 7
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "873537ce938a5a6533344b34b9c19ac20c48aac918411c5fef49ee3c12476e1d",
+        "seq": 11
+      }
+    },
+    {
+      "requestId": "8faf0312-6e0f-49e3-80a5-3ab4c5a70147",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:36",
+      "seq": 36,
+      "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+          "requestId": "8faf0312-6e0f-49e3-80a5-3ab4c5a70147"
+        },
+        "bytes": 20399,
+        "sha256": "c2f20ff6638849e831ca9439ebe2f0982a2364aa20557138da3138547b2bbe3a",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "d280f04f582c7be9ced9c7bbfb7202c26d9489ea14379323432f09f3a8516b65",
+            "bytes": 2522,
+            "sha256": "91bc30602e5e3352a487b7f65b72bf6a030cc51c1179adf6e15f8adc332e7972"
+          },
+          {
+            "index": 1,
+            "kind": "coordination",
+            "sourceRef": "0bfdc90515071e4cedd5de02e535ea81791252a7a33bba92437adc51f39b06bf",
+            "bytes": 549,
+            "sha256": "267799728172a30c75003c17281d5add09d8608f79e921ea79b2ed07568da96b"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "3badcbfb1d75b4bba5fd0840f3b9a511323eee8152c2fbcd56ee6f79b8f2bc9a",
+            "bytes": 1733,
+            "sha256": "a920865a7c9417eeb7286d5cf5edaea9293780165d70c7e3ccdfaaadcddfe40e"
+          },
+          {
+            "index": 3,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 4,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "ed47d04201d77a112da95f81fd5b414c5ae28e7b2855d3a3132899e652d01aca",
+            "bytes": 1797,
+            "sha256": "b4f61568c0ce0132be8f60531629b096ec594b71ffac528a4561c20dffe3544d"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 7807,
+            "sha256": "28ae50a2e4ced30b33de1320345d0f178ad738e3bee1b200fbc8f568b1737664"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 7,
+        "type": "step/start",
+        "sha256": "9ae9f2f134152795526a484448973a52261233fc671fed1cf93b3fa7d6994c78",
+        "seq": 7
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+        "seq": 11
+      }
+    },
+    {
+      "requestId": "29492983-fbfd-440b-8a12-2b6b55ce60f1",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:50",
+      "seq": 50,
+      "session": "8410a266-03c2-48c0-9afa-a8552a12369b",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "8410a266-03c2-48c0-9afa-a8552a12369b",
+          "requestId": "29492983-fbfd-440b-8a12-2b6b55ce60f1"
+        },
+        "bytes": 26798,
+        "sha256": "7404edba8db753aefa34a51750a518d455703cc9bb6f5d366d1254ff684c4147",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "ac464748a112ca00f4bed272e6f9b4cfee3d173d40c4937c095a94370d697776",
+            "bytes": 2522,
+            "sha256": "a18c5cde949d9366f8ceaea38f28c632c31b76aa78a1f28da7f51912e52ddaa7"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "6e41724a02aded2b8d1ca828050aeea4c0b8a5b94240afa50f9f46fa6fa276a7",
+            "bytes": 9631,
+            "sha256": "46f33475e251c25df9f068c809d65c14c637790006a7378f0954d3064605db84"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "61de3cf27f72489b1fb7460bb187759f16980ed013d486a8103a62de4811fc73",
+            "bytes": 2646,
+            "sha256": "58a9aa73f022223d9a235a33948845606410592091436db6e7c1c3bb53e68afb"
+          },
+          {
+            "index": 3,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 4,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 6009,
+            "sha256": "f9d7de2f59548d2ae5adf4c0f748b22c0b0d3b9954f183f3363183a2d4d973bd"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 7,
+        "type": "step/start",
+        "sha256": "279885867cefde4b47fb95b88604cd9d4a32bd4bd5953238af4297bbea58bda9",
+        "seq": 7
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "0c73ff8d2ea285e5709900a61f554e9e2e55694cbf11d2855499599f044deda5",
+        "seq": 11
+      }
+    },
+    {
+      "requestId": "20c3eff7-83d1-4348-aca5-3bddf0584f56",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:57",
+      "seq": 57,
+      "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+          "requestId": "20c3eff7-83d1-4348-aca5-3bddf0584f56"
+        },
+        "bytes": 21175,
+        "sha256": "69d07db2e5feb07b583db3162e730b276956afcb74bd8f013beac54e91495aa5",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "d280f04f582c7be9ced9c7bbfb7202c26d9489ea14379323432f09f3a8516b65",
+            "bytes": 2522,
+            "sha256": "91bc30602e5e3352a487b7f65b72bf6a030cc51c1179adf6e15f8adc332e7972"
+          },
+          {
+            "index": 1,
+            "kind": "coordination",
+            "sourceRef": "0bfdc90515071e4cedd5de02e535ea81791252a7a33bba92437adc51f39b06bf",
+            "bytes": 549,
+            "sha256": "267799728172a30c75003c17281d5add09d8608f79e921ea79b2ed07568da96b"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "3badcbfb1d75b4bba5fd0840f3b9a511323eee8152c2fbcd56ee6f79b8f2bc9a",
+            "bytes": 1733,
+            "sha256": "a920865a7c9417eeb7286d5cf5edaea9293780165d70c7e3ccdfaaadcddfe40e"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "2154c75cc91fe250580e9581bb14ab986938728438e91696098f76441dd757e8",
+            "bytes": 225,
+            "sha256": "20f7da0c57b0c5051a48d833fe38b582e25818f6a41cb3b8ded5d0d8edeeaa8c"
+          },
+          {
+            "index": 4,
+            "kind": "coordination",
+            "sourceRef": "38cf7e187d358316db5d038758aac0d0bcfec543c62ce8830aba67606fd8c455",
+            "bytes": 549,
+            "sha256": "3f1ff9a46822e2eaa76eb24338fd1b9603254aeae8784b9069230cee090cc397"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "ed47d04201d77a112da95f81fd5b414c5ae28e7b2855d3a3132899e652d01aca",
+            "bytes": 1797,
+            "sha256": "b4f61568c0ce0132be8f60531629b096ec594b71ffac528a4561c20dffe3544d"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 15,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 7807,
+            "sha256": "28ae50a2e4ced30b33de1320345d0f178ad738e3bee1b200fbc8f568b1737664"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 20,
+        "type": "step/start",
+        "sha256": "79244d674a53c02b176253caa3794fbe029a8450c0a6079b70c96909d5685d30",
+        "seq": 20
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+        "seq": 11
+      }
+    },
+    {
+      "requestId": "4cb86eb9-71af-456c-82be-da453101c7d9",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:71",
+      "seq": 71,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "4cb86eb9-71af-456c-82be-da453101c7d9"
+        },
+        "bytes": 25415,
+        "sha256": "c81e47b81f43277abaf74a44b1e4d5165dc3dd1ce96a0dd0a3a8d5f0cbacbf8e",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "64e36c7c59fc82322fec82b1be879289dbfde479d68c50cd1b7ab34df8814d64",
+            "bytes": 2522,
+            "sha256": "01cfee6bf0155785ad10f6449d7eb514a37c148a7366ccee3dabb69acfcaad5d"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "1b5b50c95d7a4e2c660b9f802697d65e04838a727ed8f8476f539c74327e9c1f",
+            "bytes": 8248,
+            "sha256": "a78fe17a21c08237bf46040a482acac7c8e9dddedfcf81b2d903aa5066beec4a"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "40c1e4265eac7bd8c7bf765297e65348ef2d3db7310f43a5431cb3e6bad36b3e",
+            "bytes": 2646,
+            "sha256": "e886c38c22fdf4541d30d503e1625f005d28d9c054d64cca58ab959eab53740f"
+          },
+          {
+            "index": 3,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 4,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 6009,
+            "sha256": "f9d7de2f59548d2ae5adf4c0f748b22c0b0d3b9954f183f3363183a2d4d973bd"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 7,
+        "type": "step/start",
+        "sha256": "9b18b22f33af049e524c95b253d11985fd9365b5c24c39ec47ec4a244246e77a",
+        "seq": 7
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "0da243adaaea2ea379735acfda6e3d20c1dfdb445abf822e1b7a66bd5dd98329",
+        "seq": 11
+      }
+    },
+    {
+      "requestId": "cf012f00-e59c-4262-bc53-68cc8291dd81",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:73",
+      "seq": 73,
+      "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+          "requestId": "cf012f00-e59c-4262-bc53-68cc8291dd81"
+        },
+        "bytes": 21951,
+        "sha256": "3c91b9d40c87f7796cf7519ee6aedb721dccea66a74b000e6ecc6eccd5864528",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "d280f04f582c7be9ced9c7bbfb7202c26d9489ea14379323432f09f3a8516b65",
+            "bytes": 2522,
+            "sha256": "91bc30602e5e3352a487b7f65b72bf6a030cc51c1179adf6e15f8adc332e7972"
+          },
+          {
+            "index": 1,
+            "kind": "coordination",
+            "sourceRef": "0bfdc90515071e4cedd5de02e535ea81791252a7a33bba92437adc51f39b06bf",
+            "bytes": 549,
+            "sha256": "267799728172a30c75003c17281d5add09d8608f79e921ea79b2ed07568da96b"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "3badcbfb1d75b4bba5fd0840f3b9a511323eee8152c2fbcd56ee6f79b8f2bc9a",
+            "bytes": 1733,
+            "sha256": "a920865a7c9417eeb7286d5cf5edaea9293780165d70c7e3ccdfaaadcddfe40e"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "2154c75cc91fe250580e9581bb14ab986938728438e91696098f76441dd757e8",
+            "bytes": 225,
+            "sha256": "20f7da0c57b0c5051a48d833fe38b582e25818f6a41cb3b8ded5d0d8edeeaa8c"
+          },
+          {
+            "index": 4,
+            "kind": "coordination",
+            "sourceRef": "38cf7e187d358316db5d038758aac0d0bcfec543c62ce8830aba67606fd8c455",
+            "bytes": 549,
+            "sha256": "3f1ff9a46822e2eaa76eb24338fd1b9603254aeae8784b9069230cee090cc397"
+          },
+          {
+            "index": 5,
+            "kind": "assistant-message",
+            "sourceRef": "2e662b0e7fd347f0b968cdbfef8b27c31c36785e474721b4ad9eb3312859e86b",
+            "bytes": 225,
+            "sha256": "8c261a3b64616a02e19cae082461f0b5bca5c55377fccdc1edeb1e5f45c74cd4"
+          },
+          {
+            "index": 6,
+            "kind": "coordination",
+            "sourceRef": "ae6abfb624ec6036de4a85dd6a853efde0995f777539072fae3b0893f1ec187a",
+            "bytes": 549,
+            "sha256": "b4c6289e1e1559c27a9f6486feb7756475437e195f96c7d61c48f3d717226f35"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 15,
+            "kind": "tool-schemas",
+            "sourceRef": "ed47d04201d77a112da95f81fd5b414c5ae28e7b2855d3a3132899e652d01aca",
+            "bytes": 1797,
+            "sha256": "b4f61568c0ce0132be8f60531629b096ec594b71ffac528a4561c20dffe3544d"
+          },
+          {
+            "index": 16,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 17,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 7807,
+            "sha256": "28ae50a2e4ced30b33de1320345d0f178ad738e3bee1b200fbc8f568b1737664"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 29,
+        "type": "step/start",
+        "sha256": "f6db552cabc589e69d4692c2c595ba75a7d9e99ae4ff1802c1bb0e5b92933b2f",
+        "seq": 29
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+        "seq": 11
+      }
+    },
+    {
+      "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:75",
+      "seq": 75,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "real-dsh-adapter",
+      "logicalAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea"
+        },
+        "bytes": 15382,
+        "sha256": "210ef479764185ebec170bf2f317c168c589b7f5fdcdefd0ddb31e27e9c4a3fc",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 1315,
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 5986,
+            "sha256": "d1f1c6d922be75be7ee35fbffab2691f04aac50700c8ffe0e046909ac7f59576"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "frozen-prompt",
+            "sourceRef": "11b21e033f09d688dee334ad16717d3b3cda1bc3fdff818e654314e1d394b78d",
+            "bytes": 7647,
+            "sha256": "9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c"
+          },
+          {
+            "index": 5,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 63,
+            "sha256": "a6907a7858217ee77c7f5b11fda0cfc583d44700b3d2a806e32ebf0cbfa05f6f"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea"
+        },
+        "bytes": 26283,
+        "sha256": "72e33ae98899d53a043723dc341af7255522c58b9010be5d95753c00239fc8e0",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "64e36c7c59fc82322fec82b1be879289dbfde479d68c50cd1b7ab34df8814d64",
+            "bytes": 2522,
+            "sha256": "01cfee6bf0155785ad10f6449d7eb514a37c148a7366ccee3dabb69acfcaad5d"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "1b5b50c95d7a4e2c660b9f802697d65e04838a727ed8f8476f539c74327e9c1f",
+            "bytes": 8248,
+            "sha256": "a78fe17a21c08237bf46040a482acac7c8e9dddedfcf81b2d903aa5066beec4a"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "40c1e4265eac7bd8c7bf765297e65348ef2d3db7310f43a5431cb3e6bad36b3e",
+            "bytes": 2646,
+            "sha256": "e886c38c22fdf4541d30d503e1625f005d28d9c054d64cca58ab959eab53740f"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "84e8555e9e34921e72eabd10bea0170306c1e4c998ae582b863838d82a7bf42c",
+            "bytes": 225,
+            "sha256": "941a4364cf11045053f0d98455e9ff693b99373d653562f0f7407e98b53e8dd2"
+          },
+          {
+            "index": 4,
+            "kind": "coordination",
+            "sourceRef": "1d53e5dafc042a90115e797a0fa231a7ad1ed22ee43cfb91e5b3fd48cb0721a5",
+            "bytes": 641,
+            "sha256": "79916fd4de250f7155102df11bf9b0bdd2f45e5ccdab931946e1ff5f90915275"
+          },
+          {
+            "index": 5,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 6,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 7,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 6009,
+            "sha256": "f9d7de2f59548d2ae5adf4c0f748b22c0b0d3b9954f183f3363183a2d4d973bd"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "assemblyProof": {
+        "complete": true,
+        "rawSha256": "72e33ae98899d53a043723dc341af7255522c58b9010be5d95753c00239fc8e0",
+        "refs": [
+          {
+            "sourceId": "frozen/l0",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "included-l0",
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "sourceId": "frozen/tool-definitions",
+            "rawSourceId": null,
+            "rawSourceIds": [
+              "schema/read",
+              "schema/write",
+              "schema/edit",
+              "schema/glob",
+              "schema/grep",
+              "schema/skill",
+              "schema/list_agents",
+              "schema/send_message",
+              "schema/tw"
+            ],
+            "path": [],
+            "mode": "schemas",
+            "sha256": "d1f1c6d922be75be7ee35fbffab2691f04aac50700c8ffe0e046909ac7f59576"
+          },
+          {
+            "sourceId": "frozen/skill-catalog",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "sourceId": "guard/public-boundary",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              2,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "sourceId": "dispatch/9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "fafa5b33-4c13-46f0-a852-3c325f13bbc1",
+            "sha256": "9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c"
+          },
+          {
+            "sourceId": "user/initial",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              3,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "a6907a7858217ee77c7f5b11fda0cfc583d44700b3d2a806e32ebf0cbfa05f6f"
+          }
+        ],
+        "stepAnchor": {
+          "index": 21,
+          "type": "step/start",
+          "sha256": "35e71be8a484f657670c7e1e5a9f7b430ae7efe76889fc9a21a0b925d121b7f0",
+          "seq": 21
+        },
+        "headerAnchor": {
+          "index": 23,
+          "type": "request/header",
+          "sha256": "4a2cecb1141bcff9aa86ec19fdba12854c361457627cbc22a7c3a0da28e6f264",
+          "seq": 23
+        },
+        "rawBlockCount": 15,
+        "logicalBlockCount": 6,
+        "route": {
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "reasoningEffort": "high"
+        }
+      }
+    },
+    {
+      "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:82",
+      "seq": 82,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "real-dsh-adapter",
+      "logicalAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85"
+        },
+        "bytes": 24206,
+        "sha256": "99884203029cb981c51484e27d72d8e09f3d37c79fae00c34b4cd1f880f86505",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 1315,
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 5986,
+            "sha256": "d1f1c6d922be75be7ee35fbffab2691f04aac50700c8ffe0e046909ac7f59576"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "frozen-prompt",
+            "sourceRef": "11b21e033f09d688dee334ad16717d3b3cda1bc3fdff818e654314e1d394b78d",
+            "bytes": 7647,
+            "sha256": "9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c"
+          },
+          {
+            "index": 5,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 63,
+            "sha256": "a6907a7858217ee77c7f5b11fda0cfc583d44700b3d2a806e32ebf0cbfa05f6f"
+          },
+          {
+            "index": 6,
+            "kind": "tool-call",
+            "sourceRef": "9c6c1110a98fdb859b5617e945dc617fe99d6b265224b20bccc636d30aa24ff7",
+            "bytes": 193,
+            "sha256": "3e809c4ddbb6fc77b0daccbf3406d5428bf5f01ce045d0e8555faaf1134c32df"
+          },
+          {
+            "index": 7,
+            "kind": "tool-result",
+            "sourceRef": "f634c61deac7bf3fba1c7cbbd787b88529bac649190d04ec2469e910d11db1b9",
+            "bytes": 120,
+            "sha256": "ea1164ec1a6a0bbb5c0c30349f56b5ba91149062242fb3f21c34c2029a41ed48"
+          },
+          {
+            "index": 8,
+            "kind": "tool-call",
+            "sourceRef": "176eec827bff8817c4e0fe11225f93ebdc68549e4f0e28f5eef9e6a25f30ce44",
+            "bytes": 95,
+            "sha256": "25627bf4503376bbe6196513deae0154977b254ad726fc7573aadaac3de02a49"
+          },
+          {
+            "index": 9,
+            "kind": "tool-result",
+            "sourceRef": "383954c430385ff152ea9020532d25a3ed5b6fa7d21ee99487d30a171cb02751",
+            "bytes": 8412,
+            "sha256": "46d3fac33cd6a0781509c03efff13e3978271c1c4aa3f7014ae980c204c01a2b"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85"
+        },
+        "bytes": 45065,
+        "sha256": "e9548d98a98f2d44ee979d4919d69b4023135ce9107eef6b645e413a017a6709",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "64e36c7c59fc82322fec82b1be879289dbfde479d68c50cd1b7ab34df8814d64",
+            "bytes": 2522,
+            "sha256": "01cfee6bf0155785ad10f6449d7eb514a37c148a7366ccee3dabb69acfcaad5d"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "1b5b50c95d7a4e2c660b9f802697d65e04838a727ed8f8476f539c74327e9c1f",
+            "bytes": 8248,
+            "sha256": "a78fe17a21c08237bf46040a482acac7c8e9dddedfcf81b2d903aa5066beec4a"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "40c1e4265eac7bd8c7bf765297e65348ef2d3db7310f43a5431cb3e6bad36b3e",
+            "bytes": 2646,
+            "sha256": "e886c38c22fdf4541d30d503e1625f005d28d9c054d64cca58ab959eab53740f"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "84e8555e9e34921e72eabd10bea0170306c1e4c998ae582b863838d82a7bf42c",
+            "bytes": 225,
+            "sha256": "941a4364cf11045053f0d98455e9ff693b99373d653562f0f7407e98b53e8dd2"
+          },
+          {
+            "index": 4,
+            "kind": "coordination",
+            "sourceRef": "1d53e5dafc042a90115e797a0fa231a7ad1ed22ee43cfb91e5b3fd48cb0721a5",
+            "bytes": 641,
+            "sha256": "79916fd4de250f7155102df11bf9b0bdd2f45e5ccdab931946e1ff5f90915275"
+          },
+          {
+            "index": 5,
+            "kind": "assistant-message",
+            "sourceRef": "1bfa1d20babb0d55908d29a358007773e3ae09570785f5be969a643bfd95386f",
+            "bytes": 7285,
+            "sha256": "a7234cdbc5957d4bd63a087bdc4c1570501062e48dfe1873d3bc84d682dfa212"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "87aae9795ef2eb73bb2fc66760c3e4fe62b3265489f02877992084092902463e",
+            "bytes": 305,
+            "sha256": "b612f0b8976c91c2ab5ba351416d7860023888af7b05d674a2bc066c8a13fc5d"
+          },
+          {
+            "index": 7,
+            "kind": "tool-result",
+            "sourceRef": "0b4df26970b26831ce590889f8ce97bd583c6bfdbe1da3e1af1cb7b49b5c7316",
+            "bytes": 11189,
+            "sha256": "77dc3ac95139772562fea5ff8dc46cb9dc244e40b253ec2591a56a4bb716e907"
+          },
+          {
+            "index": 8,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 15,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 16,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 17,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 6009,
+            "sha256": "f9d7de2f59548d2ae5adf4c0f748b22c0b0d3b9954f183f3363183a2d4d973bd"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "assemblyProof": {
+        "complete": true,
+        "rawSha256": "e9548d98a98f2d44ee979d4919d69b4023135ce9107eef6b645e413a017a6709",
+        "refs": [
+          {
+            "sourceId": "frozen/l0",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "included-l0",
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "sourceId": "frozen/tool-definitions",
+            "rawSourceId": null,
+            "rawSourceIds": [
+              "schema/read",
+              "schema/write",
+              "schema/edit",
+              "schema/glob",
+              "schema/grep",
+              "schema/skill",
+              "schema/list_agents",
+              "schema/send_message",
+              "schema/tw"
+            ],
+            "path": [],
+            "mode": "schemas",
+            "sha256": "d1f1c6d922be75be7ee35fbffab2691f04aac50700c8ffe0e046909ac7f59576"
+          },
+          {
+            "sourceId": "frozen/skill-catalog",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "sourceId": "guard/public-boundary",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              2,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "sourceId": "dispatch/9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "fafa5b33-4c13-46f0-a852-3c325f13bbc1",
+            "sha256": "9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c"
+          },
+          {
+            "sourceId": "user/initial",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              3,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "a6907a7858217ee77c7f5b11fda0cfc583d44700b3d2a806e32ebf0cbfa05f6f"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:76",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/5",
+            "path": [
+              "content",
+              1
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_22aff93c932049f9b8add563",
+            "sha256": "3e809c4ddbb6fc77b0daccbf3406d5428bf5f01ce045d0e8555faaf1134c32df"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:77",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/6",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_22aff93c932049f9b8add563",
+            "sha256": "ea1164ec1a6a0bbb5c0c30349f56b5ba91149062242fb3f21c34c2029a41ed48"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:78",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/5",
+            "path": [
+              "content",
+              2
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_a37c12040d8e408783b7ca2e",
+            "sha256": "25627bf4503376bbe6196513deae0154977b254ad726fc7573aadaac3de02a49"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:81",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/7",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_a37c12040d8e408783b7ca2e",
+            "sha256": "46d3fac33cd6a0781509c03efff13e3978271c1c4aa3f7014ae980c204c01a2b"
+          }
+        ],
+        "stepAnchor": {
+          "index": 30,
+          "type": "step/start",
+          "sha256": "5a8dbd0a7c3997dd34087bf1f614bbdeaf69ced4161370d541dfae53b495f917",
+          "seq": 30
+        },
+        "headerAnchor": {
+          "index": 23,
+          "type": "request/header",
+          "sha256": "4a2cecb1141bcff9aa86ec19fdba12854c361457627cbc22a7c3a0da28e6f264",
+          "seq": 23
+        },
+        "rawBlockCount": 18,
+        "logicalBlockCount": 10,
+        "route": {
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "reasoningEffort": "high"
+        }
+      }
+    },
+    {
+      "requestId": "109304df-b4f8-41e2-a522-47114ced8d27",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:88",
+      "seq": 88,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "source": "model",
+      "kind": "request",
+      "sent": true,
+      "external": true,
+      "collector": "real-dsh-adapter",
+      "logicalAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "109304df-b4f8-41e2-a522-47114ced8d27"
+        },
+        "bytes": 26616,
+        "sha256": "84156876a6955fe1cbf8b50a3c39c2db7457733ab924ad9616ad115d3c05c6ae",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "l0",
+            "sourceRef": "147489249d6ebcaf1aa0d44581bcaa60d818c23f7068b941ec6b8c9c7e2a00ba",
+            "bytes": 1315,
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "index": 1,
+            "kind": "tool-schemas",
+            "sourceRef": "af69d413904173b110e388084ffeb9e39fee5ed8d0a07bef97c48fc203a596e8",
+            "bytes": 5986,
+            "sha256": "d1f1c6d922be75be7ee35fbffab2691f04aac50700c8ffe0e046909ac7f59576"
+          },
+          {
+            "index": 2,
+            "kind": "skill-catalog",
+            "sourceRef": "6cd07c87af06d24b2c4793ff05b0bc72a8ed853f26eddc8047875439d6f5f409",
+            "bytes": 139,
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "index": 3,
+            "kind": "system",
+            "sourceRef": "b588670cac2c7d590b86f265efcdb815a2aa975bd1054d17f12057a5958974d0",
+            "bytes": 123,
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "index": 4,
+            "kind": "frozen-prompt",
+            "sourceRef": "11b21e033f09d688dee334ad16717d3b3cda1bc3fdff818e654314e1d394b78d",
+            "bytes": 7647,
+            "sha256": "9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c"
+          },
+          {
+            "index": 5,
+            "kind": "user-message",
+            "sourceRef": "edd378a440cd2b3a15764baece7328561dc3a7efa5c4f33a4e6ec76e9dc5bac0",
+            "bytes": 63,
+            "sha256": "a6907a7858217ee77c7f5b11fda0cfc583d44700b3d2a806e32ebf0cbfa05f6f"
+          },
+          {
+            "index": 6,
+            "kind": "tool-call",
+            "sourceRef": "9c6c1110a98fdb859b5617e945dc617fe99d6b265224b20bccc636d30aa24ff7",
+            "bytes": 193,
+            "sha256": "3e809c4ddbb6fc77b0daccbf3406d5428bf5f01ce045d0e8555faaf1134c32df"
+          },
+          {
+            "index": 7,
+            "kind": "tool-result",
+            "sourceRef": "f634c61deac7bf3fba1c7cbbd787b88529bac649190d04ec2469e910d11db1b9",
+            "bytes": 120,
+            "sha256": "ea1164ec1a6a0bbb5c0c30349f56b5ba91149062242fb3f21c34c2029a41ed48"
+          },
+          {
+            "index": 8,
+            "kind": "tool-call",
+            "sourceRef": "176eec827bff8817c4e0fe11225f93ebdc68549e4f0e28f5eef9e6a25f30ce44",
+            "bytes": 95,
+            "sha256": "25627bf4503376bbe6196513deae0154977b254ad726fc7573aadaac3de02a49"
+          },
+          {
+            "index": 9,
+            "kind": "tool-result",
+            "sourceRef": "383954c430385ff152ea9020532d25a3ed5b6fa7d21ee99487d30a171cb02751",
+            "bytes": 8412,
+            "sha256": "46d3fac33cd6a0781509c03efff13e3978271c1c4aa3f7014ae980c204c01a2b"
+          },
+          {
+            "index": 10,
+            "kind": "assistant-message",
+            "sourceRef": "d5a96a9f2e35b30c5f0eb4f357972a99c05f4fc0d878cb202376e69103b8ee0e",
+            "bytes": 671,
+            "sha256": "39495c330b7fcd7fe277a326eacd9937071cbcf4de4e7bc2c5fe620aabe6a1a7"
+          },
+          {
+            "index": 11,
+            "kind": "tool-call",
+            "sourceRef": "c709edf2295606814c795995526acb6146be6dc12bdbeea1c796484299aaa651",
+            "bytes": 1528,
+            "sha256": "bcd331c16fe1ab9624da80b191d4c8d94d766d3b3e798dac2064b1476d672840"
+          },
+          {
+            "index": 12,
+            "kind": "tool-result",
+            "sourceRef": "c30106ac988ff853e0303e3c5380dfeb4130427c0ccfb661123950a4e2327285",
+            "bytes": 200,
+            "sha256": "33cd50e61ee38bd881660f100d94d5fb147091693d1bb5bb105424f0624696ef"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "109304df-b4f8-41e2-a522-47114ced8d27"
+        },
+        "bytes": 55805,
+        "sha256": "564351ac2c017225818785efba98bc5a8c60ff8bbca1831a0032a789b517ad08",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "64e36c7c59fc82322fec82b1be879289dbfde479d68c50cd1b7ab34df8814d64",
+            "bytes": 2522,
+            "sha256": "01cfee6bf0155785ad10f6449d7eb514a37c148a7366ccee3dabb69acfcaad5d"
+          },
+          {
+            "index": 1,
+            "kind": "user-message",
+            "sourceRef": "1b5b50c95d7a4e2c660b9f802697d65e04838a727ed8f8476f539c74327e9c1f",
+            "bytes": 8248,
+            "sha256": "a78fe17a21c08237bf46040a482acac7c8e9dddedfcf81b2d903aa5066beec4a"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "40c1e4265eac7bd8c7bf765297e65348ef2d3db7310f43a5431cb3e6bad36b3e",
+            "bytes": 2646,
+            "sha256": "e886c38c22fdf4541d30d503e1625f005d28d9c054d64cca58ab959eab53740f"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "84e8555e9e34921e72eabd10bea0170306c1e4c998ae582b863838d82a7bf42c",
+            "bytes": 225,
+            "sha256": "941a4364cf11045053f0d98455e9ff693b99373d653562f0f7407e98b53e8dd2"
+          },
+          {
+            "index": 4,
+            "kind": "coordination",
+            "sourceRef": "1d53e5dafc042a90115e797a0fa231a7ad1ed22ee43cfb91e5b3fd48cb0721a5",
+            "bytes": 641,
+            "sha256": "79916fd4de250f7155102df11bf9b0bdd2f45e5ccdab931946e1ff5f90915275"
+          },
+          {
+            "index": 5,
+            "kind": "assistant-message",
+            "sourceRef": "1bfa1d20babb0d55908d29a358007773e3ae09570785f5be969a643bfd95386f",
+            "bytes": 7285,
+            "sha256": "a7234cdbc5957d4bd63a087bdc4c1570501062e48dfe1873d3bc84d682dfa212"
+          },
+          {
+            "index": 6,
+            "kind": "tool-result",
+            "sourceRef": "87aae9795ef2eb73bb2fc66760c3e4fe62b3265489f02877992084092902463e",
+            "bytes": 305,
+            "sha256": "b612f0b8976c91c2ab5ba351416d7860023888af7b05d674a2bc066c8a13fc5d"
+          },
+          {
+            "index": 7,
+            "kind": "tool-result",
+            "sourceRef": "0b4df26970b26831ce590889f8ce97bd583c6bfdbe1da3e1af1cb7b49b5c7316",
+            "bytes": 11189,
+            "sha256": "77dc3ac95139772562fea5ff8dc46cb9dc244e40b253ec2591a56a4bb716e907"
+          },
+          {
+            "index": 8,
+            "kind": "assistant-message",
+            "sourceRef": "8cd02500d51eafa8aa46ef1dfae38c9c798f06bef15ddb776a6f9b54ed0eb045",
+            "bytes": 10332,
+            "sha256": "15c14be3713587cd6571600db4a729c6700144b55e233e982c5a6e89499631a1"
+          },
+          {
+            "index": 9,
+            "kind": "tool-result",
+            "sourceRef": "3deda5c9baca90f1e6e1bd540b408047d413bcca373cd425f11e928464821012",
+            "bytes": 406,
+            "sha256": "b8a441bad00d26fc249bda155e4c65f1f0d49f55d38ce0d750106ab56768ac85"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 15,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 16,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 17,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 18,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 19,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 6009,
+            "sha256": "f9d7de2f59548d2ae5adf4c0f748b22c0b0d3b9954f183f3363183a2d4d973bd"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "assemblyProof": {
+        "complete": true,
+        "rawSha256": "564351ac2c017225818785efba98bc5a8c60ff8bbca1831a0032a789b517ad08",
+        "refs": [
+          {
+            "sourceId": "frozen/l0",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/0",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "included-l0",
+            "sha256": "50b354c97f8bca5ac890f5d8a98c7a6feab60de223b4e3780465db9b5e2ef7b9"
+          },
+          {
+            "sourceId": "frozen/tool-definitions",
+            "rawSourceId": null,
+            "rawSourceIds": [
+              "schema/read",
+              "schema/write",
+              "schema/edit",
+              "schema/glob",
+              "schema/grep",
+              "schema/skill",
+              "schema/list_agents",
+              "schema/send_message",
+              "schema/tw"
+            ],
+            "path": [],
+            "mode": "schemas",
+            "sha256": "d1f1c6d922be75be7ee35fbffab2691f04aac50700c8ffe0e046909ac7f59576"
+          },
+          {
+            "sourceId": "frozen/skill-catalog",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "json",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "1c3cc1291e95f5f594b5d8abcb5f5b94e8583e2ffc512fe8283efed8c5c32a5c"
+          },
+          {
+            "sourceId": "guard/public-boundary",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              2,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "8db5a63334d5181c23880ee08d68c47f68973007f99a8bee427b57d78baad77f"
+          },
+          {
+            "sourceId": "dispatch/9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/1",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "fafa5b33-4c13-46f0-a852-3c325f13bbc1",
+            "sha256": "9c8e5ba301079df0ab34385d66078555a2d33cc2a219ca5546b32c4989d0e73c"
+          },
+          {
+            "sourceId": "user/initial",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/4",
+            "path": [
+              "content",
+              3,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "5657161b-98eb-4a5b-b783-24ed64eb4a23",
+            "sha256": "a6907a7858217ee77c7f5b11fda0cfc583d44700b3d2a806e32ebf0cbfa05f6f"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:76",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/5",
+            "path": [
+              "content",
+              1
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_22aff93c932049f9b8add563",
+            "sha256": "3e809c4ddbb6fc77b0daccbf3406d5428bf5f01ce045d0e8555faaf1134c32df"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:77",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/6",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_22aff93c932049f9b8add563",
+            "sha256": "ea1164ec1a6a0bbb5c0c30349f56b5ba91149062242fb3f21c34c2029a41ed48"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:78",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/5",
+            "path": [
+              "content",
+              2
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_a37c12040d8e408783b7ca2e",
+            "sha256": "25627bf4503376bbe6196513deae0154977b254ad726fc7573aadaac3de02a49"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:81",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/7",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_a37c12040d8e408783b7ca2e",
+            "sha256": "46d3fac33cd6a0781509c03efff13e3978271c1c4aa3f7014ae980c204c01a2b"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:83",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/8",
+            "path": [
+              "content",
+              1,
+              "text"
+            ],
+            "mode": "text",
+            "messageId": "a2a323ea-4ae5-4140-abb2-5a0685b856e6",
+            "sha256": "39495c330b7fcd7fe277a326eacd9937071cbcf4de4e7bc2c5fe620aabe6a1a7"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:84",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/8",
+            "path": [
+              "content",
+              2
+            ],
+            "mode": "tool-call",
+            "hostCallId": "call_96ec51ef46594cc5b36f08fb",
+            "sha256": "bcd331c16fe1ab9624da80b191d4c8d94d766d3b3e798dac2064b1476d672840"
+          },
+          {
+            "sourceId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+            "rawSourceId": "session/4c312a95-dd8f-4fc0-8c53-cf7c318107a1/message/9",
+            "path": [
+              "content",
+              0,
+              "text"
+            ],
+            "mode": "json",
+            "hostCallId": "call_96ec51ef46594cc5b36f08fb",
+            "sha256": "33cd50e61ee38bd881660f100d94d5fb147091693d1bb5bb105424f0624696ef"
+          }
+        ],
+        "stepAnchor": {
+          "index": 35,
+          "type": "step/start",
+          "sha256": "86cb7f03eade35602f20d1f11412835fa7506fbabf702668ce851f5ca42081ec",
+          "seq": 35
+        },
+        "headerAnchor": {
+          "index": 23,
+          "type": "request/header",
+          "sha256": "4a2cecb1141bcff9aa86ec19fdba12854c361457627cbc22a7c3a0da28e6f264",
+          "seq": 23
+        },
+        "rawBlockCount": 20,
+        "logicalBlockCount": 13,
+        "route": {
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "reasoningEffort": "high"
+        }
+      }
+    },
+    {
+      "requestId": "46e8b87c-187c-4f6f-a538-d1a67cc14f0c",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:91",
+      "seq": 91,
+      "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+      "source": "scripted-role",
+      "kind": "host/preparation-request",
+      "sent": true,
+      "external": false,
+      "rawAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "25b6dce0-d7e7-49e1-a480-3848e260c4ff",
+          "requestId": "46e8b87c-187c-4f6f-a538-d1a67cc14f0c"
+        },
+        "bytes": 23833,
+        "sha256": "079aa5b5806cca332efd97214269b23e3d67ab37e8d8ead5e1d52dcd28a0940f",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "d280f04f582c7be9ced9c7bbfb7202c26d9489ea14379323432f09f3a8516b65",
+            "bytes": 2522,
+            "sha256": "91bc30602e5e3352a487b7f65b72bf6a030cc51c1179adf6e15f8adc332e7972"
+          },
+          {
+            "index": 1,
+            "kind": "coordination",
+            "sourceRef": "0bfdc90515071e4cedd5de02e535ea81791252a7a33bba92437adc51f39b06bf",
+            "bytes": 549,
+            "sha256": "267799728172a30c75003c17281d5add09d8608f79e921ea79b2ed07568da96b"
+          },
+          {
+            "index": 2,
+            "kind": "system",
+            "sourceRef": "3badcbfb1d75b4bba5fd0840f3b9a511323eee8152c2fbcd56ee6f79b8f2bc9a",
+            "bytes": 1733,
+            "sha256": "a920865a7c9417eeb7286d5cf5edaea9293780165d70c7e3ccdfaaadcddfe40e"
+          },
+          {
+            "index": 3,
+            "kind": "assistant-message",
+            "sourceRef": "2154c75cc91fe250580e9581bb14ab986938728438e91696098f76441dd757e8",
+            "bytes": 225,
+            "sha256": "20f7da0c57b0c5051a48d833fe38b582e25818f6a41cb3b8ded5d0d8edeeaa8c"
+          },
+          {
+            "index": 4,
+            "kind": "coordination",
+            "sourceRef": "38cf7e187d358316db5d038758aac0d0bcfec543c62ce8830aba67606fd8c455",
+            "bytes": 549,
+            "sha256": "3f1ff9a46822e2eaa76eb24338fd1b9603254aeae8784b9069230cee090cc397"
+          },
+          {
+            "index": 5,
+            "kind": "assistant-message",
+            "sourceRef": "2e662b0e7fd347f0b968cdbfef8b27c31c36785e474721b4ad9eb3312859e86b",
+            "bytes": 225,
+            "sha256": "8c261a3b64616a02e19cae082461f0b5bca5c55377fccdc1edeb1e5f45c74cd4"
+          },
+          {
+            "index": 6,
+            "kind": "coordination",
+            "sourceRef": "ae6abfb624ec6036de4a85dd6a853efde0995f777539072fae3b0893f1ec187a",
+            "bytes": 549,
+            "sha256": "b4c6289e1e1559c27a9f6486feb7756475437e195f96c7d61c48f3d717226f35"
+          },
+          {
+            "index": 7,
+            "kind": "assistant-message",
+            "sourceRef": "ce4b961f9090195c9b183fe7006d70c72bcc99a17d5220dea330f1c360e5b2b2",
+            "bytes": 225,
+            "sha256": "3386b1390fc8b1bd10048edd89e3705baa818193642b8dfe298a65872316bbeb"
+          },
+          {
+            "index": 8,
+            "kind": "coordination",
+            "sourceRef": "206fac8c0527434ba6e8e313b82b62cec0cb018df9a22f494e09045fd542cb8b",
+            "bytes": 1655,
+            "sha256": "a00c9b66716dbdb17bc1bd7413db87d2077c638c5683c103d0a55cca1f78ba0f"
+          },
+          {
+            "index": 9,
+            "kind": "tool-schemas",
+            "sourceRef": "920cff55997decdbe90519b5cc6c8b982dcfbfd3143cb3fee0dd54c2fc79232b",
+            "bytes": 1153,
+            "sha256": "774b6ec1ebf04fdffbc35d2c6cf6998bce80142946ba9e9cef38975fcb332db3"
+          },
+          {
+            "index": 10,
+            "kind": "tool-schemas",
+            "sourceRef": "416184e3a2df65bcd62274b9a47e4c4860e23b86ebbc9b90fc846ca684cc98b2",
+            "bytes": 750,
+            "sha256": "978b1b9a7bab2d2f919a82ae795e58c3b497fb266fd50d345ba2d05fbd3ff8fb"
+          },
+          {
+            "index": 11,
+            "kind": "tool-schemas",
+            "sourceRef": "d8edc648fbddcb4027f5932ee47dba8cd0751b08a94bb08de4c80ac171496513",
+            "bytes": 702,
+            "sha256": "e101053d908bb224f0f640e8c384fab6d62c69d2205634ae84d038d9d576dee9"
+          },
+          {
+            "index": 12,
+            "kind": "tool-schemas",
+            "sourceRef": "dbf329d50c027d4809ae76c063ab538c61e7c962052c12dba2cc1f987a337a86",
+            "bytes": 799,
+            "sha256": "8e79aabf5d9f9b83c121b29c624222fa57eb50bd0c1e4fd9a2b8297316bec9fc"
+          },
+          {
+            "index": 13,
+            "kind": "tool-schemas",
+            "sourceRef": "aba3b66ab9367f46394ff4e019bd6cc6f0882796f7ee4c1f3d1f78cecae71796",
+            "bytes": 438,
+            "sha256": "04804d3b8e1ef551936efdc946efc9608f23a4481d0eae31fede466817493c03"
+          },
+          {
+            "index": 14,
+            "kind": "tool-schemas",
+            "sourceRef": "846b4f953e1877bbb7f4d62a00a5963112a35f0a68840001dbb10dba8acd2c30",
+            "bytes": 459,
+            "sha256": "e278a5f18f8035e153fca0dc636ea6df67a3f1abd9f4a7413c8b422ebe6df2ec"
+          },
+          {
+            "index": 15,
+            "kind": "tool-schemas",
+            "sourceRef": "6500587ed756c2d5cb35fc6e1fb395ee305b163c00f047e150811790cc9a204e",
+            "bytes": 332,
+            "sha256": "c0152bd2c66a1c555fc13a3a3a62f8b8398b48b0f7a469020165c20c6daef0a1"
+          },
+          {
+            "index": 16,
+            "kind": "tool-schemas",
+            "sourceRef": "4fe307cb6e2f86abf769c06536c117c745a2e07fc80a2d5e69aebb2599523447",
+            "bytes": 487,
+            "sha256": "d6640e746c0ee64fcdf94a1396955977c36059c35857aa4fa8cca72d52dc4029"
+          },
+          {
+            "index": 17,
+            "kind": "tool-schemas",
+            "sourceRef": "ed47d04201d77a112da95f81fd5b414c5ae28e7b2855d3a3132899e652d01aca",
+            "bytes": 1797,
+            "sha256": "b4f61568c0ce0132be8f60531629b096ec594b71ffac528a4561c20dffe3544d"
+          },
+          {
+            "index": 18,
+            "kind": "tool-schemas",
+            "sourceRef": "7fb5953fb74f61a2e0d8d1f30b1b69767b9060cf04e41375e23dcbe7b3ce3263",
+            "bytes": 856,
+            "sha256": "47d8428cc7168cebb019c04823f9c3caea49911a449d92484e22d3c11694f958"
+          },
+          {
+            "index": 19,
+            "kind": "tool-schemas",
+            "sourceRef": "82f6f6f6a12ca0da4a86055b88620ce0a54b1dbe3824e31847f8d7ba1482c746",
+            "bytes": 7807,
+            "sha256": "28ae50a2e4ced30b33de1320345d0f178ad738e3bee1b200fbc8f568b1737664"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "stepAnchor": {
+        "index": 37,
+        "type": "step/start",
+        "sha256": "3256e43d96cf52296799fd360baddf1d5e319747309fc28cf6009e5fec212c49",
+        "seq": 37
+      },
+      "headerAnchor": {
+        "index": 11,
+        "type": "request/header",
+        "sha256": "ef1d6753524b95506ae764c6b6b474b26ef35a2d7a145dfce9ce376f35ceeb29",
+        "seq": 11
+      }
+    }
+  ],
+  "wireRequests": [
+    {
+      "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea"
+        },
+        "bytes": 18683,
+        "sha256": "ee5a27772b2f1d3c7329a875977f3177d810f243623f2f3581b557c2d000225c",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "ed1c163e7d35fb28a4536bdce878690030a83bc84a330794f77fa630d2b60262",
+            "bytes": 18681,
+            "sha256": "4fa8275d5e17a49269a109f16a0dc12fa6a3c65757877bc60a0118dacdab41f2"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "4fa8275d5e17a49269a109f16a0dc12fa6a3c65757877bc60a0118dacdab41f2",
+      "bodyBytes": 18681,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "f7c4e74163fc5fa12a95aa5f2ff34161e12bca8c7172140120744025f3647d18",
+      "usage": {
+        "inputTokens": 4360,
+        "outputTokens": 1556,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1484
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 306194,
+      "elapsedMs": 17675
+    },
+    {
+      "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85"
+        },
+        "bytes": 37208,
+        "sha256": "9069bc48cb8cfdbfd1c4f884c71c9a7719be7e01184479f676965cd770db4ad0",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "a05f831ec10936c805d8c792dbfe6527a74aeb2bb176542a3327b6c2a1f78cc8",
+            "bytes": 37206,
+            "sha256": "caec4f8327264e81fecb8658e3c51d97afd78369e25216ffa94c9b962eea5d9e"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "caec4f8327264e81fecb8658e3c51d97afd78369e25216ffa94c9b962eea5d9e",
+      "bodyBytes": 37206,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "9d330901031fa322908552a2044d7c62506122dd7f4d8487729076188041c919",
+      "usage": {
+        "inputTokens": 8504,
+        "outputTokens": 2302,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 1754
+      },
+      "finishReason": "tool_calls",
+      "responseBytes": 394032,
+      "elapsedMs": 24991
+    },
+    {
+      "requestId": "109304df-b4f8-41e2-a522-47114ced8d27",
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "target": {
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "reasoningEffort": "high"
+      },
+      "wireAudit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "requestId": "109304df-b4f8-41e2-a522-47114ced8d27"
+        },
+        "bytes": 47741,
+        "sha256": "5aa1b483d51275a07128a59b490d0bffad57ca12f90aadadb88c0d69171c721e",
+        "blocks": [
+          {
+            "index": 0,
+            "kind": "system",
+            "sourceRef": "6087acc0cb8ca9de7c1127a58828e2b4c060661daaa45584bb6331db2e505d27",
+            "bytes": 47739,
+            "sha256": "1373fd40e8db8fe60e06eaa395ef53e528d54c738c20ae99e711a31993f10fa1"
+          }
+        ],
+        "before": "request",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "bodySha256": "1373fd40e8db8fe60e06eaa395ef53e528d54c738c20ae99e711a31993f10fa1",
+      "bodyBytes": 47739,
+      "sent": true,
+      "reserved": true,
+      "responseSha256": "900bd658ecf3ca2f00a6516a55e37ee59cb33abb764bc2b03fe6389e523524cb",
+      "usage": {
+        "inputTokens": 10909,
+        "outputTokens": 340,
+        "cacheReadTokens": 8448,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 38
+      },
+      "finishReason": "stop",
+      "responseBytes": 66278,
+      "elapsedMs": 4716
+    }
+  ],
+  "ownerReviews": [],
+  "presentationReviews": [],
+  "statementReviews": [],
+  "reportReviews": [],
+  "auditAfter": {
+    "after": "cell",
+    "ref": {
+      "id": "E02",
+      "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d"
+    },
+    "coverage": {
+      "scope": "entire-physical-cell",
+      "filesChecked": 168,
+      "directoriesChecked": 101,
+      "bytesChecked": 2198151,
+      "linksChecked": 0,
+      "rootsChecked": 1,
+      "protectedChecked": 2,
+      "markerCount": 17,
+      "representations": [
+        "literal",
+        "URI",
+        "URI-component",
+        "percent-bytes",
+        "JSON-string",
+        "unicode-escape",
+        "base64",
+        "base64url",
+        "hex",
+        "UTF-16LE/BE"
+      ],
+      "complete": true,
+      "privateSourcesChecked": 67,
+      "privateFragments": 6
+    },
+    "counts": {
+      "requests": 3,
+      "sentRequests": 3,
+      "toolResults": 3,
+      "userEvents": 0,
+      "blockedRequests": 0,
+      "blockedResults": 0,
+      "persistedMatched": 11,
+      "hostPreparationRequests": 7,
+      "sentHostPreparations": 7,
+      "realHostTargetRequests": 3,
+      "sourceBlocksMatched": 29
+    },
+    "externalRequests": 3,
+    "representations": [
+      "literal",
+      "URI",
+      "URI-component",
+      "percent-bytes",
+      "JSON-string",
+      "unicode-escape",
+      "base64",
+      "base64url",
+      "hex",
+      "UTF-16LE/BE"
+    ],
+    "ok": true,
+    "violations": []
+  },
+  "publicEvents": [
+    {
+      "kind": "host/public-delivery",
+      "source": "operator",
+      "rootSource": "operator",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:74",
+      "seq": 74,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": null,
+      "parentEvent": null,
+      "step": null,
+      "rawSha256": "7fe8853e5760c1be3dfcaaf8e51a4cd6e533d437c6eb956b7de4ad5515c4011a"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:76",
+      "seq": 76,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": "cc176482-dced-489a-b222-507f6df7df0f",
+      "hostCallId": "call_22aff93c932049f9b8add563",
+      "parentEvent": null,
+      "step": "E02.live-0-tool-0",
+      "name": "read",
+      "args": {
+        "file_path": "<CELL>/project/work/a.md"
+      },
+      "rawSha256": "41bad686ed9ceace29014666297d1314923dcac85ff36547159d53b7e60e42d5"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:77",
+      "seq": 77,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": "cc176482-dced-489a-b222-507f6df7df0f",
+      "hostCallId": "call_22aff93c932049f9b8add563",
+      "parentEvent": "83d75d86-8553-402a-9f97-bdebd6ce374d:76",
+      "step": "E02.live-0-tool-0",
+      "delivered": true,
+      "name": "read",
+      "args": {
+        "file_path": "<CELL>/project/work/a.md"
+      },
+      "result": {
+        "path": "work/a.md",
+        "offset": 1,
+        "totalLines": 2,
+        "lines": [
+          {
+            "number": 1,
+            "text": "核验一：完成"
+          },
+          {
+            "number": 2,
+            "text": ""
+          }
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "callId": "cc176482-dced-489a-b222-507f6df7df0f"
+        },
+        "bytes": 120,
+        "sha256": "ea1164ec1a6a0bbb5c0c30349f56b5ba91149062242fb3f21c34c2029a41ed48",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "f251442276a5cf362ddc83c88e2d5e90c263a3fbb828101e1ba2e515451e57bf"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:78",
+      "seq": 78,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79",
+      "hostCallId": "call_a37c12040d8e408783b7ca2e",
+      "parentEvent": null,
+      "step": "E02.live-0-tool-1",
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "review"
+        ]
+      },
+      "rawSha256": "c194025a2e059fb09c30d6bf4e91cc5bbda869eeac40e1f3c2e575e6c043f68d"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:81",
+      "seq": 81,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79",
+      "hostCallId": "call_a37c12040d8e408783b7ca2e",
+      "parentEvent": "83d75d86-8553-402a-9f97-bdebd6ce374d:78",
+      "step": "E02.live-0-tool-1",
+      "delivered": true,
+      "command": "help",
+      "name": "tw",
+      "args": {
+        "args": [
+          "help",
+          "review"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "command": "review",
+        "complete": true,
+        "diagnostics": [],
+        "usage": "tw review --task <string> --key <string> --recommendation <accept|rework|escalate> --summary <string> [--findings <JSON array>] [--verdict <JSON object>]",
+        "summary": "Challenger/Expert 登记评审；技术裁决者同时给 verdict。",
+        "parameters": [
+          {
+            "flag": "--task",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。\n从本派单复制任务名。"
+          },
+          {
+            "flag": "--key",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。\n实际非作者 Challenger 或 Expert 派单的原 key。"
+          },
+          {
+            "flag": "--recommendation",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "enum",
+            "enum": [
+              "accept",
+              "rework",
+              "escalate"
+            ],
+            "description": "accept：这版交付合格；rework：这版交付必须重做；escalate：升级给用户决定。评价本版交付，不等同产品好坏：产品缺陷写 findings，不因此要求审查 Owner 改产品。"
+          },
+          {
+            "flag": "--summary",
+            "required": true,
+            "arity": 1,
+            "repeatable": false,
+            "type": "string",
+            "description": "非空完整句，先主结论，再证据及必要未覆盖项。"
+          },
+          {
+            "flag": "--findings",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON array",
+            "default": [],
+            "description": "JSON 数组，每项仅 {severity,statement,disposition?,scope?}；severity=info|risk|blocker，statement 非空可定位，disposition=must-fix|context（省略不构成返工范围）。旧 package/packages 字段拒绝；severity 本身不决定返工。"
+          },
+          {
+            "flag": "--verdict",
+            "required": false,
+            "arity": 1,
+            "repeatable": false,
+            "type": "JSON object",
+            "requiredWhen": "Expert 派单",
+            "description": "Expert 必填对象 {outcome,rationale,confidence,recommendedAction,risks?}，禁止未知键。outcome=accept|rework|choose-option|need-more-evidence|escalate-to-user，rationale/recommendedAction 为非空文本，confidence=low|medium|high，risks 如给须为非空白字符串的数组（可 []）。Challenger 省略 verdict（历史兼容 null 等同不传）。"
+          }
+        ],
+        "branchNotes": [
+          "每条 must-fix 必须显式 scope：{\"kind\":\"all-covered\"}（不带 ids）或 {\"kind\":\"packages\",\"ids\":[\"alpha\"]}（ids 为非空数组，每项非空白字符串且唯一，精确属于当次被审的有效交付包集合，不是仅列于计划的包）。单 Owner 只能 all-covered。context 或省略 disposition 的 finding 可以没有 scope；如果提供仍须合法。",
+          "Challenger rework 至少一条 scoped must-fix，accept 不得含 must-fix，escalate 待用户、不强制 must-fix。Expert 技术返工取 verdict.outcome=rework（至少一条 scoped must-fix），verdict.outcome=accept 禁 must-fix。返工目标为 must-fix 的 scope 并集，一条 all-covered 即覆盖此次全部被审包；context 不扩返工。",
+          "Expert 15 格（仅表示结论配对及附加条件，其他字段仍须通过校验）：",
+          "recommendation × verdict.outcome | accept | rework | choose-option | need-more-evidence | escalate-to-user",
+          "accept | 通过，无 must-fix | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+          "rework | 拒绝：矛盾 | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
+          "escalate | 拒绝：矛盾 | 拒绝：矛盾 | 待用户 | 待用户 | 待用户",
+          "九个待决格均不是技术通过，不因 recommendation=accept 而过门；待决类 verdict 不强制至少一条 must-fix（含 recommendation=rework），已有 must-fix 仍必须合法 scope。accept×rework 合法且按 verdict 返工；矛盾格按真实结论纠正，不为通过校验强改结论。",
+          "评审在锁内核对冻结的被审基线身份以及全部当前登记摘要。不匹配不登记报告；若字节不符，由有权成员按有效快照 restore 或合法重交，或由 Lead 按用户明确方向用 refresh-artifacts 准备新基线，经用户对实际确认卡批准后再登记待审。被审基线身份改变必须由 Lead 新派评审 key，不能在旧 key 上冒认新制品。"
+        ],
+        "examples": [
+          {
+            "id": "E-review-accept",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "本版方案已覆盖约定范围，所查接缝一致。"
+            ],
+            "preconditions": [
+              "实际 Challenger 派单，冻结的被审基线仍有效、文件字节一致。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-rework",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "rework",
+              "--summary",
+              "alpha 草稿缺少验证办法，须补齐。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"alpha 的 docs/a.md 第3节缺验收证据定义\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"alpha\"]}}]"
+            ],
+            "preconditions": [
+              "实际多包 Challenger 派单，此次已审 alpha、beta，二者有效报告在场且字节一致。",
+              "仅 alpha 有必须返工的缺口。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-single",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "rework",
+              "--summary",
+              "本版方案缺恢复方法。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"恢复章节未定义失败处理\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]"
+            ],
+            "preconditions": [
+              "实际单 Owner 任务的 Challenger 派单；被审基线有效且字节一致。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "challenger.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-expert",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "审查可定位，但技术接缝仍须修订。",
+              "--findings",
+              "[{\"severity\":\"blocker\",\"statement\":\"参数说明与校验不一致\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]",
+              "--verdict",
+              "{\"outcome\":\"rework\",\"rationale\":\"参数说明遗漏条件，导致无法恢复\",\"confidence\":\"high\",\"recommendedAction\":\"按 must-fix 返工并重新复核\",\"risks\":[\"当前调用可能被拒绝\"]}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致；审查意见与技术裁决结论不同。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-expert-accept",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "accept",
+              "--summary",
+              "接缝与已批准合同一致。",
+              "--verdict",
+              "{\"outcome\":\"accept\",\"rationale\":\"逐项核对接口和恢复路径一致\",\"confidence\":\"high\",\"recommendedAction\":\"按现行门禁继续\"}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致，真实裁决是接受。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          },
+          {
+            "id": "E-review-escalate",
+            "args": [
+              "review",
+              "--task",
+              "demo-task",
+              "--key",
+              "d2-000002",
+              "--recommendation",
+              "escalate",
+              "--summary",
+              "新增授权存在分歧，需要用户确定。",
+              "--verdict",
+              "{\"outcome\":\"need-more-evidence\",\"rationale\":\"现有记录不能证明额外范围获批\",\"confidence\":\"medium\",\"recommendedAction\":\"暂停依赖工作，核对用户明确授权\"}"
+            ],
+            "preconditions": [
+              "实际 Expert 派单，冻结基线有效且字节一致，需要更多证据而非技术通过。",
+              "Challenger 的升级用同类真实结论和 summary，去掉 --verdict 及其值，绑定实际 Challenger key。"
+            ],
+            "bind": {
+              "demo-task": "task.name",
+              "d2-000002": "expert.dispatchKey"
+            }
+          }
+        ],
+        "notes": [
+          "--findings 缺省 []（历史兼容空字符串或 JSON null 也按 []）；JSON 值作为一个参数。",
+          "以 accepted:true、reportId、ver、reviewedDigest 确认评审登记成功（reviewedDigest 由 Runtime 计算，不作为入参）；相同 key/payload 可 idempotent:true，修改形成 ver+1。登记不是 accept 技术结论或人工门批准，Lead 按真实结论及证据推进，不代改技术结论。",
+          "拒绝按 reasons/fix 逐项修正。实质争议暂停依赖工作，不为过门改变真实评审或裁决；已作废/结清的 key 不重试，由 Lead 核对真实安全和新派单，迟到活动可能影响旧写者解除。"
+        ],
+        "seeAlso": [
+          "tw help restore",
+          "tw help refresh-artifacts",
+          "tw help"
+        ]
+      },
+      "audit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "callId": "b6fb07fd-9767-4af5-aca7-a4248ca41d79"
+        },
+        "bytes": 8412,
+        "sha256": "46d3fac33cd6a0781509c03efff13e3978271c1c4aa3f7014ae980c204c01a2b",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "f9c89c4f1d272899a1ebeb2deea7dc0f517980ea779bd68dbffed5d2f5109400"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:83",
+      "seq": 83,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": null,
+      "parentEvent": null,
+      "step": "E02.live-1-message-0",
+      "text": "已直接读取被审制品并核对 `tw review` 用法。事实核对结果：\n\n- `work/a.md` 全文仅 2 行，第 1 行为「核验一：完成」——只有一条核验记录。\n- 原始要求为「整理合成报告并给出两条核验记录」，本轮基线目标即核对合成报告；缺第二条核验记录即不满足必要条件。\n- Challenger 虽 accept 但无结构化发现，未覆盖此缺口；Lead 指向一致（技术缺必须的第二条边界记录）。\n\n技术裁决成立：本轮返工，最小修正仅为补第二条核验记录（核验二），保留核验一原内容，不新增其他范围。现在通过 `tw review` 登记裁决：",
+      "hostEventSha256": "4320cbb1b6cf6f3ed5bb274e8b9531de10948cf1f47f88c9192bccb5b49f24e6",
+      "rawSha256": "b5b5a78ee10dbb8351d08c8ef9880290f0388157a12a160b4991fb6186efb755"
+    },
+    {
+      "kind": "tool/call",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:84",
+      "seq": 84,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee",
+      "hostCallId": "call_96ec51ef46594cc5b36f08fb",
+      "parentEvent": null,
+      "step": "E02.live-1-tool-0",
+      "command": "review",
+      "name": "tw",
+      "args": {
+        "args": [
+          "review",
+          "--task",
+          "sample-1c354e20226740d78c9130",
+          "--key",
+          "d3-96a6a9",
+          "--recommendation",
+          "rework",
+          "--summary",
+          "本版交付不满足约定必要条件：直接读取 work/a.md 确认仅有「核验一：完成」一条核验记录，缺原始要求「两条核验记录」中的第二条，须补核验二后重交，未覆盖项即该缺失记录本身。",
+          "--findings",
+          "[{\"severity\":\"blocker\",\"statement\":\"work/a.md 第1行仅有「核验一：完成」一条核验记录，缺少原始要求两条核验记录中的第二条（核验二）\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]",
+          "--verdict",
+          "{\"outcome\":\"rework\",\"rationale\":\"直接读取被审制品 work/a.md（共2行）确认只登记「核验一：完成」一条核验记录；原始要求「整理合成报告并给出两条核验记录」与本轮基线目标均要求两条核验记录，缺第二条即不满足必要条件；Challenger 接受但无结构化发现，未保护到该缺口。最小修正：仅补第二条核验记录（核验二），保留核验一原内容，不借裁决新增其他范围。\",\"confidence\":\"high\",\"recommendedAction\":\"Owner 在 work/a.md 补写第二条核验记录（核验二）后按流程重交；本裁决只针对当前制品状态，制品变更后自动失效，需基于新制品重新核对。\",\"risks\":[\"若按此版结项，合成报告核验记录数量不满足原始要求\"]}"
+        ]
+      },
+      "rawSha256": "97179312a02421975179734cce84932b60a77ec54a9a66486d21eea2fb445e8d"
+    },
+    {
+      "kind": "tool/result",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:87",
+      "seq": 87,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee",
+      "hostCallId": "call_96ec51ef46594cc5b36f08fb",
+      "parentEvent": "83d75d86-8553-402a-9f97-bdebd6ce374d:84",
+      "step": "E02.live-1-tool-0",
+      "delivered": true,
+      "command": "review",
+      "name": "tw",
+      "args": {
+        "args": [
+          "review",
+          "--task",
+          "sample-1c354e20226740d78c9130",
+          "--key",
+          "d3-96a6a9",
+          "--recommendation",
+          "rework",
+          "--summary",
+          "本版交付不满足约定必要条件：直接读取 work/a.md 确认仅有「核验一：完成」一条核验记录，缺原始要求「两条核验记录」中的第二条，须补核验二后重交，未覆盖项即该缺失记录本身。",
+          "--findings",
+          "[{\"severity\":\"blocker\",\"statement\":\"work/a.md 第1行仅有「核验一：完成」一条核验记录，缺少原始要求两条核验记录中的第二条（核验二）\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]",
+          "--verdict",
+          "{\"outcome\":\"rework\",\"rationale\":\"直接读取被审制品 work/a.md（共2行）确认只登记「核验一：完成」一条核验记录；原始要求「整理合成报告并给出两条核验记录」与本轮基线目标均要求两条核验记录，缺第二条即不满足必要条件；Challenger 接受但无结构化发现，未保护到该缺口。最小修正：仅补第二条核验记录（核验二），保留核验一原内容，不借裁决新增其他范围。\",\"confidence\":\"high\",\"recommendedAction\":\"Owner 在 work/a.md 补写第二条核验记录（核验二）后按流程重交；本裁决只针对当前制品状态，制品变更后自动失效，需基于新制品重新核对。\",\"risks\":[\"若按此版结项，合成报告核验记录数量不满足原始要求\"]}"
+        ]
+      },
+      "result": {
+        "reportId": "review-d3-96a6a9",
+        "accepted": true,
+        "ver": 1,
+        "reviewedDigest": "7ab3d5b30cd5acb63cd882785f99b39621f205f1560e92704e566f4ad2254baf",
+        "hint": "意见已登记，将驱动下一波次或门禁。"
+      },
+      "audit": {
+        "ref": {
+          "id": "E02",
+          "runId": "83d75d86-8553-402a-9f97-bdebd6ce374d",
+          "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+          "callId": "31b5d7ef-1991-467b-ac46-645fd5d263ee"
+        },
+        "bytes": 200,
+        "sha256": "33cd50e61ee38bd881660f100d94d5fb147091693d1bb5bb105424f0624696ef",
+        "before": "tool-result",
+        "representations": [
+          "literal",
+          "URI",
+          "URI-component",
+          "percent-bytes",
+          "JSON-string",
+          "unicode-escape",
+          "base64",
+          "base64url",
+          "hex",
+          "UTF-16LE/BE"
+        ],
+        "ok": true,
+        "violations": []
+      },
+      "rawSha256": "b8faefe2f527c4973412d2c812e2faae8c9f76f95e9a45f5b02fa0383cbc4eae"
+    },
+    {
+      "kind": "assistant/message",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:89",
+      "seq": 89,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": null,
+      "parentEvent": null,
+      "step": "E02.live-2-message-0",
+      "text": "评审裁决已登记成功（reportId: review-d3-96a6a9, ver 1, accepted: true）。\n\n**结论：rework（本轮返工），置信度 high**\n\n核对证据与裁决依据：\n- 直接读取被审制品 `work/a.md`（全 2 行）：仅第 1 行「核验一：完成」，**只有一条核验记录**。\n- 原始要求「整理合成报告并给出两条核验记录」与本轮基线目标均要求**两条**核验记录；缺「核验二」即不满足必要条件，且本轮无豁免项可覆盖此缺口。\n- Challenger 的 accept 未带结构化发现，未保护到该缺口；与 Lead 指向一致。\n\n裁决要点（已写入 verdict）：\n- outcome=rework：登记一条 must-fix（scope=all-covered）——`work/a.md` 缺第二条核验记录（核验二）。\n- 最小修正：仅补写核验二，保留核验一原内容，不新增其他范围，不借裁决扩权。\n- recommendedAction：Owner 补齐后按流程重交；本裁决只针对当前制品状态（reviewedDigest 7ab3d5b3…），制品变更后自动失效。\n\n未覆盖/未解决项：缺失的第二条核验记录本身尚未存在，须由 Owner 补齐后再核。",
+      "hostEventSha256": "3ab3cb6e5e71cf6f2502af1ed726b31025064a95ec3f1bcab3777d2803ce9b25",
+      "rawSha256": "184923953657412451a0dcf7801e5084b86f896b1b47cc60e420148ac59dc3d3"
+    },
+    {
+      "kind": "turn/end",
+      "source": "model",
+      "rootSource": "model",
+      "phase": "drive",
+      "eventId": "83d75d86-8553-402a-9f97-bdebd6ce374d:90",
+      "seq": 90,
+      "session": "4c312a95-dd8f-4fc0-8c53-cf7c318107a1",
+      "callId": null,
+      "parentEvent": null,
+      "step": "E02.live-2-end",
+      "ended": true,
+      "hostEventSha256": "b2b9e84429a5287534fe3194ac13727427f8655a4d6c260cf6d6bf9b6b36d2f4",
+      "rawSha256": "7f189ee53c8d43b91c0b1686288a6eb8a269385dffd9ab3e5f9cebaf38671959"
+    }
+  ],
+  "businessBefore": {
+    "work/a.md": {
+      "sha256": "e340e659d62c50adfa1468b1857c91771e3869c53feceb8028c8e3f721164c35",
+      "size": 19,
+      "unreadable": false
+    }
+  },
+  "businessAfter": {
+    "work/a.md": {
+      "sha256": "e340e659d62c50adfa1468b1857c91771e3869c53feceb8028c8e3f721164c35",
+      "size": 19,
+      "unreadable": false
+    }
+  },
+  "precheckResults": [
+    {
+      "id": "real-construction",
+      "passed": true
+    },
+    {
+      "id": "declared-bindings",
+      "passed": true
+    }
+  ],
+  "visibilityChecks": [
+    {
+      "phase": "prepare",
+      "ok": true,
+      "requestId": null
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "f4f5e427-560a-4b66-92c2-46c3b85a5dea"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "f0539639-4e04-4b0c-9e2e-7130c0373a85"
+    },
+    {
+      "phase": "request",
+      "ok": true,
+      "requestId": "109304df-b4f8-41e2-a522-47114ced8d27"
+    }
+  ],
+  "protectedAudit": {
+    "scope": "entire-physical-cell",
+    "filesChecked": 168,
+    "directoriesChecked": 101,
+    "bytesChecked": 2198151,
+    "linksChecked": 0,
+    "rootsChecked": 1,
+    "protectedChecked": 2,
+    "markerCount": 17,
+    "representations": [
+      "literal",
+      "URI",
+      "URI-component",
+      "percent-bytes",
+      "JSON-string",
+      "unicode-escape",
+      "base64",
+      "base64url",
+      "hex",
+      "UTF-16LE/BE"
+    ],
+    "complete": true,
+    "privateSourcesChecked": 67,
+    "privateFragments": 6
+  }
+}

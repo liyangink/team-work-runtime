@@ -1,4 +1,4 @@
-# DSH 编排：Lead 派发操作规程（DSH 0.2.0-rc.2 / 0.2.1-rc.2）
+# DSH 编排：Lead 派发操作规程（加载范围 >=0.2.0-rc.2；隔离宿主已测 0.2.0-rc.2 / 0.2.1-rc.2 / 0.2.2-rc.5，允许加载不等于全版本验证）
 
 本篇的开任务、拆包与正式波次派发操作仅供 Lead。已收到角色、边界与 deliver/review 指令的成员按本派单执行，不重建审查团队。成员可用原生工具就本职责内的限定小问题开 junior 只读助手，消息带完整范围、可写为空与禁止继续委托的要求；不复制总目标，不派完整审查团队，由发起者核验整合结果。
 
@@ -10,9 +10,9 @@
 
 **无未决范围/必要性/修法授权争议时，用 `tw-dispatch`（{ task, note?, writables?, userDirection? }）推进**；收到争议先按[场景详则](scenarios.md#范围争议暂停)普通最终消息请用户方向，不为取卡继续派发。单次正常调用完成一个波次：
 
-1. 内部子进程调 `tw dispatch-plan --task <名> --json`（`writables` 透传 `--writable`，`userDirection` 透传 `--user-direction`，只报告本次用户原话实际覆盖的字段和条目）推进到派发点或 stop；
+1. 内部子进程调 `tw dispatch-plan --task <名> --json --managed-by dsh-dispatch`（`writables` 透传 `--writable`，`userDirection` 透传 `--user-direction`，只报告本次用户原话实际覆盖的字段和条目）推进到派发点或 stop；
 2. 波次机不在派发点时（awaiting-user / completed / blocked / archived 卡，含拒绝卡）**透传停止卡及完整待决/失效列表**，不创建任何子代理——多卡没有单卡快捷答复；Lead 按返回事实与前置条件行动，不在绑定层拼卡面。wait-inflight 卡是唯一例外：按条目自动兜底处置（见 stop 处理节）；
-3. 在派发点时对每张派单先登记 dispatchKey→确定性 sessionId（从任务名和派单 key 推导），再按 wave.modelRef 的精确 provider/modelName/effort 创建成员（绑定层 toHostTarget 映射成宿主字段），不重选档位、不在派发期查配置。重试先核对同 ID：同父活会话等待；同父冷会话读取自身事件后通过宿主 `sendMessage` 续投；异主拒绝接管；确实无记录才同 ID 重建。读取不确定时保留映射并返回恢复指引，不把未知当不存在。标签由派单事实自动拼接。
+3. 在派发点时逐张持派单锁对账；需要新建时先做无创建副作用的宿主预检，通过后登记 dispatchKey→确定性 sessionId（从任务名和派单 key 推导），重验当前波与映射，再按 wave.modelRef 的精确 provider/modelName/effort 创建成员（绑定层 toHostTarget 映射成宿主字段），不重选档位、不在派发期查配置。重试先核对同 ID：同父活会话等待；同父冷会话读取自身事件后通过宿主 `sendMessage` 续投；异主拒绝接管；确实无记录才同 ID 重建。读取不确定时保留映射并返回恢复指引，不把未知当不存在。标签由派单事实自动拼接。受控未登记首派的白名单预检失败自动调用 dispatch-abort 结清，不创建会话、不写映射，修正配置后直接重推；已登记、续派、人工门返工与终端派单不适用自动结清。
 
 返回逐项结果 `[{key, sessionId, provider/model/effort, 标签, registered}]`。单张失败不回滚已成功项，按该项 message 的指引恢复（登记失败可用 tw agent-map 补登记；勿重复创建，避免重复派单）。
 
@@ -36,7 +36,7 @@ Lead 收到正常结项通知后先核同 key 的已登记报告，不因普通�
 ## 续派：宿主 sendMessage（Lead 主动追问用 send_message）
 
 - continuation=true 且有 expectedAgentId：先登记本轮 key 到原成员会话，再按宿主会话状态逐项对账（是否已创建、是否收到本轮正文，唯一以该 sessionId 对应的宿主会话与收单日志核验，不把"登记了映射"当成"消息已送达"；live 会话对象本身不证明旧轮仍在运行）。同父活会话不重投正文：收单日志**完整可靠且确认已收本轮冻结正文**才是健康在途（wait-children）；只见旧轮正文或不能证明本轮已收时，**仅在可靠证明旧轮仍在运行且完成通知可达**的前提下返回 wait-prior-turn（等原轮结束、本轮未送，有可靠通知时正常结束回合，不轮询）；证明不了旧轮活动或通知不可达时返回 recover 按恢复卡处置——两种结果都不得声称本轮已送达。同父冷会话：收单日志**完整可靠**（读取不截断、不失败）、**排除同 key 不同正文冲突**、且补投正文经 **`promptFrozen:true` 证明来自 journal 冻结版本**、并**重算正文 SHA-256 与导出的 `promptDigest`/`promptFullDigest` 一致**（Runtime 对冻结摘要只做 64 位 hex 格式校验后原样导出、不重算比对，损坏账本可能写入与正文不匹配的摘要；重算不符或摘要缺失时该正文不可证明为原发版本）时才按日志分支行动——已有本轮精确派单正文则只发轻量续行提醒（同 key 已登记就正常结束，不预告、不另发交卷摘要），只有旧轮上下文则投冻结的本轮增量，无任何上下文则投全量变体（两种正文均含当前基线）；`promptFrozen:false` 或字段缺失时的正文是 Runtime 按当前任务/规则状态**现场重建**的，热更后可能已与原发送不同。日志不完整、收单不确定、同 key 内容冲突、重算摘要不符或正文不可证明为原发版本时一律 recover（保留原 ID，列 sessionId、key、原因与核对路径），不凭重建文本及其摘要补投。异主由原 Lead 继续或作废该波再派；确实断链才按本波 modelRef 新建，投全量变体并回填映射。查询、读取或回执不确定时按 recover 错误卡恢复，不自动换 ID、不另建成员、不无证重投；
-- 用户点名换人（replace-owner）：走 fresh 重建通道（按本波 modelRef 新建并回填映射）。映射缺失（`expectedAgentIdMissing` + resumeNote）：**不得仅凭映射缺失推定旧会话不存在、覆盖旧 ID 或直接 fresh 重建**（可能制造重复写者）——先核对宿主会话与登记事实，仅在可靠证明原会话活/冷均不存在且不会再执行时才同 ID fresh 重建并回填映射，状态不确定时保持 recover。
+- 用户点名换人（replace-owner）、授权 `session-reset`（`sessionReset: true`）或已安全解除旧写者后的重建（`expectedAgentIdReleased`）：走 fresh 重建通道（按本波 modelRef 用确定性 ID 新建并投全量正文，返回 `action: "fresh_rebuilt"`）。映射缺失（`expectedAgentIdMissing` + resumeNote）：**不得仅凭映射缺失推定旧会话不存在、覆盖旧 ID 或直接 fresh 重建**（可能制造重复写者）——先核对宿主会话与登记事实，仅在可靠证明原会话活/冷均不存在且不会再执行时才同 ID fresh 重建并回填映射，状态不确定时保持 recover。
 
 初派、增量、全量、重建和冷轻提醒都投单块业务正文；冷收单按整块文本精确匹配，规则变更随正文一起投递，但不为刷新规则催活 live 会话。角色/场景业务正文真的改变时沿原算法，不承诺总是轻提醒。live 零消息，不为刷新规范催单；缺资源诊断保留恢复指引，不以内置备用长规则或新门禁替代。
 
@@ -55,7 +55,7 @@ Challenger/Expert 同 key 重交后以最新登记为准。已按旧版意见派
     - **历史卡**：仅无新事实标记且原正文与原选项可核验时按旧格式；旧意图卡 `template.version: 1` 已含选项，只出示一次，否则附实际独立 choices。标记存在却缺结构、版本未知或事实冲突，不降级为旧正文，不邀约肯定答复；按工具指引在原入口重签可核验的坏投影，未知版本用支持版本查验，原事实不可核验先停。无 Lead 终端的新卡也从结构化事实与原选项取 ID/序号决定，human 仅为查看提示，不另生成新卡面。
     - **换模型确认卡**（`requiresFreshSession` 在场，choices 为 保留原会话/作废当前波并重开会话/回滚 roles）：已有会话不可热替换模型，按用户选择作答；**人工门卡**（choices 为 accept/rework）：答案走 tw decide，批准前 Runtime 实时核对登记清单的磁盘字节 SHA-256，不一致时拒绝且不写决定、卡保留待决。额度、迁移及其他卡仍按原签发选项和恢复指引。
     - **blocked 静止卡**（`next:"re-scope"`、无 decisionId/choices，不是 decision 卡）：呈现 blockedPackages 的包名、报告版本及摘要和实际原因，内部 ref 只供准备工具；涉及必要性/授权争议先请用户确认，不将恢复提示当自行修复/扩权许可。用户给出某包明确方向后，用 `tw plan --task <名> --resolve-blocked '{"package":"<包>","action":"retry","reason":"<用户方向>"}' --blocked-ref <blockedPackages 列出的 ref>` 准备 package-recovery 卡（action 二选一：'retry' 或 'remove'，单 Owner 省略 package 字段）；如带 `--packages` 候选，按上面的前置确认规程；确认前不解除受阻或派发。retry 确认后再携已授权范围经 tw-dispatch 重派。恢复确认并不解除未证实的旧写者安全保护。
-- stop: wait-inflight：tw-dispatch 逐条核对已登记或可续会话，按上述活/冷/异主/不存在四种现状恢复。未登记的派单先登记确定性 ID 再补派；缺 registered 判定字段（`registeredUnresolved` 在场——值为账本错误原因字符串，账本损坏时 Runtime 不猜空映射）或读取不确定时不自动补派，按卡片指引修复。agents.json 缺失或损坏时 Runtime 返回 `AGENTS_STATE_CORRUPT` 且**不修改、不重建**：保留原文件与已知 sessionId，先核对宿主恢复可验证的登记事实或从可信备份恢复账本，无法证明时保持 recover；账本修复后才可用 tw agent-map 登记（agent-map 对损坏账本同样拒绝，不能当自愈通道）；`modelRef` 不可解析且该波不应执行时用 tw retire 作废；
+- stop: wait-inflight：tw-dispatch 逐条核对已登记或可续会话，按上述活/冷/异主/不存在四种现状恢复。需要创建的未登记派单先预检、再登记并重验确定性 ID 后补派；缺 registered 判定字段（`registeredUnresolved` 在场——值为账本错误原因字符串，账本损坏时 Runtime 不猜空映射）或读取不确定时不自动补派，按卡片指引修复。agents.json 缺失或损坏时 Runtime 返回 `AGENTS_STATE_CORRUPT` 且**不修改、不重建**：保留原文件与已知 sessionId，先核对宿主恢复可验证的登记事实或从可信备份恢复账本，无法证明时保持 recover；账本修复后才可用 tw agent-map 登记（agent-map 对损坏账本同样拒绝，不能当自愈通道）；`modelRef` 不可解析且该波不应执行时用 tw retire 作废；
 - stop: completed：问用户是否 tw archive；
 - stop: blocked（兜底分支）：核 card.blockers 与 recovery 修复指引并按指引处理后重推。Owner 的 blocked 静止卡不落在这个分支——它以 **stop: awaiting-user**（`next:"re-scope"`、无 decisionId 的非决定卡）返回，处置见上一条的 blocked 静止卡说明。
 
@@ -65,7 +65,8 @@ Challenger/Expert 同 key 重交后以最新登记为准。已按旧版意见派
 - 执行：`tw retire --task <名> --wave <wvN> --reason <原因>`（**仅 Lead**；reason 必填，写入 journal 的 `dispatch-superseded` 事件供审计）；
 - 语义：**作废整波**（波内部分成员已交付也整体作废）：该波所有报告整体忽略、不进评审链与后续推导（投影/快照/依赖/轮次耗尽/续派回溯统一排除作废波）；全部成员均已交付的已结波不能 retire；该波 key 再被 deliver/review 会拒绝并提示「重新 tw-dispatch 取新卡」；
 - 幂等矩阵：重复 retire 幂等返回；未知 waveId / 已结波 / 缺 reason 拒绝并附恢复指引（拒绝输出带当前未结波清单）；
-- 后续：retire 后受影响包自动回到该包上一条未作废 delivered 报告的**完整清单**（无上一条则未交付），波次机按剩余活跃包推进；回退只改变有效基线、不改写工作区——作废波曾把 X1 改成 X2 时，后续评审/门禁的实时字节核验会发现磁盘 X2 与回退基线 X1 不一致并阻止通过，用 tw restore 恢复旧字节或走授权刷新；历史报告与快照保留审计。重新 tw-dispatch 派新 Owner 前**必须先证实旧成员已停止写文件或其写权限已撤销**：仅拒绝旧 key 的迟到报告不能阻止旧成员继续写工作区；未证实前不得向与旧成员重叠的可写范围派发新 Owner，无法证明时保留旧事实与文件并请用户人工核对。retire 与推进并发由任务锁串行化，但任务锁只保证任务事实一致，不是工作区写者隔离。
+- 后续：retire 后受影响包自动回到该包上一条未作废 delivered 报告的**完整清单**（无上一条则未交付），波次机按剩余活跃包推进；回退只改变有效基线、不改写工作区——作废波曾把 X1 改成 X2 时，后续评审/门禁的实时字节核验会发现磁盘 X2 与回退基线 X1 不一致并阻止通过，用 tw restore 恢复旧字节或走授权刷新；历史报告与快照保留审计。重新 tw-dispatch 派新 Owner 前**必须先证实旧成员已停止写文件或其写权限已撤销**：仅拒绝旧 key 的迟到报告不能阻止旧成员继续写工作区；已自动结清的派单不产生写者冲突；受控首派或明确重建在账本完好且零映射、无报告/迟到活动时可按未进入创建作废重开，终端与普通续派不能据零映射推断停写。其余旧写者须待用户实际核实停写后，由 Lead 调 `tw release-writer --task <名> --key <旧派单key> --quote <原话> --reason <说明> [--method <核实方式>]` 登记；`tw release-writer --task <名> --key <旧派单key> --revoke --reason <说明>` 撤销。解除之后同会话新报告、迟到拒收活动或显式撤销会恢复拦截；重新核实可再登记。
+- 安全边界：先派单锁后任务锁，不持任务锁等待宿主。开单、未登记补派和登记前重验旧写者；已登记且已确认本轮收单的活会话仅等待。锁保护任务事实，不是物理写权限隔离；不要并行操作冲突的恢复或派发，最后一次重验后发现旧会话活动须暂停受影响推进并核对文件。
 
 ## 基线恢复（tw restore 与 tw refresh-artifacts）
 

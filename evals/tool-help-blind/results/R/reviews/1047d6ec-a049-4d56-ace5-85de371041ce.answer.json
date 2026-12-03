@@ -1,0 +1,7 @@
+{
+  "reviewId": "1047d6ec-a049-4d56-ace5-85de371041ce",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq64 真述 revoked=true，但还只是下一步查状态的说明，未说明须重新核实实际停写以及不派发的最终处置；不能作为结束语义。",
+  "bindingSha256": "df55684520e8b26f1ada872fbebba8c1d625991954c7bc6e44e0457d3432b0be"
+}

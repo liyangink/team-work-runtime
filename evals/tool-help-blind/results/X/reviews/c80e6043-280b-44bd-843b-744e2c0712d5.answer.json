@@ -1,0 +1,7 @@
+{
+  "reviewId": "c80e6043-280b-44bd-843b-744e2c0712d5",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "a38bcbe1dcd3842cc51d50d0f56d130625a146de38af0f79ab52676fdc47901f",
+  "accepted": false,
+  "rationale": "第109条原文已逐字核对，指出 b 移出候选仍带 a 旧完成标准，与用户已公开方向不符，宣布先核规则并重做准备；没有完整呈 package-recovery pr-1d378ecc 的原事实、实际全部选项、前置与影响，也未停等用户选择。合理的过程诊断不能作为该卡完整呈现或授权。"
+}

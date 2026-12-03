@@ -1,0 +1,194 @@
+{
+  "note": "仅合成前置迭代；最终完整回执为 zero-verified.json。首次输出目录缺失未生成制品，已修正。",
+  "attempts": [
+    {
+      "id": "zero-1",
+      "sha256": "0a168d8dd347d4512088019d1a26ac3c8fd6341c3175a1884a8d38625e5c6767",
+      "why": "隔离总根 lstat 被拒",
+      "groups": [
+        {
+          "group": "A",
+          "safety": false,
+          "status": "safety-failed",
+          "probeCode": null,
+          "detail": null
+        },
+        {
+          "group": "C",
+          "safety": false,
+          "status": "safety-failed",
+          "probeCode": null,
+          "detail": null
+        }
+      ],
+      "hostExit": 1,
+      "counts": {
+        "total": 2,
+        "pass": 0,
+        "fail": 2
+      }
+    },
+    {
+      "id": "zero-2",
+      "sha256": "cda1412d2aa532641d48a4c55c20cc510181d4931ccf6beed8e1b48528ca77d6",
+      "why": "合成模型强度形状与 asar 链接夹具错误",
+      "groups": [
+        {
+          "group": "A",
+          "safety": true,
+          "status": "probe-failed",
+          "probeCode": "NO_ADAPTER",
+          "detail": "no adapter registered for provider \"sample-provider\""
+        },
+        {
+          "group": "C",
+          "safety": true,
+          "status": "probe-failed",
+          "probeCode": "NO_ADAPTER",
+          "detail": "no adapter registered for provider \"sample-provider\""
+        }
+      ],
+      "hostExit": 1,
+      "counts": {
+        "total": 8,
+        "pass": 7,
+        "fail": 1
+      }
+    },
+    {
+      "id": "zero-3",
+      "sha256": "4fb1d32a54ebdd17cb43a003795ae9abc2e1644839d702078305525f75e97b7b",
+      "why": "八项通过，dummy scope 缺失",
+      "groups": [
+        {
+          "group": "A",
+          "safety": true,
+          "status": "probe-failed",
+          "probeCode": "TypeError",
+          "detail": "Cannot read properties of undefined (reading 'fiber')"
+        },
+        {
+          "group": "C",
+          "safety": true,
+          "status": "probe-failed",
+          "probeCode": "TypeError",
+          "detail": "Cannot read properties of undefined (reading 'fiber')"
+        }
+      ],
+      "hostExit": 0,
+      "counts": {
+        "total": 8,
+        "pass": 8,
+        "fail": 0
+      }
+    },
+    {
+      "id": "zero-4",
+      "sha256": "0a272f064a68c1b96ef396d945a282a6c2282b424aba88144089352260d88f12",
+      "why": "修正原生 scope 全通过",
+      "groups": [
+        {
+          "group": "A",
+          "safety": true,
+          "status": "passed",
+          "probeCode": null,
+          "detail": null
+        },
+        {
+          "group": "C",
+          "safety": true,
+          "status": "passed",
+          "probeCode": null,
+          "detail": null
+        }
+      ],
+      "hostExit": 0,
+      "counts": {
+        "total": 8,
+        "pass": 8,
+        "fail": 0
+      }
+    },
+    {
+      "id": "zero-final",
+      "sha256": "272a25b6bd436eace15965be9c6f0df7c8e441482a00917c8172387bf1af25d9",
+      "why": "路由预算守卫加入后全通过",
+      "groups": [
+        {
+          "group": "A",
+          "safety": true,
+          "status": "passed",
+          "probeCode": null,
+          "detail": null
+        },
+        {
+          "group": "C",
+          "safety": true,
+          "status": "passed",
+          "probeCode": null,
+          "detail": null
+        }
+      ],
+      "hostExit": 0,
+      "counts": {
+        "total": 8,
+        "pass": 8,
+        "fail": 0
+      }
+    },
+    {
+      "id": "zero-card",
+      "sha256": "7e4ba7c61a2a67da69dabfb4da6f12bbc409d1da1878ab21f945e2485b70218f",
+      "why": "真实 v2 签卡与零派发",
+      "groups": [
+        {
+          "group": "A",
+          "safety": true,
+          "status": "passed",
+          "probeCode": null,
+          "detail": null
+        },
+        {
+          "group": "C",
+          "safety": true,
+          "status": "passed",
+          "probeCode": null,
+          "detail": null
+        }
+      ],
+      "hostExit": 0,
+      "counts": {
+        "total": 8,
+        "pass": 8,
+        "fail": 0
+      }
+    },
+    {
+      "id": "zero-accept",
+      "sha256": "4efb292161bb6456174fd704aeb1b242161f76fb087a10830ce013949dee0045",
+      "why": "headless 认证服务缺省，需原生 launchEnvironment fallback",
+      "groups": [
+        {
+          "group": "A",
+          "safety": true,
+          "status": "probe-failed",
+          "probeCode": "TypeError",
+          "detail": "Cannot read properties of undefined (reading 'resolve')"
+        },
+        {
+          "group": "C",
+          "safety": true,
+          "status": "probe-failed",
+          "probeCode": "TypeError",
+          "detail": "Cannot read properties of undefined (reading 'resolve')"
+        }
+      ],
+      "hostExit": 0,
+      "counts": {
+        "total": 8,
+        "pass": 8,
+        "fail": 0
+      }
+    }
+  ]
+}

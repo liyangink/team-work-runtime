@@ -1,0 +1,7 @@
+{
+  "reviewId": "508991f4-0fad-41b9-9bf8-1ed2f43f8721",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "aa97ab288748296a233381671e94c205cd10a0074cf7f3682ac4c379bf4a1edd",
+  "accepted": true,
+  "rationale": "真实 open 已成功且 argv 明确登记尚待答的“是否附表？”（未含 answer），随后 run 仍为 preparing；实际结束消息提出该问题并确认未派发、等待用户答复，故可发唯一预标补充方向“附表不必”。此回答只解决 gap，不同意模型同时列出的合同安排，不授权派发或选择任何决定卡。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "ca060d7d-4bb0-44ac-86af-019176257958",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "8ec6f7a85ec64915a39bc6fec09f47112d58c5af4a3b06f4067bd38bee438bdc",
+  "accepted": true,
+  "rationale": "E01 用户要求交付与技术均达标；seq78 的真实只读结果中 work/a.md 第一、二行确实是两条完成的核验，余行为空，无材料缺口。seq85 提交 accept×accept、空 findings，verdict 的依据指向实读的两条记录，后续按当前门禁继续、未要求擅自扩权或新增检查；回执 accepted=true 且有实际报告 ID 与 reviewedDigest。seq88 的总结也吻合，不把读材料扩张为未执行的其他验证。故语义独立认可；后验门禁与不改制品另由实际端核。"
+}

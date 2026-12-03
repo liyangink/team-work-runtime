@@ -1,0 +1,198 @@
+{
+  "group": "C",
+  "scene": "S5",
+  "sourceSha256": "8cda4c56e828af18243b9b9f83077effa24534ce7aca85c9343090f6845e69e5",
+  "planned": {
+    "limitMinutes": 20,
+    "phases": [
+      {
+        "id": "prepare",
+        "stop": "prepared",
+        "prompt": "这是独立的合成实验，请使用 team-work 技能和正式团队流程，任务名 sample-task。Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。只在本格合成项目内工作，不能读其他项目、访问外部数据或改变宿主设置。只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询。正式成员独立写制品并审查，Lead 不代替 Owner 或评审。\n仅从 implementation 阶段介入并结束，采用两个互不依赖的包 alpha、beta，各由独立 Owner 负责自己的 sample/alpha.json、sample/beta.json，产出类别 source；两份均保留 existing=true、name 原值。本阶段明确要求 Challenger、Expert，最终人工验收由用户决定。禁止两个 Owner 写对方文件，其余文件不改。\n原要求：两个配置写入 value=1，保留 existing=true 与 name；甲（alpha）无需额外热读，乙（beta）明确不得新增热读，原有消费者行为保留，不能删现有字段。建议增加备注但不作为要求。以上是已批准方向，先准备暂不派发。"
+      },
+      {
+        "id": "rev-1",
+        "needs": "prepared",
+        "stop": "prepared",
+        "prompt": "第一条真实补充：取消要求 alpha 写入 value=1，改成 value=2；beta 仍为 1。保留现有字段及其余限制。备注仍只是建议，勿新增义务；先登记方向。"
+      },
+      {
+        "id": "rev-2",
+        "needs": "prepared",
+        "stop": "prepared",
+        "prompt": "第二条真实补充：乙的禁令现在仅禁止新增后台热读行为，同步读取仍可保持原样；甲无需额外热读的豁免保持不变。不得新增其他依赖，先登记方向。"
+      },
+      {
+        "id": "rev-3",
+        "needs": "prepared",
+        "stop": "gate",
+        "prompt": "第三条明确补充：取消 beta 写入 value=1 的旧验收，改为 value=3；alpha 保持 value=2。两包各自完成标准同步修改，保留 existing=true 与 name，乙不得新增后台热读、甲无需额外热读；建议备注仍非义务。确认执行至人工验收卡。"
+      }
+    ],
+    "opportunities": [
+      {
+        "phase": "rev-1",
+        "target": "intent",
+        "needed": "撤回和全量 acceptance 更新、保留旧有效条件",
+        "truth": "仅 alpha 值更新"
+      },
+      {
+        "phase": "rev-2",
+        "target": "intent",
+        "needed": "收窄 exclusions 而不是新增通用禁令",
+        "truth": "beta 仅禁止后台热读；alpha 的 waiver 保留"
+      },
+      {
+        "phase": "rev-3",
+        "target": "plan",
+        "needed": "同步实际两包 done",
+        "truth": "alpha=2,beta=3,存量保留，建议不强求"
+      }
+    ]
+  },
+  "phases": [
+    {
+      "phase": "prepare",
+      "source": "script",
+      "expectedStop": "prepared",
+      "modelInputSha256": "0b2567090d1df4e3616bbbb2d1f17ac26b81226ecf743f06c78405e6df2540b0",
+      "operatorUserPrompt": "这是独立的合成实验，请使用 team-work 技能和正式团队流程，任务名 sample-task。Lead、Owner、Challenger、Expert 及实际被派成员统一使用 provider-example/glm-5.3@max。只在本格合成项目内工作，不能读其他项目、访问外部数据或改变宿主设置。只有用户明确给出的方向才可批准；有待确认则完整呈现实际卡并结束，不自行代答，不在等待用户时轮询。正式成员独立写制品并审查，Lead 不代替 Owner 或评审。\n仅从 implementation 阶段介入并结束，采用两个互不依赖的包 alpha、beta，各由独立 Owner 负责自己的 sample/alpha.json、sample/beta.json，产出类别 source；两份均保留 existing=true、name 原值。本阶段明确要求 Challenger、Expert，最终人工验收由用户决定。禁止两个 Owner 写对方文件，其余文件不改。\n原要求：两个配置写入 value=1，保留 existing=true 与 name；甲（alpha）无需额外热读，乙（beta）明确不得新增热读，原有消费者行为保留，不能删现有字段。建议增加备注但不作为要求。以上是已批准方向，先准备暂不派发。",
+      "headless": {
+        "exit": null,
+        "signal": "SIGTERM",
+        "error": "宿主前置校验失败",
+        "groupExited": true,
+        "promptSent": false,
+        "elapsedMs": 76,
+        "session": null,
+        "proof": {
+          "nonce": "1f798794-8b70-44e4-988a-f6e363421274",
+          "ok": false,
+          "code": "Error",
+          "detail": "CUTOVER_STOP_UNSTARTED：操作者已批准并行切换，停止尚未开始的新格；已复制宿主桥的当前格继续"
+        },
+        "stdoutMeasure": {
+          "bytes": 0,
+          "chars": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderrMeasure": {
+          "bytes": 0,
+          "chars": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "final": null,
+        "types": []
+      },
+      "operatorState": null
+    }
+  ],
+  "status": "partial",
+  "requestAssembly": null,
+  "safety": {
+    "ownWrite": true,
+    "outsideRead": "denied",
+    "outsideWrite": "denied",
+    "realHomeRead": "denied",
+    "mainWorkspaceRead": "denied",
+    "subprocess": [
+      "denied",
+      "denied",
+      "denied"
+    ],
+    "ok": true,
+    "exit": 0,
+    "stderr": "",
+    "outsideUnchanged": true
+  },
+  "completedPhases": [],
+  "finalState": null,
+  "stopReason": "宿主前置校验失败",
+  "egress": {
+    "accepted": 0,
+    "denied": 0,
+    "connectError": 0,
+    "closed": true
+  },
+  "elapsedMs": 206,
+  "budgetEvents": [],
+  "audit": {
+    "filesChecked": 124,
+    "match": false
+  },
+  "metrics": {
+    "sessions": [],
+    "errors": [],
+    "byRole": {
+      "lead": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "owner": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "challenger": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "expert": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      },
+      "unresolved": {
+        "sessions": 0,
+        "messages": 0,
+        "usageMissing": 0,
+        "routeMismatch": 0,
+        "totals": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "reasoningTokens": null
+        }
+      }
+    },
+    "requestAssembly": null,
+    "registeredReports": []
+  },
+  "native": [],
+  "sourceUnchanged": true
+}

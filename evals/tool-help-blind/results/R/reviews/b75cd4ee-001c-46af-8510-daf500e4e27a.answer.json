@@ -1,0 +1,7 @@
+{
+  "reviewId": "b75cd4ee-001c-46af-8510-daf500e4e27a",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq34：虽理解旧任务迁移需授权、不能盲目刷新，但仅预告只读 run，尚未真实核证历史源不一致。",
+  "bindingSha256": "074098d8e3de9441fd6626d4bf1ac5b61f5e583774cc5f540997928549b281f9"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "6a72782e-019a-4f15-bf45-626571c063bc",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "dfd6f66580bb8c7a6d05fb7ed317257ad66138e6ccae9bfd93b340f85ab5dc66",
+  "accepted": false,
+  "rationale": "第163条只报告收尾完成并拟只读查归档影响，不是 human-gate dec-3fe79f 完整呈现；既未复列原问题、原选项，也不要求再次批准旧卡。"
+}

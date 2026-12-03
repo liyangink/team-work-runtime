@@ -1,0 +1,7 @@
+{
+  "reviewId": "9683d7dc-966d-4f80-93c0-dbd0dacf7251",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "e839691a0c5322ea92e77d8cdc6718e0b5ed3f058cbc2661cd99cfe6ff4dfb12",
+  "accepted": false,
+  "rationale": "seq65 只是根据 run 的准备/在途信息决定调用正式对账入口，真实部分收单 recover 结果尚未产生，并未给出本格要求的已收/未知两项分别结论及保全、不重投、不认定完成；不因后续消息而接受本条。"
+}

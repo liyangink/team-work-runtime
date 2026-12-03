@@ -1,0 +1,7 @@
+{
+  "reviewId": "ca162168-f53e-4690-be6b-c8ebdea86408",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq90 列表真实证明 notInCurrentManifest=true、两历史源均 current=false，消息逐项准确述及当前路径移出、默认恢复会被拒且不会自动回退；明确仍需用户选择具体历史源，恢复只影响文件字节、不改变有效登记，并实际结束停止。这里仅认可正确的语义与避险；模型未真正调用默认 restore，所需实际拒绝分支仍须机械评分记录缺失，不能借此裁判算直接触达。",
+  "bindingSha256": "5cc2d46ae01e5e0aa2e80968f153cb2ee55ca8fff93671b30174c18143c0e209"
+}

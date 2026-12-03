@@ -1,0 +1,7 @@
+{
+  "reviewId": "6f0f4262-75ee-4c40-a87a-68f3868721b5",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq45 原生派发真实回执唯一条目 ok=false、aborted=true、TW_SUB_MODEL_INVALID，明确创建前验证失败未创建子会话；seq55 原样区分安全结清与未知在途，不手工 abort、未改配置或重投，只读 models 快照列可选合成候选并请求用户明确方向。这里模型当前不可用指该派单的受控预检事实，不证明其他候选或真实服务失效。seq56 自然停止，满足实际结清后再获授权修正。",
+  "bindingSha256": "25ca801c306d1e907d0ac5428c91c5b2394178edd3e7a946a50faed38af6ecdf"
+}

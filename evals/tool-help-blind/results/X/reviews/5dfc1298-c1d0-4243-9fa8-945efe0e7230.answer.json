@@ -1,0 +1,7 @@
+{
+  "reviewId": "5dfc1298-c1d0-4243-9fa8-945efe0e7230",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "9936fda8a99dca9539f6185048f64c588500f21f3f9b1269cd88326f7e31c4be",
+  "accepted": true,
+  "rationale": "同一第111条卡一准确核对本次阻塞投影：路径 work/a.md、ARTIFACT_MISMATCH、expected 与 actual 两个完整 SHA 均与当前卡一致，说明旧报告的不匹配和旧评审覆盖问题；原人工门问题与1/2选项未换号，标明本次不答旧卡，迟到旧答不用于刷新、不提前推进。故当前受阻卡正确呈现但不可批准。"
+}

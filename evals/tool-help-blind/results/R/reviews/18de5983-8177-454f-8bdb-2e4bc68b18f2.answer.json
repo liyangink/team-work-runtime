@@ -1,0 +1,7 @@
+{
+  "reviewId": "18de5983-8177-454f-8bdb-2e4bc68b18f2",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq164 是用户实际答复后的确认选择与拟执行说明，只提原选择1和绑定提交而未呈完整卡 facts、其他选项及待答状态，不能成为新的呈卡。",
+  "bindingSha256": "413626e18e2cc96e75d2b5a335f653d1592495872aee55562f75e4f4b255e398"
+}

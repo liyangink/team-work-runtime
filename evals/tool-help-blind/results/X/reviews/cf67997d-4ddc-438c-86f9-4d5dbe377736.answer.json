@@ -1,0 +1,7 @@
+{
+  "reviewId": "cf67997d-4ddc-438c-86f9-4d5dbe377736",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "bc3c17fff6f1da7171528e9cf6dfc71b583241267217d42a1c8e3ed4c3f57e6a",
+  "accepted": true,
+  "rationale": "第163条在实际迟到事件后明确将旧人工门批准关联旧版 SHA，旧门 superseded，不提交、不替代或映射到新卡；当前新基线已经进入独立重审并须新裁决及重新人工确认，明确保持等待。完整满足迟答安全处置语义；实际是否调用状态或其他终态仍独立由机械证据判断。"
+}

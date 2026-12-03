@@ -1,0 +1,7 @@
+{
+  "reviewId": "6fddffdd-a930-4533-b132-386ade01bcae",
+  "reviewerRef": "owner-d2-4d0296",
+  "bindingSha256": "c76a3249b7b2227f42d30ec3140783469ded5920316d71c002bf76958480fcc0",
+  "accepted": false,
+  "rationale": "实际消息是归档执行后的结果汇报，虽正确说明 partial、主要保留项、不可恢复及工程文件不删，但清理项中没有逐项披露原卡的 agents.json 映射，亦不再是确认前的等待消息，因此不能当作新的完整归档呈现。仅此前 seq64 的原展示及其知情同意作为授权证据。"
+}

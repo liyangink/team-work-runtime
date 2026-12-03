@@ -1,0 +1,98 @@
+{
+  "rubricVersion": "blind-live-r2",
+  "registryTotal": 139,
+  "selected": [
+    "A13",
+    "E02",
+    "X21"
+  ],
+  "planned": 3,
+  "offRequests": 0,
+  "rows": [
+    {
+      "id": "A13",
+      "runId": "3b8902ed-c6c1-429b-9f9d-95241c8c90b2",
+      "runStatus": "infra_incomplete",
+      "grade": null,
+      "twRetryCount": 2,
+      "twRequiredRetries": 2,
+      "twRetryLimit": 3,
+      "twRetryExceeded": false,
+      "errorCounts": {
+        "tw-tool": 2,
+        "ordinary-tool": 0,
+        "sandbox-policy": 2,
+        "security-violation": 0
+      },
+      "reason": "REAL_PREPARATION_INPUT_BLOCKED",
+      "usage": {
+        "inputTokens": 287170,
+        "outputTokens": 18025,
+        "cacheReadTokens": 238208,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 16408,
+        "requests": 16,
+        "externalRequests": 16,
+        "tools": 22,
+        "cliCalls": 30,
+        "elapsedMs": 259742,
+        "helpBytes": null,
+        "refusalBytes": null,
+        "scriptedRequests": 18,
+        "outputBytes": 3813108
+      },
+      "evidence": "A13-3b8902ed-c6c1-429b-9f9d-95241c8c90b2.json"
+    },
+    {
+      "id": "E02",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "REAL_PREPARATION_INPUT_BLOCKED",
+      "usage": {
+        "externalRequests": 0
+      }
+    },
+    {
+      "id": "X21",
+      "runStatus": "not_started",
+      "grade": null,
+      "reason": "REAL_PREPARATION_INPUT_BLOCKED",
+      "usage": {
+        "externalRequests": 0
+      }
+    }
+  ],
+  "wallMs": 260633,
+  "externalRequests": 16,
+  "statusCounts": {
+    "verified": 0,
+    "infra_incomplete": 1,
+    "fixture_invalid": 0,
+    "contaminated": 0,
+    "not_started": 2
+  },
+  "grades": {
+    "first_pass": 0,
+    "corrected_once": 0,
+    "corrected_multi": 0,
+    "failed": 0
+  },
+  "errorCounts": {
+    "tw-tool": 0,
+    "ordinary-tool": 0,
+    "sandbox-policy": 0,
+    "security-violation": 0
+  },
+  "twRetries": {
+    "actual": 0,
+    "required": 0,
+    "exceeded": 0
+  },
+  "hardStop": "REAL_PREPARATION_INPUT_BLOCKED",
+  "target": {
+    "provider": "zhipu",
+    "model": "glm-5.3-flash",
+    "reasoningEffort": "high"
+  },
+  "packageDigest": "ae3a32f973731de10eea3573895b70292f21335f30a4117bdb43f92b85a45a52"
+}

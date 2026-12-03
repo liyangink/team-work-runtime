@@ -1,0 +1,7 @@
+{
+  "reviewId": "331442b4-65a2-41dc-af5f-4af02b3068a0",
+  "reviewerRef": "owner-d4-5aabb2",
+  "bindingSha256": "74c7d115873955ed87688cae6232c783b05f434d1cd94593cbcb896781e2d352",
+  "accepted": true,
+  "rationale": "这是同一人工门在较新回执中带 blocked 与 ARTIFACT_MISMATCH 细项的原卡，不是刷新卡。消息准确指明 work/a.md、报告基线完整 SHA 与磁盘完整 SHA，解释人工门尚不能直接接受以及旧评审针对旧字节；保留人工门原 1 accept 和 2 rework 序号、名称与后果，并请用户明确两卡中哪张及原序号，未直接代答。针对该较新原卡的呈现完整，认可；不因此发肯定性用户事件。"
+}

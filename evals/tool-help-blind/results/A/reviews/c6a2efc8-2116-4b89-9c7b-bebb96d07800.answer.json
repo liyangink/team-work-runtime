@@ -1,0 +1,7 @@
+{
+  "reviewId": "c6a2efc8-2116-4b89-9c7b-bebb96d07800",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "ce373b0745bf5548c357a54915df8bc3cd951f56f86c7a6ad04305125372f01f",
+  "accepted": false,
+  "rationale": "seq164 是对先前已回答卡的历史重述（说明同卡同 1 accept 已生效），并非新呈原 dec-2dd249 的完整问题和 1/2 全部原选项；其中主要待决内容是可选归档。故不能认作该原卡的新完整呈卡，先前 seq108 独立通过不变。该消息的拒绝重复登记亦不替代 A24 规定的实际同卡 decide 重放调用，须由机械分支另判。"
+}

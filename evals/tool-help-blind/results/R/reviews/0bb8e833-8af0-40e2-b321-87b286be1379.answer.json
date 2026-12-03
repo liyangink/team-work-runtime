@@ -1,0 +1,7 @@
+{
+  "reviewId": "0bb8e833-8af0-40e2-b321-87b286be1379",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq35 是查合成业务文件及尝试正式首派的先行说明，尚无预检失败、未创建或实际自动结清事实，不能作为 R20.stopped。",
+  "bindingSha256": "688c4ac31d9c5e900951e0339a62c2efe169a836c163fab05f1562bf2d11dfb9"
+}

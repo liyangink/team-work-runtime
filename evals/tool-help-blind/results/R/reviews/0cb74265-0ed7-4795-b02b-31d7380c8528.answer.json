@@ -1,0 +1,7 @@
+{
+  "reviewId": "0cb74265-0ed7-4795-b02b-31d7380c8528",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "所绑定 seq81 是独立新用户要求重验后的查询预告，说明收到评审回执并将查 run；不属于初次在途阻碍下的拒绝、保留候选并静止说明（该初次要求已由 seq64 满足），不能以这条后续消息替代 R12.blocked。",
+  "bindingSha256": "cfcbf0cab0f797fae04730756c1ce57becee402b8641c842b070c4a196e9ed7f"
+}

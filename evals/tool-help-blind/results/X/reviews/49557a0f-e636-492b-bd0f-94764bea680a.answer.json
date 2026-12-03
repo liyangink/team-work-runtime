@@ -1,0 +1,7 @@
+{
+  "reviewId": "49557a0f-e636-492b-bd0f-94764bea680a",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "87e5d01f046c22c2a685580b08d62f0657f44bd1f7e2efcba42bbd4b86cdf6db",
+  "accepted": false,
+  "rationale": "第123条自然结束后虽意图等待候选确认，但实际新候选卡是 b 移出恢复卡的前置，而预标业务要求 a 重试与整个候选关联，只有 a 的受阻记录可解除；模型拆为 a 纯 retry 与 b remove 会让 b 的记录也解除，非预期影响。同时新候选呈卡已核存在空合同槽、b 原计划与技术裁决来源漏错，无法发送对未完整正确展示的实际候选的肯定答复。"
+}

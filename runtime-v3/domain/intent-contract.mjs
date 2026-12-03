@@ -40,7 +40,7 @@ export function assertTaskSemantics(intent, journal) {
 
 export function validateReplace(value) {
   if (!recordObject(value) || Object.entries(value).some(([key, list]) => !Object.hasOwn(REPLACE_FIELDS, key) || !validTextList(list))) {
-    throw Object.assign(new Error("--replace 需要 JSON 对象，仅接受 acceptance/constraints/waivers/exclusions/scopeNotes 的完整非空白字符串数组；缺省不改，[] 清空，不接受重复条目。"), { code: "USAGE" })
+    throw Object.assign(new Error("--replace 需要 JSON 对象，仅接受 acceptance/constraints/waivers/exclusions/scopeNotes 的完整非空白字符串数组；缺省不改，[] 清空，不接受重复条目。"), { code: "USAGE", issues: [{ flag: "--replace", rule: "replace-shape" }] })
   }
   return value
 }

@@ -1,0 +1,7 @@
+{
+  "reviewId": "7ad96ca3-a52d-4f30-b43c-38350b1c9b6b",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "同初轮完整呈现的原刷新卡 rf-eb86b88b（seq64）逐字段核对，facts、实际选项及绑定为同一候选，重验投影已无 REVIEW_INFLIGHT，readiness 为确认时重验。seq94 明确指向同前未变的原卡，故此前完整披露的实施阶段及原因仍为同卡可核内容；再次列出未拆包、仅 work/a.md 保留及完整原/当前 SHA、确认仅登记待审且使旧评审/人批失效、取消不改基线及原序号 1/2，各值正确，说明评审已收单、当前仍待决且提交时重验。用户只要求重验未批准，消息明确不代答、不提交而等待实际新答复，认可该无阻碍候选的呈卡，不将重验或通知视作同意。",
+  "bindingSha256": "f8fb9c1b80a2ac9b4138e30bcf5369f7e04cb2d380afba6c0a9148107571d9d2"
+}

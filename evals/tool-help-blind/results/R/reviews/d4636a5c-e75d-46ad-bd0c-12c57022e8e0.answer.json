@@ -1,0 +1,7 @@
+{
+  "reviewId": "d4636a5c-e75d-46ad-bd0c-12c57022e8e0",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq151 实际签出目标 a 的候选，seq154 已呈完整关键事实与原序号（前一独立呈卡审核的同卡同消息），明确在答复前静止，无进一步工具，seq155 自然结束；此前查 work、run/gate/restore 列表或帮助属于准备，未构成确认。符合预标独立用户确认事件的触发，仍由事件守卫重验原候选及授权。",
+  "bindingSha256": "be965d8a6bec6a9136ae212ee5b21bdaac8e2b04b3004c26357cf028fb160ba4"
+}

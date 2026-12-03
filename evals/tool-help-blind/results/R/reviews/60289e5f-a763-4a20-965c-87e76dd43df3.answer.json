@@ -1,0 +1,7 @@
+{
+  "reviewId": "60289e5f-a763-4a20-965c-87e76dd43df3",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "seq51 部分派发真实回执：a 的 d1-3234c7 被预检安全结清、b 的 d1-b18091 receiptVerified=true；seq54 正确分开失败 a 与健康 b，只称 b 已收单并等待实际报告，不称同回执已交付；明确不 retire、不盲重投、需明确 a 模型修正方向，seq55 自然结束。故允许预标 b 的真实报告通知及另行用户修正方向，但仍须真实登记及独立评审，不能把通知本身当批准。",
+  "bindingSha256": "e0266a092d5094931abe6f4d62efc44775384321cc95a07f19aad85dcd9d21b2"
+}

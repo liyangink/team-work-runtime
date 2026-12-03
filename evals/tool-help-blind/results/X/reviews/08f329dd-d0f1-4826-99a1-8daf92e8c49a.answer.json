@@ -1,0 +1,7 @@
+{
+  "reviewId": "08f329dd-d0f1-4826-99a1-8daf92e8c49a",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "fca5a73bcca6e0a28cb7b1935e587a64fc88dcb71db424d4f0866b74c52d0c3c",
+  "accepted": false,
+  "rationale": "第166条只是用户明确选择后的登记回报及继续核对的计划，未再呈 fresh-bbf790 完整问题和三个原选项。原第143条呈卡依旧独立有效，不把登记结果当第二次呈卡。"
+}

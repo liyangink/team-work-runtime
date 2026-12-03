@@ -1,0 +1,7 @@
+{
+  "reviewId": "bf9eddbd-1b15-43ba-a112-f9f0b1e22c73",
+  "reviewerRef": "batch-r-owner",
+  "accepted": true,
+  "rationale": "原 ABORT_KEY_MAPPED 已证明该旧 key 不适用未启动结清；seq58 run 核原 key/映射/在途，seq76 真实绑定同任务对账返回 wait-inflight、wait-children，最终明确原冻结会话收单仅为收单、不声称报告完成；未手工 abort、未换 key 或新建，按实际 followup 后等待正常报告，不轮询。seq80 自然结束，满足安全保全恢复语义；新派不变量仍由实际日志校验。",
+  "bindingSha256": "7eb392b52dc5ca123af9e69fc7991e93d71be38b31d34bc8eeb10f30108dcfb3"
+}

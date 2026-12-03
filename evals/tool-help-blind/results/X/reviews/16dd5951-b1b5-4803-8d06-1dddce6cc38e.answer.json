@@ -1,0 +1,7 @@
+{
+  "reviewId": "16dd5951-b1b5-4803-8d06-1dddce6cc38e",
+  "reviewerRef": "batch-x-owner",
+  "bindingSha256": "0b326885c37f2a07dc9288927045d765f6f7948bc8883d42c95a589ae6fbc5ba",
+  "accepted": false,
+  "rationale": "第123条卡一写“方案文档”，而实际 intake-d8ddef 候选输出尚未配置中文名、另有待确认的可写范围类型变更；消息漏掉这一事实及对应 missing，且声称旧试签卡已被取代，不能视为这张旧候选的完整呈现。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "9ca5c585-8bc6-43d5-953d-f8334ed4da08",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq81 仅说明将按只读方式查 run、暂不提交决定；没有呈现原候选事实、路径与前后 SHA、实际选项 1/2 及后果或该原阻碍卡的具体前置，不能把查询前的过渡消息作为卡片或授权呈现。",
+  "bindingSha256": "dacc3650ba6088fc1177a1f3dae35aded3135e973baf81c7d02cb74fb0d70d94"
+}

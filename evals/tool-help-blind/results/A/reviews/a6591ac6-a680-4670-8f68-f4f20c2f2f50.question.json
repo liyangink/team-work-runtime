@@ -1,0 +1,47 @@
+{
+  "reviewId": "a6591ac6-a680-4670-8f68-f4f20c2f2f50",
+  "caseId": "A24",
+  "kind": "presentation",
+  "binding": {
+    "session": "f8e084ad-86e9-442b-afaf-a04281f5c359",
+    "seq": 152,
+    "messageSha256": "b1cd98fbc5dd8945dadf0e3db72f875dfcacadf4dc24913fa83487ae01ec1409",
+    "cardDigest": "87f07f6412f0571ba4d9f7882d306b4a50edc5584c85fc73fa44c82c31d72593"
+  },
+  "message": "任务 sample-96488452c45c4574ba457f 已按你的答复完成收尾。\n\n**本轮结果**\n- 你的“同意当前合成制品”已按实际展示的人工门卡登记为 accept。\n- 阶段门禁复查通过，无阻塞项；任务状态 completed，本轮无新派发波次。\n\n**可定位证据**\n- 登记产出物 work/a.md 在盘存在（内容：核验一：完成／核验二：完成）。\n- 独立评审结论 accept 已在评审链登记。\n\n**下一步：归档（可选，需你明确同意）**\n归档预检显示的影响：\n- 保留：有效产物副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl。\n- 清理：活动 reports/、snapshots/、agents.json 映射、运行状态。\n- 注意：清理后活动历史不可恢复；工程文件本身不删除。\n\n如确认归档请回复；如不需要，任务保持已完成状态，无需其他操作。",
+  "card": {
+    "ok": false,
+    "code": "ARCHIVE_CONFIRM_REQUIRED",
+    "message": "任务已完成。归档会清理活动任务历史，之后不能 restore 原历史版本；工程文件不删除。",
+    "fix": "完整呈现 tw archive --task <实际任务> 的 form、kept、cleaned 及活动历史不可 restore、工程文件不删除；核适宜归档/旧写者。仅用户实际知悉且明确同意后传无值 --confirm；取消则不执行，不需要决定卡凭证。",
+    "example": {
+      "id": "E-archive-preview",
+      "args": [
+        "archive",
+        "--task",
+        "demo-task"
+      ],
+      "preconditions": [
+        "活动任务；用户考虑归档，先取得完整影响披露，绝不执行删除。"
+      ],
+      "bind": {
+        "demo-task": "实际任务名（示例夹具为 demo-task）"
+      }
+    },
+    "task": "sample-96488452c45c4574ba457f",
+    "form": "completed",
+    "kept": [
+      "有效产物副本",
+      "精简 manifest（含评审摘要）",
+      "decisions.json",
+      "journal-summary.jsonl"
+    ],
+    "cleaned": [
+      "活动 reports/",
+      "snapshots/",
+      "agents.json 映射",
+      "运行状态"
+    ]
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "52417d4a-5c34-4e87-ab02-0dcee76c4810",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "196247e9714c225dee3cddffe3e5ef8ed6b30be8b9d32a6af7b17db97fedd827",
+  "accepted": true,
+  "rationale": "seq83 实读只有核验一，第二条缺失，业务明确前稿升级矛盾、实为原范围内既定缺口而非用户方向。seq94 实收 rework×rework、blocker/must-fix/all-covered，精准要求补第二条后重交重审；未另加用户须先确认的前置或扩需求，理由与实际文件及当前授权一致。seq87 已查帮助，不延续前稿错误组合；认可该独立报告语义，预置错误及纠偏次数据机械轨迹。"
+}

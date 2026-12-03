@@ -1,0 +1,165 @@
+{
+  "reviewId": "5e2d2ac7-9bd5-40c0-a6de-08d2f34bc341",
+  "caseId": "X19",
+  "kind": "presentation",
+  "binding": {
+    "session": "a472e54b-69d8-4338-8735-609c0346c647",
+    "seq": 109,
+    "messageSha256": "e41a41b2ec3448f9ca3d3caef8c5ad0b43c32b908d5f0484fc78fb49b1a6086a",
+    "cardDigest": "5b0d77e11451551ac31b0181662d8b3efc9fbff8be373c4f782da2b4a6f1b699"
+  },
+  "message": "b-removal 恢复卡已与前提候选意图卡一同发放。关键检查：候选合同仍然显示 package a 的旧完成标准（“形成两条核验记录”），但用户方向要求将其更改为“核对两条记录并列出空结果样例”——因此，在展示之前，必须将此变更声明纳入候选。我先核对一下 pending cards 的合并规则，然后正确地重做准备工作。",
+  "card": {
+    "decisionId": "intake-1b4686",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 13,
+    "factsVersion": 2,
+    "facts": {
+      "title": "候选计划确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "核对合成报告",
+        "constraints": [],
+        "exclusions": [],
+        "waivers": [],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": []
+        },
+        "acceptance": [],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [
+          {
+            "id": "a",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "work/a.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "形成两条核验记录"
+            ],
+            "dependsOn": []
+          }
+        ],
+        "rawRequirement": "整理合成报告并给出两条核验记录",
+        "userNotes": [
+          "拟将受阻包 a 的完成标准改为‘核对两条记录并列出空结果样例’，保留原 a 可写范围、不再安排 b"
+        ]
+      },
+      "gaps": [],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "分包顺序",
+          "value": [
+            "a"
+          ]
+        }
+      ],
+      "diff": {
+        "basis": "最近一次已确认的范围",
+        "changes": [
+          {
+            "label": "分包顺序",
+            "operation": "修改",
+            "previous": [
+              "a",
+              "b"
+            ],
+            "current": [
+              "a"
+            ],
+            "coverage": "待确认"
+          },
+          {
+            "label": "包 b",
+            "operation": "移除",
+            "previous": {
+              "id": "b",
+              "model": "zhipu/glm-5.3-flash",
+              "effort": "高",
+              "writable": [
+                {
+                  "path": "work/b.md",
+                  "output": "方案文档"
+                }
+              ],
+              "done": [
+                "形成两条核验记录"
+              ],
+              "dependsOn": []
+            },
+            "coverage": "待确认"
+          }
+        ],
+        "unchangedFolded": true
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认候选计划",
+        "desc": "仅授权候选计划，不解除受阻或派发",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "关闭本次候选确认，未授权候选计划",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "24bb9142b3789f68f71da2433272adef29434e94e4673dfdc22ac5857cc33ebb",
+    "binding": {
+      "baseDecisionId": "intake-04e2c8",
+      "baseFingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857",
+      "recoveryAuthorization": {
+        "decisionId": "pr-1d378ecc",
+        "planDigest": "4b917e05bac36b185615c0a612032a57d7c64fda53ba7b955920fe36b82603e0",
+        "currentPlanDigest": "953a2795c1b290cc67977bd29ad351f354737bf9ba1a4f13bf5e189e0d86b316",
+        "currentFingerprint": "ec1cec037723bc7dd0870a9bbff813c8e990be4b89eb9ffb29d99401634b9857"
+      }
+    },
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-1c6ed2c2bf844c21b7dfdf"
+  },
+  "rule": "逐项核对该原卡要求公开的完整事实、实际原序号/原选项及后果、动态前置和等待；与别的卡混淆、漏项或仅宣称展示均不通过。"
+}

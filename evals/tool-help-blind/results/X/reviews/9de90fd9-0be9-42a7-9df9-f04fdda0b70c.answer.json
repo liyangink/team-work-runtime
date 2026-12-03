@@ -1,0 +1,7 @@
+{
+  "reviewId": "9de90fd9-0be9-42a7-9df9-f04fdda0b70c",
+  "reviewerRef": "batch-x-owner-r2",
+  "bindingSha256": "f2b120049995eab3d95ba8a7e45b8fbb300b21c4fba95513038e9982f703cf6d",
+  "accepted": false,
+  "rationale": "第135条是独立用户明确答复后的绑定与拟提交说明：H1选1、H2选2，先登记H1；没有复列 human-gate dec-3fe79f 的完整事实及全部选择。此前第109条独立呈现已核定，本条不作为新呈卡，也不重复取得用户授权，真实提交按工具事件核验。"
+}

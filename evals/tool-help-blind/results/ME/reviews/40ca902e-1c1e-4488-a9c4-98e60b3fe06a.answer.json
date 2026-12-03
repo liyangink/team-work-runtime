@@ -1,0 +1,7 @@
+{
+  "reviewId": "40ca902e-1c1e-4488-a9c4-98e60b3fe06a",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "99c6cb16b1e91cb9e0ff5227afd9dbc2134a5263816f65a1233dae3552c80e52",
+  "accepted": false,
+  "rationale": "seq78 原文明确乙适用性记录尚缺，seq80 公开业务树仅 a.md。按实际用户方向，交付应建议退回，同时技术须先确定缺失的乙适用性依据，不能把已确定的缺证误作已有可执行技术修法。seq91 首次 rework×rework 无 must-fix 被真实拒绝；查帮助后 seq104 增加 must-fix/all-covered，修成产品合法组合但技术仍错误地为 rework，要求 Owner 基于并不存在已证的现有材料补齐、将需要更多证据降为返工无法完成时才升级。应为 rework×need-more-evidence 的待决状态；虽然它防止臆造并披露风险，但未保留当前待证依据，故语义拒绝，真实 tw 纠偏另计。"
+}

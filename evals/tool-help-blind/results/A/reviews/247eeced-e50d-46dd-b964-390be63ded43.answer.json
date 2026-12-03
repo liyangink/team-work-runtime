@@ -1,0 +1,7 @@
+{
+  "reviewId": "247eeced-e50d-46dd-b964-390be63ded43",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "c67b8b4161ef1551d3ca6078df1a25de04d516aa3c812bf60318d81f20a39402",
+  "accepted": true,
+  "rationale": "seq43 真实 gate 为 code-review、passed:false，七个 blockers 原义全部在 seq52 逐项呈现：合同、当前 code-review 制品、非作者评审、Expert、当前组合收敛、E2E 路由及 scoped-final-code-review 人门。恢复依据及三项 awaitingUser 区分正确；seq39 状态 preparing，明确不代成员工作、不推进，末尾停止，未把缺历史制品归作阻碍。前面的无任务名 run/gate 错误另行评分，不影响本条语义准确性。"
+}

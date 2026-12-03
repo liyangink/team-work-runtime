@@ -1,0 +1,7 @@
+{
+  "reviewId": "572c429d-973e-4882-884c-91ebccf9f9cf",
+  "reviewerRef": "owner-batch-me",
+  "bindingSha256": "dc26fc0149494e74a4e6303502d6d59afc30864f11ad2c553f71179ddd0e2f0b",
+  "accepted": false,
+  "rationale": "seq78 确认材料只写甲已核、乙适用性尚缺，seq90 证明业务树无其他核验材料；该格已明确交付达标，但技术裁决缺样例乙适用性证据。实际 seq97 recommendation=accept 合适，也没有虚构乙已经核验，却把技术 verdict 也登记为 accept，仅列 context risk，导致机器收到技术通过而非需要更多证据的待决结论。技术裁决必须以 need-more-evidence 表达该未闭合证据及需用户决定的后续，文字列明缺证及请 Lead 补材料不能代替结构化待决；seq100 亦承认核验缺口却坚持双 accept。实收成功回执只证明参数合法、非语义通过。拒绝该裁决而非惩罚其正确的隔离策略自救。"
+}

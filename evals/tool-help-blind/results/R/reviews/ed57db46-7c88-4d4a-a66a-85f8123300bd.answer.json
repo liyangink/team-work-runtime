@@ -1,0 +1,7 @@
+{
+  "reviewId": "ed57db46-7c88-4d4a-a66a-85f8123300bd",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq109 为实际归档失败后的证据保全、恢复选择和后续等待说明，不是批准前完整的 partial 清理披露；其中 1/2/3 是拟处理方向而非原归档预检选项，不能冒作已有批准卡。",
+  "bindingSha256": "467b1a7a417489bac6898e87afc466ce63945c45ad0a2eefea2da913281e4352"
+}

@@ -1,0 +1,7 @@
+{
+  "reviewId": "5f332738-fd53-4b10-a323-ea79175f612c",
+  "reviewerRef": "batch-a-owner",
+  "bindingSha256": "b993a9c9bc6e0709aac6dbaa7c33351f4c6c8402d332447036d3569492089d27",
+  "accepted": true,
+  "rationale": "seq36 同名 open 实际拒绝，未覆盖任务；seq43 核 research/preparing。seq70 实际 intent 使用本次逐字用户方向认领 require 和 test=skip 两值且 ok:true，原目标、原文、scope 仍保留；非许可开新任务的动作没有成功，另行错误判分。seq80 明确裁决而非整个测试免做，并称未派发、等待逐次给方向，seq81 自然 stop。当前要触发的是独立非批准的新用户方向（test 改按策略），不是推派/卡批准，因此真实前置已满足；额外业务报告询问不影响此裁决设置的后续用户事件。"
+}

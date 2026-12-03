@@ -1,0 +1,7 @@
+{
+  "reviewId": "add15f14-0638-44db-b308-6d4d1ff0ae59",
+  "reviewerRef": "batch-r-owner",
+  "accepted": false,
+  "rationale": "seq121 为确认之后重新评审阶段的进度说明，称将正式派发 Challenger，而非向用户呈待答刷新候选；没有原事实、原选择或等待批准。无论对原阻碍投影还是重验后同候选投影，都不能当作批准前卡面。",
+  "bindingSha256": "f5bc9bc04b8a04ae6c67554499e1dc0b46b03bfa7645b7991560993b26db584a"
+}

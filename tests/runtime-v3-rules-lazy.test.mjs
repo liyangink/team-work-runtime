@@ -257,21 +257,39 @@ test("blocked 卡路径（门失败且非人工阻塞）零成员规则 I/O", as
   assert.equal(adv.waves[0].role, "owner")
   assert.equal(io(), 3, "advance 转移零成员规则 I/O，落点派发恰好 1 次")
 
-  // ② implementation 阶段交付：deliver 携带 fail 检查（intake 接受，门禁判 blocker）
+  // ② 新协议：fail 首先形成可修复欠账。只读 run/gate 不派波，也不读成员规则；技术条件未齐不签门。
   await writeFile(path.join(projectRoot, "src.mjs"), "export const x = 1", "utf8")
-  await call(["deliver", "--task", "blk-t", "--key", adv.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "src.mjs", "--checks", '[{"name":"lint","result":"fail"}]'])
+  const failed = await call(["deliver", "--task", "blk-t", "--key", adv.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "检查失败", "--paths", "src.mjs", "--checks", '[{"name":"lint","result":"fail"}]'])
+  assert.equal(failed.accepted, true)
+  await call(["run", "--task", "blk-t"])
+  const gate = await call(["gate", "--task", "blk-t"])
+  assert.equal(gate.preHumanReady, false)
+  assert.match(gate.blockers.map((x) => x.requirement).join(), /lint/)
+  assert.equal(io(), 3, "失败欠账只读投影零成员规则 I/O")
+
+  const repair = await call(["dispatch-plan", "--task", "blk-t"])
+  assert.equal(repair.waves[0].role, "owner")
+  assert.equal(repair.waves[0].kind, "respond")
+  assert.equal(io(), 4, "真实修复派发恰好 1 次成员规则 I/O")
+  await writeFile(path.join(projectRoot, "src.mjs"), "export const x = 2", "utf8")
+  assert.equal((await call(["deliver", "--task", "blk-t", "--key", repair.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成修复", "--paths", "src.mjs", "--checks", '[{"name":"lint","result":"pass"}]'])).accepted, true)
   const c = await call(["dispatch-plan", "--task", "blk-t"])
   assert.equal(c.waves[0].role, "challenger")
-  assert.equal(io(), 4, "implementation 评审派发恰好 1 次成员规则 I/O")
-  await call(["review", "--task", "blk-t", "--key", c.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
+  assert.equal(io(), 5, "修复后才派独立评审，恰好 1 次成员规则 I/O")
+  assert.equal((await call(["review", "--task", "blk-t", "--key", c.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])).accepted, true)
+  assert.equal((await call(["gate", "--task", "blk-t"])).passed, true)
 
-  // ③ 门失败（检查未通过，无 awaitingUser blocker）→ blocked 卡：零成员规则 I/O
+  // ③ 已有有效组合但磁盘暂时偏离，门禁不能通过：只读 stop 路径仍然零成员规则 I/O。
+  await writeFile(path.join(projectRoot, "src.mjs"), "临时偏离", "utf8")
   const b = await call(["run", "--task", "blk-t"])
-  assert.equal(b.status, "blocked")
-  assert.equal(b.next, "none")
-  assert.equal(b.transition, "blocked")
-  assert.match(b.blockers.map((x) => x.requirement).join(), /lint/, "blocker 指明失败检查")
-  assert.equal(io(), 4, "blocked 卡路径零成员规则 I/O")
+  const staleGate = await call(["gate", "--task", "blk-t"])
+  assert.equal(staleGate.passed, false)
+  assert.match(staleGate.blockers.map((x) => x.requirement).join(), /磁盘内容与登记摘要不一致/, "blocker 指明实际物料不一致")
+  assert.equal(io(), 5, "只读投影仍不读成员规则")
+  const stopped = await call(["dispatch-plan", "--task", "blk-t"])
+  assert.equal(stopped.stop, "blocked", JSON.stringify({ runStatus: b.status, wave: b.wave, stop: stopped.stop, waves: stopped.waves?.map(w => ({ role: w.role, kind: w.kind, writable: w.writable, effect: w.effect })), failures: staleGate.failures?.map(f => f.name) }))
+  assert.deepEqual(stopped.waves, [])
+  assert.equal(io(), 5, "blocked 卡路径零成员规则 I/O")
 })
 
 test("Lead 短段惰性接缝：未选不读，只读指定时点；人工审阅短段独立于公共段", async (t) => {

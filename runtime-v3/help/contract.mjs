@@ -13,6 +13,8 @@ const risk = value("enum", { enum: ["normal", "high", "critical"], shared: ["P-r
 const replace = value("JSON object", { shared: ["P-replace", "P-slots"] })
 const expert = value("enum", { enum: ["policy", "require", "skip"], shared: ["P-expert"] })
 const expertStage = repeat("stage=setting", { shared: ["P-expert"] })
+const access = value("JSON object", { description: "有限权限预设及精确单项；确认卡展示实际展开明细" })
+const routeRequests = value("JSON array", { description: "按实际分叉指定允许的 run/skip 集合；[] 为撤回指定" })
 const legacyOpen = { legacyRejected: true, rejection: "新任务的列表只用 --replace JSON 完整初始化；不接受旧 --constraint/--exclusion/--acceptance/--scope-note。" }
 const legacyIntent = { historicalOnly: true }
 const def = (group, flags, extra = {}) => ({ group, flags, ...extra })
@@ -23,35 +25,36 @@ const ops = (flags, extra) => def("recovery-ops", flags, extra)
 export const COMMAND_SPECS = Object.freeze({
   open: lifecycle({ name: required(), objective: text({ required: true }), entry: value("stage", { default: "research", defaultMode: "workflow" }), risk: { ...risk, default: "normal" },
     "raw-requirement": text({ default: "" }), replace: { ...replace, default: {} }, gap: repeat("JSON object", { default: [], shared: ["P-gap"] }),
-    "user-direction": direction, "expert-review": expert, "expert-stage": expertStage,
+    "user-direction": direction, "expert-review": expert, "expert-stage": expertStage, "route-requests": routeRequests, access,
     constraint: repeatedText(legacyOpen), exclusion: repeatedText(legacyOpen), acceptance: repeatedText(legacyOpen), "scope-note": repeatedText(legacyOpen),
   }, { paired: true }),
   intent: lifecycle({ task, objective: text(), risk, "raw-requirement": text(), replace, "add-gap": repeat("JSON object", { shared: ["P-gap"] }),
     "answer-gap": text({ requiredWhen: "--answer", pairedWith: "answer", shared: ["P-answer"] }),
     answer: text({ requiredWhen: "--answer-gap", pairedWith: "answer-gap", shared: ["P-answer"] }),
-    "user-direction": direction, "expert-review": expert, "expert-stage": expertStage,
+    "user-direction": direction, "expert-review": expert, "expert-stage": expertStage, "route-requests": routeRequests, access,
+    "check-scope-changes":value("JSON array"),
     "add-constraint": repeatedText(legacyIntent), "add-exclusion": repeatedText(legacyIntent), acceptance: repeatedText(legacyIntent), "scope-note": repeatedText(legacyIntent),
   }, { paired: true }),
   roles: lifecycle({ task, set: repeat("role=model", { shared: ["P-model"] }), clear: repeat("role", { enum: ["owner", "challenger", "expert"] }),
     resolve: bool({ forbiddenWith: ["set", "clear"] }), "user-direction": direction }),
   plan: lifecycle({ task, packages: value("JSON array", { requiredWhen: "不使用 --resolve-blocked", shared: ["P-model", "P-writable", "P-kind"] }),
-    "resolve-blocked": value("JSON object", { pairedWith: "blocked-ref" }), "blocked-ref": value("string", { pairedWith: "resolve-blocked", requiredWhen: "--resolve-blocked" }), "user-direction": direction }),
+    "resolve-blocked": value("JSON object", { pairedWith: "blocked-ref" }), "blocked-ref": value("string", { pairedWith: "resolve-blocked", requiredWhen: "--resolve-blocked" }), "check-scope-changes":value("JSON array"), "user-direction": direction }),
   "dispatch-plan": lifecycle({ task, writable: repeat("path:kind | none", { requiredWhen: "单 Owner 首派未准备或批准范围", shared: ["P-writable", "P-kind"] }),
     json: bool(), "user-direction": direction, "managed-by": value("string", { internal: true }) }),
   run: lifecycle({ task, writable: repeat("path:kind", { legacyRejected: true, rejection: "run 已只读，不接受 --writable；推进请用 tw-dispatch 或 tw dispatch-plan。" }) }),
-  decide: lifecycle({ task, choice: required("number"), "decision-id": value("string", { requiredWhen: "多卡或 intent/artifact-refresh/package-recovery/round-limit" }), note: text(),
+  decide: lifecycle({ task, choice: required("number"), "decision-id": value("string", { requiredWhen: "多卡或 intent/artifact-refresh/package-recovery/round-limit" }), note: text(), delegated: bool({description:"实际受托者单独签发；终端无可核身份时拒绝"}),
     "user-direction": { ...direction, allowedWhen: "仅实际人工门返工可附 amend（可省）" } }),
-  route: lifecycle({ task, route: required("enum", { enum: ["spec", "e2e"] }), decision: required("enum", { enum: ["run", "skip"] }), basis: text({ requiredWhen: "--decision skip", nonBlankWhen: { decision: "skip" } }) }),
+  route: lifecycle({ task, route: required("enum", { enum: ["spec", "e2e"] }), decision: required("enum", { enum: ["run", "skip"] }), basis: text({ requiredWhen: "--decision skip", nonBlankWhen: { decision: "skip" } }), "user-direction": direction }),
   deliver: member({ task, key, outcome: required("enum", { enum: ["delivered", "blocked"] }), summary: text({ required: true }),
     paths: repeatedText({ type: "path (CSV)", default: [], requiredWhen: "delivered 且有可写范围时，paths 或 paths-json 择一" }),
     "paths-json": value("JSON string[]", { forbiddenWith: ["paths"], requiredWhen: "delivered 含逗号文件名" }),
-    checks: value("JSON array", { default: [] }), unresolved: value("JSON array", { default: [] }) }),
+    checks: value("JSON array", { default: [] }), "check-scope-evidence": value("JSON array"), unresolved: value("JSON array", { default: [] }) }),
   review: member({ task, key, recommendation: required("enum", { enum: ["accept", "rework", "escalate"] }), summary: text({ required: true }),
-    findings: value("JSON array", { default: [] }), verdict: value("JSON object", { requiredWhen: "Expert 派单" }) }),
+    findings: value("JSON array", { default: [] }), "check-scope-evidence": value("JSON array"), verdict: value("JSON object", { requiredWhen: "Expert 派单" }) }),
   gate: ops({ task }), models: ops({}), init: ops({ force: bool() }),
   restore: ops({ task, path: text({ required: true }), list: bool(), source: value("reportId@ver", { requiredWhen: "显式选择历史版本（list 优先）" }) }),
-  "refresh-artifacts": ops({ task, package: value("string", { requiredWhen: "多包任务（单 Owner 禁传）" }), "paths-json": value("JSON string[]", { requiredWhen: "无有效基线", default: "已有基线完整清单" }), reason: text({ required: true }) }),
-  retire: ops({ task, wave: required("waveId"), reason: text({ required: true }) }),
+  "refresh-artifacts": ops({ task, package: value("string", { requiredWhen: "多包任务（单 Owner 禁传）" }), "paths-json": value("JSON string[]", { requiredWhen: "无有效基线", default: "已有基线完整清单" }), retake: value("原验收卡 decisionId", { forbiddenWith: ["paths-json"] }), reason: text({ required: true }) }),
+  retire: ops({ task, wave: required("waveId"), reason: text({ required: true }), "user-direction": direction }),
   "release-writer": ops({ task, key, reason: text({ required: true }), quote: text({ requiredWhen: "未传 --revoke" }), method: text({ default: "人工核实停写" }), revoke: bool({ forbiddenWith: ["quote", "method"], businessCondition: true }) }),
   "dispatch-abort": ops({ task, key, code: value(), reason: text({ default: "创建前预检失败未启动" }) }),
   migrate: ops({ task }), archive: ops({ task, confirm: bool() }),

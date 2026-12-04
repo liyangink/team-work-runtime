@@ -1,3 +1,4 @@
+import { invocation } from "./domain/caller-context.mjs"
 // dsh-map.mjs — 调用级 DSH 插件配置快照的 tier→模型解析。
 // 快照通过 TW_DSH_CONFIG 输入；Runtime 不读取配置文件，也不落盘缓存。
 
@@ -167,6 +168,7 @@ export function validateTierSettings(rawTiers) {
 
 // 唯一解析入口。缺快照、JSON 损坏和静态校验失败均返回 unresolved，不猜测来源或模型默认值。
 export async function resolveTiers({ configSnapshot } = {}) {
+  if(configSnapshot===undefined&&invocation())configSnapshot=invocation().config
   const source = { source: "dsh-plugin-config", entryId: "team-work-dsh", profile: "unresolved" }
   try {
     if (configSnapshot === undefined) {

@@ -1,13 +1,18 @@
 // store.mjs — 任务目录 I/O（唯一写入通道；原子写 + 锁复用 §6.1 保留件）
 import { mkdir, readFile, readdir } from "node:fs/promises"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import path from "node:path"
 
 import { atomicWrite, atomicJson, withOwnerLock } from "./persistence/transactions.mjs"
 import { writableMatch } from "./domain/writable.mjs"
 import { deliverBaselines, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
 import { digestValue } from "./domain/digests.mjs"
-import { assertTaskSemantics, validIntentSemantics } from "./domain/intent-contract.mjs"
+import { assertTaskSemantics, validIntentSemantics, normalizePackageDefinition } from "./domain/intent-contract.mjs"
+import { applyPackageChanges } from "./domain/resource-edits.mjs"
+import { invocation } from "./domain/caller-context.mjs"
+import { PROTOCOL, protocolOf, packageLives } from "./domain/keyseal.mjs"
+import { parseJournal, commitRecipe } from "./persistence/commit-recipe.mjs"
+export { parseJournal }
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 
@@ -46,18 +51,6 @@ export function archiveRoot(projectRoot, name) {
   return path.join(controlRoot(projectRoot), "archive", name)
 }
 
-// journal 是权威事实：空内容、半条 JSON 或非事件都不能当成可追加的空日志。
-export function parseJournal(raw) {
-  const lines = typeof raw === "string" ? raw.split("\n").filter((line) => line.trim()) : []
-  if (!lines.length) throw Object.assign(new Error("任务日志为空：保留原任务并核对备份，不能猜测重建。"), { code: "STATE_CORRUPT" })
-  return lines.map((line, index) => {
-    let event
-    try { event = JSON.parse(line) } catch { throw Object.assign(new Error("任务日志第 " + (index + 1) + " 条不是有效 JSON；保留原文件并核对恢复。"), { code: "STATE_CORRUPT" }) }
-    if (!event || typeof event !== "object" || Array.isArray(event) || typeof event.type !== "string" || !event.type) throw Object.assign(new Error("任务日志第 " + (index + 1) + " 条不是有效事件；保留原文件并核对恢复。"), { code: "STATE_CORRUPT" })
-    return event
-  })
-}
-
 async function readJson(file, { allowMissing = false } = {}) {
   try {
     return JSON.parse(await readFile(file, "utf8"))
@@ -84,12 +77,15 @@ export async function taskExists(projectRoot, name) {
 // scope/acceptance/gaps 承载范围、验收与待对齐问题；缺省字段按空处理（旧文件缺字段同样按空）。
 export async function initTask({ projectRoot, name, objective, entry, completion, workflowDigest, stages, risk, intent = {}, intakeVersion = 2, semanticsVersion = 1 }) {
   const root = taskRoot(projectRoot, name)
+  if(intakeVersion!==2||semanticsVersion!==1)throw Object.assign(new Error("不建立旧协议或旧语义任务；历史资料只读，新任务须以 keyseal/1 完整授权开始。"),{code:"PROTOCOL_UNSUPPORTED"})
   const initialIntent = {
     rawRequirement: typeof intent.rawRequirement === "string" ? intent.rawRequirement : "", objective,
     constraints: Array.isArray(intent.constraints) ? intent.constraints : [], exclusions: Array.isArray(intent.exclusions) ? intent.exclusions : [],
     scope: intent.scope && typeof intent.scope === "object" && !Array.isArray(intent.scope) ? intent.scope : {},
     acceptance: Array.isArray(intent.acceptance) ? intent.acceptance : [], gaps: Array.isArray(intent.gaps) ? intent.gaps : [], revisions: [], risk: risk ?? "normal",
     ...(intent.expertReview ? { expertReview: intent.expertReview } : {}),
+    ...(intent.access !== undefined ? { access: intent.access } : {}),
+    routeRequests: intent.routeRequests ?? [],
   }
   if (semanticsVersion === 1) {
     initialIntent.semanticsVersion = 1
@@ -116,6 +112,8 @@ export async function initTask({ projectRoot, name, objective, entry, completion
     throw error
   }
   const at = new Date().toISOString()
+  const taskInstance = randomUUID()
+  const initialScope = { entry, completion, stages, workflowDigest, createdAt: at, protocol: PROTOCOL, taskInstance, intakeVersion: 2 }
   // 项目版本标记（E2E-19）：首次初始化写入；已存在则不动（含 v1 遗留内容）
   await mkdir(controlRoot(projectRoot), { recursive: true })
   const marker = path.join(controlRoot(projectRoot), "project.json")
@@ -129,11 +127,11 @@ export async function initTask({ projectRoot, name, objective, entry, completion
   await mkdir(path.join(root, "locks"), { recursive: true })
   await Promise.all([
     atomicJson(path.join(root, "intent.json"), initialIntent),
-    atomicJson(path.join(root, "scope.json"), { entry, completion, stages, workflowDigest, createdAt: at, ...(intakeVersion === 2 ? { intakeVersion: 2 } : {}) }),
+    atomicJson(path.join(root, "scope.json"), initialScope),
     atomicJson(path.join(root, "artifacts.json"), { items: [] }),
-    atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry, ...(semanticsVersion === 1 ? { semanticsVersion } : {}) } })}\n`),
+    atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry, protocol: PROTOCOL, taskInstance, creation: { at, mode: "open", ...(invocation()?.caller?{leadSession:invocation().caller.sessionId}:{}) }, initialScope, initialIntent, semanticsVersion } })}\n`),
   ])
-  return { root, at }
+  return { root, at, taskInstance }
 }
 
 function incompleteTask(name) {
@@ -166,9 +164,77 @@ async function readPackagePlan(root, strict) {
   return plan
 }
 
+// 协议识别只读；必须在任何任务锁、索引修复或宿主投递之前进行。
+export async function inspectTaskProtocol(projectRoot, name) {
+  const root=taskRoot(projectRoot,name)
+  const scope=await readJson(path.join(root,"scope.json"),{allowMissing:true})
+  let raw
+  try{raw=await readFile(path.join(root,"journal.jsonl"),"utf8")}catch(error){if(error.code!=="ENOENT")throw error; if(scope?.protocol||scope?.taskInstance)throw incompleteTask(name)}
+  if(!scope){
+    // 已有日志但标识缓存缺失，不把损坏的实例误认作不存在或历史旧版。
+    if(raw!==undefined)throw Object.assign(new Error("任务 scope 缺失，保留完整日志并从可信备份核对任务标识。"),{code:"STATE_CORRUPT"})
+    return null
+  }
+  const journal=raw===undefined?[]:parseJournal(raw)
+  const protocol=protocolOf(scope,journal[0])
+  return {...protocol,scope,root,journal}
+}
+
+// 不执行旧波次机，也不把旧文件的批准或派单带入新协议。
+export async function readTaskHistory(projectRoot,name,header) {
+  const missing=[]
+  const read=async(file)=>{try{return await readJson(path.join(header.root,file),{allowMissing:true})}catch{missing.push(file);return null}}
+  const intent=await read('intent.json'),artifacts=await read('artifacts.json'),decisions=await read('decisions.json')
+  const reports=[]
+  for(const file of await readdir(path.join(header.root,'reports')).catch(()=>[]))if(file.endsWith('.json')){const r=await read('reports/'+file);if(r)reports.push(r)}
+  return {ok:true,task:name,status:'history-only',stop:'blocked',waves:[],protocol:'history-only',objective:intent?.objective??header.journal[0]?.detail?.objective??null,
+    artifacts:artifacts?.items??[],reports,decisions:decisions?.items??[],missing,history:header.journal.filter(e=>['task-opened','stage-advanced','task-completed','decision-issued','decided','report-committed','blocked-resolved'].includes(e.type)),
+    note:'旧任务只读资料，不是可执行门或授权来源。核实旧写者停写后，另开不同名称的新任务并重新授权。'}
+}
+
+function projectRegistry(journal) {
+  return journal.findLast(e=>e.type==='registry-committed')?.detail?.registry??{roles:{},mappings:{}}
+}
+
+async function loadKeyseal(header,name,workflow,policy) {
+  const {root,journal,taskInstance}=header
+  const head=journal[0].detail
+  if(!head.initialIntent||!head.initialScope||head.initialScope.taskInstance!==taskInstance)throw Object.assign(new Error('新协议初始合同缺失；核对原日志。'),{code:'STATE_CORRUPT'})
+  let scope=head.initialScope,intent=head.initialIntent,packages=null
+  for(const e of journal){
+    if(e.type==='route-recorded'&&e.detail.requestCreated)intent={...intent,routeRequests:[...(intent.routeRequests??[]).filter(x=>x.stage!==e.detail.stage),e.detail.requestCreated]}
+    if(e.type==='intent-prepared'){
+      if(e.detail?.intent)intent=e.detail.intent
+      if(e.detail?.scope)scope={...scope,...e.detail.scope,protocol:PROTOCOL,taskInstance}
+    }
+    if(e.type==="stage-advanced"){packages=e.detail.activation?.packages?.length?e.detail.activation.packages.map(normalizePackageDefinition):null;if(e.detail.activation?.writable)scope={...scope,writableByStage:{...scope.writableByStage,[e.detail.to]:e.detail.activation.writable}}}
+    if(e.type==="package-resources-committed"){packages=applyPackageChanges(packages,e.detail.delta);if(e.detail.scopeChanges?.length)intent={...intent,checkScopeChanges:[...(intent.checkScopeChanges??[]),...e.detail.scopeChanges]}}
+    else if(isPackagePlanEvent(e)&&Array.isArray(e.detail?.items))packages=e.detail.items.map(normalizePackageDefinition)
+  }
+  assertTaskSemantics(intent,journal)
+  const reports=projectReportsFromJournal([],journal).sort(reportOrderComparator(journal))
+  const decisions=journal.filter(e=>e.type==='decided'&&e.detail?.decisionId&&e.detail.choice!=='superseded').map(e=>({...e.detail,gateId:e.detail.gateId??null,at:e.at}))
+  for(const e of journal)if(e.type==='route-recorded')decisions.push({...e.detail,at:e.at})
+  const rebuilt=await rebuildArtifacts(root,reports,journal)
+  return {root,name,protocol:PROTOCOL,taskInstance,scope,intent,packages,journal,reports,decisions,registry:projectRegistry(journal),workflow,policy,artifacts:{items:rebuilt.items,journalSeq:artifactProjectionSeq(journal)},...(rebuilt.degraded.length?{artifactsDegraded:rebuilt.degraded}: {})}
+}
+
 // R3-1：journal 事件流投影报告（锁内 freshState 与 loadTask 共用同一合并口径）——
 // report-committed 事件是报告版本事实的权威；文件报告只作事件缺字段（旧 report-accepted 时代）的补充。
 export function projectReportsFromJournal(fileReports, journal) {
+  if(journal[0]?.detail?.protocol===PROTOCOL){
+    const reports=[],versions=new Set()
+    const dispatches=new Map(journal.filter(e=>e.type==="dispatched").map(e=>[e.detail.key,e.detail]))
+    for(const e of journal){if(e.type!=="report-committed")continue;const d=e.detail,key=d?.reportId+"@"+d?.ver,dispatch=dispatches.get(d?.dispatchKey)
+      if(!d?.reportId||!Number.isSafeInteger(d.ver)||d.ver<1||versions.has(key)||!Number.isSafeInteger(d.stageEntrySeq)||!Array.isArray(d.requires)||!d.payload||!d.role||!d.effect||d.dispatchKey&&!dispatch||(!d.dispatchKey&&d.origin!=="user-authorized-lead-refresh"))throw Object.assign(new Error("权威报告形状或身份不可核验；不从外部视图补全。"),{code:"STATE_CORRUPT"})
+      if(dispatch&&(dispatch.role!==d.role||dispatch.stage!==d.stage||dispatch.stageEntrySeq!==d.stageEntrySeq||dispatch.packageLife!==d.packageLife||dispatch.effect!==d.effect))throw Object.assign(new Error("权威报告与实际派单的阶段、包或效果不一致。"),{code:"STATE_CORRUPT"})
+      if(!Array.isArray(d.authorRefs)||!d.authorRefs.length||d.authorRefs.some(a=>a.taskInstance!==journal[0].detail.taskInstance)||d.payloadDigest!==digestValue(d.payload)||dispatch&&digestValue(d.requires)!==digestValue(dispatch.requires)||dispatch&&d.role==="owner"&&(!Array.isArray(d.checkRequires)||digestValue(d.checkRequires)!==digestValue(dispatch.checkRequires)))throw Object.assign(new Error("报告的实际作者、载荷或直接依据与冻结派单不一致。"),{code:"STATE_CORRUPT"})
+      versions.add(key)
+      const files=d.kind==="deliver"?d.files:null;if(d.kind==="deliver"&&(!Array.isArray(files)||files.some(f=>typeof f.path!=="string"||!f.path||typeof(f.kind??d.kinds?.[f.path])!=="string"||!/^[0-9a-f]{64}$/.test(f.digest??"")||f.digestAlgorithm!=="sha256-bytes-v1")))throw Object.assign(new Error("权威材料清单损坏。"),{code:"STATE_CORRUPT"})
+      reports.push({...d,commitSeq:e.seq,at:e.at,...(files?{files:files.map(f=>({...f,kind:f.kind??d.kinds?.[f.path],snapshotRef:f.snapshotRef??"snapshots/"+f.digest+".json"}))}:{})})
+    }
+    return reports
+  }
   const fileByVer = new Map()
   for (const r of fileReports) {
     if (!r?.reportId) continue
@@ -208,6 +274,15 @@ export function projectReportsFromJournal(fileReports, journal) {
       ...(d.author ? { author: d.author } : {}),
       ...(d.decisionId ? { decisionId: d.decisionId } : {}),
       ...(d.replacedReport ? { replacedReport: d.replacedReport } : {}),
+      ...(d.effect ? { effect: d.effect } : {}),
+      ...(d.requires ? { requires: d.requires } : {}),
+      ...(d.stageEntrySeq !== undefined ? { stageEntrySeq: d.stageEntrySeq } : {}),
+      ...(d.packageLife !== undefined ? { packageLife: d.packageLife } : {}),
+      ...(d.authorRefs ? { authorRefs: d.authorRefs } : {}),
+      ...(d.checkScopeEvidence ? { checkScopeEvidence: d.checkScopeEvidence } : {}),
+      ...(d.recheck ? { recheck: d.recheck } : {}),
+      ...(d.failureTargets ? { failureTargets:d.failureTargets }:{}),
+      commitSeq: e.seq,
       at: e.at ?? null,
     }
     eventReports.set(versionKey, ev)
@@ -256,7 +331,7 @@ export function projectReportsFromJournal(fileReports, journal) {
 export function artifactProjectionSeq(journal) {
   return Math.max(0, ...journal.filter((e) => {
     if (e.type === "report-committed") {
-      if (e.detail?.kind === "review") return false
+      if (e.detail?.kind === "review" || e.detail?.effect === "recordRecheck") return false
       if (e.detail?.kind === "deliver" && e.detail?.outcome === "blocked") return false
       return true
     }
@@ -272,99 +347,11 @@ export function artifactsNeedRebuild(artifacts, journal) {
   return (seq ?? 0) < artifactProjectionSeq(journal)
 }
 
-export async function loadTask(projectRoot, name, { workflow, policy, repair = false, ignorePackages = false }) {
-  const root = taskRoot(projectRoot, name)
-  if (!await taskExists(projectRoot, name)) {
-    const error = new Error(`任务 ${name} 不存在。用 open 创建，或检查名字拼写。`)
-    error.code = "TASK_NOT_FOUND"
-    throw error
-  }
-  let scope = await readJson(path.join(root, "scope.json"))
-  if (!scope || typeof scope !== "object" || Array.isArray(scope)) throw Object.assign(new Error("任务范围文件损坏；请核对并恢复 scope.json。"), { code: "STATE_CORRUPT" })
-  if (scope?.intakeVersion === 2) await checkInitialFacts(root, name)
-  const [intent, artifacts, decisions, journalRaw, packages] = await Promise.all([
-    readJson(path.join(root, "intent.json")),
-    // artifacts 是派生索引（I3）：缺失/损坏都不抛——损坏降级 null 走下方不可变事实重建路径，
-    // 只读命令呈现重建视图、写命令（repair）自愈固化；损坏直接抛会让 run/gate/deliver 全部死门。
-    readJson(path.join(root, "artifacts.json"), { allowMissing: true }).catch(() => null),
-    readJson(path.join(root, "decisions.json"), { allowMissing: true }),
-    readFile(path.join(root, "journal.jsonl"), "utf8").catch((error) => {
-      if (error.code === "ENOENT") {
-        if (scope?.intakeVersion === 2) throw incompleteTask(name)
-        throw Object.assign(new Error("旧任务日志缺失：保留原任务，核对备份及旧写者状态后恢复，不能猜为空日志。"), { code: "STATE_CORRUPT" })
-      }
-      throw error
-    }),
-    ignorePackages ? Promise.resolve(null) : readPackagePlan(root, scope?.intakeVersion === 2),
-  ])
-  const journal = parseJournal(journalRaw)
-  assertTaskSemantics(intent, journal)
-  if (intent.semanticsVersion === 1) {
-    if (scope.intakeVersion !== 2) throw Object.assign(new Error("新语义任务缺少意图确认保护；核对并恢复范围记录。"), { code: "STATE_CORRUPT" })
-    // 阶段范围准备与意图一样先提交日志，写视图中断时只读即可重建。
-    const committedScope = journal.findLast((e) => e.type === "intent-prepared" && e.detail?.scope)?.detail.scope
-    // 只恢复该入口负责的 writable 视图，不覆盖真实机械阶段事实。
-    if (committedScope) scope = { ...scope, ...(committedScope.firstWritable ? { firstWritable: committedScope.firstWritable } : {}), ...(committedScope.writableByStage ? { writableByStage: committedScope.writableByStage } : {}) }
-  }
-  if (scope?.intakeVersion === 2 && journal[0]?.type !== "task-opened") throw incompleteTask(name)
-  // 意图修订随 journal 原子提交；intent.json 的旧视图可在回执丢失或进程中断后复原。
-  const committedIntent = journal.findLast((event) => event.type === "intent-prepared" && Array.isArray(event.detail?.intent?.revisions))?.detail.intent
-  const effectiveIntent = committedIntent && committedIntent.revisions.length > (intent?.revisions?.length ?? 0) ? committedIntent : intent
-  // B11/§6.3：完整计划是 journal 一次提交的事实（packages-planned/re-planned/block 计划事件带 items），
-  // packages.json 是可重建视图——崩溃于"journal 已提交、视图未写"时计划不回退；旧事件（无 items）回退文件。
-  let packagesEffective = packages?.items ?? null
-  if (!ignorePackages) {
-    for (const e of journal) {
-      if (isPackagePlanEvent(e) && Array.isArray(e.detail?.items)) {
-        packagesEffective = e.detail.items
-      }
-    }
-  }
-  // §6.2.1：刷新等经 journal 单次原子提交的决定（decided 事件）与 decisions.json 常规决定合并，
-  // 按 decisionId 去重——journal 事实优先，decisions.json 同 ID 行视为视图重复不重复消费。
-  const journalDecisions = []
-  const journalDecisionIds = new Set()
-  for (const e of journal) {
-    if (e.type === "decided" && e.detail?.decisionId) {
-      journalDecisionIds.add(e.detail.decisionId)
-      journalDecisions.push({ decisionId: e.detail.decisionId, ...(e.detail.gateId !== undefined ? { gateId: e.detail.gateId } : { gateId: null }), choice: e.detail.choice, ...(e.detail.grant ? { grant: e.detail.grant } : {}), ...(e.detail.refresh ? { refresh: e.detail.refresh } : {}), ...(e.detail.note ? { note: e.detail.note } : {}), proof: { mode: "journal-committed", at: e.at ?? null }, at: e.at ?? null })
-    }
-  }
-  const reports = []
-  const reportsDir = path.join(root, "reports")
-  for (const entry of await readdir(reportsDir).catch(() => [])) {
-    if (entry.endsWith(".json")) reports.push(await readJson(path.join(reportsDir, entry)))
-  }
-  reports.sort(reportOrderComparator(journal))
-  // R3-1：合并口径统一走 projectReportsFromJournal（与 freshState 同源）
-  const reportsMerged = projectReportsFromJournal(reports, journal)
-  reports.length = 0
-  reports.push(...reportsMerged)
-  reports.sort(reportOrderComparator(journal))
-  // I3：索引缺失/损坏时从不可变事实（reports + snapshots）重建。
-  // 重建默认只在内存（repair=false）：loadTask 被只读命令（run/gate）与锁外预读（task0/outer/early）
-  // 大量复用——任何隐式写回都会破坏「run 只读」承诺，且锁外读-改-写会与锁内写者竞态覆盖（v3 修订）。
-  // 自愈写回仅由锁内写命令显式 repair:true 承载（cli.mjs 的 decide/retire/migrate/dispatch-plan/
-  // agent-map/plan；deliver/review 经 intake 锁内路径），写点遗漏只损失自愈时机、无正确性风险。
-  let items = artifacts?.items
-  let artifactsRebuilt = false
-  let artifactsDegraded = null
-  const projectionSeq = artifactProjectionSeq(journal)
-  if (artifactsNeedRebuild(artifacts, journal)) {
-    // 只读调用在内存重算；锁内修复才写回，避免把旧版有效 JSON 误当最新索引。
-    // E：重建返回 { items, degraded }——degraded 列出结构校验失败被跳过的报告/路径（保守降级可测）
-    const rebuilt = await rebuildArtifacts(root, reports, journal)
-    items = rebuilt.items
-    artifactsDegraded = rebuilt.degraded
-    artifactsRebuilt = true
-    if (repair) await atomicJson(path.join(root, "artifacts.json"), { items, journalSeq: projectionSeq })
-  }
-  // 合并方向：decisions.json 完整行优先（decide 常规路径的完整决定数据在此）；
-  // journal decided 事件行只补充 decisions.json 缺失的 ID（§6.2.1 刷新原子提交的决定先落 journal，
-  // decisions.json 是随后同步的视图——两边都有时以文件行为准，避免摘要行覆盖完整行）。
-  const decisionFileIds = new Set((decisions?.items ?? []).map((d) => d?.decisionId))
-  const mergedDecisions = [...(decisions?.items ?? []), ...journalDecisions.filter((j) => !decisionFileIds.has(j.decisionId))]
-  return { root, name, scope, intent: effectiveIntent, artifacts: { items, ...(artifactsRebuilt ? { journalSeq: projectionSeq } : artifacts?.journalSeq != null ? { journalSeq: artifacts.journalSeq } : {}) }, reports, decisions: mergedDecisions, journal, packages: packagesEffective, workflow, policy, ...(artifactsRebuilt ? { artifactsRebuilt, ...(artifactsDegraded?.length ? { artifactsDegraded } : {}) } : {}) }
+export async function loadTask(projectRoot,name,{workflow,policy}={}) {
+  const header=await inspectTaskProtocol(projectRoot,name)
+  if(!header)throw Object.assign(new Error("任务不存在；核对实际任务名或另开新任务。"),{code:"TASK_NOT_FOUND"})
+  if(header.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只供查阅历史；由 run/gate 查询，另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
+  return loadKeyseal(header,name,workflow,policy)
 }
 
 // E（返工终版 §二·E）：损坏 artifacts.json 的重建与正常登记等价——三源拼接：
@@ -391,6 +378,23 @@ export async function loadTask(projectRoot, name, { workflow, policy, repair = f
 //   重建不抛错（run/gate/deliver/review 全链无死门）；superseded 波已交付的登记自然排除
 //   （基线选择统一走 deliverBaselines 的排除口径）。
 export async function rebuildArtifacts(root, reports, journal = []) {
+  // 新协议的完整材料清单是日志事实，不能被视图或未引用快照改变。
+  // 在门/收单使用时才稳定读取实际需要的版本，冷读无需遍历全库快照。
+  if(journal[0]?.detail.protocol===PROTOCOL){
+    const stages=new Map();let current=journal[0].detail.entry,first=0
+    for(let i=1;i<=journal.length;i++)if(i===journal.length||journal[i].type==='stage-advanced'){
+      const prefix=journal.slice(0,i),stageEntry=journal[first].seq
+      stages.set(current,{stageEntry,lives:packageLives(prefix,stageEntry)})
+      if(i<journal.length){first=i;current=journal[i].detail.to}
+    }
+    const eligible=reports.filter(r=>{const life=stages.get(r.stage);return life&&r.stageEntrySeq===life.stageEntry&&r.packageLife===life.lives.get(r.package??null)?.life})
+    const items=[]
+    for(const {report} of deliverBaselines({journal,reports:eligible,groupedByStage:true}).values()){
+      if(!Array.isArray(report.files))throw Object.assign(new Error('权威材料报告缺完整清单；保留原日志核对备份。'),{code:'STATE_CORRUPT'})
+      for(const f of report.files)items.push({path:f.path,digest:f.digest,digestAlgorithm:f.digestAlgorithm,kind:f.kind,stage:report.stage,...(report.package!=null?{package:report.package}:{}),reportRef:report.reportId,snapshotRef:f.snapshotRef??'snapshots/'+f.digest+'.json'})
+    }
+    return {items,degraded:[]}
+  }
   const degraded = []
   const snapshotsDir = path.join(root, "snapshots")
   const snapByPath = new Map()
@@ -435,7 +439,7 @@ export async function rebuildArtifacts(root, reports, journal = []) {
     }
     const pkg = report.package ?? null
     const writable = writableByKey.get(report.dispatchKey) ?? []
-    const entries = Array.isArray(report.files) && report.files.length > 0
+    const entries = Array.isArray(report.files)
       ? report.files.map((f) => ({ path: f.path, digest: f.digest, digestAlgorithm: f.digestAlgorithm ?? null, kind: f.kind ?? null, fromFiles: true }))
       : (Array.isArray(report.payload?.paths) ? report.payload.paths.map((p) => ({ path: String(p), digest: null, digestAlgorithm: null, kind: null, fromFiles: false })) : null)
     if (!entries) {
@@ -485,17 +489,24 @@ export async function rebuildArtifacts(root, reports, journal = []) {
 export async function appendDecision(projectRoot, name, decision) {
   const root = taskRoot(projectRoot, name)
   const file = path.join(root, "decisions.json")
+  const initial=await inspectTaskProtocol(projectRoot,name)
+  if(initial?.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只读。"),{code:"TASK_HISTORY_ONLY"})
   return withOwnerLock(path.join(root, "locks", "task.lock"), async () => {
-    const current = await readJson(file, { allowMissing: true })
-    const items = [...(current?.items ?? []), decision]
-    await atomicJson(file, { items })
+    const header=await inspectTaskProtocol(projectRoot,name)
+    if(header?.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只读。"),{code:"TASK_HISTORY_ONLY"})
+    const task={root,journal:header.journal}
+    await commitRecipe(task,[{type:"decided",detail:decision}])
+    const items=task.journal.filter(e=>e.type==="decided").map(e=>e.detail)
+    await atomicJson(file,{items})
     return items.length
   })
 }
 
 export async function listDecisions(projectRoot, name) {
-  const current = await readJson(path.join(taskRoot(projectRoot, name), "decisions.json"), { allowMissing: true })
-  return current?.items ?? []
+  const header=await inspectTaskProtocol(projectRoot,name)
+  if(header?.mode===PROTOCOL)return header.journal.filter(e=>e.type==="decided"&&e.detail.choice!=="superseded").map(e=>e.detail)
+  const current=await readJson(path.join(taskRoot(projectRoot,name),"decisions.json"),{allowMissing:true})
+  return current?.items??[]
 }
 
 export { atomicWrite, atomicJson, withOwnerLock, readJson }

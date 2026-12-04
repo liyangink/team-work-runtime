@@ -10,13 +10,13 @@
   "stages": [
     { "id": "research", "label": "需求调研", "requiredInputs": ["requirement"], "outputs": ["research-report"], "assignmentKind": "research", "teamScene": "research", "planning": "conditional" },
     { "id": "design", "label": "方案设计", "requiredInputs": ["requirement"], "outputs": ["design"], "assignmentKind": "design", "teamScene": "design", "planning": "required" },
-    { "id": "design-review", "label": "方案审查", "requiredInputs": ["design"], "outputs": ["design-review"], "assignmentKind": "review", "teamScene": "design-review", "planning": "conditional" },
-    { "id": "spec", "label": "SPEC", "requiredInputs": ["design"], "outputs": ["spec"], "assignmentKind": "spec", "teamScene": "spec", "planning": "required", "route": "spec" },
+    { "id": "design-review", "label": "方案审查", "requiredInputs": ["design"], "outputs": ["design-review"], "assignmentKind": "review", "teamScene": "design-review", "planning": "conditional", "route": { "feature": "spec", "defaultOutcome": "skip-spec", "onExplicit": { "run": "use-spec", "skip": "skip-spec" } } },
+    { "id": "spec", "label": "SPEC", "requiredInputs": ["design"], "outputs": ["spec"], "assignmentKind": "spec", "teamScene": "spec", "planning": "required" },
     { "id": "spec-review", "label": "SPEC 审查", "requiredInputs": ["spec"], "outputs": ["spec-review"], "assignmentKind": "review", "teamScene": "spec-review", "planning": "conditional" },
     { "id": "implementation", "label": "实施", "requiredInputs": ["requirement"], "outputs": ["source"], "assignmentKind": "implementation", "teamScene": "implementation", "planning": "conditional" },
     { "id": "test", "label": "测试", "requiredInputs": ["source"], "outputs": ["test-code", "test-result", "test-scope"], "assignmentKind": "test", "teamScene": "test", "planning": "conditional" },
-    { "id": "code-review", "label": "代码审查", "requiredInputs": ["source"], "outputs": ["code-review"], "assignmentKind": "review", "teamScene": "code-review", "planning": "conditional", "route": "e2e" },
-    { "id": "e2e", "label": "E2E", "requiredInputs": ["source", "test-scope"], "outputs": ["e2e-result"], "assignmentKind": "e2e", "teamScene": "e2e", "planning": "required", "route": "e2e" },
+    { "id": "code-review", "label": "代码审查", "requiredInputs": ["source"], "outputs": ["code-review"], "assignmentKind": "review", "teamScene": "code-review", "planning": "conditional", "route": { "feature": "e2e", "defaultOutcome": "skip-e2e", "onExplicit": { "run": "run-e2e", "skip": "skip-e2e" } } },
+    { "id": "e2e", "label": "E2E", "requiredInputs": ["source", "test-scope"], "outputs": ["e2e-result"], "assignmentKind": "e2e", "teamScene": "e2e", "planning": "required" },
     { "id": "finish", "label": "收尾", "requiredInputs": [], "outputs": ["delivery-report"], "assignmentKind": "evidence", "teamScene": "finish", "planning": "conditional" }
   ],
   "edges": [

@@ -45,8 +45,13 @@ export function validateReplace(value) {
   return value
 }
 
+// 入参允许省略无依赖；只有这一种缺省形状等价，非空依赖、次序及其他包字段保持完整比较。
+export function normalizePackageDefinition(pkg) {
+  return recordObject(pkg) && pkg.dependsOn === undefined ? { ...pkg, dependsOn: [] } : pkg
+}
+
 export function snapshotPackages(packages) {
-  return (Array.isArray(packages) ? packages : []).map((p) => ({
+  return (Array.isArray(packages) ? packages : []).map(normalizePackageDefinition).map((p) => ({
     id: p.id, model: canonicalModelRef(p.model),
     writable: Array.isArray(p.writable) ? p.writable.map(String) : [],
     done: Array.isArray(p.done) ? p.done.map(String) : [],
@@ -80,6 +85,7 @@ export function intakeSnapshot({ task, roles, packages, includeExpert = task.sco
       risk: String(intent.risk ?? "normal"),
       ...(newSemantics(intent) ? { semanticsVersion: 1, waivers: intent.waivers } : {}),
       ...(intent.expertReview && includeExpert ? { expertReview: intent.expertReview } : {}),
+      ...(intent.access!==undefined?{access:intent.access}:{}), routeRequests:intent.routeRequests??[],...(intent.checkScopeChanges?{checkScopeChanges:intent.checkScopeChanges}:{}),
     },
     roles: Object.fromEntries(ROLE_KEYS.map((role) => [role, canonicalModelRef(roles?.[role])])),
     packages: snapshotPackages(packages),
@@ -91,7 +97,7 @@ export function intakeBusinessFields(snapshot) {
   if (!snapshot) return fields
   const put = (field, value) => { if (value !== undefined && value !== null) fields.set(field, value) }
   const intent = snapshot.intent
-  for (const key of ["objective", "rawRequirement", "constraints", "exclusions", "acceptance", "waivers", "gaps"]) put("intent." + key, intent[key])
+  for (const key of ["objective", "rawRequirement", "constraints", "exclusions", "acceptance", "waivers", "gaps", "access", "routeRequests", "checkScopeChanges"]) put("intent." + key, intent[key])
   put("intent.risk", intent.risk)
   put("intent.expertReview.default", intent.expertReview?.default)
   for (const [stage, value] of Object.entries(intent.expertReview?.stages ?? {})) put("intent.expertReview.stages." + stage, value)
@@ -169,7 +175,7 @@ export function executionProjection(snapshot, stage, workflow) {
   const { intent, scope, packages } = snapshot
   return {
     objective: intent.objective, constraints: intent.constraints, acceptance: intent.acceptance, waivers: intent.waivers,
-    exclusions: intent.exclusions, notes: intent.scope?.notes,
+    exclusions: intent.exclusions, notes: intent.scope?.notes, routeRequests:intent.routeRequests??[],
     declaredEntry: intent.scope?.entry, declaredOutputs: intent.scope?.outputs,
     entry: scope?.entry, completion: scope?.completion,
     outputs: scope?.stageOutputs?.[stage] ?? (stage === scope?.entry ? scope.outputs : workflow?.stages?.find((s) => s.id === stage)?.outputs ?? []),

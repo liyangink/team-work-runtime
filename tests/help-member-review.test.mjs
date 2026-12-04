@@ -59,13 +59,15 @@ async function newRoot(t) {
 }
 const caller = (projectRoot) => (args) => tw(args, { projectRoot, userRulesRoot: null, readStaticFn })
 
-async function fixture(t, { packages, noWritable = false, managed = false } = {}) {
+async function fixture(t, { packages, noWritable = false, managed = false, restorePath } = {}) {
   const root = await newRoot(t), name = "member-fixture", call = caller(root)
   await mkdir(path.join(root, "docs"))
   for (const file of ["docs/a.md", "docs/b.md", "docs/table,part.md"]) {
     await writeFile(path.join(root, file), "合成待审文件 " + file)
   }
-  const opened = await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对示例制品", "--raw-requirement", "核验实际交付和评审"])
+  // 需要恢复字节的例子由夹具 Human 在首卡明确授予该文件的恢复权，不从材料登记权推断。
+  const access = restorePath ? ["--access", json({ presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [{ holder: "Lead", verb: "restore", path: restorePath, kind: "code-review", mode: "current", uses: 1 }] })] : []
+  const opened = await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对示例制品", "--raw-requirement", "核验实际交付和评审", ...access])
   assert.equal(opened.ok, true, json(opened))
   if (packages) {
     const planned = await call(["plan", "--task", name, "--packages", json(packages.map(({ id, file, dependsOn = [] }) => ({ id, writable: [file + ":code-review"], done: ["核对示例制品"], dependsOn })))])
@@ -124,8 +126,8 @@ async function nextMember(f, role) {
   return result.waves[0]
 }
 const pairPackages = [ { id: "alpha", file: "docs/a.md" }, { id: "beta", file: "docs/b.md" } ]
-async function reviewFixture(t, { packages, role = "challenger" } = {}) {
-  const f = await fixture(t, { packages })
+async function reviewFixture(t, { packages, role = "challenger", restorePath } = {}) {
+  const f = await fixture(t, { packages, restorePath })
   for (const wave of f.owners) {
     const paths = packages ? [packages.find((pkg) => pkg.id === wave.package).file] : ["docs/a.md"]
     assertDelivered(await delivered(f, wave, paths), wave, paths)
@@ -160,8 +162,8 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
   assert.deepEqual(Object.keys(member.data.dispatchNotices).sort(), [...DISPATCH_NOTICE_KEYS].sort())
   const root = await newRoot(t), call = caller(root)
   const flags = {
-    deliver: ["--task", "--key", "--outcome", "--summary", "--paths", "--paths-json", "--checks", "--unresolved"],
-    review: ["--task", "--key", "--recommendation", "--summary", "--findings", "--verdict"],
+    deliver: ["--task", "--key", "--outcome", "--summary", "--paths", "--paths-json", "--checks", "--check-scope-evidence", "--unresolved"],
+    review: ["--task", "--key", "--recommendation", "--summary", "--findings", "--check-scope-evidence", "--verdict"],
   }
   for (const command of Object.keys(flags)) {
     const help = await call(["help", command])
@@ -174,6 +176,9 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
     assert.ok(help.parameters.every((p) => p.description.trim()))
     assert.match(help.parameters.find((p) => p.flag === "--task").description, /P-task/)
     assert.match(help.parameters.find((p) => p.flag === "--key").description, /P-key/)
+    const scopeEvidence = help.parameters.find(p => p.flag === "--check-scope-evidence").description
+    assert.match(scopeEvidence, /item:1.*not-applicable.*basis.*派单.*项号/)
+    assert.match(scopeEvidence, /Owner.*not-run.*评审.*逐项/, "义务调整不把不适用冒作通过")
     assert.deepEqual(help.examples, member.data.commands[command].examples)
     for (const example of help.examples) {
       assert.ok(example.args.every((arg) => typeof arg === "string"))
@@ -187,6 +192,8 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
       assert.deepEqual(help.parameters.find((p) => p.flag === "--outcome").enum, ["delivered", "blocked"])
       for (const field of ["registered", "manifest", "added/removed"]) assert.ok(help.notes.join("\n").includes(field))
       assert.match(help.branchNotes.join("\n"), /blocked 必须空清单，不替换上一有效清单/)
+      assert.match(help.branchNotes.join("\n"), /publishMaterial.*移出权限.*recordRecheck.*不改产品文件.*paths 省略\/\[\].*冻结材料.*不更新基线/,
+        "帮助区分完整材料发布和不换版的纯复验")
     } else {
       assert.deepEqual(help.parameters.find((p) => p.flag === "--recommendation").enum, ["accept", "rework", "escalate"])
       assert.match(help.notes.join("\n"), /reviewedDigest/)
@@ -198,7 +205,7 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
 })
 
 test("四个交付例直接通过 CLI：重复、CSV、字面逗号、blocked；收据反映全量清单和旧制品保留", async (t) => {
-  const f = await fixture(t)
+  const f = await fixture(t, { restorePath: "docs/table,part.md" })
   const run = (id) => f.call(bindExample(id, f, f.owner))
   const first = await run("E-deliver")
   assertDelivered(first, f.owner, ["docs/a.md", "docs/b.md"])
@@ -439,13 +446,15 @@ test("Expert 必须完整裁决，附加条件由 verdict 而不是 recommendati
   assert.equal(corrected.ver, 1)
 })
 
-test("包计划错误、字节差异与被审基线失鲜三类恢复分开，恢复原字节后原 key 可评审", async (t) => {
-  const f = await reviewFixture(t)
+test("派生计划不参与授权；字节差异与被审基线失鲜分别拒绝，获准恢复原字节后原 key 可评审", async (t) => {
+  const f = await reviewFixture(t, { restorePath: "docs/a.md" })
   const args = bindExample("E-review-accept", f, f.reviewer)
-  // 只损坏本测试新建单 Owner 夹具本来不存在的计划文件，以命中原有锁内读取拒绝分支。
+  // 新协议以完整日志批次为权威；只读核对不得因派生计划损坏改变组合，也不修盘。
   const planFile = path.join(f.root, ".team-work", "tasks", f.name, "packages.json")
+  const status = await f.call(["run", "--task", f.name])
   await writeFile(planFile, "无效 JSON")
-  assertFix(await f.call(args), "review", ["review-plan"])
+  assert.deepEqual(await f.call(["run", "--task", f.name]), status)
+  assert.equal(await readFile(planFile, "utf8"), "无效 JSON")
   await rm(planFile)
   await writeFile(path.join(f.root, "docs/a.md"), "已变化而未登记的字节")
   const changed = await f.call(args)

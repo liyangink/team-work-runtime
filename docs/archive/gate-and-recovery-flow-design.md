@@ -1,3 +1,5 @@
+> **已归档（仅供参考，不作为当前实施基线）**：原位于 `docs/gate-and-recovery-flow-design.md`，现归档于 `docs/archive/`，由 [三任务后续规划](../twr-post-blind-three-task-roadmap.md) 统筹合并重构。
+
 # 门禁与恢复通路架构设计
 
 状态：**拟议方案（第三轮修订），待评审及人工批准**。本篇只负责门禁、状态投影、波次及恢复边；决策卡与授权事务的完整方案见同组的 [决策卡与授权模型设计](card-and-auth-model-design.md)。所有示例均为合成任务、虚构包、路径、检查名称和报告引用，不代表实际任务或运行环境。
@@ -21,15 +23,15 @@
 
 | 现有机制及位置 | 后果 |
 | --- | --- |
-| [waves.mjs:333–361](../runtime-v3/waves.mjs#L333-L361) 的 `deliverBaselines` 按包选择提交序最新、未被 superseded/aborted 排除且 outcome=delivered 的报告；同 key 不同版本以报告提交序选取；新 key 的交付可整体替换旧完整清单。 [store.mjs:171–253](../runtime-v3/store.mjs#L171-L253) 合并日志报告版本；[intake.mjs:445–475](../runtime-v3/intake.mjs#L445-L475) 和 [store.mjs:423–481](../runtime-v3/store.mjs#L423-L481) 以基线展开制品索引。 | 制品及组合评审已经是「最新有效包基线」语义，并非按派单 key 累加。blocked 不替换此前有效清单；作废整波回退。 |
-| [gate.mjs:127–169](../runtime-v3/gate.mjs#L127-L169) 用 artifacts 索引查必要 kind，却从阶段内所有 Owner deliver 按 dispatchKey（缺则 reportId）取最高 ver，再聚合所有 fail；不筛有效 delivered、作废/结清 key、现行包集合。[waves.mjs:653–662、679–709](../runtime-v3/waves.mjs#L653-L709) 的包收敛及评审覆盖却使用 deliverBaselines；[cli.mjs:3688–3710](../runtime-v3/cli.mjs#L3688-L3710) 的磁盘核验也从这些基线取文件。 | A 包旧 key 的失败与其新 key 的通过并存，后者不能消掉前者；旧 blocked、已作废波、非活跃包的检查还有混入风险。单 key v1 fail→v2 pass 则能清除旧 v1，这只是按 key 去重的副作用。 |
-| [intake.mjs:266–277](../runtime-v3/intake.mjs#L266-L277)、[353–368](../runtime-v3/intake.mjs#L353-L368) 接受可选 checks，元素只有 name/result（pass、fail、not-run），fail 是合法报告；路径及字节等检查通过后照常提交（[intake.mjs:392–488](../runtime-v3/intake.mjs#L392-L488)）。不存在按检查操作名解析文件归属、判断是否包外或执行命令的逻辑。 | 工具接受交付并登记证据，不代表本阶段门禁通过；仅凭检查名字或 fail，Runtime 无法知道改哪一个文件、是否具备该文件的修改授权。 |
-| [waves.mjs:729–867](../runtime-v3/waves.mjs#L729-L867) 按普通评审/裁决、blocked、DAG、轮次决定波次；checks 不在这条选择链中，并且最后无论活跃集是否实际为空都返回 gate。[gate.mjs:173–195](../runtime-v3/gate.mjs#L173-L195) 又判断最新评审、Expert，并仅对新语义调用 nextWave 检查组合收敛。 | 即使评审接受，门还有机械欠账；波次机却已没有下一 Owner 波。不能把任何一个评审 accept 当作覆盖检查失败。 |
-| [gate.mjs:223–270](../runtime-v3/gate.mjs#L223-L270) 把缺失人工批准加入带 awaitingUser 的 blocker。[derive.mjs:630–645](../runtime-v3/derive.mjs#L630-L645) 对 blockers 做 any(awaitingUser)：有一个就选择 await-decision，否则返回 dispatch 但没有 next.wave。 | 有人工门时，checks fail 被「待用户决定」掩盖；无人工门或人工已 accept 时，没有具体波次。 |
-| [cli.mjs:2401–2406](../runtime-v3/cli.mjs#L2401-L2406)、[2576–2588](../runtime-v3/cli.mjs#L2576-L2588)、[2660–2675](../runtime-v3/cli.mjs#L2660-L2675) 分别把无 wave 的 dispatch 转成 stop=blocked / next=none（恢复文案只叫 Owner 重新 deliver），给路由作特例优先，再按 human 等字段首签卡；[cli.mjs:2315–2317](../runtime-v3/cli.mjs#L2315-L2317) 的普通人工门选项为 accept/rework。[cli.mjs:3165–3197](../runtime-v3/cli.mjs#L3165-L3197) 人工门答复重验指纹、基线序、授权及字节，但未用完整 gateCheck 重验当前 checks 等非人工条件。 | 可以在 checks 已失败时先取得真实人工 accept。下一次推进仍 gate fail，而且没有可派波，形成「批准了还不能走」的停滞。 |
-| [derive.mjs:500–535](../runtime-v3/derive.mjs#L500-L535) 在有未决卡时直接返回 gate=null；[cli.mjs:4164–4184](../runtime-v3/cli.mjs#L4164-L4184) 的 gate 命令另有手工 fallback 重算 gateCheck。 [gate.mjs:15–28](../runtime-v3/gate.mjs#L15-L28)、[250–261](../runtime-v3/gate.mjs#L250-L261) 和 [cli.mjs:3175–3179](../runtime-v3/cli.mjs#L3175-L3179) 使用基线提交序失效锚，而 [cli.mjs:2724](../runtime-v3/cli.mjs#L2724)、[2650–2657](../runtime-v3/cli.mjs#L2650-L2657) 的待决卡展示/收口分支只用当前指纹判断人工门。 | 诊断、签发和答复不是同一个阶段判定；同字节的新基线及其他前置变化还可能造成「旧卡仍展示但不能答、重推仍呈旧卡」。仅调整展示优先级不能修复。 |
+| [waves.mjs:333–361](../../runtime-v3/waves.mjs#L333-L361) 的 `deliverBaselines` 按包选择提交序最新、未被 superseded/aborted 排除且 outcome=delivered 的报告；同 key 不同版本以报告提交序选取；新 key 的交付可整体替换旧完整清单。 [store.mjs:171–253](../../runtime-v3/store.mjs#L171-L253) 合并日志报告版本；[intake.mjs:445–475](../../runtime-v3/intake.mjs#L445-L475) 和 [store.mjs:423–481](../../runtime-v3/store.mjs#L423-L481) 以基线展开制品索引。 | 制品及组合评审已经是「最新有效包基线」语义，并非按派单 key 累加。blocked 不替换此前有效清单；作废整波回退。 |
+| [gate.mjs:127–169](../../runtime-v3/gate.mjs#L127-L169) 用 artifacts 索引查必要 kind，却从阶段内所有 Owner deliver 按 dispatchKey（缺则 reportId）取最高 ver，再聚合所有 fail；不筛有效 delivered、作废/结清 key、现行包集合。[waves.mjs:653–662、679–709](../../runtime-v3/waves.mjs#L653-L709) 的包收敛及评审覆盖却使用 deliverBaselines；[cli.mjs:3688–3710](../../runtime-v3/cli.mjs#L3688-L3710) 的磁盘核验也从这些基线取文件。 | A 包旧 key 的失败与其新 key 的通过并存，后者不能消掉前者；旧 blocked、已作废波、非活跃包的检查还有混入风险。单 key v1 fail→v2 pass 则能清除旧 v1，这只是按 key 去重的副作用。 |
+| [intake.mjs:266–277](../../runtime-v3/intake.mjs#L266-L277)、[353–368](../../runtime-v3/intake.mjs#L353-L368) 接受可选 checks，元素只有 name/result（pass、fail、not-run），fail 是合法报告；路径及字节等检查通过后照常提交（[intake.mjs:392–488](../../runtime-v3/intake.mjs#L392-L488)）。不存在按检查操作名解析文件归属、判断是否包外或执行命令的逻辑。 | 工具接受交付并登记证据，不代表本阶段门禁通过；仅凭检查名字或 fail，Runtime 无法知道改哪一个文件、是否具备该文件的修改授权。 |
+| [waves.mjs:729–867](../../runtime-v3/waves.mjs#L729-L867) 按普通评审/裁决、blocked、DAG、轮次决定波次；checks 不在这条选择链中，并且最后无论活跃集是否实际为空都返回 gate。[gate.mjs:173–195](../../runtime-v3/gate.mjs#L173-L195) 又判断最新评审、Expert，并仅对新语义调用 nextWave 检查组合收敛。 | 即使评审接受，门还有机械欠账；波次机却已没有下一 Owner 波。不能把任何一个评审 accept 当作覆盖检查失败。 |
+| [gate.mjs:223–270](../../runtime-v3/gate.mjs#L223-L270) 把缺失人工批准加入带 awaitingUser 的 blocker。[derive.mjs:630–645](../../runtime-v3/derive.mjs#L630-L645) 对 blockers 做 any(awaitingUser)：有一个就选择 await-decision，否则返回 dispatch 但没有 next.wave。 | 有人工门时，checks fail 被「待用户决定」掩盖；无人工门或人工已 accept 时，没有具体波次。 |
+| [cli.mjs:2401–2406](../../runtime-v3/cli.mjs#L2401-L2406)、[2576–2588](../../runtime-v3/cli.mjs#L2576-L2588)、[2660–2675](../../runtime-v3/cli.mjs#L2660-L2675) 分别把无 wave 的 dispatch 转成 stop=blocked / next=none（恢复文案只叫 Owner 重新 deliver），给路由作特例优先，再按 human 等字段首签卡；[cli.mjs:2315–2317](../../runtime-v3/cli.mjs#L2315-L2317) 的普通人工门选项为 accept/rework。[cli.mjs:3165–3197](../../runtime-v3/cli.mjs#L3165-L3197) 人工门答复重验指纹、基线序、授权及字节，但未用完整 gateCheck 重验当前 checks 等非人工条件。 | 可以在 checks 已失败时先取得真实人工 accept。下一次推进仍 gate fail，而且没有可派波，形成「批准了还不能走」的停滞。 |
+| [derive.mjs:500–535](../../runtime-v3/derive.mjs#L500-L535) 在有未决卡时直接返回 gate=null；[cli.mjs:4164–4184](../../runtime-v3/cli.mjs#L4164-L4184) 的 gate 命令另有手工 fallback 重算 gateCheck。 [gate.mjs:15–28](../../runtime-v3/gate.mjs#L15-L28)、[250–261](../../runtime-v3/gate.mjs#L250-L261) 和 [cli.mjs:3175–3179](../../runtime-v3/cli.mjs#L3175-L3179) 使用基线提交序失效锚，而 [cli.mjs:2724](../../runtime-v3/cli.mjs#L2724)、[2650–2657](../../runtime-v3/cli.mjs#L2650-L2657) 的待决卡展示/收口分支只用当前指纹判断人工门。 | 诊断、签发和答复不是同一个阶段判定；同字节的新基线及其他前置变化还可能造成「旧卡仍展示但不能答、重推仍呈旧卡」。仅调整展示优先级不能修复。 |
 
-严格说，不是所有现存失败都完全无可人工操作：[intake.mjs:311–320](../runtime-v3/intake.mjs#L311-L320) 仍允许未作废的旧 key 迟到修订，所以有些同 key 失败能靠该作者改报告解除。但这不是推进选择出的合法新修复波，也不能保证旧会话、旧范围或所有历史失败都能处理。已结波不能 retire（[cli.mjs:3752–3756](../runtime-v3/cli.mjs#L3752-L3756)）；plan 重拆不自动解除 blocked（[waves.mjs:420–430](../runtime-v3/waves.mjs#L420-L430)）；restore 只恢复字节，历史恢复不改变有效清单（[cli.mjs:3347–3351](../runtime-v3/cli.mjs#L3347-L3351)）；Lead 刷新登记待审报告、不运行检查（[cli.mjs:2901–2914](../runtime-v3/cli.mjs#L2901-L2914)）。这些不是 checks fail 的通用恢复边。
+严格说，不是所有现存失败都完全无可人工操作：[intake.mjs:311–320](../../runtime-v3/intake.mjs#L311-L320) 仍允许未作废的旧 key 迟到修订，所以有些同 key 失败能靠该作者改报告解除。但这不是推进选择出的合法新修复波，也不能保证旧会话、旧范围或所有历史失败都能处理。已结波不能 retire（[cli.mjs:3752–3756](../../runtime-v3/cli.mjs#L3752-L3756)）；plan 重拆不自动解除 blocked（[waves.mjs:420–430](../../runtime-v3/waves.mjs#L420-L430)）；restore 只恢复字节，历史恢复不改变有效清单（[cli.mjs:3347–3351](../../runtime-v3/cli.mjs#L3347-L3351)）；Lead 刷新登记待审报告、不运行检查（[cli.mjs:2901–2914](../../runtime-v3/cli.mjs#L2901-L2914)）。这些不是 checks fail 的通用恢复边。
 
 **直接核验的合成纯函数对照**（未创建任务目录、未修改源码、未执行 CLI 端到端测试）：构造同阶段活跃包甲、乙；甲旧派单报告 fail，后续不同 key 的报告 pass；乙 pass；当前组合评审 accept。直接调用现有 deliverBaselines 得到甲的新报告和乙报告，nextWave 得到 gate。分别改变合成作用域及人工决定事实，有以下实际结果（旧式无执行合同序的简化投影；新语义同样执行上述 checks 聚合，未在此探针构造完整新语义授权链）：
 
@@ -40,11 +42,11 @@
 | 已签原人工门卡、待答 | converge-user / awaiting-user / await-decision，state.gate=null | 检查失败仍在场 |
 | 人工 accept 已登记 | gate / working / dispatch（next.wave 缺失） | 仍有检查失败 blocker |
 
-第二轮又以与上例相同的只读合成旧式投影复核了三个返工意见（未执行真实任务或工程测试）：甲、乙已有交付及组合接受；甲随后交 blocked 并记录联合检查 fail，现有 nextWave=converge-user，有效基线仍是甲、乙原 delivered；合成已许可甲的 blocked-resolved retry 后，nextWave=respond 且 owners 仅甲；再给甲新 key delivered（省略 checks）及新组合 accept，nextWave=gate，effectiveBlockedSet 为空，但 gateCheck 仍从甲的 blocked 报告给出该检查失败。源码亦确认 blocked 的 checks 并不被 intake 禁止，完整 payload 入日志（[intake.mjs:259–277](../runtime-v3/intake.mjs#L259-L277)、[294–302](../runtime-v3/intake.mjs#L294-L302)、[353–368](../runtime-v3/intake.mjs#L353-L368)、[406–411](../runtime-v3/intake.mjs#L406-L411)）；仅把 gate 改成 delivered-only 检查会丢掉实际恢复链的失败。现有评审范围确有针对已交付包 B 的合法入口（[intake.mjs:584–600](../runtime-v3/intake.mjs#L584-L600)、[waves.mjs:729–813](../runtime-v3/waves.mjs#L729-L813)），而单包 retry 不会自动重开已接受的其他包；计划归属守卫也不能简单移交已有制品（[cli.mjs:845–869](../runtime-v3/cli.mjs#L845-L869)）。[intent-contract.mjs:72–135](../runtime-v3/domain/intent-contract.mjs#L72-L135) 的义务字段是自然语言及有序值；普通 review accept 没有针对某次失败的撤回证据。故本篇第二轮确需补齐跨包实边、blocked 检查投影和具体义务撤回的确定性授权及验证，不能仅依新合同摘要与普通 accept 宣称闭合。
+第二轮又以与上例相同的只读合成旧式投影复核了三个返工意见（未执行真实任务或工程测试）：甲、乙已有交付及组合接受；甲随后交 blocked 并记录联合检查 fail，现有 nextWave=converge-user，有效基线仍是甲、乙原 delivered；合成已许可甲的 blocked-resolved retry 后，nextWave=respond 且 owners 仅甲；再给甲新 key delivered（省略 checks）及新组合 accept，nextWave=gate，effectiveBlockedSet 为空，但 gateCheck 仍从甲的 blocked 报告给出该检查失败。源码亦确认 blocked 的 checks 并不被 intake 禁止，完整 payload 入日志（[intake.mjs:259–277](../../runtime-v3/intake.mjs#L259-L277)、[294–302](../../runtime-v3/intake.mjs#L294-L302)、[353–368](../../runtime-v3/intake.mjs#L353-L368)、[406–411](../../runtime-v3/intake.mjs#L406-L411)）；仅把 gate 改成 delivered-only 检查会丢掉实际恢复链的失败。现有评审范围确有针对已交付包 B 的合法入口（[intake.mjs:584–600](../../runtime-v3/intake.mjs#L584-L600)、[waves.mjs:729–813](../../runtime-v3/waves.mjs#L729-L813)），而单包 retry 不会自动重开已接受的其他包；计划归属守卫也不能简单移交已有制品（[cli.mjs:845–869](../../runtime-v3/cli.mjs#L845-L869)）。[intent-contract.mjs:72–135](../../runtime-v3/domain/intent-contract.mjs#L72-L135) 的义务字段是自然语言及有序值；普通 review accept 没有针对某次失败的撤回证据。故本篇第二轮确需补齐跨包实边、blocked 检查投影和具体义务撤回的确定性授权及验证，不能仅依新合同摘要与普通 accept 宣称闭合。
 
-第三轮补核现行豁免语义：[intent-contract.mjs:22–45](../runtime-v3/domain/intent-contract.mjs#L22-L45)、[89–135](../runtime-v3/domain/intent-contract.mjs#L89-L135)、[167–178](../runtime-v3/domain/intent-contract.mjs#L167-L178) 的新语义允许由完整 waivers 列表新增条目，逐项授权且参与执行投影。本轮只读合成探针调用 validateReplace、intakeSnapshot、intakeFieldChanges、intentObligations、executionProjection：对仅要求说明文档且禁止修改实现的合同，新增一条确切「本次不要求修复或通过示例全仓检查」豁免，实际得到有效语义、唯一 field change 为 intent.waivers、逐项认领为该新增 item，executionProjection 确实变化，原 acceptance、包 done、exclusions 原值不变。该证据只确认已有字段/授权义务，不代表拟议的新关联或过门已实现。所以上轮要求一律撤掉旧必达条目的限制不合原无对应义务的场景，第三轮在 §3.2 补合法澄清分支；其余恢复模型保留。
+第三轮补核现行豁免语义：[intent-contract.mjs:22–45](../../runtime-v3/domain/intent-contract.mjs#L22-L45)、[89–135](../../runtime-v3/domain/intent-contract.mjs#L89-L135)、[167–178](../../runtime-v3/domain/intent-contract.mjs#L167-L178) 的新语义允许由完整 waivers 列表新增条目，逐项授权且参与执行投影。本轮只读合成探针调用 validateReplace、intakeSnapshot、intakeFieldChanges、intentObligations、executionProjection：对仅要求说明文档且禁止修改实现的合同，新增一条确切「本次不要求修复或通过示例全仓检查」豁免，实际得到有效语义、唯一 field change 为 intent.waivers、逐项认领为该新增 item，executionProjection 确实变化，原 acceptance、包 done、exclusions 原值不变。该证据只确认已有字段/授权义务，不代表拟议的新关联或过门已实现。所以上轮要求一律撤掉旧必达条目的限制不合原无对应义务的场景，第三轮在 §3.2 补合法澄清分支；其余恢复模型保留。
 
-现有测试源码还直接固定了这两条链路：[runtime-v3-waves-regression.test.mjs:916–935](../tests/runtime-v3-waves-regression.test.mjs#L916-L935) 只验证同 key 的 fail→pass；[runtime-v3-rules-lazy.test.mjs:260–274](../tests/runtime-v3-rules-lazy.test.mjs#L260-L274) 断言无人工门时 fail 后 run 显示 blocked / none；[runtime-v3-dsh.test.mjs:621–639](../tests/runtime-v3-dsh.test.mjs#L621-L639) 明确断言先出人工门、accept 后 stop=blocked。以上是源码核对，不宣称这些套件本轮已运行，也没有访问真实受阻任务或安装环境。
+现有测试源码还直接固定了这两条链路：[runtime-v3-waves-regression.test.mjs:916–935](../../tests/runtime-v3-waves-regression.test.mjs#L916-L935) 只验证同 key 的 fail→pass；[runtime-v3-rules-lazy.test.mjs:260–274](../../tests/runtime-v3-rules-lazy.test.mjs#L260-L274) 断言无人工门时 fail 后 run 显示 blocked / none；[runtime-v3-dsh.test.mjs:621–639](../../tests/runtime-v3-dsh.test.mjs#L621-L639) 明确断言先出人工门、accept 后 stop=blocked。以上是源码核对，不宣称这些套件本轮已运行，也没有访问真实受阻任务或安装环境。
 
 ## 3. 拟议：单一当前阶段证据投影
 
@@ -73,14 +75,14 @@ StageProjection 至少提供以下事实（名称为拟议）：
 
 | 投影项 | 唯一规则/消费者 |
 | --- | --- |
-| stage、stageEntrySeq、scope、applicablePolicy、已授权执行合同与 executionFloor | 沿用 [derive.mjs:119–225](../runtime-v3/derive.mjs#L119-L225) 的确认历史、[intent-contract.mjs:165–179](../runtime-v3/domain/intent-contract.mjs#L165-L179) 的当前阶段义务投影；新语义按已生效授权及实际提交计划/范围执行，拟议、未确认或不可核验不作执行许可。旧任务保留原有效策略解释。 |
+| stage、stageEntrySeq、scope、applicablePolicy、已授权执行合同与 executionFloor | 沿用 [derive.mjs:119–225](../../runtime-v3/derive.mjs#L119-L225) 的确认历史、[intent-contract.mjs:165–179](../../runtime-v3/domain/intent-contract.mjs#L165-L179) 的当前阶段义务投影；新语义按已生效授权及实际提交计划/范围执行，拟议、未确认或不可核验不作执行许可。旧任务保留原有效策略解释。 |
 | activePackages、每包的 writable/done/deps；无分包时匿名包 null | 选当前适用已提交计划，而非所有历史包或候选计划；包与文件归属需要可核验。阶段重入时沿既有 stage 维度的交付复用规则，不用 stageEntrySeq 粗暴丢清单或重置轮次；入口序用于阶段决定与评审/额度因果。 |
 | baselineByPackage（选中的 reportId、ver、提交序、实际派单身份/刷新来源、files），baseIdentities | 复用 deliverBaselines/reportOrderComparator，先限定本阶段及实际活跃包；只选最新未作废且 outcome=delivered 的完整基线。用真实 (reportId,ver) 提交锚，新报告不无故回退至旧版本/墙钟值；保留经验证的旧报告读取口径。目录授权由 writableMatch 校验实际归属，不靠路径前缀猜包。 |
 | latestBlocked、pendingRecoveryRetry、有效轮次与额度、在途批次 | 复用 effectiveBlockedSet、pendingRecoveryRetries、projectRounds、roundLimits、inflightBatch 的现有因果；blocked 与 delivered 基线分开（前者不破坏后者）。退回的已作废波和未创建即结清的 key 不入有效投影；历史与最后有效快照仍保留。 |
 | filesForStage、missingOutputs、checkEvidenceByPackage、checkScopeChanges、待恢复检查与责任/复验因果、文件/快照核验结果 | 文件从上述 baseline 的完整清单及验证过的旧协议适配取得；检查证据从同一活跃包的有效交付及有效 blocked/恢复链重放（§3.2），仅消费可核验的具体失败授权、派单和报告，不以文件基线本身替代 blocked 检查观察。必要 kind、checks、实时核验均从这一个阶段投影取得。artifacts.json 是派生视图/旧数据辅助，不能自行新增验收事实。一旦报告/文件归属或摘要无法核验，应列证据缺口，不能静默剔除后误判齐备。 |
 | challenger、expert、评审覆盖/新鲜度、reviewBinding、真实人工返工需求 | 保留 currentReviewEvidence 的现代派发后置执行合同锚、冻结 reviewBaseline、报告提交序和必要 Expert 在当前 Challenger 之后的约束；统一核验评审覆盖的全部活跃有效组合。历史报告使用原可核验兼容规则。F5 人工返工及其因果也属于同一阶段计划的需求，不是临时伪造一条 gate 波。 |
 
-**制品基线细节。** 新协议的 files（包含明确空清单）权威；不可借旧索引把已移出的文件重新并入。旧增量、只含 paths 的报告仍由现有迁移/旧数据核验口径适配，不能将当前磁盘字节回填冒充旧快照。索引重建可覆盖全部阶段、全历史活动过的包以便保全审计，但当前验收只消费活跃包的有效文件；非活跃包记录不充当当前产出物、不阻塞当前检查。重拆本身不承诺删除任何文件、解除其他包 blocked 或转移归属：沿现有 [cli.mjs:845–869](../runtime-v3/cli.mjs#L845-L869) 的新语义合法归属/停写守卫；若现有有效清单在新计划下无合法原归属，不能借过滤后过门，拒绝变更、保留原件，按合法合同调整或未完成收尾。合法归属保持的合同变更则沿用已有基线并重新评审；若仍有失败，还需实际取证/修复，见下节。
+**制品基线细节。** 新协议的 files（包含明确空清单）权威；不可借旧索引把已移出的文件重新并入。旧增量、只含 paths 的报告仍由现有迁移/旧数据核验口径适配，不能将当前磁盘字节回填冒充旧快照。索引重建可覆盖全部阶段、全历史活动过的包以便保全审计，但当前验收只消费活跃包的有效文件；非活跃包记录不充当当前产出物、不阻塞当前检查。重拆本身不承诺删除任何文件、解除其他包 blocked 或转移归属：沿现有 [cli.mjs:845–869](../../runtime-v3/cli.mjs#L845-L869) 的新语义合法归属/停写守卫；若现有有效清单在新计划下无合法原归属，不能借过滤后过门，拒绝变更、保留原件，按合法合同调整或未完成收尾。合法归属保持的合同变更则沿用已有基线并重新评审；若仍有失败，还需实际取证/修复，见下节。
 
 ### 3.2 检查证据与基线替换（含具体义务撤回与范围澄清）
 
@@ -147,7 +149,7 @@ GateEvaluation = {
 
 非人工条件包括：实际合同已获有效授权（旧兼容任务按原规则）；不存在未解决的活跃包、返工、已确认待回应 retry 或未结波；当前阶段必需 kind 齐备且清单及字节可验证；不存在适用 fail、未完成的恢复/复验或义务撤回/精确豁免的待 Owner/待评审核验（真实通过，或 §3.2 因果完整的不适用证明，才可关闭相应失败）；非作者 Challenger 当前组合 accept；实际要求的 Expert 当前接受裁决；已声明适用的 SPEC/E2E 路由已决。不要将一条旧 accept 混作任何其他条件的满足。部分语义或外部条件无法机械核验时给真实缺口，而非猜测。普通评审、裁决和机械修复可以在门还未通过时推进，门本身不承担房间内的持续裁判；不把 fail 变成拒收合法 deliver 的第二层检查。
 
-人工门种类/requirement 沿用 [gate.mjs:223–227](../runtime-v3/gate.mjs#L223-L227) 当前规则（workflow required 或符合条件的 through-stage scoped final；不自行降低、另加或删人工门）。签发时 **preHumanReady 必须为真**，否则只展示所有欠账及真正可走的前置恢复边，不生成泛用「accept/rework」卡。route 缺失仍走现有无 ID route 静止卡，不签虚假的人工门。
+人工门种类/requirement 沿用 [gate.mjs:223–227](../../runtime-v3/gate.mjs#L223-L227) 当前规则（workflow required 或符合条件的 through-stage scoped final；不自行降低、另加或删人工门）。签发时 **preHumanReady 必须为真**，否则只展示所有欠账及真正可走的前置恢复边，不生成泛用「accept/rework」卡。route 缺失仍走现有无 ID route 静止卡，不签虚假的人工门。
 
 人工门 gateBinding（本次拟议）由同一 StageProjection 生成：
 
@@ -178,7 +180,7 @@ GateEvaluation = {
 | preHumanReady 为真且需人工门、无有效凭证 | 唯一真实阶段人工门卡（重用同绑定有效卡，或经实际失效后重签），静止。 |
 | 所有条件满足且不存在未处理卡、在途或其他推进守卫 | 从当前已声明的正常合法边推进；达到完成点写 completed 成功事实。 |
 
-当恢复已成为当前行动且合法，不能继续返回「请重新 dispatch」却无法产生波次。对计划算法的最后一支，必须验证全体活跃包实际满足收敛，不能再用「没找到可派项」等价于 gate；若因依赖/blocked/额度/合同欠缺无可派项，输出对应恢复需求；非法依赖或无法定位责任的输入须诊断、走合法重拆/人工停止，不构造空波。正向流转沿现有已确定的 Workflow 边、route 决定和 through-stage 完成语义；不将 workflow.edges[0] 的现行兜底当作失败恢复。此设计不接入尚未实现的跨阶段回退边消费或新的 SPEC Provider 路由能力（[Roadmap 的规划边界](runtime-roadmap.md#批次-cv35v36返工语义与评审强度收敛)）；缺少可确定的适用出边诊断为定义欠缺，核对有权修订的配置/合法收尾，不自行选择返工阶段、不推测 E2E/SPEC 决定。
+当恢复已成为当前行动且合法，不能继续返回「请重新 dispatch」却无法产生波次。对计划算法的最后一支，必须验证全体活跃包实际满足收敛，不能再用「没找到可派项」等价于 gate；若因依赖/blocked/额度/合同欠缺无可派项，输出对应恢复需求；非法依赖或无法定位责任的输入须诊断、走合法重拆/人工停止，不构造空波。正向流转沿现有已确定的 Workflow 边、route 决定和 through-stage 完成语义；不将 workflow.edges[0] 的现行兜底当作失败恢复。此设计不接入尚未实现的跨阶段回退边消费或新的 SPEC Provider 路由能力（[Roadmap 的规划边界](../runtime-roadmap.md#批次-cv35v36返工语义与评审强度收敛)）；缺少可确定的适用出边诊断为定义欠缺，核对有权修订的配置/合法收尾，不自行选择返工阶段、不推测 E2E/SPEC 决定。
 
 ### 4.3 恢复边表（必须实际可达）
 
@@ -186,7 +188,7 @@ GateEvaluation = {
 | --- | --- | --- |
 | 活跃包当前 checks fail / 已知失败未补证（含真正 blocked 观察） | 原包有权时定向 respond；其他包有现行授权时经实际非作者定向意见（必要时先一次责任定位 review）让负责包修复，再回报告包真实复验。具体义务合法撤回或精确豁免澄清后按 waiting-owner / waiting-review 完成证据链。 | 失败观察与修复责任不混淆，不猜检查名、不跨包抢写；保留其他包有效欠账、blocked 与未消费 retry。原包复验失败/省略/not-run（无完整不适用链）继续阻塞；依赖/范围/额度不足走相应真实边或部分结束。详见 §3.2、§4.4。 |
 | 必需产物 kind 未登记/有效清单缺件 | 未交付包先正常 produce；已有交付且现有授权明确允许补该种产物，定向 respond 补完整清单。 | 多包无法唯一从合同确定责任、不具备可写范围/类型，则给出缺 kind 和已有范围，经用户确认的 plan/intent/单 Owner 范围入口弄清归属。确认后重新计算。不能猜路径、授新写权或只重复评审缺件。 |
-| 盘上文件/快照不可验证 | 有可核验快照：`tw restore --task demo-task --path <相对路径>` 恢复有效字节，同步核查；已授权真实内容变化：原 refresh-artifacts 准备并确认待审基线；无可用快照：由原授权 Owner 新 respond 重交或用户批准的新基线。 | restore 是写动作。拟将当前门禁恢复的默认版本选择和写入改为同一基线投影及任务锁内重验，保留原快照/路径核验，并避免与仍可能写目标的实际旧/在途 Owner 重叠；现有 [cmdRestore](../runtime-v3/cli.mjs#L3383-L3471) 的默认选择尚独立读取基线，并非完整停写守卫。无需改变历史 --source 与只读 --list 的原有用途；无快照时不能只建议同 key 同 payload 的幂等重交（现行 [intake.mjs:365–368](../runtime-v3/intake.mjs#L365-L368) 会早返）；用真实新恢复派单重新形成快照。如旧评审因基线不同一直不能提交，安全等待/retire 未结波后再走。数据、授权不可恢复则保留证据并按合法停止处理。 |
+| 盘上文件/快照不可验证 | 有可核验快照：`tw restore --task demo-task --path <相对路径>` 恢复有效字节，同步核查；已授权真实内容变化：原 refresh-artifacts 准备并确认待审基线；无可用快照：由原授权 Owner 新 respond 重交或用户批准的新基线。 | restore 是写动作。拟将当前门禁恢复的默认版本选择和写入改为同一基线投影及任务锁内重验，保留原快照/路径核验，并避免与仍可能写目标的实际旧/在途 Owner 重叠；现有 [cmdRestore](../../runtime-v3/cli.mjs#L3383-L3471) 的默认选择尚独立读取基线，并非完整停写守卫。无需改变历史 --source 与只读 --list 的原有用途；无快照时不能只建议同 key 同 payload 的幂等重交（现行 [intake.mjs:365–368](../../runtime-v3/intake.mjs#L365-L368) 会早返）；用真实新恢复派单重新形成快照。如旧评审因基线不同一直不能提交，安全等待/retire 未结波后再走。数据、授权不可恢复则保留证据并按合法停止处理。 |
 | 缺独立评审/必要 Expert、评审覆盖不全或失鲜 | 当前组合的 Challenger/Expert 按冻结基线重新获派；评审提出返工则走原按包返工。 | 评审不能自行认领新基线；核对字节及报告身份后交付，不因缺评审便签人工门。额度耗尽走用户原选择。 |
 | 有效 blocked / 已确认 retry 未回应 | 显示目标 blocked 报告引用，`tw plan --resolve-blocked ... --blocked-ref ...` 准备实际按包恢复授权；retry 应安排对应 Owner，remove 仅在实际计划可合法调整时应用。 | 未获用户实际方向不准备扩大范围；单卡授权提交完整候选合同/计划后，仅解除目标报告版本的 blocked。真正新派单及已提交报告消费 retry；未回应不当收敛，解除 blocked 或提交无检查结果的新报告不代替已知失败的新证据。甲复验依赖真实乙修复时先乙、保留已获准的甲 retry 到实际可派，不重复请示甲。取消保持旧 blocked。无关尚未修复的其他包独立处理。 |
 | 无额度继续实际返工 | 使用现有按包 round-limit 决策（只列耗尽目标包，明确继续/结束）。 | 真正允许追加后，出现新的可派 respond；不得消费额外轮次后重签同一未处理失败却无波。范围授权与额外额度是不同事实，各自避免冗余卡，不因 retry 自增额度或因返工恢复重置轮数。 |
@@ -194,7 +196,7 @@ GateEvaluation = {
 | 合同、选模或停写/旧波身份欠缺 | 原 intent/plan/roles/dispatch 范围确认、模型修复、`tw retire`、`tw release-writer` 等对应入口；返回实际前置。 | 不把作废当停写证明。解除仅记核实事实，后续活动可使其失效；未能证明就继续阻断重叠写入（非轮询）。 |
 | 人工批准缺失/已失效 | 只有其他前提齐备时首签/重签同一 gate；合法用户决定或返工后重新推导。 | 旧卡结构失效不再可答；若仅磁盘暂时改变，按原快照恢复可复用原卡，不强制重签；不得因重复询问覆盖前置或生成第三张卡。 |
 
-对于无法满足原目标且用户不愿/无法调整合同或继续修复的情况，已有明确退出是相应额度/仲裁卡上的结束，或用户明确选择现有 partial archive；须如实区分停止 form=partial 与成功过门，给出当下欠账，不因停止而破坏最后有效制品。现有 [archiveForm/cmdArchive](../runtime-v3/cli.mjs#L4283-L4369) 支持用户确认的 partial 归档；归档前仍核验快照、失败保留活动任务，成功时按原归档合同清理活动报告历史，不承诺归档保存所有原始版本。条件缺失、磁盘不可修、宿主会话未知等并不保证一定可自动完成；无死门是每次拒绝都有合法下一步或明确停止出口，不是让 Runtime 无条件放行。
+对于无法满足原目标且用户不愿/无法调整合同或继续修复的情况，已有明确退出是相应额度/仲裁卡上的结束，或用户明确选择现有 partial archive；须如实区分停止 form=partial 与成功过门，给出当下欠账，不因停止而破坏最后有效制品。现有 [archiveForm/cmdArchive](../../runtime-v3/cli.mjs#L4283-L4369) 支持用户确认的 partial 归档；归档前仍核验快照、失败保留活动任务，成功时按原归档合同清理活动报告历史，不承诺归档保存所有原始版本。条件缺失、磁盘不可修、宿主会话未知等并不保证一定可自动完成；无死门是每次拒绝都有合法下一步或明确停止出口，不是让 Runtime 无条件放行。
 
 ### 4.4 真正的按包机械修复波（区分修复责任与复验责任）
 
@@ -231,7 +233,7 @@ GateEvaluation = {
 
 recovery 由 Runtime 从当前阶段投影生成并冻结在 dispatched 及 prompt/promptFull，不让 Lead/成员组装版本、报告 ID、目标闭包或哈希。原回执检查的语义由实际报告、明确不适用证据或真实非作者意见提供；单 Owner 用匿名包，缺少可续会话时使用原新会话完整派单，不凭空 continuation。所有新波仍走原选模、session 回溯、写者安全、路径校验、完整/增量正文、派单锁/任务锁及平台准入。成员仍用现有 deliver/review，按 §3.2 的实际逐项不适用核验需附可选 checkScopeEvidence；真实范围/修法争议及时 blocked 交付并保留原件。非作者责任定位依据的 scope 按原报形，非额外用户授权。
 
-轮次按原 per-package max 已 delivered 的 round + 1；真实机械返工在负责包计自主修复轮，复验在报告包计实际回应轮；blocked/refresh/作废不增加投影轮（[waves.mjs:365–381](../runtime-v3/waves.mjs#L365-L381)、[574–603](../runtime-v3/waves.mjs#L574-L603)）。责任定位的普通评审不虚增 Owner 轮，相同事实不得反复定位空转。机械返工的 round-limit 必须绑定实际耗尽包实例及 round/limit、当前失败和明确修复/复验目标的基线、原因，不仅拿上一份普通 review 填 feedback；已获追加真实额度后必须实际新波，不产生无目标重复卡。不得另设独立 checks 重试预算或把 retry 自动变额度。人工返工的 causeDecisionId/reworkAuthorizationId 仍仅归真实用户的原人门 rework 及其 F5 抵扣（[waves.mjs:517–572](../runtime-v3/waves.mjs#L517-L572)）；不是 checks 失败自动获得人工额度或内容指纹未变的僵局。真实 F5 的原 rework、同因果 blocked/stalemate 和 rework-rerun/rework-unfixed/accept-as-is 的原义保留，不能借整波重派扩权，accept-as-is 后仍必须满足 GateEvaluation 的实际非人工条件。
+轮次按原 per-package max 已 delivered 的 round + 1；真实机械返工在负责包计自主修复轮，复验在报告包计实际回应轮；blocked/refresh/作废不增加投影轮（[waves.mjs:365–381](../../runtime-v3/waves.mjs#L365-L381)、[574–603](../../runtime-v3/waves.mjs#L574-L603)）。责任定位的普通评审不虚增 Owner 轮，相同事实不得反复定位空转。机械返工的 round-limit 必须绑定实际耗尽包实例及 round/limit、当前失败和明确修复/复验目标的基线、原因，不仅拿上一份普通 review 填 feedback；已获追加真实额度后必须实际新波，不产生无目标重复卡。不得另设独立 checks 重试预算或把 retry 自动变额度。人工返工的 causeDecisionId/reworkAuthorizationId 仍仅归真实用户的原人门 rework 及其 F5 抵扣（[waves.mjs:517–572](../../runtime-v3/waves.mjs#L517-L572)）；不是 checks 失败自动获得人工额度或内容指纹未变的僵局。真实 F5 的原 rework、同因果 blocked/stalemate 和 rework-rerun/rework-unfixed/accept-as-is 的原义保留，不能借整波重派扩权，accept-as-is 后仍必须满足 GateEvaluation 的实际非人工条件。
 
 **真实闭环的合成例**：
 
@@ -247,11 +249,11 @@ recovery 由 Runtime 从当前阶段投影生成并冻结在 dispatched 及 prom
 人工门的生命周期使用上述同源判断：
 
 - 缺有效凭证本身不是 preHuman blocker。只有 nonHumanBlockers 清空才允许签发该门。对于已经签发的原卡，肯定答复要在锁内用同一 GateEvaluation 检查非人工条件、卡绑定和该选项的其他前置；不把正在答复的卡自身当作前置欠账，也不忽略其他实际阻碍。普通 accept 不能跨过活跃检查失败。真实 rework 和安全结束等只在原卡允许的语义条件内处理，不能将失效的人门偷偷换成新语义。
-- 卡仍绑定正确基线、只因文件临时不一致或可解除前置而不能答时，为暂缓，不改原 ID；恢复后可按原选项答。与独立刷新卡并存时，不因另一张卡存在就自动作废，恢复原字节后原门 accept 仍只作用于自己的卡；其他尚待决定的卡阻止正式流转但不该一律堵死本卡。此行为有 [runtime-v3-cli.test.mjs:3117–3151](../tests/runtime-v3-cli.test.mjs#L3117-L3151) 的现有断言需保护。
+- 卡仍绑定正确基线、只因文件临时不一致或可解除前置而不能答时，为暂缓，不改原 ID；恢复后可按原选项答。与独立刷新卡并存时，不因另一张卡存在就自动作废，恢复原字节后原门 accept 仍只作用于自己的卡；其他尚待决定的卡阻止正式流转但不该一律堵死本卡。此行为有 [runtime-v3-cli.test.mjs:3117–3151](../../tests/runtime-v3-cli.test.mjs#L3117-L3151) 的现有断言需保护。
 - 已有门的基线/评审/实质授权已永久改变，或原门误签时即未具备检查等非人工前提（本次缺陷），不能继续把它当作可执行的阶段批准；只读标明原因及恢复边，原入口锁内确定性收口为 superseded（保留原事实、不得假写用户选择），随后按真实前置修复计划行动。只有当待过门的当前新组合已齐备才重签；相同有效签发事实反复调用只返回原 ID。已经误 accept 的历史决定亦不构成新的检查授权，不回写过去的答复或改造选项。旧卡纯粹受历史 key 的已替代 fail 误阻、而同源证据显示签发时和当前实际条件均齐备且绑定可核验的，不因升级本身作废或要求重复确认；只有当前活跃证据确实失败、永久改变或不可核验才走相应恢复。
 - 阶段绑定与操作候选的依赖粒度不同：人门/组合评审依赖当前组合，任一活跃基线变化需重验；按包恢复目标依赖实际 blocked 报告版本、授权和被改动的合同/计划前提，刷新依赖目标基线和实际候选字节；无关包变动不应无条件作废其他恢复卡。卡模型负责只收口实际失效的对象；本篇不平行定义其跨卡冲突或事务格式。
 
-锁与故障恢复要求：沿现有 task.lock 保证读事实→稳定文件核验→重新投影→决定/派发/流转提交在同一写临界区。run/gate 无锁只读一次已观察事实（如有并发变化可重读；不保证跨进程多文件原子快照），报告 journalSeq，不能落盘自愈、作废或签卡。写时重新验完整输入，不能消费锁外 run 生成的波次、过门结论或过期 candidate。对最新授权、模板/范围物化等实际提交后重取与其绑定的观察并重算，而非复用变更前 verification。真实派发依旧先按规则/模型及平台边界冻结，再登记并输出；在途/结清重放判定同源。恢复需求的身份来自当前阶段/包以及真实基线与检查等证据，派单 key/waveId 在实际执行时由 Runtime 生成；并发推进同一未结波只能复用它。任务锁不得持有等待宿主；与投递/retire 仍按既有「先 key 锁后 task.lock」顺序（[cli.mjs:3738–3746](../runtime-v3/cli.mjs#L3738-L3746)）。旧写者无法确认实际停写须保守阻断；稳定读之后仍可能发生外部写入，不能声称任务锁锁住了项目树或实现全宿主恰好一次；审批/推进同步重验及原边界不变。
+锁与故障恢复要求：沿现有 task.lock 保证读事实→稳定文件核验→重新投影→决定/派发/流转提交在同一写临界区。run/gate 无锁只读一次已观察事实（如有并发变化可重读；不保证跨进程多文件原子快照），报告 journalSeq，不能落盘自愈、作废或签卡。写时重新验完整输入，不能消费锁外 run 生成的波次、过门结论或过期 candidate。对最新授权、模板/范围物化等实际提交后重取与其绑定的观察并重算，而非复用变更前 verification。真实派发依旧先按规则/模型及平台边界冻结，再登记并输出；在途/结清重放判定同源。恢复需求的身份来自当前阶段/包以及真实基线与检查等证据，派单 key/waveId 在实际执行时由 Runtime 生成；并发推进同一未结波只能复用它。任务锁不得持有等待宿主；与投递/retire 仍按既有「先 key 锁后 task.lock」顺序（[cli.mjs:3738–3746](../../runtime-v3/cli.mjs#L3738-L3746)）。旧写者无法确认实际停写须保守阻断；稳定读之后仍可能发生外部写入，不能声称任务锁锁住了项目树或实现全宿主恰好一次；审批/推进同步重验及原边界不变。
 
 写入原则：仍只有 journal 与原事实文件记录报告、真实用户决定、派发、合法流转；纯投影和 gate 判断不落权威状态。恢复缘由可作为既有 dispatched 的版本化附加证据及冻结正文，能从报告/授权事实复核，不建 recovery.json、checks.json 或第二个状态机。普通决定现有 decisions.json 与 journal 组合的故障窗，应按同组卡模型统一确认事务；门禁只消费已验证签发+实际提交的完整凭证，孤立决定视图不算有效。索引/报告文件的可重建视图继续依日志提交点恢复；失败拒绝不破坏最后有效清单与历史字节。I/O 失败返回明确原因，修复存储/配置再试；重复同报告内容幂等，但确需新证据时走实际恢复边而非伪造不同 payload。
 
@@ -259,35 +261,35 @@ recovery 由 Runtime 从当前阶段投影生成并冻结在 dispatched 及 prom
 
 | 未来实施位置 | 必须替换/删除的重复判断及影响 |
 | --- | --- |
-| [waves.mjs](../runtime-v3/waves.mjs) / 阶段纯投影 | 复用提交序、有效基线、在途、blocked、额度、F5 等原语；统一活跃基线的消费者，不让 nextWave 的「无可派即 gate」吞掉未收敛包。抽出共享按包回应与预算计算，接普通定点意见、跨包实际修复→原观察包复验及具体不适用待 Owner/待评审的需求；在正常 blocked/收敛出口前纳入合法的检查恢复实边。必要时由内部纯模块承载基线、有效 blocked 及具体检查授权证据，不把 checks 检验放入传输层。 |
-| [gate.mjs](../runtime-v3/gate.mjs) | 移除 latestVerByKey 全史 checks 与裸索引驱动门禁；从 StageProjection 一次求各 blocker 和绑定；包括有效/已恢复 blocked 来源的未解决失败、实际跨包复验前置及明确 not-applicable 的证据状态。由唯一组合收敛输入及非人工前提决定人工门，不再在 gate 内调用 nextWave。artifactsFingerprint 等既有低层摘要原语可保留，调用点改为使用选定文件与统一绑定；baselineCommitFloor 与选中的具体报告版本同源，旧协议兼容由一个适配口承载。 |
-| [derive.mjs](../runtime-v3/derive.mjs) | 纯合成阶段投影、全量 gate、卡状态、唯一 ActionPlan；消除 pending 时 gate=null 的诊断短路与 any(awaitingUser) 选行动；普通波/人门真实返工/机械恢复统一经可派、在途、授权、额度等守卫。真实卡生命周期交同组卡模型。 |
-| [cli.mjs](../runtime-v3/cli.mjs) | cmdRun/cmdGate、cmdDispatchPlan/runTransition、cmdDecide、describePendingCards/签发/列表共用同一阶段事实及 gateBinding；删除 cmdGate 独立 fallback、按 human 字段猜签卡、无 wave dispatch 及 checks 后旧 key 文字兜底。verifyStageArtifacts、stageProgress、NLART、reviewVerdictContext、默认恢复的基线选择及实际 reviewBaseline 冻结等也以该投影活跃组合为依据；受影响状态提交后重取投影。选择恢复边的代码在纯 Planner，CLI 只提交动作和输出，不用各入口的额外 if 修行为。 |
-| [intake.mjs](../runtime-v3/intake.mjs)、[store.mjs](../runtime-v3/store.mjs) | 锁内报告接收、旧协议适配、重建有效文件清单同源。review 冻结覆盖核验与实时字节/快照比对采用同一活跃组合，避免已获合法移出的包继续拖住评审；失败被同步拒绝并给真实恢复边。保留原 deliver/review 与 checks 形状，仅加 §3.2 的可选 checkScopeEvidence 行及对应真实冻结/提交证据守卫；实际 fail 本身不得拒收，矛盾或缺本次必需核验的肯定性证据同步给准确修法。review/Owner 恢复元数据及 failureRef/授权/修复基线关系由 Runtime 自行冻结，不让成员回填簿记。不得破坏迟到交付、快照、完整清单替换或原子报告机制。 |
-| [domain/intent-contract.mjs](../runtime-v3/domain/intent-contract.mjs) 及卡授权设计 | 继续用执行合同投影、真实授权与派发序保护新鲜度；受影响 checks 的实际义务撤回或 intent.waivers 精确澄清经同组卡方案中原操作的 checkScopeChanges 绑定到具体失败及实际义务差异，作为该真实授权/日志的同批证据，而非独立检查豁免授权；阶段状态仅消费其具体生效和后续验证因果。卡与执行合同生效须同源，待选或待确认范围不可派发。 |
-| [dsh/tw-dispatch.js](../dsh/tw-dispatch.js#L266-L267)、[帮助模块](../runtime-v3/help/index.mjs)、[团队技能](../skills/team-work-v3/SKILL.md) | 平台按现有 stop 和 waves 消费，不实现第二套恢复选择。只在实际新增诊断字段/卡结构需要时适配输出 schema 与人读呈现；帮助与拒绝原因由同一动作事实/既有帮助定义生成，同步两项窄可选 JSON 入参（--check-scope-changes、--check-scope-evidence，真实 rework amend 同形）、合法引用示例、精确拒绝与重取证输出，引导说明失败是检查实况、范围争议提前停止，补充如何实际走合法恢复。不新增 DSH 配置或依赖。 |
+| [waves.mjs](../../runtime-v3/waves.mjs) / 阶段纯投影 | 复用提交序、有效基线、在途、blocked、额度、F5 等原语；统一活跃基线的消费者，不让 nextWave 的「无可派即 gate」吞掉未收敛包。抽出共享按包回应与预算计算，接普通定点意见、跨包实际修复→原观察包复验及具体不适用待 Owner/待评审的需求；在正常 blocked/收敛出口前纳入合法的检查恢复实边。必要时由内部纯模块承载基线、有效 blocked 及具体检查授权证据，不把 checks 检验放入传输层。 |
+| [gate.mjs](../../runtime-v3/gate.mjs) | 移除 latestVerByKey 全史 checks 与裸索引驱动门禁；从 StageProjection 一次求各 blocker 和绑定；包括有效/已恢复 blocked 来源的未解决失败、实际跨包复验前置及明确 not-applicable 的证据状态。由唯一组合收敛输入及非人工前提决定人工门，不再在 gate 内调用 nextWave。artifactsFingerprint 等既有低层摘要原语可保留，调用点改为使用选定文件与统一绑定；baselineCommitFloor 与选中的具体报告版本同源，旧协议兼容由一个适配口承载。 |
+| [derive.mjs](../../runtime-v3/derive.mjs) | 纯合成阶段投影、全量 gate、卡状态、唯一 ActionPlan；消除 pending 时 gate=null 的诊断短路与 any(awaitingUser) 选行动；普通波/人门真实返工/机械恢复统一经可派、在途、授权、额度等守卫。真实卡生命周期交同组卡模型。 |
+| [cli.mjs](../../runtime-v3/cli.mjs) | cmdRun/cmdGate、cmdDispatchPlan/runTransition、cmdDecide、describePendingCards/签发/列表共用同一阶段事实及 gateBinding；删除 cmdGate 独立 fallback、按 human 字段猜签卡、无 wave dispatch 及 checks 后旧 key 文字兜底。verifyStageArtifacts、stageProgress、NLART、reviewVerdictContext、默认恢复的基线选择及实际 reviewBaseline 冻结等也以该投影活跃组合为依据；受影响状态提交后重取投影。选择恢复边的代码在纯 Planner，CLI 只提交动作和输出，不用各入口的额外 if 修行为。 |
+| [intake.mjs](../../runtime-v3/intake.mjs)、[store.mjs](../../runtime-v3/store.mjs) | 锁内报告接收、旧协议适配、重建有效文件清单同源。review 冻结覆盖核验与实时字节/快照比对采用同一活跃组合，避免已获合法移出的包继续拖住评审；失败被同步拒绝并给真实恢复边。保留原 deliver/review 与 checks 形状，仅加 §3.2 的可选 checkScopeEvidence 行及对应真实冻结/提交证据守卫；实际 fail 本身不得拒收，矛盾或缺本次必需核验的肯定性证据同步给准确修法。review/Owner 恢复元数据及 failureRef/授权/修复基线关系由 Runtime 自行冻结，不让成员回填簿记。不得破坏迟到交付、快照、完整清单替换或原子报告机制。 |
+| [domain/intent-contract.mjs](../../runtime-v3/domain/intent-contract.mjs) 及卡授权设计 | 继续用执行合同投影、真实授权与派发序保护新鲜度；受影响 checks 的实际义务撤回或 intent.waivers 精确澄清经同组卡方案中原操作的 checkScopeChanges 绑定到具体失败及实际义务差异，作为该真实授权/日志的同批证据，而非独立检查豁免授权；阶段状态仅消费其具体生效和后续验证因果。卡与执行合同生效须同源，待选或待确认范围不可派发。 |
+| [dsh/tw-dispatch.js](../../dsh/tw-dispatch.js#L266-L267)、[帮助模块](../../runtime-v3/help/index.mjs)、[团队技能](../../skills/team-work-v3/SKILL.md) | 平台按现有 stop 和 waves 消费，不实现第二套恢复选择。只在实际新增诊断字段/卡结构需要时适配输出 schema 与人读呈现；帮助与拒绝原因由同一动作事实/既有帮助定义生成，同步两项窄可选 JSON 入参（--check-scope-changes、--check-scope-evidence，真实 rework amend 同形）、合法引用示例、精确拒绝与重取证输出，引导说明失败是检查实况、范围争议提前停止，补充如何实际走合法恢复。不新增 DSH 配置或依赖。 |
 
 外部 CLI 继续用原动词：`tw gate` 查阶段门的全量条件，`tw run` 查当前动作及证据，`tw dispatch-plan`/原生推进负责真正签发和开波，`tw decide` 答原卡。门禁可保留 passed、blockers、intake 等字段（passed 指阶段验收条件；另明确给出 canAdvance/当前 action 或推进阻碍，区分「门条件齐备」与「尚有独立卡待处理」；只有 planNext 为 advance/complete 才实际流转）。原 requirement/evidence/recovery 保留用于人读与调用方兼容，类型化 code/edge 等从同一 blocker 扩展；所有观察态都列适用 blockers，不把缺失 next.wave 当恢复。
 
-平台仍是既有 stop=null + 非空 waves，或 stop=awaiting-user / wait-inflight / completed / blocked / archived 的停止形状（[dsh/tw-dispatch.js:266–267](../dsh/tw-dispatch.js#L266-L267) 识别正式派发及在途），无新顶层 stop 枚举或新的等待策略。真正 blocked 可以沿旧 next=none 停止形状，但须带具体可行恢复动作；可派机械恢复则返回真实波、run 只指向可推进状态，不再返回旧死门的 blocked/none。待决/失效列表沿卡模型统一，原生工具不猜用户选择、不自行补派恢复需求；成员仍用原 deliver/review 动词及现有参数；仅实际逐项 checkScopeChanges 证据需要 §3.2 所述可选字段，其他报告不增加参数要求。
+平台仍是既有 stop=null + 非空 waves，或 stop=awaiting-user / wait-inflight / completed / blocked / archived 的停止形状（[dsh/tw-dispatch.js:266–267](../../dsh/tw-dispatch.js#L266-L267) 识别正式派发及在途），无新顶层 stop 枚举或新的等待策略。真正 blocked 可以沿旧 next=none 停止形状，但须带具体可行恢复动作；可派机械恢复则返回真实波、run 只指向可推进状态，不再返回旧死门的 blocked/none。待决/失效列表沿卡模型统一，原生工具不猜用户选择、不自行补派恢复需求；成员仍用原 deliver/review 动词及现有参数；仅实际逐项 checkScopeChanges 证据需要 §3.2 所述可选字段，其他报告不增加参数要求。
 
 ### 实施顺序（获批后）
 
 1. 先建立确定性基线和阶段投影测试夹具，将 gate、字节核验、评审覆盖冻结及报告/索引适配接到同一基线；并冻结现有非受影响任务的实际外部契约，区别历史迁移、现代合同。
 2. 将 GateEvaluation 与普通收敛、按包机械恢复及额度/F5 合成 ActionPlan；实现 fail 的两类阶段闭环和所有 gate blocker 的实边，统一 CLI 呈现/执行而不改变平台运输层。
 3. 与卡授权改造同批接通 preHumanReady/gateBinding、答复重验及旧卡处理、按包恢复提交后的统一重算；不得先发布只改 gate 检查而未增加恢复动作的中间版本，也不能先上线卡签发而保留旧答复守卫。
-4. 用 CLI/纯函数及平台替身覆盖下节验收矩阵；专项与全仓确定性测试、保护写者及持久化行为后，再按另行授权做隔离宿主验证（不依赖真实本机配置）。同步 [文件清单](file-inventory.json)、帮助/规则、路线图及实际改动记录。此设计包的写入界限不含这些文件，实施前由 Lead 登记相应获批范围。
+4. 用 CLI/纯函数及平台替身覆盖下节验收矩阵；专项与全仓确定性测试、保护写者及持久化行为后，再按另行授权做隔离宿主验证（不依赖真实本机配置）。同步 [文件清单](../file-inventory.json)、帮助/规则、路线图及实际改动记录。此设计包的写入界限不含这些文件，实施前由 Lead 登记相应获批范围。
 
 ### 存量边界
 
 - 已完成或已归档不重新验收、不重开；旧报告、凭证、快照与真实历史失败仍可审计，不自动迁移任务版本。旧 key、旧 report-accepted、旧文本摘要、单指纹批准和缺少新字段场景仅按已有可核验兼容规则读取，不为存量生成虚假新字段，缺依据给明确重取证/授权恢复。对于缺证的旧待决卡保留原选择与安全退出；肯定性答复仅在原绑定及现行前置都核验通过时允许。旧报告本来没有 checkScopeEvidence/具体不适用授权字段，不将缺字段当已证实不适用，也不在没有该类需求的任务中增加新必填项；旧意图版本没有 waivers，不因此自动迁移或猜造准许条目，沿原实际通过、已有合法义务变更及取证、范围恢复或停止出口。
 - 仍接受未作废旧 key 的迟到合法重交（现行用户裁决）；这样形成的新当前基线必触发对应重新评审/人工重新确认，不能拿相同文件摘要冒充旧证据。新方案新增的恢复元数据不要求改写旧派发。整波 retire 仍只针对未结波、原清单回退、映射保留及真实停写核验；不能用作清除已交付失败的管理后门。
 - 新语义执行合同生效和实质变更后的评审因果、活动包的依赖及 blocked 恢复、F5 真实人门返工/曾经合法的额度、人工门 require/optional/disabled 的现行意义不变；不得为补历史失败引进额外人工门或全局义务。新门卡绑定版本要求向前读旧卡，未承诺降级至更早 Runtime 时读取本次新恢复事实；未验证的物理跨版本行为不写成保证。
-- 现行 tests 中的「含 fail 先出人工门、accept 后 blocked」和「有合法恢复波却显示 blocked/none」应按本轮授权重写相应预期（[runtime-v3-dsh.test.mjs:621–639](../tests/runtime-v3-dsh.test.mjs#L621-L639)、[runtime-v3-rules-lazy.test.mjs:260–274](../tests/runtime-v3-rules-lazy.test.mjs#L260-L274)）。原 blocker 对象性、真实 blocked 时零成员规则 I/O、run/gate 零写、同 key v1 fail→v2 pass、冷恢复、组合覆盖及失效等独立约束不得删减，分别用真实不可派阻塞和真实可派恢复波验证。其他测试的具体兼容边界在实施时逐条核对，不为让套件绿色放宽评审、批准或安全契约。
+- 现行 tests 中的「含 fail 先出人工门、accept 后 blocked」和「有合法恢复波却显示 blocked/none」应按本轮授权重写相应预期（[runtime-v3-dsh.test.mjs:621–639](../../tests/runtime-v3-dsh.test.mjs#L621-L639)、[runtime-v3-rules-lazy.test.mjs:260–274](../../tests/runtime-v3-rules-lazy.test.mjs#L260-L274)）。原 blocker 对象性、真实 blocked 时零成员规则 I/O、run/gate 零写、同 key v1 fail→v2 pass、冷恢复、组合覆盖及失效等独立约束不得删减，分别用真实不可派阻塞和真实可派恢复波验证。其他测试的具体兼容边界在实施时逐条核对，不为让套件绿色放宽评审、批准或安全契约。
 
 ## 7. 不变量核对与验收设计（拟议，尚未运行）
 
-依据 [AGENTS.md](../AGENTS.md) 核心规则与 [runtime-v3-charter.md:15–43](runtime-v3-charter.md#L15-L43)：
+依据 [AGENTS.md](../../AGENTS.md) 核心规则与 [runtime-v3-charter.md:15–43](../runtime-v3-charter.md#L15-L43)：
 
 | 原则/不变量 | 设计保证及后续验证点 |
 | --- | --- |
@@ -315,6 +317,6 @@ recovery 由 Runtime 从当前阶段投影生成并冻结在 dispatched 及 prom
 | G7 在途/重放/竞态与故障：评审冻结后基线变更、并发推进/交付/答复、未创建结清、retire/release-writer、报告/候选/决定提交前后故障 | 同波不双发、有效待决卡期间不产生新派发或流转；旧评审同步拒绝且可 retire 合法未结波再评；字节与授权锁内重验、旧写者未证停写不派；崩溃后原子提交事实重放、旧制品保留、重复合法操作幂等；无需真实模型。 |
 | G8 旧任务及接口：匿名包/旧增量、旧人工指纹与真实 F5/额度、现代合同同字节重审、归档、CLI stop/原生适配 | 可核验合法历史链继续，新欠账明确提示，不用迁移或人工翻内部日志作为正常恢复前提；旧终态不回退；正常路径的冻结正文/评审、route、成员工具和平台输入输出保持；惰性成员规则只在派发/在途重建读。 |
 
-后续重点参考现有 [runtime-v3-core.test.mjs](../tests/runtime-v3-core.test.mjs)（门、F5/F6、检查 fail）、[runtime-v3-waves-regression.test.mjs](../tests/runtime-v3-waves-regression.test.mjs)（按包恢复、轮次、重签、报告版本）、[runtime-v3-invariants.test.mjs](../tests/runtime-v3-invariants.test.mjs)（I1–I10）、[runtime-v3-topology.test.mjs](../tests/runtime-v3-topology.test.mjs)（DAG/按包）、[runtime-v3-cli.test.mjs](../tests/runtime-v3-cli.test.mjs)（范围、人工门/多卡/刷新/持久化）、[runtime-v3-dead-gate.test.mjs](../tests/runtime-v3-dead-gate.test.mjs)（保持已实施写者及派发恢复机制）。新增测试应通过纯判断及实际工具接口验证产品不变量，不固定内部函数数或分支形状；受影响的回归先红后绿，实际统计及隔离宿主覆盖在实施/测试交付中报告。本次未运行工程测试或真实宿主链。
+后续重点参考现有 [runtime-v3-core.test.mjs](../../tests/runtime-v3-core.test.mjs)（门、F5/F6、检查 fail）、[runtime-v3-waves-regression.test.mjs](../../tests/runtime-v3-waves-regression.test.mjs)（按包恢复、轮次、重签、报告版本）、[runtime-v3-invariants.test.mjs](../../tests/runtime-v3-invariants.test.mjs)（I1–I10）、[runtime-v3-topology.test.mjs](../../tests/runtime-v3-topology.test.mjs)（DAG/按包）、[runtime-v3-cli.test.mjs](../../tests/runtime-v3-cli.test.mjs)（范围、人工门/多卡/刷新/持久化）、[runtime-v3-dead-gate.test.mjs](../../tests/runtime-v3-dead-gate.test.mjs)（保持已实施写者及派发恢复机制）。新增测试应通过纯判断及实际工具接口验证产品不变量，不固定内部函数数或分支形状；受影响的回归先红后绿，实际统计及隔离宿主覆盖在实施/测试交付中报告。本次未运行工程测试或真实宿主链。
 
 **代价与风险结论。** 需要一次集中改造现有多处重复投影及真实恢复路径，并与卡授权同批切换；共同投影应只在每次观察/锁内变更后计算一次，稳定文件核验复用实际清单，在诊断/签发/答复不再分别遍历历史并猜当前版本。测试量以证明已有缺陷及不变量为限，不能借此扩大 charter 预算或承诺全新产品能力。已知失败确需重新取证时会增加真正必要的定位、负责包修复、原包复验及复审；只在责任未知且有可审事实时补独立定位、同一事实不重复开波。具体义务撤回或原非必达的精确豁免澄清只在真实发生时增加窄可选授权与核验证据，正常 happy path 无额外检查确认卡。实际自主轮次耗尽仍由用户决定，属于真实解决问题的成本。语义上何为包外、是否实测通过和实际物理停写仍非 Runtime 单凭字符串可证明；其余真实检查对账、宿主全版本及跨阶段规划能力不是本设计的实施承诺。这样以一个小而确定的 Interface 取代多处互斥猜测，后续同类阶段门问题定位于事实选择、恢复计划或具体卡守卫一处，而不是再在 CLI 增加「遇某 blocker 特判」补丁。

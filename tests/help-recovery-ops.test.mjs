@@ -235,7 +235,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     return result
   }
 
-  await t.test("gate：只读门禁含缺件、独立评审/裁决、人门和 E2E 路由恢复", async (t) => {
+  await t.test("gate：签前条件未齐不签封，直接阶段入口不触发 E2E 路由", async (t) => {
     const f = await fixture(t, { entry: "code-review" })
     await writeFile(f.index, "坏派生索引")
     const before = await tree(f.cell)
@@ -245,8 +245,9 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     assert.ok(gate.blockers.some(b => /产出物/.test(b.requirement)))
     assert.ok(gate.blockers.some(b => /非作者评审/.test(b.requirement)))
     assert.ok(gate.blockers.some(b => /Expert/.test(b.requirement)))
-    assert.ok(gate.blockers.some(b => /人工门/.test(b.requirement)))
-    assert.match(gate.blockers.find(b => b.route === "e2e").recovery, /--route e2e --decision run/)
+    assert.equal(gate.preHumanReady, false)
+    assert.equal(gate.seal, null)
+    assert.ok(!gate.blockers.some(b => b.humanSeal || b.route), "技术条件未齐不请求签封，直接入口不要求下一分叉")
     for (const b of gate.blockers) assert.ok(b.requirement && Array.isArray(b.evidence) && b.recovery)
     assert.deepEqual(await tree(f.cell), before)
   })
@@ -326,7 +327,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     assert.equal(await readFile(broken.rulesRoot, "utf8"), "不是目录")
   })
 
-  await t.test("restore：当前及历史例、坏版分列且默认不回退、原始字节与旧模式兼容", async (t) => {
+  await t.test("restore：真实恢复钥匙、当前与指定历史版、坏版分列且默认不回退", async (t) => {
     const f = await fixture(t, { entry: "implementation" })
     const [d] = await f.dispatch("--writable", "docs/:source")
     const raw1 = Buffer.from([0xff, 0, 1]), raw2 = Buffer.from([0, 0x80, 2])
@@ -343,7 +344,20 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     assert.equal(list.versions[0].current, true)
     assert.equal(list.brokenVersions.length, 0)
     assert.deepEqual(await tree(f.cell), before, "列表不能修索引")
+    assert.ok(list.versions.every(v => v.authority.missing.some(k => k.verb === "restore")))
     await f.put(file, "污染字节")
+    const deniedBefore = await tree(f.cell)
+    refused(await f.call(restoreArgs), "AUTH_KEY_REQUIRED", /intent --access/)
+    assert.deepEqual(await tree(f.cell), deniedBefore, "材料所有权与快照存在性不授恢复权")
+    // 夹具用户实际确认该文件当前恢复和一个点名的历史版本，其他版本不获授。
+    const access = { presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [
+      { holder: "Lead", verb: "restore", path: file, kind: "source", mode: "current" },
+      { holder: "Lead", verb: "restore", path: file, kind: "source", mode: "history", source: oldSource },
+    ] }
+    const grantCard = successful(await f.cmd("intent", "--access", JSON.stringify(access)))
+    successful(await f.decide(grantCard, "accept-intake"))
+    const authorized = successful(await f.call([...restoreArgs, "--list"]))
+    assert.ok(authorized.versions.every(v => v.authority.missing.length === 0))
     const current = successful(await execute(f, "E-restore"))
     assert.equal(current.fromReport, currentSource)
     assert.equal(current.digest, digestBytes(raw2))
@@ -391,19 +405,30 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     ])))
     const waves = await f.dispatch()
     for (const p of [file, "docs/old.md", "docs/b.md"]) await f.put(p, "旧 " + p)
-    accepted(await f.deliver(waves.find(w => w.package === "alpha").dispatchKey, [file, "docs/old.md"]))
+    const alpha = accepted(await f.deliver(waves.find(w => w.package === "alpha").dispatchKey, [file, "docs/old.md"]))
     accepted(await f.deliver(waves.find(w => w.package === "beta").dispatchKey, ["docs/b.md"]))
     await f.put(file, "当前甲")
     await f.put("docs/table,part.md", "逗号路径甲")
     const prior = await readFile(f.index)
-    refused(await f.cmd("refresh-artifacts", "--reason", "刷新"), "USAGE", /多包.*--package/)
-    refused(await f.cmd("refresh-artifacts", "--package", "unknown", "--reason", "刷新"), "USAGE", /活动.*--package|--package.*活动/)
+    refused(await f.cmd("refresh-artifacts", "--reason", "刷新"), "USAGE", /--package.*多包填实际包/)
+    refused(await f.cmd("refresh-artifacts", "--package", "unknown", "--reason", "刷新"), "USAGE", /多包填实际包/)
     const card = successful(await execute(f, "E-refresh"))
     assert.equal(card.kind, "artifact-refresh")
     assert.equal(card.status, "awaiting-user")
-    assert.deepEqual(card.facts.files.map(({ path, change }) => [path, change]), [[file, "保留"], ["docs/old.md", "移出"], ["docs/table,part.md", "新增"]])
-    assert.equal(card.facts.files[0].beforeSha256, digestBytes(Buffer.from("旧 " + file)))
-    assert.equal(card.facts.files[0].afterSha256, digestBytes(Buffer.from("当前甲")))
+    // 新资源卡冻结目标包实际前版及完整候选，不再单独存一份旧的变更展示表。
+    assert.equal(card.facts.target, "alpha")
+    const effect = card.facts.effect
+    assert.equal(effect.previousReportId, alpha.reportId)
+    assert.equal(effect.previousVer, alpha.ver)
+    const fileClaims = rows => rows.map(({ path, kind, digest }) => ({ path, kind, digest }))
+    assert.deepEqual(fileClaims(effect.previousFiles), [
+      { path: file, kind: "source", digest: digestBytes(Buffer.from("旧 " + file)) },
+      { path: "docs/old.md", kind: "source", digest: digestBytes(Buffer.from("旧 docs/old.md")) },
+    ])
+    assert.deepEqual(fileClaims(effect.files), [
+      { path: file, kind: "source", digest: digestBytes(Buffer.from("当前甲")) },
+      { path: "docs/table,part.md", kind: "source", digest: digestBytes(Buffer.from("逗号路径甲")) },
+    ])
     assert.deepEqual(await readFile(f.index), prior, "仅签卡不更新有效索引")
     const same = successful(await f.call(exampleArgs("E-refresh")))
     assert.equal(same.decisionId, card.decisionId)
@@ -420,7 +445,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const f = await fixture(t, { entry: "implementation" })
     const prep = ["refresh-artifacts", ...taskArgs, "--reason", "用户明确刷新"]
     refused(await f.cmd("refresh-artifacts"), "USAGE", /--reason/)
-    refused(await f.call(prep), "USAGE", /已批准范围/)
+    refused(await f.call(prep), "INTAKE_UNCONFIRMED", /核.*确认卡/)
     // 仅确认真实可写范围，尚无有效报告。
     const intent = successful(await f.cmd("dispatch-plan", "--json", "--writable", "docs/:source"))
     successful(await f.decide(intent.card, "accept-intake"))
@@ -435,7 +460,9 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const base = await readFile(f.index)
     const initial = successful(await execute(f, "E-refresh-current"))
     assert.equal(initial.status, "awaiting-user")
-    assert.equal(initial.facts.files.length, 1)
+    assert.deepEqual(initial.facts.effect.files.map(f => f.path), [file])
+    assert.equal(initial.facts.effect.previousReportId, receipt.reportId)
+    assert.equal(initial.facts.effect.previousVer, receipt.ver)
     successful(await f.decide(initial, "cancel-refresh"))
     assert.deepEqual(await readFile(f.index), base)
     const [challenger] = await f.dispatch()
@@ -549,60 +576,38 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     refused(await c.cmd("dispatch-abort", "--key", ordinary.dispatchKey), "DISPATCH_SUPERSEDED", /停写/)
   })
 
-  await t.test("migrate：成功转换旧摘要与追加赋号、不改旧件；冲突/静止前置及跳过不冒称完成", async (t) => {
+  await t.test("migrate：新协议零写确认；旧任务只读查资料，写入口一律拒绝", async (t) => {
+    const current = await fixture(t, { entry: "implementation" })
+    await deliverOne(current)
+    const currentBefore = await tree(current.cell)
+    const none = successful(await execute(current, "E-migrate"))
+    assert.equal(none.protocol, "keyseal/1")
+    assert.equal(none.changed, false)
+    assert.deepEqual(await tree(current.cell), currentBefore)
+
     const f = await fixture(t, { entry: "implementation", legacy: true })
     const [item] = await legacyReports(f)
-    const oldReport = await readFile(path.join(f.task, "reports", item.reportRef + ".json"))
-    const oldSnapshot = await readFile(path.join(f.task, item.snapshotRef))
-    const journal = await readFile(f.journal, "utf8")
-    const list = successful(await f.call([...restoreArgs, "--list"]))
-    assert.equal(list.versions[0].source, item.reportRef + "@1")
-    assert.equal(list.versions[0].digestAlgorithm, "legacy-text")
-    const converted = successful(await execute(f, "E-migrate"))
-    assert.equal(converted.assignedWaves.length, 1)
-    assert.equal(converted.equivalent, true)
-    assert.deepEqual(converted.projectionBefore, converted.projectionAfter)
-    assert.equal(converted.protocolMigration.migrated.length, 1)
-    assert.equal(converted.protocolMigration.skipped.length, 0)
-    const newList = successful(await f.call([...restoreArgs, "--list"]))
-    assert.equal(newList.versions[0].digestAlgorithm, "sha256-bytes-v1")
-    assert.equal(newList.versions[0].digest, digestBytes(Buffer.from("旧文本甲")))
-    assert.deepEqual(await readFile(path.join(f.task, "reports", item.reportRef + ".json")), oldReport)
-    assert.deepEqual(await readFile(path.join(f.task, item.snapshotRef)), oldSnapshot)
-    assert.ok((await readFile(f.journal, "utf8")).startsWith(journal), "旧日志不改写")
-    const replay = successful(await f.call(exampleArgs("E-migrate")))
-    assert.equal(replay.assignedWaves.length, 0)
-    assert.equal(replay.protocolMigration.unchanged, 1)
-    const damaged = await fixture(t, { entry: "implementation", legacy: true })
-    const [bad] = await legacyReports(damaged)
-    await damaged.put(file, "与旧快照不一致")
-    const skip = successful(await damaged.call(exampleArgs("E-migrate")))
-    assert.equal(skip.protocolMigration.migrated.length, 0)
-    assert.ok(skip.protocolMigration.skipped[0].problems.some(p => /字节.*不一致/.test(p)))
-    assert.equal((await json(path.join(damaged.task, bad.snapshotRef))).content, "旧文本甲")
-    const pending = await fixture(t, { entry: "implementation" })
-    successful(await pending.cmd("dispatch-plan", "--writable", "docs/:source"))
-    const halt = successful(await pending.call(exampleArgs("E-migrate")))
-    assert.match(halt.protocolMigration.halted, /未决卡.*decide/)
-    assert.deepEqual(halt.protocolMigration.migrated, [])
-    const active = await fixture(t, { entry: "implementation" })
-    await active.dispatch("--writable", "docs/:source")
-    const inflight = successful(await active.call(exampleArgs("E-migrate")))
-    assert.match(inflight.protocolMigration.halted, /在途.*retire/)
-    assert.deepEqual(inflight.protocolMigration.migrated, [])
-    const conflict = await fixture(t, { entry: "implementation", legacy: true })
-    await legacyReports(conflict, { conflict: true })
-    const card = successful(await conflict.call(exampleArgs("E-migrate")))
-    assert.equal(card.status, "awaiting-user")
-    assert.equal(card.next, "decide")
-    assert.ok(card.decisionId && card.choices.length === 2)
-    assert.equal(successful(await conflict.call(exampleArgs("E-migrate"))).decisionId, card.decisionId)
-    // 夹具用户实际选择与现磁盘一致的乙；按真实 label 取原序号和 ID，而非预设批准。
-    const choice = card.choices.find(c => c.label.includes("legacy-b"))
-    successful(await conflict.cmd("decide", "--decision-id", card.decisionId, "--choice", String(choice.n)))
-    const finish = successful(await conflict.call(exampleArgs("E-migrate")))
-    assert.notEqual(finish.status, "awaiting-user")
-    assert.equal(finish.protocolMigration.halted, undefined)
+    const before = await tree(f.cell)
+    for (const command of ["run", "gate"]) {
+      const result = successful(await f.cmd(command))
+      assert.equal(result.status, "history-only")
+      assert.equal(result.passed, undefined, "历史资料不能成为可执行门")
+      assert.deepEqual(result.waves, [])
+      assert.ok(result.artifacts.some(a => a.path === file && a.digest === item.digest))
+      assert.ok(result.reports.some(r => r.reportId === item.reportRef))
+      assert.match(result.note, /另开.*新任务.*重新授权/)
+    }
+    for (const argv of [exampleArgs("E-migrate"), [...restoreArgs, "--list"], restoreArgs, exampleArgs("E-refresh-current"), exampleArgs("E-archive-confirm"), ["dispatch-plan", ...taskArgs], ["deliver", ...taskArgs, "--key", "legacy-a", "--outcome", "delivered", "--summary", "旧交付", "--paths", file]]) {
+      refused(await f.call(argv), "TASK_HISTORY_ONLY", /另名|不同名字/)
+      assert.deepEqual(await tree(f.cell), before, "旧事实、快照及制品原字节均保留")
+    }
+    const reopened = "demo-task-new"
+    refused(await f.call(["open", "--name", taskName, "--objective", "重新工作", "--entry", "implementation"]), "TASK_EXISTS")
+    successful(await f.call(["open", "--name", reopened, "--objective", "继续已核实的工作", "--entry", "implementation", "--raw-requirement", "核实旧写者停写后另开任务"]));
+    const newTask = successful(await f.call(["dispatch-plan", "--task", reopened, "--writable", file + ":source"]))
+    assert.equal(newTask.stop, "awaiting-user")
+    assert.equal(newTask.card.kind, "intent")
+    assert.deepEqual(newTask.waves, [], "新任务不能继承旧报告的授权")
   })
 
   await t.test("archive：partial 预检零写、真确认后清活动历史而保留工作区，已归档幂等", async (t) => {

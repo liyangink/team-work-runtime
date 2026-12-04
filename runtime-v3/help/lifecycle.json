@@ -9,11 +9,14 @@
         "--raw-requirement": "用户真实原始需求。创建可暂缺，首次正式推进核对前必须补齐非空原文；只有漏录或误录才订正，不以后续补充覆盖。",
         "--gap": "每次新增一个待答问题；建议不算实际答复。",
         "--expert-stage": "每次一个阶段=设置，不重复指定同一阶段。",
-        "--user-direction": "仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。"
+        "--user-direction": "仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。",
+        "--access": "可选 JSON 对象 {presets,items,exclude,revoke,revokeSeals,successors}。presets 按当前具体阶段/包展开：[{name:\"stage-work\"},{name:\"stage-progress\"}] 是初始拟议集合，必须真实授权才生效；可加 package/uses 限定。items/exclude 每项 {holder,verb,package?,role?,path?,kind?,outcome?,gate?,bindingRef?,uses?,until?}。允许动作见首卡实际明细；[] 空集不授。revoke/revokeSeals 点名已登记 ID，不等同于撤回内容封条/工作权限。显式委派 signSeal 须指定实际 gate、绑定会话和期限/次数，可用 subjects 限定 [{package,path,kind}]；省略 subjects 只冻结本次实际合同标的，新增包或写界不自动扩大委派。低频可明授 Lead 的 recover（实际 blockedRef、package、action）、refresh/publishVersion（包基线，必要时 baselineVersion）、register/unlist（路径、kind 及实际值界）、restore（path、kind、mode；history 还须 source=实际 reportId@ver），默认工作预设不含这些项。successors 逐条用 {from,to,outcome,writable:[\"路径:kind\"] 或 packages:[完整包定义],access?} 冻结首次后继范围及权限。未指明后继不推定授权。changeContract 项 field 指向具体业务槽，before/after 为完整值（数组保序精确匹配）；effect/choice 为允许值集合。",
+        "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。"
       },
       "branchNotes": [
         "新任务的五个列表统一用 --replace。拒绝旧 --constraint、--exclusion、--scope-note、--acceptance，不将旧追加语法解释为新列表。",
-        "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。"
+        "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。",
+        "keyseal/1 新协议：权限钥匙与材料确认封条分开，初始配置仅拟议；历史任务只读，不切换旧写协议。"
       ],
       "examples": [
         {
@@ -77,15 +80,19 @@
         "--answer": "该 id 的实际用户答复，不猜测。",
         "--expert-stage": "每次一个阶段=设置。",
         "--user-direction": "仅报告本次真实原话明确修改或仍相关的实际字段；不借补充改变其他包或权限。",
-        "--add-constraint": "仅历史语义任务：追加一项必要条件；已有相同条目不重复。",
-        "--add-exclusion": "仅历史语义任务：追加一项明确排除。",
-        "--acceptance": "仅历史语义任务：追加一项验收标准。",
-        "--scope-note": "仅历史语义任务：追加一项范围说明。"
+        "--add-constraint": "已退役的历史追加参数，仅供识别旧记录，不用于任务写入；新任务用 --replace 的 constraints。",
+        "--add-exclusion": "已退役的历史追加参数，仅供识别旧记录；新任务用 --replace 的 exclusions。",
+        "--acceptance": "已退役的历史追加参数，仅供识别旧记录；新任务用 --replace 的 acceptance。",
+        "--scope-note": "已退役的历史追加参数，仅供识别旧记录；新任务用 --replace 的 scopeNotes。",
+        "--access": "可选 JSON 对象 {presets,items,exclude,revoke,revokeSeals,successors}。presets 按当前具体阶段/包展开：[{name:\"stage-work\"},{name:\"stage-progress\"}] 是初始拟议集合，必须真实授权才生效；可加 package/uses 限定。items/exclude 每项 {holder,verb,package?,role?,path?,kind?,outcome?,gate?,bindingRef?,uses?,until?}。允许动作见首卡实际明细；[] 空集不授。revoke/revokeSeals 点名已登记 ID，不等同于撤回内容封条/工作权限。显式委派 signSeal 须指定实际 gate、绑定会话和期限/次数，可用 subjects 限定 [{package,path,kind}]；省略 subjects 只冻结本次实际合同标的，新增包或写界不自动扩大委派。低频可明授 Lead 的 recover（实际 blockedRef、package、action）、refresh/publishVersion（包基线，必要时 baselineVersion）、register/unlist（路径、kind 及实际值界）、restore（path、kind、mode；history 还须 source=实际 reportId@ver），默认工作预设不含这些项。successors 逐条用 {from,to,outcome,writable:[\"路径:kind\"] 或 packages:[完整包定义],access?} 冻结首次后继范围及权限。未指明后继不推定授权。changeContract 项 field 指向具体业务槽，before/after 为完整值（数组保序精确匹配）；effect/choice 为允许值集合。",
+        "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。",
+        "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。"
       },
       "branchNotes": [
-        "新语义用 --replace 整槽替换，不接受旧追加参数。历史任务仅沿用上列四种可重复追加参数，不支持 --replace/waivers，不自动迁移。",
-        "实质合同变更先无在途，核实旧写者实际停写、当前有效制品仍有合法归属；已完成任务若有新目标需另开。无可核验意图保护的旧任务仅按策略执行技术裁决；不得通过修改设置中断在途 Expert。",
-        "按实际回执区分准备、直接授权登记、界面仍待确认或重签。意图卡须按实际展示且被答复的 ID 决定；新合同生效后重新组合评审、必要重裁和重批，即使制品字节不变。"
+        "keyseal/1 用 --replace 整槽替换，旧追加参数已退役。history-only 旧任务只读查资料，任何合同修改或决定均不写入；核实旧写者停写后另名开任务并重新授权，不原地迁移。",
+        "实质合同变更先无在途，核实旧写者实际停写、当前有效制品仍有合法归属；已完成任务若有新目标需另开。新协议技术裁决设置只按实际授权修改，不得中断在途 Expert；历史任务不继续派发或修改设置。",
+        "按实际回执区分准备、直接授权登记、界面仍待确认或重签。意图卡须按实际展示且被答复的 ID 决定；新合同生效后重新组合评审、必要重裁和重批，即使制品字节不变。",
+        "keyseal/1 新协议：权限钥匙与材料确认封条分开，初始配置仅拟议；历史任务只读，不切换旧写协议。"
       ],
       "examples": [
         {
@@ -109,16 +116,16 @@
           ]
         },
         {
-          "id": "E-intent-legacy",
+          "id": "E-intent-access",
           "args": [
             "intent",
             "--task",
             "demo-task",
-            "--add-constraint",
-            "保留原例子"
+            "--access",
+            "{\"presets\":[{\"name\":\"stage-work\"}],\"items\":[],\"exclude\":[]}"
           ],
           "preconditions": [
-            "已有历史语义任务（非新开任务），用户实际新增此约束。"
+            "新协议任务在当前阶段合同内已确认范围；本次明确保留日常工作权限、撤回阶段推进权限，未答卡不生效。旧任务只能 run/gate 查阅资料，不能改 intent。"
           ]
         },
         {
@@ -246,13 +253,14 @@
         "--packages": "非空 JSON 数组，每包只接受 {id,writable,done,dependsOn?,model?,tier?}。id 唯一，1–64，小写字母或数字开头、随后只可小写字母、数字或连字符（建议≤12 仅为标签）。writable 为非空路径声明数组；done 为非空数组且各项是非空白字符串；dependsOn 缺省 []，为当前计划中包 ID 的数组，不自依赖、不成环。model 为 ModelRef 对象，不能用 provider/modelName 字符串；tier 为 junior|senior|expert，两者互斥。均省时复制 roles.owner；tier 在本次调用物化，已物化包模型不随配置热变。",
         "--resolve-blocked": "恢复 JSON 对象 {package?,action,reason}：action=retry 保留目标包，remove 移出目标包；reason 是非空真实用户方向。多包必须指定当前实际受阻 package ID；单 Owner 省略 package（兼容 null）。其他键不作为有效参数。",
         "--blocked-ref": "与 --resolve-blocked 成对；从 run/实际停止卡的 blockedPackages 复制目标 ref（dispatchKey#v版本）。它约束目标和报告版本，不证明授权。",
-        "--user-direction": "认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。恢复候选的认领覆盖具体变化，不代替恢复卡确认。"
+        "--user-direction": "认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。实际恢复/包编辑只有精确覆盖完整资源新值、作用及权限增撤或已有全部所需钥匙且没有新增授予项时才可直行；部分认领不代替单卡确认。",
+        "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。"
       },
       "branchNotes": [
         "登记：tw plan --task <任务> --packages <非空JSON数组> [--user-direction <JSON>]。不可孤立传 --blocked-ref。同包或跨包不得相同路径或祖先重叠，兄弟前缀不冲突；无在途且守原合同及旧写者保护。普通独立待决卡不允许借重拆推进；意图、额度、受阻与可对齐合同卡窗口按工具实际回执处理。",
         "恢复：tw plan --task <任务> --resolve-blocked <JSON> --blocked-ref <实际ref> [--packages <候选完整数组>] [--user-direction <JSON>]。retry 不给候选只恢复目标，给候选必须保留目标；remove 须移出目标，未给候选则扣除目标后重验，不可形成空计划或缺失依赖。单 Owner 通常 retry 或由用户合法结束任务。",
-        "准备恢复卡不提交候选、不解除 blocked。若有候选意图卡，先呈现并确认候选，再以实际 ID 和原序号决定恢复；恢复确认才提交完整候选并仅解除绑定目标报告的受阻记录，可能改变其他包计划，移出其他包不等于解除其记录。",
-        "普通登记 changed:false 不产生 re-planned、不解除 blocked；同内容且无新授权证据才是零写。changed:true 仍可能返回待确认卡，不是全合同批准。"
+        "普通登记 changed:false 不产生 re-planned、不解除 blocked；同内容且无新授权证据才是零写。changed:true 仍可能返回待确认卡，不是全合同批准。",
+        "普通包编辑或恢复需要确认时只出一张资源卡：列变更资源完整 before/after、实际拓扑/义务调整及权限增撤；确认同批提交点名资源、补权和仅解除恢复目标 blockedRef，普通编辑不解阻。取消零业务效果，不动独立卡。按真实卡 ID 原序号答。"
       ],
       "examples": [
         {
@@ -458,15 +466,17 @@
       "summary": "按用户实际所答卡和选项登记决定。",
       "parameterNotes": {
         "--choice": "用户实际选中的原 choices[].n 整数序号，不是 label/grant；无默认，不照抄示例的 1。",
-        "--decision-id": "原已完整展示且被答复的卡片 ID。多卡或 intent、artifact-refresh、package-recovery、round-limit（即使单张）均必填；仅唯一可核验的普通旧卡允许省略，始终推荐使用原 ID。无 ID 的 re-scope/route 是提示，不是决定卡。",
+        "--decision-id": "原已完整展示且被答复的卡片 ID。多卡或 intent、artifact-refresh、package-recovery、package-edit、round-limit、route-choice（即使单张）均必填；新协议其余唯一可核验的普通卡可省略，但始终使用原实际被答 ID 最稳妥。旧任务不执行决定。无 ID 的 re-scope/route 是提示，不是决定卡。",
         "--note": "本次决定的实际备注，省略无备注；不是授权参数。",
-        "--user-direction": "仅实际 human-gate 返工选项、带原 --decision-id 才可提供 {quote,fields,amend}。amend 为非空对象：objective、risk、rawRequirement、answerGap、answer、expertReview 为非空字符串；risk=normal|high|critical，expertReview=policy|require|skip，answerGap 与 answer 成对且需唯一已有 gap 及真实答复。gaps 为 {id?,question,whyItMatters?,proposedDefault?,answer?} 对象数组（question 非空白、trim 后使用；有效显式 id trim 后唯一，无有效 id 时自动分配并避让；影响 whyItMatters、建议 proposedDefault 缺省或非字符串归空串；answer 为非空真实答复，否则 null，不把建议当已答）；expertStages 为阶段=policy|require|skip|inherit 字符串数组、每阶段一次。新语义 replace 为整槽对象，仅 acceptance/constraints/waivers/exclusions/scopeNotes，非空白字符串数组、无重复键/条目；缺键保留，[] 清空。历史语义还可用 addConstraint/addExclusion/acceptance/scopeNotes 非空白字符串数组作追加，不能用 replace；新语义禁旧四键。fields 仍须认领真实新值；waivers 仅写明确免做项，不推出禁止、删存量或扩权。任务 policy 清任务默认，阶段 policy 强制回阶段策略、inherit 清阶段覆盖；优先级阶段 > 任务默认 > 策略，不改变独立评审及人工门。risk 仅影响 Owner 策略，不自动改固化模型。"
+        "--user-direction": "仅实际 human-gate 返工选项、带原 --decision-id 才可提供 {quote,fields,amend}。amend 为非空对象：objective、risk、rawRequirement、answerGap、answer、expertReview 为非空字符串；risk=normal|high|critical，expertReview=policy|require|skip，answerGap 与 answer 成对且需唯一已有 gap 及真实答复。gaps 为 {id?,question,whyItMatters?,proposedDefault?,answer?} 对象数组（question 非空白、trim 后使用；有效显式 id trim 后唯一，无有效 id 时自动分配并避让；影响 whyItMatters、建议 proposedDefault 缺省或非字符串归空串；answer 为非空真实答复，否则 null，不把建议当已答）；expertStages 为阶段=policy|require|skip|inherit 字符串数组、每阶段一次。replace 为整槽对象，仅 acceptance/constraints/waivers/exclusions/scopeNotes，非空白字符串数组、无重复键/条目；缺键保留，[] 清空。历史追加键 addConstraint/addExclusion/acceptance/scopeNotes（作为 amend 的独立旧键）已退役，不用于任何任务写入。fields 仍须认领真实新值；waivers 仅写明确免做项，不推出禁止、删存量或扩权。任务 policy 清任务默认，阶段 policy 强制回阶段策略、inherit 清阶段覆盖；优先级阶段 > 任务默认 > 策略，不改变独立评审及人工门。risk 仅影响 Owner 策略，不自动改固化模型。",
+        "--delegated": "仅有 Human 针对本门明确授予 signSeal 且实际宿主调用身份可核时使用；受托者单独提交原 accept 选项，不能返工或扩权。纯终端/身份作者不可核实保持 Human 本人确认。"
       },
       "branchNotes": [
         "有效待决列表 pendingDecisions 可能有前置阻碍，staleDecisions 是已失效卡。按实际卡 kind/factsVersion/facts 和原 choices 完整呈现；同 ID 冲突、缺事实、未知版本或答复指向不明先停核实，不猜序号、不给旧答复换最新 ID。",
-        "意图、人工门、额度、换模型等失效按原推进通道重签或原卡确有的安全取消/结束处理；刷新用 refresh-artifacts、包恢复用 plan --resolve-blocked 重备。刷新在评审在途时可能已签卡但不能确认；可按实际原卡安全取消，或评审合法结束/作废后重验。候选意图确认不提交候选或解除受阻。",
+        "仅新协议：意图、人工门、额度、换模型等失效按原推进通道重签或原卡确有的安全取消/结束处理；刷新用 refresh-artifacts、包编辑用 plan、包恢复用 plan --resolve-blocked 重备。评审在途时可准备刷新卡但不能确认；按原卡取消或评审合法结束/作废后重验。包恢复/编辑单张卡列实际 effect.delta、scopeChanges、authority.grantChanges 及前置，确认同批提交实际资源和权限效果，仅恢复解除绑定目标受阻；取消不改变业务资源、钥匙或 blocked。独立卡按实际冲突分别处理。history-only 旧任务只读，核实旧写者停写后另名新开并重新授权。",
         "人工门批准核现行授权、有效制品/评审链及磁盘原始字节；字节不符先从可信有效快照 restore、合法重交或经用户明确授权准备刷新再评审/批准。普通决定不附 amend；修订合同另走 tw intent 或实际人工门返工。",
-        "同一已决定 ID 和同一原序号可幂等重放，返回 replay:true；不能用不同序号改写原决或消费其他卡，superseded 不等于用户答复。回执 ok、decisionId、choice、next 等仅证明该动作结果；按返回实际状态核实，无未决争议再推进。"
+        "同一已决定 ID 和同一原序号可幂等重放，返回 replay:true；不能用不同序号改写原决或消费其他卡，superseded 不等于用户答复。回执 ok、decisionId、choice、next 等仅证明该动作结果；按返回实际状态核实，无未决争议再推进。",
+        "签封只在技术条件与所需下层依据齐备后，用实际材料、签发角色及来源形成独立封条；普通 review 或前进钥匙不签封。"
       ],
       "examples": [
         {
@@ -528,12 +538,11 @@
       "parameterNotes": {
         "--route": "spec 或 e2e，选择实际任务所需路由。",
         "--decision": "run 执行或 skip 跳过；无默认，按真实用户方向与项目策略核对。",
-        "--basis": "skip 必须提供非空白、可定位依据；run 可省，供值沿原处理，不编造跳过依据。"
+        "--basis": "skip 必须提供非空白、可定位依据；run 可省，供值沿原处理，不编造跳过依据。",
+        "--user-direction": "明确原话的 fields.routeSelection 认领 {stage,route,choice,basis,requestCreated?}；requestCreated 只在首次同时指定时含 {stage,feature,values}，无需手填版本和阶段序；未完全覆盖准备真实选择卡。"
       },
       "branchNotes": [
-        "只登记当前路由决定，不执行外部 SPEC Provider 或 E2E，不跳过独立评审或人工门；SPEC Provider 自动 status/validate 尚未接入。",
-        "再次真实需要改变路线时按同一语法登记，保留此前普通记录，门禁和推进一致取该路由最后一条；不借此撤销已走边或假装批准。没有历史消费追踪、回流重判或替换协议。",
-        "仅原决定文件确实缺失时按空记录处理，坏/不可读记录不得静默覆盖；按实际错误保留并核实可信事实。无 ID next=route 的提示等真实方向后执行本命令，不调用 decide。"
+        "未指定 SPEC/E2E 时按工程图 defaultOutcome 正常前进，不出现路线卡。已明确指定时登记本次 run 或带可定位依据的 skip；与已生效指定不符须依法修订。登记不等于前进；重验当前技术门、封条与边权限。"
       ],
       "examples": [
         {
@@ -548,7 +557,7 @@
             "run"
           ],
           "preconditions": [
-            "实际未决 spec 路由，已经取得用户要求执行的方向。"
+            "已生效合同在当前实际分叉指定 SPEC，且允许 run；没有登记钥匙时呈现实际 route-choice 卡并由 Human 确认。"
           ]
         },
         {
@@ -565,7 +574,7 @@
             "docs/applicability.md 第2节说明无可运行端到端入口"
           ],
           "preconditions": [
-            "实际 E2E 路由，有 docs/applicability.md 第2节的真实合成适用性证据；已取得实际所需方向。"
+            "已生效合同在实际分叉指定 E2E 且允许 skip，有 docs/applicability.md 第2节的可定位证据；没有登记钥匙时按真实选择卡确认。"
           ]
         }
       ],
@@ -656,7 +665,7 @@
           "command": "intent",
           "rule": "replace-version"
         },
-        "fix": "新语义用 --replace 整槽替换，移除旧追加参数；旧任务只用 --add-constraint/--add-exclusion/--acceptance/--scope-note 追加，不传 --replace/waivers，不自动迁移。"
+        "fix": "keyseal/1 用 --replace 整槽替换，移除已退役的旧追加参数；history-only 旧任务只读查资料，核实旧写者停写后另名新开并重新授权，不能继续修改。"
       },
       {
         "when": {
@@ -728,7 +737,7 @@
         "when": {
           "rule": "expert-unprotected"
         },
-        "fix": "旧任务无可核验意图保护时技术裁决按策略，不自行补造新版本或授权；保留原合同继续其合法流程。"
+        "fix": "旧任务无可核验意图保护时只读保留资料，不修改技术裁决或继续执行；核实旧写者停写，另名新开并重新授权。"
       },
       {
         "when": {
@@ -801,7 +810,7 @@
           "command": "plan",
           "rule": "plan-recovery-candidate"
         },
-        "fix": "retry 候选保留目标；remove 候选移出目标，保留其他所需包并重验依赖。移除最后包不能形成空计划，须按实际授权提供合法完整替代计划或由用户结束。候选确认不提交计划。"
+        "fix": "retry 候选保留目标；remove 候选移出目标，保留其他所需包并重验依赖。移除最后包不能形成空计划，须按实际授权提供合法完整替代计划或由用户结束。准备阶段不提交资源；实际获准时由单卡原子提交，不另签前置候选卡。"
       },
       {
         "when": {
@@ -873,7 +882,7 @@
           "command": "decide",
           "rule": "decide-amend"
         },
-        "fix": "仅实际 human-gate rework 且带原 --decision-id 可用 --user-direction {quote,fields,amend}；amend 非空，支持 objective/risk/rawRequirement/gaps/answerGap/answer/expertReview/expertStages/replace（新语义）或旧语义追加 addConstraint/addExclusion/acceptance/scopeNotes；其他选择不要附 amend，合同修订走 tw intent。",
+        "fix": "新协议中仅实际 human-gate rework 且带原 --decision-id 可用 --user-direction {quote,fields,amend}；amend 非空，使用 objective/risk/rawRequirement/gaps/answerGap/answer/expertReview/expertStages 等现行字段，列表用 amend.replace 整槽替换，不使用退役追加键；其他选择不要附 amend，合同修订走 tw intent。history-only 旧任务只读，核实旧写者停写后另名开任务并重新授权。",
         "example": "E-decide-amend"
       },
       {
@@ -909,7 +918,7 @@
           "command": "decide",
           "rule": "replace-version"
         },
-        "fix": "新语义人工门返工只用 amend.replace；旧语义用 amend.addConstraint/addExclusion/acceptance/scopeNotes 追加，不混用；普通决定不改意图。"
+        "fix": "新语义人工门返工修订列表只用 amend.replace 整槽替换，移除退役追加键；普通决定不改意图。history-only 旧任务只读，核实旧写者停写后另名开任务并重新授权。"
       },
       {
         "when": {
@@ -923,14 +932,14 @@
           "command": "decide",
           "rule": "decision-prerequisite"
         },
-        "fix": "先按实际列出的意图/迁移等前置卡取得真实答复；原卡有合法取消/结束才可照原 ID 使用。不可跳过前置批准、刷新或恢复。"
+        "fix": "仅新协议按实际列出的前置卡取得真实答复；原卡有合法取消/结束才可照原 ID 使用。不可跳过前置批准、刷新或恢复；旧任务只读。"
       },
       {
         "when": {
           "command": "decide",
           "rule": "recovery-candidate"
         },
-        "fix": "候选计划尚未获得一致意图确认，重新准备 plan --resolve-blocked，先确认实际对应候选意图卡；该确认不提交计划、不解除 blocked，之后才答恢复卡。"
+        "fix": "实际恢复资源或授权尚不能核验，保留原有效计划和 blocked，按实际 ref 重新准备 plan --resolve-blocked 单张资源卡，核对完整资源变更及权限效果后按实际 ID/选项确认；取消不提交任何业务效果。"
       },
       {
         "when": {
@@ -1337,14 +1346,14 @@
           "command": "decide",
           "rule": "recovery-candidate"
         },
-        "fix": "候选恢复计划、受阻报告或授权已变；重新按实际 ref 准备 plan --resolve-blocked 及候选确认卡，不能消费旧候选答复。"
+        "fix": "候选恢复资源、受阻报告或授权已变；按实际 ref 用 plan --resolve-blocked 重新准备单张资源卡，不能消费旧答复。"
       },
       {
         "when": {
           "command": "decide",
           "rule": "recovery-choice"
         },
-        "fix": "按实际恢复卡 retry/remove 或取消的原序号决定；确认仅解除绑定目标记录，候选意图确认不是计划提交。"
+        "fix": "按实际恢复卡 retry/remove 或取消的原序号决定；确认同批提交实际资源和权限效果，且仅解除绑定目标记录；取消保持原业务事实。"
       },
       {
         "when": {
@@ -1411,7 +1420,7 @@
         "when": {
           "command": "decide"
         },
-        "fix": "旧卡原内容不足，若可由其原入口重签则重签，无法验证签发事实/选项时保留原记录向可信来源核实，不猜答。"
+        "fix": "原卡内容不足时保留记录向可信来源核实，不猜答；只有当前新协议可按合法原入口重签，history-only 旧任务只读，核停写后另名新开并重新授权。"
       }
     ],
     "CARD_BINDING_CORRUPT": [
@@ -1435,7 +1444,7 @@
         "when": {
           "command": "decide"
         },
-        "fix": "先处理实际列出的前置意图/迁移/候选确认卡，再按实际被答卡决定；不能跨卡或以 approve 代澄清。"
+        "fix": "仅新协议先处理实际列出的前置卡，再按实际被答卡决定；不能跨卡或以 approve 代澄清。旧任务不答卡，另名新开并重新授权。"
       }
     ],
     "CANDIDATE_UNCONFIRMED": [
@@ -1443,7 +1452,7 @@
         "when": {
           "command": "decide"
         },
-        "fix": "先确认与当前事实一致的候选意图卡，候选确认不提交计划也不解阻，再答恢复卡实际选项。"
+        "fix": "此码保留供历史查阅：新协议恢复仅按当前实际资源和权限效果准备一张恢复卡，前置变化则重备或合法取消；旧任务只读，不答旧卡、不执行历史双卡。"
       }
     ],
     "INTAKE_UNMAPPED": [
@@ -1452,6 +1461,14 @@
           "command": "decide"
         },
         "fix": "无法可靠对应的合同字段先核真实原值、实际新值及用户方向；不猜映射，不肯定批准。"
+      }
+    ],
+    "STALE_GRANT_EFFECTS": [
+      {
+        "when": {
+          "command": "decide"
+        },
+        "fix": "实际钥匙增撤或授权来源已变化；保留原有效合同，按原卡实际取消选项收口，再用 plan 或 plan --resolve-blocked 重新准备并核对完整权限效果。不得沿用旧批准。"
       }
     ],
     "STALE_BINDING": [
@@ -1524,6 +1541,108 @@
           "command": "decide"
         },
         "fix": "评审仍在途，刷新可准备但确认受阻；按实际原卡取消，或评审合法结束/作废后重验，不强行刷新。"
+      }
+    ],
+    "TASK_HISTORY_ONLY": [
+      {
+        "when": {},
+        "fix": "旧任务只读查资料；核实旧写者已停，另名开单重新授权。"
+      }
+    ],
+    "PROTOCOL_UNSUPPORTED": [
+      {
+        "when": {},
+        "fix": "保留原任务，核对支持的新协议，不降级运行。"
+      }
+    ],
+    "AUTH_KEY_REQUIRED": [
+      {
+        "when": {},
+        "fix": "核对具体 missingKeys，请 Human 明确授权实际动作与资源，再提交；原有效制品保持。"
+      }
+    ],
+    "AUTH_ACTOR_INVALID": [
+      {
+        "when": {},
+        "fix": "使用当前任务实际绑定的 Lead 或原成员会话，不能自填角色或冒名；无法核实时保留 Human 本人确认。"
+      }
+    ],
+    "AUTH_RESOURCE_INVALID": [
+      {
+        "when": {},
+        "fix": "核对任务实例、实际阶段、包生命期及资源，不复用旧派单。"
+      }
+    ],
+    "AUTH_ITEM_INVALID": [
+      {
+        "when": {},
+        "fix": "按 open/intent 实际权限预设/单项字段修正，不能扩大资源或期限。"
+      }
+    ],
+    "AUTH_GRANT_INVALID": [
+      {
+        "when": {},
+        "fix": "核对本次真实 Human 选择或原话及逐项覆盖值，不推断授权。"
+      }
+    ],
+    "AUTH_OPERATION_UNKNOWN": [
+      {
+        "when": {},
+        "fix": "当前操作不在已支持规则表；停手，核对实际命令，不自行扩权。"
+      }
+    ],
+    "AUTH_FACT_BLOCKED": [
+      {
+        "when": {},
+        "fix": "核对实际技术前置及封条、资源版本；未满足时不得提交。"
+      }
+    ],
+    "AUTH_PATH_ALIAS": [
+      {
+        "when": {},
+        "fix": "不同包使用实际互斥的文件/目录；无法证明物理身份时先暂停并核实。"
+      }
+    ],
+    "SEAL_SIGNER_UNRESOLVED": [
+      {
+        "when": {},
+        "fix": "保留原卡供 Human 本人确认，或由已明确委派且实际身份可核的非作者单独选择。"
+      }
+    ],
+    "SEAL_INVALID": [
+      {
+        "when": {},
+        "fix": "确认实际材料、直接依据与真实签发来源；坏封条不用于过门。"
+      }
+    ],
+    "CHECK_SCOPE_INVALID": [
+      {
+        "when": {},
+        "fix": "核对真实未结失败、本次精确义务差异、用户授权和派单项号，不能以笼统豁免结账。"
+      }
+    ],
+    "ROUTE_REQUIRED": [
+      {
+        "when": {},
+        "fix": "只有当前明确指定的分叉欠落实时走 route；合规登记或依法撤回指定及对应义务。"
+      }
+    ],
+    "ROUTE_OUTSIDE_SCOPE": [
+      {
+        "when": {},
+        "fix": "在合同确认前明确终点及需实际启用的路线，不能夹带终点外义务。"
+      }
+    ],
+    "ROUTE_OBLIGATION_REQUIRED": [
+      {
+        "when": {},
+        "fix": "撤回路线指定时核对应仍有效的验收、必要条件；不得默认跳过。"
+      }
+    ],
+    "WORKFLOW_EDGE_INVALID": [
+      {
+        "when": {},
+        "fix": "修正当前图上唯一的合法 pass 或 defaultOutcome/onExplicit 边；不按数组顺序猜。"
       }
     ]
   }

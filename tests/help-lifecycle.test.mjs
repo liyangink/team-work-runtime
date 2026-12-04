@@ -14,7 +14,6 @@ import { COMMAND_SPECS, REASON_TAGS } from "../runtime-v3/help/contract.mjs"
 import { loadHelpGroup } from "../runtime-v3/help/content.mjs"
 import { parseCommand } from "../runtime-v3/help/parse.mjs"
 import { renderFailure } from "../runtime-v3/help/errors.mjs"
-import { initTask } from "../runtime-v3/store.mjs"
 
 const group = loadHelpGroup("lifecycle")
 assert.equal(group.complete, true, JSON.stringify(group.diagnostics))
@@ -97,7 +96,7 @@ const exampleOf = (id) => {
   return example
 }
 async function open(f, entry = "design", ...extra) {
-  const result = ok(await f.call(["open", "--name", name, "--objective", "整理示例方案", "--entry", entry, "--raw-requirement", "请整理示例方案，并保留验证依据。", ...extra]))
+  const result = ok(await f.call(["open", "--name", name, "--objective", "整理示例方案", ...(entry?["--entry",entry]:[]), "--raw-requirement", "请整理示例方案，并保留验证依据。", ...extra]))
   assert.equal(result.status, "preparing")
   return result
 }
@@ -134,6 +133,15 @@ async function converge(f, entry, kind, extra = []) {
   accepted(await f.task("review", "--key", challenger.dispatchKey, "--recommendation", "accept", "--summary", "独立核验方案"))
   const [expert] = await nextWave(f, "expert")
   accepted(await f.task("review", "--key", expert.dispatchKey, "--recommendation", "accept", "--summary", "技术核验通过", "--verdict", JSON.stringify({ outcome: "accept", rationale: "核对合成制品", confidence: "high", recommendedAction: "按实际门禁推进" })))
+}
+
+// 路由例在一个完整工作流的实际分叉运行；显式阶段入口只验收到该阶段，不询问下一分叉。
+async function convergeRoute(f,feature,choice,kind){
+  const branch=feature==='spec'?'use-spec':'run-e2e',normal=feature==='spec'?'skip-spec':'skip-e2e'
+  const graph={stages:[{id:"research",teamScene:"design",outputs:[kind],route:{feature,defaultOutcome:normal,onExplicit:{run:branch,skip:normal}}},{id:feature,teamScene:feature,outputs:[kind]},{id:"finish",teamScene:"finish",outputs:["delivery-report"]}],edges:[{from:"research",to:feature,outcome:branch},{from:"research",to:"finish",outcome:normal},{from:feature,to:"finish",outcome:"pass"}],terminalStages:["finish"],gates:[]}
+  await f.write("workflow/definitions/engineering.json",JSON.stringify(graph))
+  await f.write("team-work/policies/default.json",await readFile(new URL("../team-work/policies/default.json",import.meta.url),"utf8"))
+  await converge(f,null,kind,["--route-requests",JSON.stringify([{stage:"research",feature,values:[choice]}])])
 }
 
 // 恢复例先真实签卡、派发并登记 blocked；从 run 的 blockedPackages 取 ref。
@@ -193,13 +201,17 @@ const scenarios = {
     assert.deepEqual(result.exclusions, ["不实施"], "豁免不推出新禁令，保留原有效禁止")
     assert.equal(result.gaps.find((gap) => gap.id === "format")?.answer, "不要求附表，仍需包含验证办法。")
   },
-  "E-intent-legacy": async (f, example) => {
-    // 旧任务没有新语义入口，只在该隔离夹具用旧存储接口建合法历史初始事实。
-    await initTask({ projectRoot: f.projectRoot, name, objective: "整理示例", entry: "design", completion: { mode: "through-stage", stage: "design" },
-      intakeVersion: null, semanticsVersion: null, intent: { constraints: ["保留原约束"] } })
-    const result = ok(await execute(f, example))
-    assert.deepEqual(result.constraints, ["保留原约束", "保留原例子"])
-    assert.equal(Object.hasOwn(result, "waivers"), false)
+  "E-intent-access": async (f, example) => {
+    await open(f)
+    await confirm(f, await prepare(f, "--writable", "docs/a.md:design"))
+    const card = ok(await execute(f, example))
+    assert.equal(card.kind,"intent")
+    assert.ok(card.facts.permissions.length)
+    assert.ok(!card.facts.permissions.some(row=>JSON.stringify(row).includes('"advance"')), "当前拟议集不承诺前进")
+    assert.ok(card.choices.some(c=>c.grant==="accept-intake"),JSON.stringify({choices:card.choices,missing:card.facts.missing,question:card.question}))
+    await confirm(f,card)
+    const [owner] = await nextWave(f,"owner")
+    assert.ok(owner.dispatchKey,"保留的工作权限可正常派发")
   },
   "E-expert": async (f, example) => {
     await open(f)
@@ -279,17 +291,18 @@ const scenarios = {
     const ref = await blockTask(f, { single: true })
     const result = ok(await execute(f, example, { "d1-000001#v1": ref }))
     assert.equal(result.kind, "package-recovery")
-    assert.equal(result.facts.target, "未拆包")
+    assert.equal(result.facts.target, "单 Owner")
     assert.ok(ok(await f.task("run")).blockedPackages.some((item) => item.ref === ref && item.package === null))
   },
   "E-plan-remove": async (f, example) => {
     const ref = await blockTask(f, { independentBeta: true })
     const result = ok(await execute(f, example, { "d1-000001#v1": ref }))
     assert.equal(result.kind, "package-recovery")
-    assert.equal(result.facts.candidatePlanState, "尚未提交")
-    assert.equal(result.facts.candidatePlan.length, 1)
+    assert.equal(result.facts.effect.delta.changes.length, 1)
+    assert.equal(result.facts.effect.delta.changes[0].id,"alpha")
     const state = ok(await f.task("run"))
-    assert.ok(state.pendingDecisions.some((card) => card.kind === "intent"), "候选意图仍须真实确认")
+    assert.equal(state.pendingDecisions.length,1,"恢复只签发一张资源卡")
+    assert.equal(state.pendingDecisions[0].decisionId,result.decisionId)
     assert.ok(state.blockedPackages.some((item) => item.ref === ref), "候选 remove 尚未移出目标")
     assert.ok(state.blockedPackages.some((item) => item.package === "beta"), "另一包的受阻状态也未解除")
   },
@@ -359,25 +372,31 @@ const scenarios = {
     assert.notEqual(next.stop, "completed")
   },
   "E-route-run": async (f, example) => {
-    await converge(f, "spec", "spec")
+    await convergeRoute(f,"spec","run","spec")
     const waiting = ok(await f.task("dispatch-plan"))
     assert.equal(waiting.stop, "awaiting-user")
     assert.equal(waiting.card.next, "route")
     assert.equal(waiting.card.decisionId, undefined)
     assert.equal(waiting.card.route, "spec")
     const result = ok(await execute(f, example))
-    assert.deepEqual(result, { ok: true, task: name, route: "spec", decision: "run", next: "run" })
+    assert.equal(result.kind,"route-choice")
+    assert.equal(result.routeSelection.choice,"run")
+    assert.equal(result.routeSelection.route,"spec")
+    await f.task("decide","--decision-id",result.decisionId,"--choice",actualChoice(result,c=>c.grant==="record-route")).then(ok)
     assert.notEqual(ok(await f.task("run")).next, "route", "无 ID 路由提示的合法出口")
   },
   "E-route-skip": async (f, example) => {
-    await converge(f, "code-review", "code-review")
+    await convergeRoute(f,"e2e","skip","code-review")
     await f.write("docs/applicability.md", "# 适用性\n## 第2节\n无可运行端到端入口（隔离示例仅为报告）。\n")
     const waiting = ok(await f.task("dispatch-plan"))
     assert.equal(waiting.stop, "awaiting-user")
     assert.equal(waiting.card.next, "route")
     assert.equal(waiting.card.route, "e2e")
     const result = ok(await execute(f, example))
-    assert.deepEqual(result, { ok: true, task: name, route: "e2e", decision: "skip", basis: "docs/applicability.md 第2节说明无可运行端到端入口", next: "run" })
+    assert.equal(result.kind,"route-choice")
+    assert.equal(result.routeSelection.choice,"skip")
+    assert.equal(result.routeSelection.basis,"docs/applicability.md 第2节说明无可运行端到端入口")
+    await f.task("decide","--decision-id",result.decisionId,"--choice",actualChoice(result,c=>c.grant==="record-route")).then(ok)
     const state = ok(await f.task("run"))
     assert.notEqual(state.next, "route")
     assert.notEqual(state.status, "completed", "只登记路由，不替人门完成任务")
@@ -408,6 +427,22 @@ test("生命周期：八命令两个帮助入口及短选项同源，参数共�
     for (const key of sharedKeys) assert.equal(text.split(topics.data.shared[key]).length, 2, name + " 应恰好展开一次 " + key)
   }
   assert.deepEqual(await tree(f.projectRoot), before)
+})
+
+test("生命周期：活动帮助不得把历史任务或双卡候选当作可执行写入口", async t => {
+  const f = await fixture(t)
+  const intent = ok(await f.call(["help", "intent"])), decide = ok(await f.call(["help", "decide"]))
+  assert.match(intent.branchNotes.join("\n"), /(?:旧任务|历史任务).*只读/)
+  const checks = [
+    ["intent.branchNotes", intent.branchNotes.join("\n"), /历史任务仅沿用|旧任务仅按策略执行/],
+    ["intent.parameters", intent.parameters.map(p => p.description).join("\n"), /仅历史语义任务：追加|旧任务\s*trim/],
+    ["decide.parameters", decide.parameters.map(p => p.description).join("\n"), /普通旧卡允许省略|历史语义还可用/],
+    ["decide.branchNotes", decide.branchNotes.join("\n"), /候选意图确认不提交候选/],
+    ["replace-version.fix", renderFailure({code:"USAGE",command:"intent",message:"合成拒绝",issues:[{rule:"replace-version"}]}).fix, /旧任务只用.*追加/],
+    ["expert-unprotected.fix", renderFailure({code:"USAGE",command:"intent",message:"合成拒绝",issues:[{rule:"expert-unprotected"}]}).fix, /保留原合同继续其合法流程/],
+  ]
+  const retired = checks.filter(([,text,pattern]) => pattern.test(text)).map(([label]) => label)
+  assert.deepEqual(retired, [], "history-only 旧任务须另名开单重新授权；单卡恢复不得给出退役的候选确认入口")
 })
 
 test("生命周期：23 个例库唯一且 JSON 内外形状和冻结参数语法一致", () => {

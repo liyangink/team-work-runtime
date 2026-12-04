@@ -132,17 +132,31 @@ test("dispatch-abort 拒绝未知、终端、已映射、已有报告、作废�
   assert.equal(response.continuation, true)
   assert.equal((await r.abort(response.dispatchKey)).code, "ABORT_NOT_ELIGIBLE")
   const h = await fixture("abort-human-bound")
-  const human = wave(await h.dispatch(...writable))
-  await changeJournal(h, (events) => { events.find((e) => e.type === "dispatched" && e.detail.key === human.dispatchKey).detail.causeDecisionId = "decision-example" })
+  const initial = wave(await h.dispatch(...writable))
+  ok(await h.map(initial.dispatchKey, "human-owner"))
+  await writeFile(path.join(h.root, "R.md"), "v1", "utf8")
+  assert.equal((await h.deliver(initial.dispatchKey)).accepted, true)
+  assert.equal((await h.review(wave(await h.dispatch()).dispatchKey)).accepted, true)
+  assert.equal((await h.review(wave(await h.dispatch()).dispatchKey, "accept", "--verdict", verdict)).accepted, true)
+  const card = (await h.dispatch()).card
+  assert.equal(card.kind, "human-gate")
+  ok(await h.call("decide", "--decision-id", card.decisionId, "--choice", "2"))
+  const human = wave(await h.dispatch())
+  assert.equal((await h.journal()).find(e => e.type === "dispatched" && e.detail.key === human.dispatchKey).detail.causeDecisionId, card.decisionId)
   assert.equal((await h.abort(human.dispatchKey)).code, "ABORT_NOT_ELIGIBLE")
   assert.equal(abortedKeys(await h.journal()).size, 0)
 })
 
-test("损坏 abort 事实不结清；受控零映射且无报告/活动可直接作废重开", async () => {
+test("损坏 abort 批次不结清且保持现场；恢复可信日志后可作废受控未投递波", async () => {
   const f = await fixture("undelivered")
   const d = wave(await f.dispatch(...writable)), k = d.dispatchKey
+  const original = await readFile(f.journalPath, "utf8")
   await appendEvent(f, "dispatch-aborted", { key: k, reason: " " })
-  assert.equal(abortedKeys(await f.journal()).has(k), false)
+  const corrupt = await readFile(f.journalPath, "utf8")
+  assert.equal((await f.dispatch()).code, "STATE_CORRUPT")
+  assert.equal((await f.retire(d)).code, "STATE_CORRUPT")
+  assert.equal(await readFile(f.journalPath, "utf8"), corrupt)
+  await writeFile(f.journalPath, original)
   assert.equal((await f.dispatch()).stop, "wait-inflight")
   const retired = ok(await f.retire(d))
   assert.equal(retired.writerSafety.required, false)
@@ -184,7 +198,13 @@ test("release-writer 验证矩阵与事件形状：必须作废 Owner、核实�
   assert.equal(rel.idempotent, false)
   assert.equal(rel.sessionId, "old-session")
   const record = (await f.journal()).findLast((e) => e.type === "writer-released").detail
-  assert.deepEqual(record, { key: k, waveId: d.waveId, sessionId: "old-session", scope: [{ path: "docs/", artifactKind: "code-review" }], method: "人工核实停写", quote: "已核实停写", reason: "放行", callerReported: true })
+  const { authorizedEffects, source, ...facts } = record
+  assert.deepEqual(facts, { key: k, waveId: d.waveId, sessionId: "old-session", scope: [{ path: "docs/", artifactKind: "code-review" }], method: "人工核实停写", quote: "已核实停写", reason: "放行", callerReported: true })
+  assert.equal(source.kind, "caller-reported")
+  assert.equal(source.quote, facts.quote)
+  assert.equal(source.claim.sessionId, facts.sessionId)
+  assert.deepEqual(source.claim.scope, facts.scope)
+  assert.deepEqual(authorizedEffects.map(x => [x.verb, x.resource.address]), [["releaseWriter", ["retired-writer", facts.sessionId]]])
   assert.equal(ok(await f.release(k, "--method", "人工核实停写")).idempotent, true)
   assert.equal((await f.journal()).filter((e) => e.type === "writer-released").length, 1)
   assert.equal((await f.projection()).byKey.has(k), true)
@@ -199,30 +219,35 @@ test("release-writer 验证矩阵与事件形状：必须作废 Owner、核实�
   assert.equal((await r.release(r.review.dispatchKey)).code, "RELEASE_KEY_NOT_OWNER")
 })
 
-test("release-writer 拒绝无法解析的会话与非法 scope；损坏撤销事件也不能放行", async () => {
-  const f = await fixture("release-corrupt")
-  const d = wave(await f.terminal(...writable)), k = d.dispatchKey
-  ok(await f.retire(d))
-  assert.equal((await f.release(k)).code, "RELEASE_SESSION_UNRESOLVED")
-  // 仅在测试夹具中还原已知映射，逐项模拟损坏内容。
-  const reg = await f.registry()
-  reg.mappings[k] = "old-session"
-  await writeFile(f.registryPath, JSON.stringify({ ...reg, mappings: null }))
-  assert.equal((await f.release(k)).code, "RELEASE_SESSION_UNRESOLVED")
-  await writeFile(f.registryPath, JSON.stringify(reg))
-  for (const bad of [undefined, null, "R.md:code-review", ["../R.md:code-review"], ["..\\R.md:code-review"], [{ path: "docs/..\\R.md", artifactKind: "code-review" }], [{ path: "R.md", artifactKind: "" }]]) {
-    await changeJournal(f, (events) => { events.find((e) => e.type === "dispatched" && e.detail.key === k).detail.writable = bad })
-    assert.equal((await f.release(k)).code, "RELEASE_SCOPE_UNKNOWN", JSON.stringify(bad))
+test("release-writer 无真实会话不核准；损坏派单/撤销批次拒写，可信日志恢复后才能正常操作", async () => {
+  const unknown = await fixture("release-unknown")
+  const terminal = wave(await unknown.terminal(...writable))
+  ok(await unknown.retire(terminal))
+  assert.equal((await unknown.release(terminal.dispatchKey)).code, "RELEASE_SESSION_UNRESOLVED")
+  // 单改映射视图不能取得真实会话绑定。
+  await writeFile(unknown.registryPath, JSON.stringify({ mappings: { [terminal.dispatchKey]: "cache-only" } }))
+  assert.equal((await unknown.release(terminal.dispatchKey)).code, "RELEASE_SESSION_UNRESOLVED")
+
+  const f = await fixture("release-corrupt"), d = wave(await f.dispatch(...writable)), k = d.dispatchKey
+  ok(await f.map(k, "old-session")); ok(await f.retire(d))
+  const original = await readFile(f.journalPath, "utf8")
+  for (const bad of [undefined, null, "R.md:code-review", ["../R.md:code-review"], [{ path: "R.md", artifactKind: "" }]]) {
+    await writeFile(f.journalPath, original)
+    await changeJournal(f, events => { events.find(e => e.type === "dispatched" && e.detail.key === k).detail.writable = bad })
+    const corrupt = await readFile(f.journalPath, "utf8")
+    assert.equal((await f.release(k)).code, "STATE_CORRUPT", JSON.stringify(bad))
+    assert.equal(await readFile(f.journalPath, "utf8"), corrupt)
   }
-  assert.equal((await f.journal()).filter((e) => e.type === "writer-released").length, 0)
-  await changeJournal(f, (events) => { events.find((e) => e.type === "dispatched" && e.detail.key === k).detail.writable = [{ path: "R.md", artifactKind: "code-review" }] })
+  await writeFile(f.journalPath, original)
   ok(await f.release(k))
+  const valid = await readFile(f.journalPath, "utf8")
   await appendEvent(f, "writer-release-revoked", {})
-  assert.equal((await f.projection()).byKey.has(k), false)
-  assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN")
-  // 无归属但顺序可辨的撤销仅是旧解除的屏障，实际再核实可写入新的完整凭证。
-  assert.equal(ok(await f.release(k)).idempotent, false)
-  assert.equal((await f.projection()).byKey.has(k), true)
+  const damaged = await readFile(f.journalPath, "utf8")
+  assert.equal((await f.dispatch()).code, "STATE_CORRUPT")
+  assert.equal((await f.release(k)).code, "STATE_CORRUPT")
+  assert.equal(await readFile(f.journalPath, "utf8"), damaged)
+  await writeFile(f.journalPath, valid)
+  assert.equal(ok(await f.release(k)).idempotent, true)
   assert.equal(wave(await f.dispatch()).role, "owner")
 })
 
@@ -256,13 +281,17 @@ test("解除须有完整凭证、匹配的范围与归属，并以可核实的�
       release.detail.scope = scope
     })
   }
+  const original = await readFile(f.journalPath, "utf8")
   await changeJournal(f, (events) => { delete events.findLast((e) => e.type === "writer-released").detail.quote })
-  assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN")
-  assert.equal(ok(await f.release(k)).idempotent, false, "不能退回或重放损坏凭证")
+  const damaged = await readFile(f.journalPath, "utf8")
+  assert.equal((await f.dispatch()).code, "STATE_CORRUPT")
+  assert.equal((await f.release(k)).code, "STATE_CORRUPT", "不重放或用新凭证掩盖损坏日志")
+  assert.equal(await readFile(f.journalPath, "utf8"), damaged)
+  await writeFile(f.journalPath, original)
   assert.equal((await f.projection()).byKey.has(k), true)
 })
 
-test("损坏撤销和活动按物理行序阻断旧解除，局部归属不误伤其他会话且再次核实可恢复", async () => {
+test("真实撤销只失效对应旧会话，另包保持解除，再核实恢复；损坏的权威批次不能提交", async () => {
   const f = await fixture("release-sequence")
   ok(await f.call("plan", "--packages", JSON.stringify(["a", "b"].map((id) => ({ id, writable: [id + ".md:code-review"], done: [id], dependsOn: [] })))))
   const first = await f.dispatch()
@@ -285,8 +314,13 @@ test("损坏撤销和活动按物理行序阻断旧解除，局部归属不误�
       assert.equal(unknown.byKey.size, 0, "归属未知保守失效全部此前解除")
     }
   }
-  // 真 CLI 消费缺 seq 的局部撤销：另一包的解除保留，同一 key 补签后真正解除拦截。
-  await changeJournal(f, (events) => events.push({ type: "writer-release-revoked", detail: { key: a.dispatchKey, sessionId: "session-a" } }))
+  // 缺序的权威日志不执行；恢复可信原件后通过真实撤销验证局部失效。
+  const valid = await readFile(f.journalPath, "utf8")
+  await changeJournal(f, events => events.push({ type: "writer-release-revoked", detail: { key: a.dispatchKey, sessionId: "session-a" } }))
+  assert.equal((await f.dispatch()).code, "STATE_CORRUPT")
+  assert.equal((await f.release(a.dispatchKey)).code, "STATE_CORRUPT")
+  await writeFile(f.journalPath, valid)
+  assert.equal(ok(await f.revoke(a.dispatchKey)).idempotent, false)
   assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN")
   assert.equal((await f.projection()).byKey.has(b.dispatchKey), true)
   assert.equal(ok(await f.release(a.dispatchKey)).idempotent, false)
@@ -296,7 +330,7 @@ test("损坏撤销和活动按物理行序阻断旧解除，局部归属不误�
   assert.equal(next.waves.length, 2)
 })
 
-test("偏高损坏序号的旧撤销不吞掉再核实后的新撤销，同会话别名也正确幂等", async () => {
+test("同会话的两个派单别名共享撤销状态，重复撤销幂等且再次核实不吞掉新撤销", async () => {
   const f = await fixture("release-revoke-order")
   ok(await f.call("plan", "--packages", JSON.stringify(["a", "b"].map((id) => ({ id, writable: [id + ".md:code-review"], done: [id], dependsOn: [] })))))
   const first = await f.dispatch()
@@ -308,7 +342,7 @@ test("偏高损坏序号的旧撤销不吞掉再核实后的新撤销，同会�
   ok(await f.retire(a))
   ok(await f.release(a.dispatchKey))
   ok(await f.release(b.dispatchKey))
-  await changeJournal(f, (events) => events.push({ seq: events.length + 1000, type: "writer-release-revoked", detail: { key: a.dispatchKey, sessionId, reason: "损坏序号" } }))
+  ok(await f.revoke(a.dispatchKey))
   assert.equal((await f.projection()).byKey.size, 0)
   assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN")
   ok(await f.release(a.dispatchKey))
@@ -330,13 +364,9 @@ test("偏高损坏序号的旧撤销不吞掉再核实后的新撤销，同会�
   assert.equal((await f.projection()).byKey.has(b.dispatchKey), false)
   assert.equal(ok(await f.revoke(b.dispatchKey)).idempotent, false)
   assert.equal((await f.projection()).byKey.size, 0)
-  // 只有关联 key 的撤销事实也应匹配，不重复写入显式撤销。
-  ok(await f.release(a.dispatchKey))
-  await appendEvent(f, "writer-release-revoked", { key: b.dispatchKey })
-  const keyOnly = await f.journal()
-  assert.equal((await f.projection()).byKey.size, 0)
+  const settled = await f.journal()
   assert.equal(ok(await f.revoke(a.dispatchKey)).idempotent, true)
-  assert.equal((await f.journal()).length, keyOnly.length)
+  assert.equal((await f.journal()).length, settled.length)
 })
 
 test("零映射冻结 expectedAgentId 可解除，released_rebuilt 只能使用新会话，未创建重建 key 可再次作废", async () => {
@@ -401,23 +431,19 @@ test("解除会话仍有未结映射或冻结期望会话复用时拒绝", async
   }
 })
 
-test("旧账本普通续派缺冻结身份时回溯原 Owner，首登及幂等重验均拒绝错映射", async () => {
+test("新账本冻结的续派身份来自权威日志；映射视图损坏不能使错映变有效", async () => {
   for (const terminal of [true, false]) {
-    const f = await reworkFixture(terminal ? "legacy-terminal" : "legacy-managed", { terminal })
-    const normal = wave(await f.next())
-    const key = normal.dispatchKey
+    const f = await reworkFixture(terminal ? "cache-terminal" : "cache-managed", { terminal })
+    const normal = wave(await f.next()), key = normal.dispatchKey
     assert.equal(normal.expectedAgentId, "owner-example")
-    // 模拟历史派单未冻结 expectedAgentId，仍应使用同角色同包的回溯身份。
-    await changeJournal(f, (events) => { delete events.find((e) => e.type === "dispatched" && e.detail.key === key).detail.expectedAgentId })
     assert.equal((await f.call("run")).inflight[0].expectedAgentId, "owner-example")
-    assert.equal((await f.map(key, "challenger-example")).code, "AGENT_MAP_CONFLICT")
     const registry = await f.registry()
-    await writeFile(f.registryPath, JSON.stringify({ ...registry, mappings: { ...registry.mappings, [key]: "challenger-example" } }))
-    assert.equal((await f.map(key, "challenger-example")).code, "AGENT_MAP_CONFLICT", "已错映射不能通过幂等重验")
-    assert.equal((await f.registry()).mappings[key], "challenger-example", "拒绝不覆盖原错误映射")
-    await writeFile(f.registryPath, JSON.stringify(registry))
+    const damaged = JSON.stringify({ ...registry, mappings: { ...registry.mappings, [key]: "challenger-example" } })
+    await writeFile(f.registryPath, damaged)
+    assert.equal((await f.map(key, "challenger-example")).code, "AGENT_MAP_CONFLICT")
+    assert.equal(await readFile(f.registryPath, "utf8"), damaged, "拒绝不把缓存中的错误映射登记为事实")
     const fresh = terminal ? "fresh-terminal-session" : deterministicSessionId(f.name, key)
-    assert.equal(ok(await f.map(key, fresh)).idempotent, false, "未被复用的新 ID 仍可用于明确断链重建")
+    assert.equal(ok(await f.map(key, fresh)).idempotent, false)
     assert.equal(ok(await f.map(key, fresh)).idempotent, true)
   }
 })

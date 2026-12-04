@@ -1,8 +1,6 @@
 // 正式成员的发送前软引导：只依赖已核验派单、宿主路由和报告登记，不分析消息内容。
 import { createHash, randomUUID } from "node:crypto"
-import { readFile } from "node:fs/promises"
-import path from "node:path"
-import { parseJournal, projectReportsFromJournal, readJson, taskRoot } from "../runtime-v3/store.mjs"
+import { inspectTaskProtocol, projectReportsFromJournal } from "../runtime-v3/store.mjs"
 import { supersededKeys } from "../runtime-v3/waves.mjs"
 import { dispatchKeyFromPrompt } from "./subagent-session.js"
 import { resolveChildCwd } from "./tw-tool.js"
@@ -26,23 +24,20 @@ function notSent(message) {
 // 只打开派单所指任务的事实。新报告以已提交事件为准；旧报告复用 Runtime 投影，
 // 只查本 key 对应的历史文件。已登记的 blocked / escalate 同样是正式报告，不取决于是否过门。
 async function readReportStatus({ cwd, task, key, sessionId, kind, role }) {
-  const root = taskRoot(cwd, task)
-  const [raw, agents] = await Promise.all([
-    readFile(path.join(root, "journal.jsonl"), "utf8"),
-    readJson(path.join(root, "agents.json")),
-  ])
-  const journal = parseJournal(raw)
+  const header=await inspectTaskProtocol(cwd,task)
+  if(!header)return "unknown"
+  if(header.mode!=="keyseal/1")return "retired"
+  const {journal}=header
+  const agents=journal.findLast(e=>e.type==="registry-committed")?.detail.registry
   if (supersededKeys(journal).has(key)) return "retired"
   const dispatches = journal.filter((e) => e.type === "dispatched" && e.detail?.key === key)
   if (dispatches.length !== 1 || dispatches[0].detail.role !== role || agents?.mappings?.[key] !== sessionId) return "unknown"
   const reportId = kind + "-" + key
-  const commits = journal.filter((event) => ["report-committed", "report-accepted"].includes(event.type) && (event.detail?.dispatchKey === key || event.detail?.reportId === reportId))
+  const commits = journal.filter((event) => event.type==="report-committed" && (event.detail?.dispatchKey === key || event.detail?.reportId === reportId))
   if (!commits.length) return "unreported"
   if (commits.some(({ detail }) => detail.reportId !== reportId || (detail.dispatchKey !== undefined && detail.dispatchKey !== key)
     || (detail.kind !== undefined && detail.kind !== kind) || (detail.role !== undefined && detail.role !== role))) return "unknown"
-  const legacy = commits.some((event) => event.type === "report-accepted")
-  const file = legacy ? await readJson(path.join(root, "reports", reportId + ".json"), { allowMissing: true }) : null
-  const reports = projectReportsFromJournal(file ? [file] : [], [...dispatches, ...commits])
+  const reports=projectReportsFromJournal([],journal)
   const registered = reports.some((r) => r.reportId === reportId && r.dispatchKey === key && r.kind === kind && r.role === role
     && commits.some((e) => (e.detail.ver ?? 1) === (r.ver ?? 1)))
   return registered ? "reported" : "unknown"

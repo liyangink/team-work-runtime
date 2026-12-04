@@ -7,6 +7,8 @@
 // 旧决定缺 reviewFingerprint 降级仅制品指纹（R2）；旧单 fingerprint 决定降级全局比对（§7 回滚双写兼容）。
 
 import { digestValue } from "./domain/digests.mjs"
+import { resolveTransition } from "./domain/transition.mjs"
+import { stageProjection, planFailureActions, gateSealClaims, currentSeal, sealEvidence, reportEvidence, reviewRequirements, routeEvidence } from "./domain/evidence.mjs"
 import { writableMatch } from "./domain/writable.mjs"
 import { deliverBaselines, currentReviewEvidence, nextWave, scenePolicy } from "./waves.mjs"
 
@@ -113,10 +115,14 @@ function stageArtifacts(artifacts, stageId) {
   return artifacts.items.filter((item) => item.stage === stageId)
 }
 
-export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts, reports, decisions, journal, packages = null, artifactVerification = null, executionFloor, contractReady }) {
+export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts, reports, decisions, journal, packages = null, artifactVerification = null, executionFloor, contractReady,projection=null,allReports=null }) {
   const modern = intent?.semanticsVersion === 1
   if (modern && executionFloor === undefined) executionFloor = null
   const stageEntrySeq = journal.findLast((e) => e.type === "stage-advanced" || e.type === "task-opened")?.seq ?? 0
+  const view={workflow,policy,scope,intent,journal,reports:allReports??reports,decisions,packages,stageId,artifactVerification,executionFloor}
+  if(journal[0]?.detail?.protocol==="keyseal/1")projection??=stageProjection(view)
+  if(projection)reports=projection.reports
+  const failurePlan=projection?planFailureActions(view,projection):null
   const reviewInput = { reports, journal, stage: stageId, stageEntrySeq, executionFloor }
   const stageDef = workflow.stages.find((s) => s.id === stageId)
   if (!stageDef) {
@@ -124,7 +130,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   }
   const blockers = []
   if (modern && (!contractReady || executionFloor === null)) blockers.push({ requirement: "当前执行合同尚未获完整可核验授权", evidence: [], recovery: "经 tw dispatch-plan 核对意图、实际计划和批准事实后确认", awaitingUser: true })
-  const current = stageArtifacts(artifacts, stageId)
+  const current = projection?[...projection.material.values()].flatMap(b=>b.report.files??[]):stageArtifacts(artifacts, stageId)
 
   // 0. §6.2 实时字节核验（调用方稳定读取磁盘后传入结果；run/gate 只读、写入口在锁内重算）：
   //    磁盘原始字节 SHA-256 与各包有效清单快照不一致 → 普通阻塞（非人工等待），列路径与恢复指引。
@@ -137,6 +143,11 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
       })
     }
   }
+
+  if(projection)for(const [pkg,refs] of projection.invalidMaterials??[])blockers.push({requirement:'包 '+(pkg??'单 Owner')+' 的直接材料依据已换版或失效',evidence:refs,recovery:'按实际依赖顺序派本包重新取证，随后复评；不以旧材料签封。'})
+  if(projection)for(const [pkg,request] of projection.retakes??[])blockers.push({requirement:'尚未兑现 Human 指定的原范围重新取证：'+(pkg??'单 Owner'),evidence:[request.baseline],recovery:'按已授权的原范围和剩余额度取得新派单并实际交付，不接受旧 key 代替。'})
+
+  if(failurePlan)for(const [pkg,refs] of failurePlan.waitingRechecks??[])blockers.push({requirement:'包 '+(pkg??'单 Owner')+' 的复验直接依据不可用',evidence:refs,recovery:'先核对列出的材料版本及适用义务；恢复同版可信字节或按实际失效依赖重新取证，不重复派发纯复验。'})
 
   // 1. 产出物在场：阶段合同 outputs 的每个 kind 至少一个登记产出物
   for (const kind of stageDef.outputs ?? []) {
@@ -159,19 +170,19 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
     if (!prev || (r.ver ?? 1) > (prev.ver ?? 1)) latestVerByKey.set(key, r)
   }
   const ownerReports = [...latestVerByKey.values()]
-  const failed = ownerReports.flatMap((r) => (r.payload?.checks ?? []).filter((c) => c.result === "fail").map((c) => ({ report: r.reportId, check: c })))
+  const failed = projection?projection.failures.map(f=>({report:f.reportId,check:{name:f.name},failureRef:f.failureRef})):ownerReports.flatMap((r) => (r.payload?.checks ?? []).filter((c) => c.result === "fail").map((c) => ({ report: r.reportId, check: c })))
   for (const f of failed) {
     blockers.push({
       requirement: `检查未通过：${f.check.name}`,
-      evidence: [f.report],
-      recovery: "Owner 修复后重新 deliver（同路径原地修订）",
+      evidence: f.failureRef?[f.failureRef]:[f.report],
+      recovery: "按当前失败的合法修复目标派发修复，原观察包复验并完成独立复评。",
     })
   }
 
   // 3. 非作者评审在场：最新 challenger review 为 accept（能走到门=波次机已判收敛，多包下
   // 轮次按包计，不再用 ownerReports 数当全局轮；rework/escalate 不会走到门，此处防御）
   const { challenger, expert } = currentReviewEvidence(reviewInput)
-  if (!challenger || challenger.payload?.recommendation !== "accept") {
+  if (!challenger || challenger.payload?.recommendation !== "accept" || projection&&!projection.evidence.valid(reportEvidence(view,challenger,"review"))) {
     blockers.push({
       requirement: "非作者评审未接受当前交付",
       evidence: challenger ? [challenger.reportId] : [],
@@ -182,7 +193,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   // 4. 按有效意图判定 Expert 裁决义务；独立评审与人工门不受覆盖开关影响。
   const sp = scenePolicy(policy, stageDef.teamScene, { intent, stageId, stageDef })
   if (sp.core) {
-    if (!expert || expert.payload?.verdict?.outcome !== "accept") {
+    if (!expert || expert.payload?.verdict?.outcome !== "accept" || projection&&!projection.evidence.valid(reportEvidence(view,expert,"review"))) {
       blockers.push({
         requirement: (sp.policyCore ? "核心场景" : "当前阶段") + "缺少非作者 Expert 接受裁决",
         evidence: expert ? [expert.reportId] : [],
@@ -192,40 +203,39 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   }
 
   // 新语义门禁与派单同用组合覆盖、依赖、blocked 与提交锚判定。
-  if (modern && nextWave({ scenePolicy: sp, ...reviewInput, decisions, packages }).kind !== "gate") blockers.push({ requirement: "当前阶段组合尚未按有效合同收敛", evidence: [], recovery: "按现行波次完成独立评审、必要裁决或按包恢复" })
+  if (modern && nextWave({ scenePolicy: sp, ...reviewInput, decisions, packages,projection,failurePlan }).kind !== "gate") blockers.push({ requirement: "当前阶段组合尚未按有效合同收敛", evidence: [], recovery: "按现行波次完成独立评审、必要裁决或按包恢复" })
 
-  // 5. 路由门（I9/AGENTS 15）：阶段带 route 时显式判定；skip 需可定位证据
-  if (stageDef.route === "e2e") {
-    const e2eDecision = latestRouteDecision(decisions, "e2e")
-    if (!e2eDecision) {
-      blockers.push({
-        requirement: "E2E 路由未判定（适用性需证据，不猜测）",
-        evidence: [],
-        recovery: "Lead 按用户目标与影响面判定：登记 E2E：tw route --task <任务> --route e2e --decision run，或 --decision skip --basis <非空依据>",
-        awaitingUser: true,
-        route: "e2e",
-      })
-    }
+  // 分叉指定与实际选择来自同一事实；正常前进不解释边数组顺序。
+  if(projection){
+    const invalid=projection.inputs.filter(ref=>!projection.evidence.valid(ref))
+    if(invalid.length)blockers.push({requirement:"所依赖的下层材料、阶段通过或封条已失效",evidence:invalid,recovery:"先核对失效依据的版本；能恢复同版可信快照则复原，否则依原合同重新取证、独审及确认，无法合法补证时请 Human 调整范围或停止。"})
   }
-  if (stageDef.route === "spec") {
-    const specDecision = latestRouteDecision(decisions, "spec")
-    if (!specDecision) {
-      blockers.push({
-        requirement: "SPEC 路由未判定",
-        evidence: [],
-        recovery: "按项目配置与实际方向登记 tw route --task <任务> --route spec --decision run，或 --decision skip --basis <非空依据>",
-        awaitingUser: true,
-        route: "spec",
-      })
-    }
-  }
-
+  const transition=resolveTransition({workflow,scope,stageId,intent,journal,policy})
+  if(transition.kind==='blocked')blockers.push({requirement:transition.reason,evidence:transition.route?.request?[transition.route.request]:[],recovery:transition.reason,...(transition.code==='ROUTE_REQUIRED'?{awaitingUser:true,route:transition.route.feature}:{})})
   // 6. 人工门（AGENTS 17）：workflow 声明的门 + through-stage 的 scoped final-acceptance
   const humanRequired = (workflow.gates ?? []).find((g) => g.stage === stageId && g.requirement === "required")
     ?? ((scope.completion?.mode === "through-stage" && scope.completion.stage === stageId && !(workflow.gates ?? []).some((g) => g.stage === stageId))
       ? { gateId: `scoped-final-${stageId}`, stage: stageId, requirement: "required" }
       : null)
-  if (humanRequired) {
+  let seal=null,sealClaims=null
+  const evidenceRefs=projection?reviewRequirements(view,sp.core?"expert":"challenger",projection):[]
+  const edgeRef=projection?routeEvidence(view,transition):null
+  if(edgeRef)evidenceRefs.push(edgeRef)
+  if(projection){for(const r of [challenger,sp.core?expert:null].filter(Boolean)){const ref=reportEvidence(view,r,"review");if(!evidenceRefs.some(x=>digestValue(x)===digestValue(ref)))evidenceRefs.push(ref)}}
+  if(humanRequired&&projection){
+    sealClaims=gateSealClaims(view,humanRequired.gateId,transition,Boolean(sp.core),projection)
+    for(const ref of sealClaims.requires)if(!evidenceRefs.some(x=>digestValue(x)===digestValue(ref)))evidenceRefs.push(ref)
+  }
+  if(projection){
+    const invalid=evidenceRefs.filter(ref=>!projection.evidence.valid(ref))
+    if(invalid.length)blockers.push({requirement:"当前组合使用的直接依据已失效",evidence:invalid,recovery:"复原可核验的原材料版本，或按实际失效依据重新交付、复验、独审及必要签封。"})
+  }
+  const preHumanReady=blockers.length===0
+  if(humanRequired&&projection){
+    seal=currentSeal(view,sealClaims,projection)
+    if(seal&&preHumanReady)evidenceRefs.push(sealEvidence(view,seal))
+    if(!seal&&preHumanReady)blockers.push({requirement:"人工门 "+humanRequired.gateId+" 缺当前材料与依据的确认封条",evidence:sealClaims.requires,recovery:"呈现当前签封卡，由 Human 或已明确获托且身份可核的非作者实际确认。",awaitingUser:true,humanSeal:true})
+  } else if (humanRequired && preHumanReady) {
     const issued = journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId === humanRequired.gateId).at(-1)
     // §6.2.2-7 同 ID 匹配：accept 决定必须对应其实际签发卡（decisionId → issued 卡 gateId 一致），
     // 且该卡未被 superseded——刷新决定、跨卡消费、伪造 gateId 的行都不满足本门。
@@ -267,7 +277,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
     }
   }
 
-  return { passed: blockers.length === 0, blockers, humanGate: humanRequired?.gateId ?? null }
+  return { passed: blockers.length === 0, preHumanReady, blockers, transition, humanGate: humanRequired?.gateId ?? null,seal,sealClaims,evidenceRefs, ...(projection?{failures:projection.failures.map(({report,...f})=>f)}:{}) }
 }
 
 // 既有路由记录按数组原序取最后一条，兼容旧单条决定，不追踪消费。

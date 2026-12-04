@@ -9,6 +9,8 @@
 // 在途 = 存在未 superseded 的未结波（F1/F3 守卫，波与波永远串行）；superseded 波在投影/在途/回溯统一排除（F3）。
 
 import path from "node:path"
+import { applyPackageChanges } from "./domain/resource-edits.mjs"
+import { packageLives, reportLifeIsCurrent } from "./domain/keyseal.mjs"
 import { digestValue, digestBytes } from "./domain/digests.mjs"
 
 // 场景策略：场景级 ownerTier/challengerTier 优先，缺省回退 policy.roles 兜底段。
@@ -334,9 +336,10 @@ export function deliverBaselines({ journal = [], reports = [], groupedByStage = 
   const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const later = reportOrderComparator(journal)
   const latest = new Map()
+  const lifeCurrent=reportLifeIsCurrent(journal)
   for (const r of reports) {
-    if (r.role !== "owner" || r.kind !== "deliver") continue
-    if (r.payload?.outcome !== "delivered") continue
+    if (r.role !== "owner" || r.kind !== "deliver" || !lifeCurrent(r)) continue
+    if (r.payload?.outcome !== "delivered" || r.effect === "recordRecheck") continue
     if (r.dispatchKey != null && excluded.has(r.dispatchKey)) continue
     const key = groupedByStage ? `${r.stage ?? ""}\u0000${r.package ?? null}` : (r.package ?? null)
     const prev = latest.get(key)
@@ -401,9 +404,9 @@ export function effectiveBlockedSet({ journal = [], reports = [], packages = nul
   // 与有效交付基线共用 (reportId, ver) 提交序，不能按 reportId 混淆不同版本。
   const compareReports = reportOrderComparator(journal)
   const blockedExcluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
-  const lastOfPkg = new Map()
+  const lastOfPkg = new Map(),lifeCurrent=reportLifeIsCurrent(journal)
   for (const r of reports) {
-    if (r.role !== "owner" || r.kind !== "deliver") continue
+    if (r.role !== "owner" || r.kind !== "deliver" || r.origin === "user-authorized-lead-refresh" || !lifeCurrent(r)) continue
     // R3-4/§6.1：整波作废的报告不参与 blocked 投影——部分交付波（A blocked、B 未交）retire 后，
     // A 的 blocked 报告随波忽略（回到上一条未作废 delivered 基线），nextWave 正常重派 A 而非漏派。
     if (r.dispatchKey != null && blockedExcluded.has(r.dispatchKey)) continue
@@ -492,12 +495,15 @@ export function inflightBatch({ journal = [], reports = [] }) {
 export const isPackagePlanEvent = (event) => ["packages-planned", "re-planned", "packages-model-materialized"].includes(event.type)
 
 export function packageInstancesOf(journal, packages, stageEntrySeq) {
+  if(journal[0]?.detail?.protocol==="keyseal/1")return new Map([...packageLives(journal,stageEntrySeq)].map(([id,row])=>[id,{stageEntrySeq,package:id,planStartSeq:row.version}]))
   const contract = (p) => digestValue({ model: p.model ?? null, writable: p.writable, done: p.done, dependsOn: p.dependsOn ?? [] })
   const ids = packages?.length ? packages.map((p) => p.id) : [null]
+  let plan=[]
   let current = new Map([[null, { planStartSeq: journal.find((e) => e.type === "task-opened")?.seq ?? 0, fingerprint: null }]])
   for (const event of journal) {
-    if (!isPackagePlanEvent(event)) continue
-    const items = event.detail?.items
+    if (!isPackagePlanEvent(event)&&event.type!=="package-resources-committed") continue
+    const items = event.type==="package-resources-committed"?applyPackageChanges(plan,event.detail.delta):event.detail?.items
+    if(Array.isArray(items))plan=items
     if (!Array.isArray(items) || !Number.isSafeInteger(event.seq) || event.seq < 1 ||
         items.some((p) => !p || typeof p.id !== "string" || !Array.isArray(p.writable) || !Array.isArray(p.done)) ||
         new Set(items.map((p) => p.id)).size !== items.length) { current = new Map(); continue }
@@ -643,14 +649,15 @@ export function currentReviewEvidence({ reports = [], journal = [], stage = null
 //   {kind:"verdict", role:"expert", round, continuation}  // continuation = 已有 expert 报告（重裁续派，台账门槛 3）
 //   {kind:"gate"} | {kind:"converge-user", reason}
 // owners 的 package 为 null 表示单 owner 匿名包；continuation = 该包该角色已有报告（增量续派）。
-export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages = null, journal = [], decisions = [], stage = null, stageEntrySeq = 0, executionFloor }) {
+export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages = null, journal = [], decisions = [], stage = null, stageEntrySeq = 0, executionFloor, projection=null, failurePlan=null }) {
   const items = Array.isArray(packages) ? packages : null
   const ids = items ? items.map((p) => p.id) : [null]
   const depsOf = (id) => items?.find((p) => p.id === id)?.dependsOn ?? []
 
   // F2 唯一算法：轮次 = 每包 max(已交付报告 round) 投影；报告计数口径删除。
   // lead-refresh 报告不推高投影轮（§6.2.1），但形成待评审基线（delivered 判定含 refresh）。
-  const rounds = projectRounds({ journal, reports })
+  // 轮次不因同名包移除重加入或配置变化而退回；材料与检查仍按实际 life 隔离。
+  const rounds = projectRounds({ journal, reports: projection?.budgetReports ?? reports })
   const roundOf = (id) => rounds.get(id) ?? 0
   // §6.1/§6.2.1 每包完整清单基线：Map<pkg, {report, seq, round}>——delivered 判定与评审覆盖
   // （challenger 报告须晚于基线提交）都以基线身份为准，刷新报告自动触发重新评审。
@@ -658,12 +665,17 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   const lastDeliverAt = (id) => baselines.get(id)?.report.at ?? ""
   // B10/§6.2.1：依赖就绪 = 依赖包已形成有效完整基线（含 Lead 刷新来源，round=0 也算），
   // 不再以 Owner 投影轮 > 0 判断——只有刷新基线的包不应卡住依赖包派发。
-  const depsSatisfied = (id) => depsOf(id).every((d) => baselines.has(d))
+  const depsSatisfied = (id) => depsOf(id).every(d=>projection?projection.validMaterials.has(d):baselines.has(d))
 
   // —— 每包状态推导（F2 按包计轮：轮 = 该包投影轮）——
   // latest challenger review 评审"当轮已交付活跃包"组合
   const compareReports = reportOrderComparator(journal)
-  const { challenger, expert, covers } = currentReviewEvidence({ reports, journal, stage, stageEntrySeq, executionFloor })
+  let { challenger, expert, covers } = currentReviewEvidence({ reports, journal, stage, stageEntrySeq, executionFloor })
+  if(projection){
+    const valid=r=>r&&projection.evidence.valid({taskInstance:journal[0].detail.taskInstance,type:"review",stage:r.stage,stageEntrySeq:r.stageEntrySeq,package:r.package??null,packageLife:r.packageLife??null,reportId:r.reportId,ver:r.ver??1,commitSeq:r.commitSeq})
+    if(challenger?.payload?.recommendation==="accept"&&!valid(challenger)){challenger=null;expert=null}
+    if(expert?.payload?.verdict?.outcome==="accept"&&!valid(expert))expert=null
+  }
   const historyChallenger = lastOf(reports, (r) => r.role === "challenger" && r.kind === "review", compareReports)
   const historyExpert = lastOf(reports, (r) => r.role === "expert" && r.kind === "review", compareReports)
 
@@ -793,11 +805,23 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
     return { kind: "converge-user", reason, technicalDecision: true }
   }
 
+  if(failurePlan){
+    for(const id of failurePlan.repairs.keys())if(baselines.has(id)&&!blockedP.has(id)){reworkP.add(id);doneP.delete(id);accepted.delete(id)}
+    // 修复都已发布的观察者只记复验结果，不覆盖材料版本。
+    for(const id of failurePlan.rechecks.keys())if(!reworkP.has(id)&&!blockedP.has(id)){reworkP.add(id);doneP.delete(id);accepted.delete(id)}
+  }
+  const staleTargets=new Set([...(projection?.invalidMaterials.keys()??[]),...(projection?.retakes.keys()??[])])
+  for(const id of staleTargets)if(!blockedP.has(id)){reworkP.add(id);doneP.delete(id);accepted.delete(id)}
+  const unavailableMaterial=projection&&[...baselines.keys()].some(id=>!projection.validMaterials.has(id))
+  const unavailableReview=unavailableMaterial||Boolean(failurePlan?.waitingRechecks?.size)
+  // 先补真实失效材料；旧材料保留审计，但不能发送必然失效的组合评审。
   // 先找真正可派的 respond；等待依赖或未解除 blocked 不构成额度耗尽。
-  const reworkTodo = [...reworkP].filter((id) => active.includes(id) && !blockedP.has(id) &&
+  const reworkTodo = [...reworkP].filter((id) => (active.includes(id)||staleTargets.has(id)||failurePlan?.repairs.has(id)||failurePlan?.rechecks.has(id)) && !blockedP.has(id) &&
+    // 有直接修复/重新取证理由才可写材料；不能把因依据暂不可用移出的纯复验降级为普通宽写返工。
+    (!failurePlan?.waitingRechecks?.has(id)||staleTargets.has(id)||failurePlan.repairs.has(id)) &&
     depsSatisfied(id) && depsOf(id).every((dep) => !blockedP.has(dep) && !pendingRetries.has(dep)))
   if (reworkTodo.length) {
-    const owners = reworkTodo.map((id) => ({ package: id, round: roundOf(id) + 1, continuation: true }))
+    const owners = reworkTodo.map((id) => ({ package: id, round: roundOf(id) + 1, continuation: true,...(projection?.retakes.has(id)?{retakeFor:projection.retakes.get(id).requestId}:{}),...(staleTargets.has(id)?{}:failurePlan?.repairs.has(id)?{repairFor:failurePlan.repairs.get(id)}:failurePlan?.rechecks.has(id)?{effect:"recordRecheck",recheck:failurePlan.rechecks.get(id)}:{}) }))
     const budgetOf = roundLimits({ journal, decisions, reports, packages: items, stage, stageEntrySeq, rounds, maxRounds: sp.maxRounds + extraRounds })
     const exhausted = reworkTodo.map(budgetOf).filter((b) => b.used >= b.limit)
     if (exhausted.length) {
@@ -819,7 +843,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   // 旧任务沿用原触发口径；有效 blocked 不进评审触发集合（B10/§6.1）。
   const awaitingReview = active.filter((id) => byId.get(id).delivered && (executionFloor === undefined || byId.get(id).depsOk) &&
     !accepted.has(id) && !reworkP.has(id) && !blockedP.has(id))
-  if (awaitingReview.length) {
+  if (awaitingReview.length&&!unavailableReview) {
     // 展示轮至少 1（§6.2.1：刷新形成基线而未消耗 Owner 轮时，评审展示轮号不取 0；仅展示序号）
     const round = Math.max(1, ...awaitingReview.map((id) => roundOf(id)))
     return {
@@ -836,7 +860,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   // 首次裁决无报告、无 continuation 语义，与 produce/respond 的 owners[].continuation 风格区分）
   // 有效 rework 裁决已给出时，未点名包仍保留已审状态，但不应重复派 Expert；
   // 若被点名包 blocked，应继续走下方恢复卡，而不是在 verdict 波里空转。
-  if (sp.core && accepted.size && !(expert && verdictFresh && verdictOutcome === "rework")) {
+  if (!unavailableReview&&sp.core && accepted.size && !(expert && verdictFresh && verdictOutcome === "rework")) {
     return { kind: "verdict", role: "expert", round: Math.max(...[...accepted].map((id) => roundOf(id))), ...(historyExpert ? { continuation: true } : {}) }
   }
   // 4) 新交付派发（produce）：依赖满足、未交付且未 blocked 的包（F1 分层：依赖包交付后解锁）
@@ -861,6 +885,15 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
     const expertScope = sp.core && expert && verdictFresh && verdictOutcome === "rework" ? reworkScopePackages(expert) : null
     const packageRecoveryRequired = expertScope && !expertScope.all && expertScope.ids.size > 0 && blockedActive.some((id) => expertScope.ids.has(id))
     return { kind: "converge-user", reason, produceBlocked: blockedActive, ...(packageRecoveryRequired ? { packageRecoveryRequired: true } : {}) }
+  }
+  if(unavailableReview)return {kind:"gate",reason:"当前材料或复验依据不可用；先按实际失效对象恢复或重新取证，未派必然失效的复验、评审。"}
+  if(failurePlan?.scopeReview)return {kind:"review",role:"challenger",round:Math.max(1,...ids.map(roundOf)),scope:items?"consolidation":undefined,continuation:Boolean(historyChallenger)}
+  if(failurePlan?.scopeExpert)return {kind:"verdict",role:"expert",round:Math.max(1,...ids.map(roundOf)),continuation:Boolean(historyExpert)}
+  if(failurePlan?.unresolved.length){
+    const frozen=journal.find(e=>e.type==="dispatched"&&e.detail.key===challenger?.dispatchKey)?.detail.failureOptions??[]
+    const current=failurePlan.unresolved.map(f=>f.failureRef)
+    if(current.every(ref=>frozen.some(f=>digestValue(f)===digestValue(ref))))return {kind:"converge-user",reason:"当前失败未定位到合法修复目标；请 Human 明确必要性与修法，不重复派相同意见。",technicalDecision:true}
+    return {kind:"review",role:"challenger",round:Math.max(1,...ids.map(roundOf)),scope:items?"consolidation":undefined,continuation:Boolean(historyChallenger)}
   }
   // 6) 活跃集空 → 门
   return { kind: "gate" }

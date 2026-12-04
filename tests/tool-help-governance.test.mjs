@@ -149,7 +149,7 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
     for (const link of help.seeAlso) assert.equal(parseCommand(link.split(" ").slice(1)).kind, "help", link)
   }
   assert.deepEqual(rejected.sort(), ["agent-map --model-hint", "open --acceptance", "open --constraint", "open --exclusion", "open --scope-note", "run --writable"])
-  assert.deepEqual(keys(COMMAND_SPECS.route.flags), ["basis", "decision", "route", "task"], "不得恢复撤回的 route 参数")
+  assert.deepEqual(keys(COMMAND_SPECS.route.flags), ["basis", "decision", "route", "task", "user-direction"], "keyseal/1 的明确选路来源；不恢复其他已撤回参数")
   assert.deepEqual(keys(COMMAND_SPECS.archive.flags), ["confirm", "task"])
   assert.equal(COMMAND_SPECS.archive.flags.confirm.arity, 0)
   assert.deepEqual(keys(data.native.tw.parameterDescriptions), [...NATIVE_PARAMETER_KEYS.tw].sort())
@@ -218,7 +218,7 @@ test("G2：全部帮助入口在空项目、坏索引只读项目和原生配置
   } finally { delete process.env.TW_PROJECT_ROOT }
 })
 
-test("G3：55 个批准例逐字对应真实例库，全组在各自真实先决条件下执行", async t => {
+test("G3：54 个仍适用批准例原样对账、1 个退役例按新协议替换，全组真实执行", async t => {
   const f = await fixture(t), data = groups(), published = new Map()
   const add = (example, payload) => { assert.ok(!published.has(example.id), example.id + " 重复"); published.set(example.id, payload) }
   for (const command of Object.keys(COMMAND_SPECS)) {
@@ -234,12 +234,16 @@ test("G3：55 个批准例逐字对应真实例库，全组在各自真实先决
   const design = await read("docs/tool-help-governance-design.md")
   const library = [...design.slice(design.indexOf("## 5. L2"), design.indexOf("## 8. 旧文档")).matchAll(/(?:^|\n)(?:\x60{3}|~{3})json\s*\n([\s\S]*?)\n(?:\x60{3}|~{3})/g)].map(m => JSON.parse(m[1]))
   assert.equal(library.length, 55)
-  // 不按文案标题猜 ID：批准例的实际 JSON 与公开帮助 payload 多重集合完全对应。
+  // 不按文案标题猜 ID：仍适用批准例的实际 JSON 与公开帮助 payload 多重集合完全对应。
   const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(keys(value).map(k => [k, canonical(value[k])])) : value
   const payload = value => json(canonical(value))
   const supplement = [...published].filter(([id]) => /^E-(?:lead(?:-decision|-dispatch|-progress)?|clarity-(?:public|review))$/.test(id))
   assert.equal(supplement.length, 6, "新增六个只读专题例")
-  assert.deepEqual([...published].filter(([id]) => !supplement.some(([other]) => other === id)).map(([,v]) => payload(v)).sort(), library.map(payload).sort(), "批准例不能遗漏、静默改形状或仅复制文案")
+  // 后续明确批准的 keyseal/1 切换废除旧任务写入：只替换这一历史 intent 示例，原批准稿不改。
+  const obsolete=["intent","--task","demo-task","--add-constraint","保留原例子"]
+  assert.equal(library.filter(v=>payload(v)===payload(obsolete)).length,1)
+  assert.ok(published.has("E-intent-access"))
+  assert.deepEqual([...published].filter(([id]) => id!=="E-intent-access"&&!supplement.some(([other]) => other === id)).map(([,v]) => payload(v)).sort(),library.filter(v=>payload(v)!==payload(obsolete)).map(payload).sort(),"仍适用的批准例不能遗漏或静默改形状")
   for (const [id, argv] of published) if (Array.isArray(argv)) {
     assert.ok(argv.every(item => typeof item === "string"), id)
     const parsed = parseCommand(argv); assert.notEqual(parsed.kind, "error", id + " " + json(parsed))
@@ -256,10 +260,10 @@ test("G3：55 个批准例逐字对应真实例库，全组在各自真实先决
   const lifeIds = Object.values(data.lifecycle.commands).flatMap(d => d.examples.map(e => "生命周期例库 " + e.id + "："))
   await regression(t, ["help-lifecycle.test.mjs", "help-member-review.test.mjs", "help-recovery-ops.test.mjs", "help-dsh-skill.test.mjs"], null,
     [...lifeIds, "四个交付例直接通过 CLI", "六个评审例以真实角色", "从已加载例库执行全部十八个实际 argv 例", "E-root 终端与 E-native 三分支例", "七专题与共享 P-*"])
-  t.diagnostic("55 个批准例 + 6 个只读专题例逐项对账并实际执行，另执行 2 个内联纠错帮助例")
+  t.diagnostic("54 个仍适用批准例、1 个新协议替换例及 6 个只读专题例实际执行，另执行 2 个内联纠错帮助例；退役的旧写入例未执行")
 })
 
-test("G4：P0 真缺陷、旧兼容与新旧冻结正文回归", async t => {
+test("G4：P0 真缺陷、历史任务只读与冻结正文回归", async t => {
   const f = await fixture(t)
   const initial = await tree(f.root)
   for (const [cmd, spec] of Object.entries(COMMAND_SPECS)) {
@@ -278,22 +282,31 @@ test("G4：P0 真缺陷、旧兼容与新旧冻结正文回归", async t => {
     assert.match(hints.actionHint, /tw help deliver/)
     assert.equal(hints.dispatchExample.split("（", 1)[0].includes("--paths-json"), outcome === "delivered" && hasWritable)
   }
-  // 旧任务可能已经存有重复 ID。只拒歧义答复，不给其他唯一项/原终止出口增设全局拦截。
+  // 隔离的历史资料夹具：旧任务即使有唯一 gap 也不再写答复、签卡或收尾。
+  // 新任务的重复 gap 校验仍由下方实际 CLI 回归验证。
   const legacy = await fixture(t), workflow = JSON.parse(await read("workflow/definitions/engineering.json"))
-  await initTask({ projectRoot: legacy.projectRoot, name, objective: "旧问题夹具", entry:"design", completion:{mode:"through-stage",stage:"design"}, workflowDigest:workflow.version, stages:workflow.stages.map(s=>s.id), semanticsVersion:null, intent:{rawRequirement:"核对原问题", scope:{entry:"design", outputs:["design"]}, gaps:[{id:"same",question:"甲", answer:null},{id:"same",question:"乙", answer:null},{id:"unique",question:"丙",answer:null}]} })
-  good(await legacy.task("roles", "--resolve"))
+  const root = ".team-work/tasks/" + name + "/"
+  await legacy.put(root + "scope.json", json({ entry:"design", completion:{mode:"through-stage",stage:"design"}, workflowDigest:workflow.version, stages:workflow.stages.map(s=>s.id) }))
+  await legacy.put(root + "intent.json", json({ objective:"旧问题夹具", rawRequirement:"核对原问题", scope:{entry:"design",outputs:["design"]}, gaps:[{id:"same",question:"甲",answer:null},{id:"same",question:"乙",answer:null},{id:"unique",question:"丙",answer:null}] }))
+  await legacy.put(root + "journal.jsonl", json({seq:1,type:"task-opened",detail:{name,objective:"旧问题夹具",entry:"design"}}) + "\n")
+  await legacy.put("docs/a.md", "历史制品原字节")
   const before = await tree(legacy.root)
-  refused(await legacy.task("intent", "--answer-gap", "same", "--answer", "不得猜题"), "GAP_ID_DUPLICATE")
-  assert.deepEqual(await tree(legacy.root), before)
-  good(await legacy.task("intent", "--answer-gap", "unique", "--answer", "唯一的实际答复"))
-  const actual = JSON.parse(await readFile(path.join(legacy.projectRoot,".team-work/tasks",name,"intent.json"),"utf8"))
-  assert.deepEqual(actual.gaps.map(g=>[g.id,g.answer]), [["same",null],["same",null],["unique","唯一的实际答复"]])
-  const pending = good(await legacy.task("dispatch-plan", "--writable", "docs/a.md:design", "--json"))
-  assert.equal(pending.stop,"awaiting-user")
-  const cancel = pending.card.choices.find(c=>c.grant === "stop-task"); assert.ok(cancel)
-  good(await legacy.task("decide", "--decision-id", pending.card.decisionId, "--choice", String(cancel.n)))
-  assert.equal(good(await legacy.task("run")).status,"completed")
-  await regression(t, ["runtime-v3-cli.test.mjs"], "治理 P0|治理返工 P0-5", ["治理 P0-3", "治理 P0-4/1/2", "治理 P0-5", "治理 P0-6/P2", "治理 P0-4：历史冻结", "治理返工 P0-5"])
+  for (const command of ["run", "gate"]) {
+    const history = good(await legacy.task(command))
+    assert.equal(history.status, "history-only")
+    assert.deepEqual(history.waves, [])
+    assert.match(history.note, /停写.*另开.*重新授权/)
+  }
+  for (const [command, ...argv] of [
+    ["roles", "--resolve"],
+    ["intent", "--answer-gap", "same", "--answer", "不得猜题"],
+    ["intent", "--answer-gap", "unique", "--answer", "唯一的实际答复"],
+    ["dispatch-plan", "--writable", "docs/a.md:design", "--json"],
+  ]) refused(await legacy.task(command, ...argv), "TASK_HISTORY_ONLY")
+  assert.deepEqual(await tree(legacy.root), before, "历史查询及拒绝不得修改任何原字节或创建卡片")
+  // 角色状态改由权威日志重放：不再验证直接编辑 agents.json 就能修改有效角色。
+  await regression(t, ["runtime-v3-cli.test.mjs"], "治理 P0|角色已固化时热配置不自动改健康角色|角色账本派生视图|tw roles --clear 与 --resolve", ["治理 P0-3", "治理 P0-4/1/2", "治理 P0-6/P2", "治理 P0-4：新协议冻结", "角色已固化时热配置不自动改健康角色", "角色账本派生视图", "tw roles --clear 与 --resolve"])
+  await regression(t, ["runtime-v3-dsh.test.mjs"], "首推返回可恢复 INTAKE_ROLES_UNRESOLVED|新协议角色缓存缺失不按现配重选", ["首推返回可恢复 INTAKE_ROLES_UNRESOLVED", "新协议角色缓存缺失不按现配重选"])
   await regression(t, ["dsh-dispatch.test.mjs"], "缺冻结标记、摘要损坏|冷续派按旧上下文选择|规则字段变化不改变|冷续投重验期间", ["缺冻结标记、摘要损坏", "冷续派按旧上下文选择", "规则字段变化不改变"])
 })
 
@@ -491,18 +504,23 @@ test("G6：所有实际固定错误码和结构化标签均有唯一匹配与具
   t.diagnostic("L4 " + matchKeys.size + " 个不重复匹配，" + codes.size + " 个码，" + tags.size + " 个原因标签；实际固定字面发射码 " + actualCodes.size + "，" + inlineExamples + " 个内联 JSON 模板可解析")
 })
 
-test("G7：审查、现行授权与确认新鲜度保留，最小 route 以最新实际选择选边", async t => {
+test("G7：审查、现行授权与确认新鲜度保留，未指定走默认边、已指定取最新确认选择", async t => {
   // 15 格及两种成员作用域复用真实评审夹具；旧卡、新鲜度、恢复/刷新使用已有锁内回归。
   await regression(t, ["help-member-review.test.mjs", "runtime-v3-intent-contract.test.mjs", "runtime-v3-core.test.mjs"], null, ["Expert 帮助矩阵逐格", "多包 scope 只允许已审有效包", "同字节直接过门", "裁决新鲜度", "人工门新鲜度"])
-  // 普通编排边的实际选择，不新增任何回流、消费事件或替换协议。
+  // 未指定不询问；已明确指定时，实际选择由 Human 确认，登记不等于走边。
   const workflow = JSON.parse(await read("workflow/definitions/engineering.json"))
-  for (const latest of ["skip", "run"]) {
+  for (const latest of [null, "skip", "run"]) {
     const entry = "code-review", route = "e2e"
     const relevant = workflow.stages.find(stage => stage.id === entry)
+    const outcome = latest === null ? relevant.route.defaultOutcome : relevant.route.onExplicit[latest]
+    const target = workflow.edges.find(e => e.from === entry && e.outcome === outcome).to
+    const targetKind = workflow.stages.find(s => s.id === target).outputs[0]
     const p = await fixture(t)
-    // 用 Store 的实际初始化入口生成从代码审查开始、完成方式为完整工作流的合成任务；
-    // CLI 显式 --entry 会截断为 through-stage，无法到达原 E2E 两条出边。此处不改任何派单/决定事实。
-    await initTask({ projectRoot: p.projectRoot, name, objective: "合成路线回归", entry, completion: {mode:"workflow"}, workflowDigest: workflow.version, stages: workflow.stages.map(s => s.id), intent: {rawRequirement:"使用最后一条有据路线", scope:{entry,outputs:relevant.outputs}} })
+    // Store 初始化入口仅用于从真实工程图的代码审查分叉开始完整工作流；
+    // CLI 显式 --entry 是 through-stage。后继路径和两种实际选择都随首卡真实核对，不预造任何派单或决定。
+    const routeRequests = latest === null ? [] : [{stage:entry,feature:route,values:["run","skip"]}]
+    const access = { presets:[{name:"stage-work"},{name:"stage-progress"}], successors:[{ from:entry,to:target,outcome,writable:["docs/next.md:"+targetKind] }] }
+    await initTask({ projectRoot: p.projectRoot, name, objective: "合成路线回归", entry, completion: {mode:"workflow"}, workflowDigest: workflow.version, stages: workflow.stages.map(s => s.id), intent: {rawRequirement:latest === null ? "未指定 E2E" : "按有据的最新实际选择执行或跳过 E2E", scope:{entry,outputs:relevant.outputs}, routeRequests, access} })
     good(await p.task("roles", "--resolve"))
     const advance = (...args) => p.task("dispatch-plan", ...args, "--json")
     const first = good(await advance("--writable", "docs/a.md:" + relevant.outputs[0]))
@@ -516,28 +534,51 @@ test("G7：审查、现行授权与确认新鲜度保留，最小 route 以最�
     assert.equal((await p.task("review","--key",challenger.dispatchKey,"--recommendation","accept","--summary","独立核验")).accepted,true)
     const expert = good(await advance()).waves[0]; assert.equal(expert.role,"expert")
     assert.equal((await p.task("review","--key",expert.dispatchKey,"--recommendation","accept","--summary","技术核验", "--verdict",json({outcome:"accept",rationale:"核对合成制品",confidence:"high",recommendedAction:"按实际门禁继续"}))).accepted,true)
-    const waiting = good(await advance()); assert.equal(waiting.stop,"awaiting-user"); assert.equal(waiting.card.next,"route"); assert.equal(waiting.card.decisionId, undefined)
-    assert.ok(good(await p.task("gate")).blockers.some(b => b.route === route), "真实门禁仍待路由")
-    const routeArgs = taskArgs("route", "--route", route)
-    refused(await p.call([...routeArgs,"--decision","skip","--basis"," "]), "USAGE")
-    const set = decision => p.call([...routeArgs,"--decision", decision, ...(decision === "skip" ? ["--basis","合成适用性证据"] : [])])
-    const older = latest === "skip" ? "run" : "skip"
-    const before = good(await set(older)); assert.equal(before.decision, older)
-    const logPath = path.join(p.projectRoot, ".team-work/tasks", name, "decisions.json")
-    const oldBytes = await readFile(logPath), oldRows = JSON.parse(oldBytes).items
-    // 与既有 I/O 回归使用同一权限故障夹具：读取失败不能退化为空数组或改原决定证据。
-    await chmod(logPath, 0o000)
-    try { refused(await set(latest), "EACCES") } finally { await chmod(logPath, 0o644) }
-    assert.deepEqual(await readFile(logPath), oldBytes)
-    const chosen = good(await set(latest)); assert.equal(chosen.decision, latest); assert.equal(chosen.next,"run")
-    const rows = JSON.parse(await readFile(logPath,"utf8")).items
-    assert.deepEqual(rows.slice(0,oldRows.length),oldRows); assert.equal(rows.at(-1).choice,latest)
-    assert.equal(rows.length,oldRows.length+1)
-    const gate = good(await p.task("gate")); assert.ok(Array.isArray(gate.blockers)); assert.ok(!gate.blockers.some(b=>b.route === route))
-    const target = workflow.edges.find(e => e.from === entry && e.outcome === (latest === "run" ? "run-e2e" : "skip-e2e")).to
-    const targetKind = workflow.stages.find(s => s.id === target).outputs[0]
-    const result = good(await advance("--writable", "docs/next.md:"+targetKind)); assert.equal(result.stage,target, json(result))
+    const logPath = path.join(p.projectRoot, ".team-work/tasks", name, "journal.jsonl")
+    const routeRows = async () => (await readFile(logPath, "utf8")).trim().split("\n").map(JSON.parse).filter(e => e.type === "route-recorded")
+    if (latest !== null) {
+      const waiting = good(await advance())
+      assert.equal(waiting.stop,"awaiting-user")
+      assert.equal(waiting.card.next,"route")
+      assert.equal(waiting.card.decisionId, undefined)
+      assert.ok(good(await p.task("gate")).blockers.some(b => b.route === route), "已指定但未落实，不得走默认边")
+      const routeArgs = taskArgs("route", "--route", route)
+      refused(await p.call([...routeArgs,"--decision","skip","--basis"," "]), "USAGE")
+      await p.put("docs/applicability.md", "合成夹具无可运行端到端入口。")
+      const prepareChoice = decision => p.call([...routeArgs,"--decision",decision,...(decision === "skip" ? ["--basis","docs/applicability.md"] : [])])
+      const set = async decision => {
+        const before = await routeRows()
+        const candidate = good(await prepareChoice(decision))
+        assert.equal(candidate.kind,"route-choice")
+        assert.equal(candidate.routeSelection.choice,decision)
+        assert.deepEqual(await routeRows(), before, "只准备，不登记实际选择")
+        const confirm = candidate.choices.find(c => c.grant === "record-route"); assert.ok(confirm)
+        good(await p.task("decide", "--decision-id",candidate.decisionId,"--choice",String(confirm.n)))
+        assert.equal(good(await p.task("run")).stage,entry,"登记选择不推进阶段")
+      }
+      const older = latest === "skip" ? "run" : "skip"
+      await set(older)
+      const oldBytes = await readFile(logPath), oldRows = await routeRows()
+      assert.equal(oldRows.length,1); assert.equal(oldRows[0].detail.choice,older)
+      // 新协议只信权威日志；派生 decisions.json 故障不再代表决定证据读取失败。
+      await chmod(logPath, 0o000)
+      try { refused(await prepareChoice(latest), "EACCES") } finally { await chmod(logPath, 0o644) }
+      assert.deepEqual(await readFile(logPath), oldBytes)
+      await set(latest)
+      const rows = await routeRows()
+      assert.deepEqual(rows.slice(0,oldRows.length),oldRows)
+      assert.equal(rows.at(-1).detail.choice,latest)
+      assert.equal(rows.length,oldRows.length+1)
+    } else {
+      assert.deepEqual(await routeRows(), [], "未指定不能伪造用户 skip 决定")
+    }
+    const gate = good(await p.task("gate"))
+    assert.equal(gate.passed,true,json(gate))
+    assert.ok(!gate.blockers.some(b=>b.route === route))
+    const result = good(await advance())
+    assert.equal(result.stage,target,json(result))
     assert.equal(good(await p.task("run")).stage,target)
+    assert.equal((await routeRows()).length,latest === null ? 0 : 2,"走边不另造路线决定")
   }
 })
 

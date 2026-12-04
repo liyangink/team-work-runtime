@@ -87,10 +87,11 @@ test("E2E-B F-9+F-10：八视角形态（tier 升档卡实测）+ 组合评审�
   await call(["review", "--task", "f10", "--key", rv2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "ok"])
   const ve2 = await call(["dispatch-plan", "--task", "f10"])
   await call(["review", "--task", "f10", "--key", ve2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "v", "--verdict", JSON.stringify({ outcome: "accept", rationale: "r", confidence: "high", recommendedAction: "a" })])
-  await call(["route", "--task", "f10", "--route", "e2e", "--decision", "skip", "--basis", "文档任务"])
+  // 直接从 code-review 介入，完成该阶段即可；无需编造 E2E skip。
+  const state=await call(["run","--task","f10"]);assert.notEqual(state.next,"route")
   const g1 = await call(["dispatch-plan", "--task", "f10"])
   assert.equal(g1.stop, "awaiting-user")
-  await call(["decide", "--task", "f10", "--choice", "1"])
+  assert.equal((await call(["decide", "--task", "f10", "--choice", "1","--decision-id",g1.card.decisionId])).ok,true)
   const done = await call(["dispatch-plan", "--task", "f10"])
   assert.equal(done.stop, "completed", "F-10 八视角全流程完成")
   assert.equal(done.card.status, "completed", "完成卡状态")
@@ -99,8 +100,8 @@ test("E2E-B F-9+F-10：八视角形态（tier 升档卡实测）+ 组合评审�
 test("E2E-B F-11：e2eTemplate 物化三包链（run 路由 → e2e 阶段 → 依赖串行）", async () => {
   const wf = { terminalStages: ["finish"], gates: [], stages: [
     { id: "research", label: "调研", outputs: [], teamScene: "research" },
-    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review", route: "e2e" },
-    { id: "e2e", label: "端到端", outputs: ["e2e-result"], teamScene: "e2e", route: "e2e" },
+    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review", route: {feature:"e2e",defaultOutcome:"skip-e2e",onExplicit:{run:"run-e2e",skip:"skip-e2e"}} },
+    { id: "e2e", label: "端到端", outputs: ["e2e-result"], teamScene: "e2e" },
     { id: "finish", label: "收尾", outputs: [], teamScene: "finish" },
   ], edges: [
     { from: "research", to: "code-review", outcome: "pass" },
@@ -114,7 +115,7 @@ test("E2E-B F-11：e2eTemplate 物化三包链（run 路由 → e2e 阶段 → �
   ] }
   const root = await makeProject({ workflow: wf, policy: pol })
   const call = autoCaller(root)
-  await call(["open", "--name", "f11", "--objective", "o"])  // workflow 模式：research 起（through-stage 会走 complete 不 advance）
+  await call(["open", "--name", "f11", "--objective", "o","--route-requests",JSON.stringify([{stage:"code-review",feature:"e2e",values:["run"]}])])  // 完整工作流中显式指定当前分叉。
   const r0 = await call(["dispatch-plan", "--task", "f11", "--writable", "none"])
   await call(["deliver", "--task", "f11", "--key", r0.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研"])
   const rv0 = await call(["dispatch-plan", "--task", "f11"])
@@ -125,8 +126,10 @@ test("E2E-B F-11：e2eTemplate 物化三包链（run 路由 → e2e 阶段 → �
   await call(["deliver", "--task", "f11", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const rv = await call(["dispatch-plan", "--task", "f11"])
   await call(["review", "--task", "f11", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  await call(["route", "--task", "f11", "--route", "e2e", "--decision", "skip", "--basis", "先前选择"] )
-  await call(["route", "--task", "f11", "--route", "e2e", "--decision", "run", "--basis", "适用"])
+  const waiting=await call(["dispatch-plan","--task","f11"]);assert.equal(waiting.card?.next,"route",JSON.stringify(waiting))
+  const skip=await call(["route","--task","f11","--route","e2e","--decision","skip","--basis","不符合指定"]);assert.equal(skip.ok,false)
+  const route=await call(["route", "--task", "f11", "--route", "e2e", "--decision", "run", "--basis", "适用"]);assert.equal(route.kind,"route-choice",JSON.stringify(route))
+  assert.equal((await call(["decide","--task","f11","--decision-id",route.decisionId,"--choice","1"])).ok,true)
   // e2eTemplate 在 e2e 阶段首轮派发前物化：确认卡按逐包模型重签一次，确认后真正派发。
   const adv0 = await caller(root)(["dispatch-plan", "--task", "f11"])
   assert.equal(adv0.stop, "awaiting-user", "自动物化触发确认卡重签（列出逐包模型）")

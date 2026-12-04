@@ -1,3 +1,5 @@
+> **已归档（仅供参考，不作为当前实施基线）**：原位于 `docs/card-and-auth-model-design.md`，现归档于 `docs/archive/`，由 [三任务后续规划](../twr-post-blind-three-task-roadmap.md) 统筹合并重构。
+
 # 决策卡单卡原子授权与多包并发模型设计
 
 **建议：让一张卡对应一次可独立生效的用户决定，在同一任务锁、同一次事实提交内完成其明确列出的授权和恢复；独立包的卡不因无关包获批而失效，确有共同前提的卡则在签发前协调，不以重复请示掩盖内部冲突。**
@@ -23,46 +25,46 @@
 
 ### 2.1 已有值得保留的机制
 
-- 意图与计划有完整规范化快照和字段级认领。新语义的验收、必要条件、豁免、排除分槽，数组删除/改序是整槽义务，单纯追加才逐项认领，改回旧值也不得复活旧来源。见 [intent-contract.mjs:27–55](../runtime-v3/domain/intent-contract.mjs#L27-L55)、[57–159](../runtime-v3/domain/intent-contract.mjs#L57-L159)。
-- [derive.mjs:119–208](../runtime-v3/derive.mjs#L119-L208) 的确认历史重放已经区分候选与生效序；候选确认本身不生效。实质执行投影只取当前阶段义务（包集合按 ID 比较、包内数组保序），模型/来源/纯包顺序不误当实质验收变化，见 [intent-contract.mjs:161–179](../runtime-v3/domain/intent-contract.mjs#L161-L179)。
-- [derive.mjs:308–405](../runtime-v3/derive.mjs#L308-L405) 区分原签发事实完整性与展示投影完整性；同 ID 重复签发须停。现有包恢复按实际 blocked key/ver、当前计划及用户决定绑定，普通 plan 和新派发不解除 blocked，见 [waves.mjs:392–470](../runtime-v3/waves.mjs#L392-L470)。重试消费必须有授权后实际 Owner 派单及报告；不是一张决定凭证顶替交付。
-- [cli.mjs:845–869](../runtime-v3/cli.mjs#L845-L869) 已对新语义实质合同变更守护在途波、未证实停写的旧写者、有效报告路径及 kind 归属；[cli.mjs:4383–4435](../runtime-v3/cli.mjs#L4383-L4435) 做写范围互斥和 DAG 验收。不可为合卡削弱这些保护。
-- 包恢复和刷新已有一次日志原子替换的实践（[cli.mjs:3043–3074](../runtime-v3/cli.mjs#L3043-L3074)、[2937–2959](../runtime-v3/cli.mjs#L2937-L2959)），完整计划和刷新报告可从日志恢复。这是本方案的持久化基础，不是另造数据库的理由。
+- 意图与计划有完整规范化快照和字段级认领。新语义的验收、必要条件、豁免、排除分槽，数组删除/改序是整槽义务，单纯追加才逐项认领，改回旧值也不得复活旧来源。见 [intent-contract.mjs:27–55](../../runtime-v3/domain/intent-contract.mjs#L27-L55)、[57–159](../../runtime-v3/domain/intent-contract.mjs#L57-L159)。
+- [derive.mjs:119–208](../../runtime-v3/derive.mjs#L119-L208) 的确认历史重放已经区分候选与生效序；候选确认本身不生效。实质执行投影只取当前阶段义务（包集合按 ID 比较、包内数组保序），模型/来源/纯包顺序不误当实质验收变化，见 [intent-contract.mjs:161–179](../../runtime-v3/domain/intent-contract.mjs#L161-L179)。
+- [derive.mjs:308–405](../../runtime-v3/derive.mjs#L308-L405) 区分原签发事实完整性与展示投影完整性；同 ID 重复签发须停。现有包恢复按实际 blocked key/ver、当前计划及用户决定绑定，普通 plan 和新派发不解除 blocked，见 [waves.mjs:392–470](../../runtime-v3/waves.mjs#L392-L470)。重试消费必须有授权后实际 Owner 派单及报告；不是一张决定凭证顶替交付。
+- [cli.mjs:845–869](../../runtime-v3/cli.mjs#L845-L869) 已对新语义实质合同变更守护在途波、未证实停写的旧写者、有效报告路径及 kind 归属；[cli.mjs:4383–4435](../../runtime-v3/cli.mjs#L4383-L4435) 做写范围互斥和 DAG 验收。不可为合卡削弱这些保护。
+- 包恢复和刷新已有一次日志原子替换的实践（[cli.mjs:3043–3074](../../runtime-v3/cli.mjs#L3043-L3074)、[2937–2959](../../runtime-v3/cli.mjs#L2937-L2959)），完整计划和刷新报告可从日志恢复。这是本方案的持久化基础，不是另造数据库的理由。
 
 ### 2.2 为什么会重复呈卡：一次决定被拆成两条凭证链
 
-[cmdPlan](../runtime-v3/cli.mjs#L4545-L4642) 的恢复入口先准备 package-recovery，冻结 rec.plan、currentPlanDigest、blocked key/ver 及当前授权；若候选实际变化且没有 candidateDirection，[recoveryIntakeCard](../runtime-v3/cli.mjs#L4520-L4543) 又签一张 gateId=intake-approval 的候选卡，后者绑定恢复 ID、原计划及候选摘要。候选确认只落意图决定；恢复确认随后要求它已经接受，才提交计划与解除事实（[decidePackageRecoveryCard](../runtime-v3/cli.mjs#L2986-L3074)）。[derive.mjs:18–46](../runtime-v3/derive.mjs#L18-L46) 中的 effectiveIntakeIssued、acceptedIntakeFor 以及 [recoveryCommit、confirmedIntakeHistory](../runtime-v3/derive.mjs#L98-L184) 还需分别识别接受事件、匹配计划、解除记录与生效序。
+[cmdPlan](../../runtime-v3/cli.mjs#L4545-L4642) 的恢复入口先准备 package-recovery，冻结 rec.plan、currentPlanDigest、blocked key/ver 及当前授权；若候选实际变化且没有 candidateDirection，[recoveryIntakeCard](../../runtime-v3/cli.mjs#L4520-L4543) 又签一张 gateId=intake-approval 的候选卡，后者绑定恢复 ID、原计划及候选摘要。候选确认只落意图决定；恢复确认随后要求它已经接受，才提交计划与解除事实（[decidePackageRecoveryCard](../../runtime-v3/cli.mjs#L2986-L3074)）。[derive.mjs:18–46](../../runtime-v3/derive.mjs#L18-L46) 中的 effectiveIntakeIssued、acceptedIntakeFor 以及 [recoveryCommit、confirmedIntakeHistory](../../runtime-v3/derive.mjs#L98-L184) 还需分别识别接受事件、匹配计划、解除记录与生效序。
 
-这不是不同业务决定的必要分步：候选范围之所以需批准，恰因为本次恢复；接受候选但未接受恢复对执行没有独立意义。两个 ID、两次展示、两种关闭方式和迟到答复处理，却必须共同生效。存量测试明确要求先确认候选的分支（[runtime-v3-intent-contract.test.mjs:152–205](../tests/runtime-v3-intent-contract.test.mjs#L152-L205)），说明双卡是目前真实契约而非单纯呈现错误。
+这不是不同业务决定的必要分步：候选范围之所以需批准，恰因为本次恢复；接受候选但未接受恢复对执行没有独立意义。两个 ID、两次展示、两种关闭方式和迟到答复处理，却必须共同生效。存量测试明确要求先确认候选的分支（[runtime-v3-intent-contract.test.mjs:152–205](../../tests/runtime-v3-intent-contract.test.mjs#L152-L205)），说明双卡是目前真实契约而非单纯呈现错误。
 
 ### 2.3 前置未决误签：有签发记录不代表具备可答前提
 
-- 恢复准备在 [cli.mjs:4594–4607](../runtime-v3/cli.mjs#L4594-L4607) 仅在当前确认匹配实际快照时保存 intakeConfirmedAtIssue；否则该值为空，仍能走到 4635–4641 签卡，候选卡也可能继续生成。相反，[刷新准备](../runtime-v3/cli.mjs#L3543-L3565) 已有有效授权先决保护。恢复答复入口再检查全体未决意图/迁移和当前授权（[2995–3025](../runtime-v3/cli.mjs#L2995-L3025)）。因此前置未决并非仅文案：后来确认当前意图，不可能使一张没有原授权绑定的恢复卡自动拥有原来的签发依据。应在签发前阻断，而不是等到用户答复再要求准备。
-- [signIntakeApproval](../runtime-v3/cli.mjs#L1524-L1554) 的肯定选项条件是角色 resolved 和无 mappingNotice；[directIntentEligibility](../runtime-v3/cli.mjs#L1073-L1086) 却要求 gaps 全已实际回答。签发与 [cmdDecide 的意图接受分支](../runtime-v3/cli.mjs#L3207-L3233) 未在同一处统一这些条件。待答问题与“接受计划”不能等价。这是源码条件差异，并不声称有真实用户误签 gap 的实测记录；实施时须用未答/已答对照验证。
-- 待决投影仅做 decision-issued 减 decided，[derive.mjs:459–535](../runtime-v3/derive.mjs#L459-L535) 对几乎所有未结卡先进入静止态，绕开阶段诊断。CLI 又以 [describePendingCards/pendingCardLists](../runtime-v3/cli.mjs#L2701-L2775) 计算动态前提、各个 decide 分支独立检查，并有 [pendingDecisionDetail](../runtime-v3/cli.mjs#L2248-L2254) 取一张卡的入口。同一个“待决”同时表达“账本没有回答”“可以答”“暂缓”“已经不可能批准”。这会留下只有取消/重签才退出的假等待，而未结旧卡又可能遮住真正恢复边。例如 [intakeGateCard](../runtime-v3/cli.mjs#L1584-L1606) 在无普通意图卡但有其他未决卡时直接返回，不能替另一张卡补足签发时缺失的授权。
-- 阶段人门也有类似错位：[gateCheck](../runtime-v3/gate.mjs#L152-L269) 同时记录检查失败等普通 blocker 和人工等待；[derive.mjs:630–645](../runtime-v3/derive.mjs#L630-L645) 只凭存在 awaitingUser blocker 选择 await-decision，随后 [runTransition](../runtime-v3/cli.mjs#L2650-L2675) 可以签人门卡，cmdDecide 的当前字节/指纹/意图检查（[3165–3198](../runtime-v3/cli.mjs#L3165-L3198)）并不是完整非人工门禁检查。这里必须与门禁设计同源处理，而不是在恢复卡上另补一个条件。
+- 恢复准备在 [cli.mjs:4594–4607](../../runtime-v3/cli.mjs#L4594-L4607) 仅在当前确认匹配实际快照时保存 intakeConfirmedAtIssue；否则该值为空，仍能走到 4635–4641 签卡，候选卡也可能继续生成。相反，[刷新准备](../../runtime-v3/cli.mjs#L3543-L3565) 已有有效授权先决保护。恢复答复入口再检查全体未决意图/迁移和当前授权（[2995–3025](../../runtime-v3/cli.mjs#L2995-L3025)）。因此前置未决并非仅文案：后来确认当前意图，不可能使一张没有原授权绑定的恢复卡自动拥有原来的签发依据。应在签发前阻断，而不是等到用户答复再要求准备。
+- [signIntakeApproval](../../runtime-v3/cli.mjs#L1524-L1554) 的肯定选项条件是角色 resolved 和无 mappingNotice；[directIntentEligibility](../../runtime-v3/cli.mjs#L1073-L1086) 却要求 gaps 全已实际回答。签发与 [cmdDecide 的意图接受分支](../../runtime-v3/cli.mjs#L3207-L3233) 未在同一处统一这些条件。待答问题与“接受计划”不能等价。这是源码条件差异，并不声称有真实用户误签 gap 的实测记录；实施时须用未答/已答对照验证。
+- 待决投影仅做 decision-issued 减 decided，[derive.mjs:459–535](../../runtime-v3/derive.mjs#L459-L535) 对几乎所有未结卡先进入静止态，绕开阶段诊断。CLI 又以 [describePendingCards/pendingCardLists](../../runtime-v3/cli.mjs#L2701-L2775) 计算动态前提、各个 decide 分支独立检查，并有 [pendingDecisionDetail](../../runtime-v3/cli.mjs#L2248-L2254) 取一张卡的入口。同一个“待决”同时表达“账本没有回答”“可以答”“暂缓”“已经不可能批准”。这会留下只有取消/重签才退出的假等待，而未结旧卡又可能遮住真正恢复边。例如 [intakeGateCard](../../runtime-v3/cli.mjs#L1584-L1606) 在无普通意图卡但有其他未决卡时直接返回，不能替另一张卡补足签发时缺失的授权。
+- 阶段人门也有类似错位：[gateCheck](../../runtime-v3/gate.mjs#L152-L269) 同时记录检查失败等普通 blocker 和人工等待；[derive.mjs:630–645](../../runtime-v3/derive.mjs#L630-L645) 只凭存在 awaitingUser blocker 选择 await-decision，随后 [runTransition](../../runtime-v3/cli.mjs#L2650-L2675) 可以签人门卡，cmdDecide 的当前字节/指纹/意图检查（[3165–3198](../../runtime-v3/cli.mjs#L3165-L3198)）并不是完整非人工门禁检查。这里必须与门禁设计同源处理，而不是在恢复卡上另补一个条件。
 
 ### 2.4 多包并发作废：全局快照防错用，但把无关变化当成必然冲突
 
-- signIntakeApproval 取的是所有尚未结的 intake gate 卡并逐一 superseded，不按候选恢复 ID 分槽。recoveryIntakeCard 又只找第一个 openIntake，遇到尚有效的其他候选便返回 null（见 [cli.mjs:1524–1542](../runtime-v3/cli.mjs#L1524-L1542)、[4520–4542](../runtime-v3/cli.mjs#L4520-L4542)）。当 A 和 B 都有候选时，第二包可能只有恢复卡却没有自己所需的候选确认；确认 A 后，全计划摘要/当前授权改变，B 必然不能按旧依据提交。这是源码推论，不以现场日志冒充复现。
-- [authorizationBinding/matchesAuthorization](../runtime-v3/cli.mjs#L1094-L1104) 对完整当前授权快照及来源作等值比较；恢复绑定整个 currentPlanDigest（[3028–3041](../runtime-v3/cli.mjs#L3028-L3041)），刷新也绑定整个 planDigest 与授权（[2814–2844](../runtime-v3/cli.mjs#L2814-L2844)）。即使 A 的变化只增加 A 的可写文件、B 与 A 没有依赖，B 刷新也按原代码失效。[runtime-v3-cli.test.mjs:3964–3984](../tests/runtime-v3-cli.test.mjs#L3964-L3984) 特意断言这一点；区别于取消 A 候选不波及 B 的保护（[3936–3962](../tests/runtime-v3-cli.test.mjs#L3936-L3962)）。不能靠取消时不改别的卡解决提交时的全局绑定冲突。
+- signIntakeApproval 取的是所有尚未结的 intake gate 卡并逐一 superseded，不按候选恢复 ID 分槽。recoveryIntakeCard 又只找第一个 openIntake，遇到尚有效的其他候选便返回 null（见 [cli.mjs:1524–1542](../../runtime-v3/cli.mjs#L1524-L1542)、[4520–4542](../../runtime-v3/cli.mjs#L4520-L4542)）。当 A 和 B 都有候选时，第二包可能只有恢复卡却没有自己所需的候选确认；确认 A 后，全计划摘要/当前授权改变，B 必然不能按旧依据提交。这是源码推论，不以现场日志冒充复现。
+- [authorizationBinding/matchesAuthorization](../../runtime-v3/cli.mjs#L1094-L1104) 对完整当前授权快照及来源作等值比较；恢复绑定整个 currentPlanDigest（[3028–3041](../../runtime-v3/cli.mjs#L3028-L3041)），刷新也绑定整个 planDigest 与授权（[2814–2844](../../runtime-v3/cli.mjs#L2814-L2844)）。即使 A 的变化只增加 A 的可写文件、B 与 A 没有依赖，B 刷新也按原代码失效。[runtime-v3-cli.test.mjs:3964–3984](../../tests/runtime-v3-cli.test.mjs#L3964-L3984) 特意断言这一点；区别于取消 A 候选不波及 B 的保护（[3936–3962](../../tests/runtime-v3-cli.test.mjs#L3936-L3962)）。不能靠取消时不改别的卡解决提交时的全局绑定冲突。
 - 两张带完整计划的卡如果均盲目改写整份计划，则第二次写会撤回第一张已批准的变化；单把摘要改成包摘要也不正确。应确定每张卡究竟承诺修改哪些值、依赖哪些值、哪些值不属于本次授权，并在签发时明确。有关联的真正冲突必须拒绝，不应承诺所有包操作均能并行。
 
 ### 2.5 直通回退：直接授权核验与卡批准未共用同一个生效契约
 
-- [intentPreparation/directIntentEligibility](../runtime-v3/cli.mjs#L1012-L1092) 由准备日志及临时 staged 序计算义务、最新来源、未答问题；有精确覆盖才免意图卡，且要求 sources 非空。恢复准备只在 candidateDirection 完全 eligible 时不签候选卡，否则候选证据走另一分支。恢复确认再次预估批内事件序、重算 directCandidate（[3012–3025](../runtime-v3/cli.mjs#L3012-L3025)），若核验不成立，会回到“先确认候选意图卡”的拒绝，即使原卡本就是直通候选形态。历史重放再独立做 recoveryMatches、planMatches、来源/提交先后校验（[derive.mjs:126–184](../runtime-v3/derive.mjs#L126-L184)）。两套来源、三个计算点和全局基准使签发时的无缺口判定不能自然保证提交和回读使用同一效果。当前无变化与缺授权亦未明确分型。
-- 实际存在两个计划表示：materializePlan 保留输入包的部分形状（如可省略的 dependsOn，见 [cli.mjs:4452–4476](../runtime-v3/cli.mjs#L4452-L4476)），snapshotPackages 把缺省依赖规范为 []（[intent-contract.mjs:48–55](../runtime-v3/domain/intent-contract.mjs#L48-L55)）。恢复是否需候选卡先比 raw plan digest，授权却比规范快照（[cli.mjs:4520–4525](../runtime-v3/cli.mjs#L4520-L4525)、[4594–4607](../runtime-v3/cli.mjs#L4594-L4607)）。仅表示差异也可能触发有候选变化但无新增授权义务的链路。应以持久化和展示相同的规范值为新写入口径，不改历史摘要公式。
-- 当前确认判断亦不是“最新完整生效凭证”单一谓词：[currentConfirmedIntake](../runtime-v3/cli.mjs#L950-L957) 用 latestConfirmedIntake、其后准备变化，以及 intakeConfirmation 所取最近有效签发卡共同决定；[executionContractOf](../runtime-v3/derive.mjs#L192-L208) 又比另一个实际快照（roles 使用已授权值）；derive 后续把 effective intent 与 task.packages 同时用于计算，guard/推进再核实际角色。符号相同的“当前已确认”并非同一读模型。改造应将“生效凭证仍有效”“拟议合同与其一致”“当前动作允许”分开，损坏凭证保守阻断，不因后续不生效的候选或单一视图退回旧合同或重弹同一内容。
+- [intentPreparation/directIntentEligibility](../../runtime-v3/cli.mjs#L1012-L1092) 由准备日志及临时 staged 序计算义务、最新来源、未答问题；有精确覆盖才免意图卡，且要求 sources 非空。恢复准备只在 candidateDirection 完全 eligible 时不签候选卡，否则候选证据走另一分支。恢复确认再次预估批内事件序、重算 directCandidate（[3012–3025](../../runtime-v3/cli.mjs#L3012-L3025)），若核验不成立，会回到“先确认候选意图卡”的拒绝，即使原卡本就是直通候选形态。历史重放再独立做 recoveryMatches、planMatches、来源/提交先后校验（[derive.mjs:126–184](../../runtime-v3/derive.mjs#L126-L184)）。两套来源、三个计算点和全局基准使签发时的无缺口判定不能自然保证提交和回读使用同一效果。当前无变化与缺授权亦未明确分型。
+- 实际存在两个计划表示：materializePlan 保留输入包的部分形状（如可省略的 dependsOn，见 [cli.mjs:4452–4476](../../runtime-v3/cli.mjs#L4452-L4476)），snapshotPackages 把缺省依赖规范为 []（[intent-contract.mjs:48–55](../../runtime-v3/domain/intent-contract.mjs#L48-L55)）。恢复是否需候选卡先比 raw plan digest，授权却比规范快照（[cli.mjs:4520–4525](../../runtime-v3/cli.mjs#L4520-L4525)、[4594–4607](../../runtime-v3/cli.mjs#L4594-L4607)）。仅表示差异也可能触发有候选变化但无新增授权义务的链路。应以持久化和展示相同的规范值为新写入口径，不改历史摘要公式。
+- 当前确认判断亦不是“最新完整生效凭证”单一谓词：[currentConfirmedIntake](../../runtime-v3/cli.mjs#L950-L957) 用 latestConfirmedIntake、其后准备变化，以及 intakeConfirmation 所取最近有效签发卡共同决定；[executionContractOf](../../runtime-v3/derive.mjs#L192-L208) 又比另一个实际快照（roles 使用已授权值）；derive 后续把 effective intent 与 task.packages 同时用于计算，guard/推进再核实际角色。符号相同的“当前已确认”并非同一读模型。改造应将“生效凭证仍有效”“拟议合同与其一致”“当前动作允许”分开，损坏凭证保守阻断，不因后续不生效的候选或单一视图退回旧合同或重弹同一内容。
 
-已有直授成功及失鲜拒绝断言（[runtime-v3-cli.test.mjs:761–799](../tests/runtime-v3-cli.test.mjs#L761-L799)、[runtime-v3-intent-contract.test.mjs:292–328](../tests/runtime-v3-intent-contract.test.mjs#L292-L328)），所以不能推断现有所有直授都会失败。上述是会产生不必要回退或二次授权的结构根因；具体失败序列与重放等价性需后续按第 9 节做公开入口回归。
+已有直授成功及失鲜拒绝断言（[runtime-v3-cli.test.mjs:761–799](../../tests/runtime-v3-cli.test.mjs#L761-L799)、[runtime-v3-intent-contract.test.mjs:292–328](../../tests/runtime-v3-intent-contract.test.mjs#L292-L328)），所以不能推断现有所有直授都会失败。上述是会产生不必要回退或二次授权的结构根因；具体失败序列与重放等价性需后续按第 9 节做公开入口回归。
 
 ### 2.6 返工核验：取消后的重申请与具体失败撤回不能由摘要推断
 
-[cmdPlan:4609–4626](../runtime-v3/cli.mjs#L4609-L4626) 只从尚未 settled 的恢复卡复用原候选；[已有取消隔离测试](../tests/runtime-v3-cli.test.mjs#L3936-L3962) 明确保护取消后原 ref 仍 blocked、可重新准备，且另一包刷新仍可按原 ID 答复。因此第一版方案把“重复准备”和“已关闭决定的重放”混写、把新 ID 的触发限为相关事实失鲜，与存量合法出口有实质矛盾，须区分准备请求的生命周期与旧 ID 决定的幂等性（第 5.3 节）。
+[cmdPlan:4609–4626](../../runtime-v3/cli.mjs#L4609-L4626) 只从尚未 settled 的恢复卡复用原候选；[已有取消隔离测试](../../tests/runtime-v3-cli.test.mjs#L3936-L3962) 明确保护取消后原 ref 仍 blocked、可重新准备，且另一包刷新仍可按原 ID 答复。因此第一版方案把“重复准备”和“已关闭决定的重放”混写、把新 ID 的触发限为相关事实失鲜，与存量合法出口有实质矛盾，须区分准备请求的生命周期与旧 ID 决定的幂等性（第 5.3 节）。
 
-另一个接缝不是既有通用校验即可解决：[intent-contract.mjs:89–135](../runtime-v3/domain/intent-contract.mjs#L89-L135) 的合同差异为字段和值义务，实质投影亦未定义具体检查关联；[intake.mjs:266–277](../runtime-v3/intake.mjs#L266-L277) 的 checks 只有 name/result，[reviewLocked:604–681](../runtime-v3/intake.mjs#L604-L681) 只有组合结论、意见范围等事实，没有逐检查的不适用确认。以同一包两条实际失败 X/Y 为例，只知该包合同产生新摘要、新 Owner 报告省略两条检查且复审 accept，无法确定究竟哪项义务被合法撤回。这是静态证据支持的不可区分性：既不能按改变全局 executionFloor 自动清失败，也不能让真实只撤 X 的用户合同无法落实。需要在原授权入口附随实际差异保存一条窄对应关系及后续结构化验证（第 4.4 节），不是另设失败豁免制度。
+另一个接缝不是既有通用校验即可解决：[intent-contract.mjs:89–135](../../runtime-v3/domain/intent-contract.mjs#L89-L135) 的合同差异为字段和值义务，实质投影亦未定义具体检查关联；[intake.mjs:266–277](../../runtime-v3/intake.mjs#L266-L277) 的 checks 只有 name/result，[reviewLocked:604–681](../../runtime-v3/intake.mjs#L604-L681) 只有组合结论、意见范围等事实，没有逐检查的不适用确认。以同一包两条实际失败 X/Y 为例，只知该包合同产生新摘要、新 Owner 报告省略两条检查且复审 accept，无法确定究竟哪项义务被合法撤回。这是静态证据支持的不可区分性：既不能按改变全局 executionFloor 自动清失败，也不能让真实只撤 X 的用户合同无法落实。需要在原授权入口附随实际差异保存一条窄对应关系及后续结构化验证（第 4.4 节），不是另设失败豁免制度。
 
-第三轮核验：旧明确义务撤换并非唯一真实的验收变化。[intent-contract.mjs:22–43](../runtime-v3/domain/intent-contract.mjs#L22-L43)、[89–135](../runtime-v3/domain/intent-contract.mjs#L89-L135)、[165–179](../runtime-v3/domain/intent-contract.mjs#L165-L179) 已支持新语义 waivers 的实际值变更、逐项认领与执行投影。对“提交说明文档、禁止改实现、原验收/包 done 不要求全仓检查 W”的合成快照，本轮只读调用现行 validateReplace、intakeFieldChanges、intentObligations、executionProjection：新增精确 waiver 后差异仅为 intent.waivers 从空数组变为该条目，义务为 {field:"intent.waivers",item:新增项}，实质执行投影改变，原验收、包 done 和禁令均不变。这验证增加真实精确范围澄清的合法值语义，不等于新恢复接口或后续门已实测。上一轮拟议只认撤换旧义务的限制会漏掉这种真实范围差异，故第 4.4 节补齐而不制造原本不存在的必达条目。
+第三轮核验：旧明确义务撤换并非唯一真实的验收变化。[intent-contract.mjs:22–43](../../runtime-v3/domain/intent-contract.mjs#L22-L43)、[89–135](../../runtime-v3/domain/intent-contract.mjs#L89-L135)、[165–179](../../runtime-v3/domain/intent-contract.mjs#L165-L179) 已支持新语义 waivers 的实际值变更、逐项认领与执行投影。对“提交说明文档、禁止改实现、原验收/包 done 不要求全仓检查 W”的合成快照，本轮只读调用现行 validateReplace、intakeFieldChanges、intentObligations、executionProjection：新增精确 waiver 后差异仅为 intent.waivers 从空数组变为该条目，义务为 {field:"intent.waivers",item:新增项}，实质执行投影改变，原验收、包 done 和禁令均不变。这验证增加真实精确范围澄清的合法值语义，不等于新恢复接口或后续门已实测。上一轮拟议只认撤换旧义务的限制会漏掉这种真实范围差异，故第 4.4 节补齐而不制造原本不存在的必达条目。
 
 ## 3. 拟议的统一模型：合同、动作和凭证是不同概念
 
@@ -78,7 +80,7 @@
 
 ### 3.2 一套深 Interface，替换而非叠加
 
-拟议以现有 [intent-contract.mjs](../runtime-v3/domain/intent-contract.mjs) 为合同值语义中心，收拢小型纯决策 Module（名称示意）。CLI 提供文件、实际调用配置、当前路径/字节、旧写者及在途核验证据，内部 Interface 不再要求各命令自行拼装恢复授权、决定前置或摘要。以下是职责示意、**不是已实现签名**：
+拟议以现有 [intent-contract.mjs](../../runtime-v3/domain/intent-contract.mjs) 为合同值语义中心，收拢小型纯决策 Module（名称示意）。CLI 提供文件、实际调用配置、当前路径/字节、旧写者及在途核验证据，内部 Interface 不再要求各命令自行拼装恢复授权、决定前置或摘要。以下是职责示意、**不是已实现签名**：
 
 | Module / 小 Interface | 输入 → 输出，隐藏的职责 |
 | --- | --- |
@@ -103,7 +105,7 @@
 保留已有入口与参数：plan --resolve-blocked（package/action/reason）、--blocked-ref（实际展示的 key#v版本）、可选 --packages（完整候选计划）、--user-direction（真实原话及逐项覆盖）。单 Owner 仍省略 package。卡绑定由 Runtime 生成，不向 Lead 索要依赖闭包、摘要、版本号等簿记。reason 是用户方向说明，不能单独证明授权。
 
 - 多包：retry 的候选必须保留目标；remove 必须移出目标，且形成非空合法计划；其余包可以按用户提出的完整候选一起调整，但卡必须完整列明影响。没有 --packages 的 retry 不改计划；remove 仍按现行规则由运行时生成移除后的候选，不能移出最后一个包而隐式回到单 Owner。实际变更中的可写范围和各包 done 均作为本卡合同授权，不另签候选意图卡。
-- 单 Owner：当前流程先确认 retry，后携新 writable 仍可能触发另一张首派/范围卡（[prepareOwnerWritable](../runtime-v3/cli.mjs#L4986-L5024)）。拟复用现有可写声明语法，在 plan --resolve-blocked 的匿名 retry 分支允许可选重复 --writable；用现有范围规范化、授权上界语义生成该阶段完整候选范围（已覆盖则不改；新增授权保留原有效上界；none 独占，不混合目录或文件）。卡同时确认新增写范围与解除。确认后下一次 dispatch-plan 可省略范围或声明已批准子集，不重问同一上界。与 --packages 互斥，不为单 Owner 偷换包身份或丢弃有效交付。另需变更其他全局意图槽位的，不从 reason 推断，仍走普通 intent；已有明确用户方向可直接登记。本次合并的是**同一次恢复自身附带的包合同或实际写范围**，不扩张为任意动词的复合批处理。
+- 单 Owner：当前流程先确认 retry，后携新 writable 仍可能触发另一张首派/范围卡（[prepareOwnerWritable](../../runtime-v3/cli.mjs#L4986-L5024)）。拟复用现有可写声明语法，在 plan --resolve-blocked 的匿名 retry 分支允许可选重复 --writable；用现有范围规范化、授权上界语义生成该阶段完整候选范围（已覆盖则不改；新增授权保留原有效上界；none 独占，不混合目录或文件）。卡同时确认新增写范围与解除。确认后下一次 dispatch-plan 可省略范围或声明已批准子集，不重问同一上界。与 --packages 互斥，不为单 Owner 偷换包身份或丢弃有效交付。另需变更其他全局意图槽位的，不从 reason 推断，仍走普通 intent；已有明确用户方向可直接登记。本次合并的是**同一次恢复自身附带的包合同或实际写范围**，不扩张为任意动词的复合批处理。
 - 准备中所有候选只在内存计算、冻结于本卡；没有计划写入、解除受阻、执行序变化或新派发。完整候选及差异按规范值生成，不能只靠原输入参数重算或比较原始 JSON。若没有合同变化，仍须此卡确认恢复动作，但无需生成新的合同凭证。
 - 原话已认领的实际差异列为“已有明确方向”，未覆盖但可确认的差异列为“本卡须批准”；两者的完整事实都展示。本卡肯定选项覆盖其列明的候选差异及恢复动作，已认领项保留来源、不另作一张接受意图卡；没有待确认差异也仍有恢复动作要确认。
 
@@ -123,7 +125,7 @@
 | 运行安全 | 变更计划或范围的操作须无在途波、与受影响范围重叠的作废写者已核实停写；用 E 与拟议结果比较，不用两个未授权候选互比跳过 guard。无计划变化的 retry 可只在目标无在途且有有效 blocked 时准备；其他已在途工作仍按旧事实完成。 | 重验 inflightBatch、writerSafetyOf 等。退役不代表停写；允许原等待/retire/release-writer 途径恢复。纯 retry 不授新写权限、不立即派发。刷新可保留原允许在途评审时准备、实际确认须等结束的语义，但显示真实暂缓阻碍。 |
 | 其他卡 | 不存在与本卡不能并存的操作（第 5 节，含具体检查授权差异绑定）。全局迁移等真前置先解决；不是所有 intake-gate 名字都构成针对每个卡的同一前置。 | 按原操作依赖核验，不凭列表队首、卡类型名或日志最后一条猜测。冲突且未可提交时提示可处理的实际 ID/选项或修订入口。 |
 
-候选准备不隐式改变现行 roles/包模型；若物化所需配置未齐备，按原 roles --resolve/plan 修先决事实。现有 materializePlan 内部调用 ensureRolesInitialized 可能落角色事实（[cli.mjs:1610–1631、4452–4476](../runtime-v3/cli.mjs#L1610-L1631)）；拟分开必要的显式准备与纯候选计算，让候选拒绝不留下模型/计划半准备。已有任务模型固化与平台实际模型冲突仍走专用会话卡。
+候选准备不隐式改变现行 roles/包模型；若物化所需配置未齐备，按原 roles --resolve/plan 修先决事实。现有 materializePlan 内部调用 ensureRolesInitialized 可能落角色事实（[cli.mjs:1610–1631、4452–4476](../../runtime-v3/cli.mjs#L1610-L1631)）；拟分开必要的显式准备与纯候选计算，让候选拒绝不留下模型/计划半准备。已有任务模型固化与平台实际模型冲突仍走专用会话卡。
 
 **卡面例（拟议，合成）**：任务“样例整理”，两个互无依赖的包 alpha、beta。alpha 的有效报告版本 2 表示缺少输入位置。本次用户提出 alpha 可新增 inputs/extra.md:doc，并在 alpha.done 增加核对空值；beta 保持原值。恢复卡应完整列出：当前阶段、目标、报告版本/完整摘要、用户理由、重试动作、现行与候选合同（含实际模型、writable、done、dependsOn、包顺序）、逐项前后差异及覆盖、未决问题的实际答案或阻碍、全局适用义务、相关真实原话；内部绑定保留完整原值和证据。
 
@@ -194,7 +196,7 @@ I7 要求绑定签发时的事实。这里不丢弃全任务快照，而是把�
 | --- | --- |
 | 共同合同 G | 全局 intent 实际义务/原需求/待答及答复、风险、实际角色模型、Expert 策略配置、当前阶段的 scope/工作流适用值；不包括单纯 quote 来源增加、展示文字和 journal 全局增长。以完整实际值及其最后生效变化锚计算。全局真正的合同变化可使相关全部卡失效。 |
 | 拓扑 T | 活动包身份集合、顺序、依赖图（或匿名阶段 Owner）。成员增删、重命名、顺序/依赖改动会改变整体前提。读/写涉及目录时使用已有路径规范与祖先、相同路径冲突判定，不仅比较字符串前缀。 |
-| 包局部 K(p) | 该包按实际规范值的 model/writable/done/dependsOn；包连续实例使用现有 packageInstancesOf 的生效完整计划与 stageEntrySeq 思路（[waves.mjs:491–515](../runtime-v3/waves.mjs#L491-L515)），不能因已移除后同名重建或改回字面相同恢复旧权。匿名包使用当前阶段范围生效锚。 |
+| 包局部 K(p) | 该包按实际规范值的 model/writable/done/dependsOn；包连续实例使用现有 packageInstancesOf 的生效完整计划与 stageEntrySeq 思路（[waves.mjs:491–515](../../runtime-v3/waves.mjs#L491-L515)），不能因已移除后同名重建或改回字面相同恢复旧权。匿名包使用当前阶段范围生效锚。 |
 | 数据证据 | 目标有效 blockedRef 或 deliver 基线的报告 ID、ver、提交序；刷新完整旧清单、候选路径/原始字节摘要、kind/范围授权；阶段门绑定当前组合制品/评审链、executionFloor、门与阶段实例。 |
 | 附随检查范围关系 | 第 4.4 节冻结的实际原 failureRef、其 stage/包/报告/提交锚、义务差异及其当前前提；关系写入绑定在本次同一合同效果（不先改变检查）。相关读写集合包含该失败来源包与实际义务槽；实际全局义务改变属于全局效果，只有同目标包局部 done 变更且其他独立条件成立时才按局部模式。真正的新 fail、同一失败证据变更或该义务实际差异变化使未决对应关系失鲜，不能无提示照旧答复；不波及无关卡。 |
 
@@ -252,7 +254,7 @@ I7 要求绑定签发时的事实。这里不丢弃全任务快照，而是把�
 
 拟议新冻结事实版本按卡种识别：现代 intent 仍用 factsVersion=2，旧语义 intent 保留 1；新单卡 package-recovery 与局部绑定 artifact-refresh 的 factsVersion 提升为 2 并有独立的 bindingVersion=2，明确本卡是局部还是整体效果和相关绑定。新凭证/提交协议另有独立 authorizationVersion=2，不混同 intent.semanticsVersion=1 或 intakeVersion=2。原 factsVersion=1 的恢复/刷新仍可读且严格按其原整个合同/计划绑定解释。呈现层不推断权限、不改原 n/label/grant；新卡须显示实际有效差异、完整上下文、coverage、原报告、作用范围（其他独立包的处理规则）、取消影响，相关原话和真实问题答复后置，内部标识和指纹不要求用户复述。已签未决卡的作用及相关绑定实际改变才替换该卡并使用新 ID；仅 readiness/blockers 动态变化不重新冻结。取消关闭与失鲜不同：用户后续真实重新准备且动作仍合法时，新申请使用新 ID（第 5.3 节），不更改旧记录，也不复用其答复。
 
-实际绑定层 [dsh/tw-dispatch.js:76–95](../dsh/tw-dispatch.js#L76-L95)、[129–153](../dsh/tw-dispatch.js#L129-L153) 的 card/列表项是对象，decisionOutput 已透传列表并在多卡删除单项快捷字段，无须把授权模型移到宿主。后续实现需要同步 kind+version 的帮助/固定呈现提示（[runtime-v3/help/topics.json](../runtime-v3/help/topics.json)、[lifecycle.json](../runtime-v3/help/lifecycle.json)、[recovery-ops.json](../runtime-v3/help/recovery-ops.json)、[native.json](../runtime-v3/help/native.json) 及其单一生成源、实际生效 Skill/Lead 规则）；删除新卡仍要求先确认候选的文案，保留有版本区分的旧卡指引，未知/坏结构仍不降级。现有宿主真实版本对改后新回执尚未核验，不宣称多版本实测通过；改造仅要求经现有通用对象接缝真实透传，不能借机新增平台审批 UI/工具或要求模型组装绑定字段。
+实际绑定层 [dsh/tw-dispatch.js:76–95](../../dsh/tw-dispatch.js#L76-L95)、[129–153](../../dsh/tw-dispatch.js#L129-L153) 的 card/列表项是对象，decisionOutput 已透传列表并在多卡删除单项快捷字段，无须把授权模型移到宿主。后续实现需要同步 kind+version 的帮助/固定呈现提示（[runtime-v3/help/topics.json](../../runtime-v3/help/topics.json)、[lifecycle.json](../../runtime-v3/help/lifecycle.json)、[recovery-ops.json](../../runtime-v3/help/recovery-ops.json)、[native.json](../../runtime-v3/help/native.json) 及其单一生成源、实际生效 Skill/Lead 规则）；删除新卡仍要求先确认候选的文案，保留有版本区分的旧卡指引，未知/坏结构仍不降级。现有宿主真实版本对改后新回执尚未核验，不宣称多版本实测通过；改造仅要求经现有通用对象接缝真实透传，不能借机新增平台审批 UI/工具或要求模型组装绑定字段。
 
 ## 7. 单次提交、冷恢复与授权重放
 
@@ -275,11 +277,11 @@ I7 要求绑定签发时的事实。这里不丢弃全任务快照，而是把�
 
 新授权引用统一为可重放的事实身份（提交序、原卡 ID/来源、完整有效合同指纹）。提交者一次分配该批实际序，完整决定及子事实通过同卡 ID/版本、连续提交序及批摘要相互核验。重放必须验证对应的已签发原卡、精确原选项、完整义务及来源、签发与提交顺序、实际相关锚、局部差异或整体计划、具体失败对应关系（如有）的原有效证据与实际撤回或精确新增豁免差异、逐项来源、目标解除与完整批；少一个必需事实、重复/矛盾批或未知版本均标授权不可核验，不回退继续旧任务。可重放的是提交当时的日志前缀和不可变证据，不要求未来的磁盘字节或最新报告仍等于当时值；实时观测由本次推进/答复重新校验，不能从日志补造外部事实。
 
-实质执行序取完整授权效果的实际生效锚：有计划变更的批以该 re-planned 的提交序为锚（与现有生效测试口径一致）；匿名范围以同批实际范围提交锚、普通合同以实际授权提交锚。整个批核验完成才可看到 E 变化；不是看到准备或第一行便推进。仅来源、纯顺序、模型变化不推 executionFloor，但有关局部/全局授权锚仍真实更新。范围/done/依赖/实质验收变化必须触发原组合复审与必需 Expert，人门批准旧签发/旧基线不复用。第 4.4 节涉及具体失败的合同调整（含实际新增精确 waivers）的生效还必须按实际生效原因先取得新 Owner 证据再审，不能仅依新执行序和普通 accept 清除已知失败。新增未交付依赖先按合法 DAG 推进（受阻则走按包恢复），不重复评审缺依赖的组合。轮次按实际包连续实例和已派报告计数；恢复不重置、不额外授预算。见 [waves.mjs:438–470、494–515](../runtime-v3/waves.mjs#L438-L470) 的现有因果保护。
+实质执行序取完整授权效果的实际生效锚：有计划变更的批以该 re-planned 的提交序为锚（与现有生效测试口径一致）；匿名范围以同批实际范围提交锚、普通合同以实际授权提交锚。整个批核验完成才可看到 E 变化；不是看到准备或第一行便推进。仅来源、纯顺序、模型变化不推 executionFloor，但有关局部/全局授权锚仍真实更新。范围/done/依赖/实质验收变化必须触发原组合复审与必需 Expert，人门批准旧签发/旧基线不复用。第 4.4 节涉及具体失败的合同调整（含实际新增精确 waivers）的生效还必须按实际生效原因先取得新 Owner 证据再审，不能仅依新执行序和普通 accept 清除已知失败。新增未交付依赖先按合法 DAG 推进（受阻则走按包恢复），不重复评审缺依赖的组合。轮次按实际包连续实例和已派报告计数；恢复不重置、不额外授预算。见 [waves.mjs:438–470、494–515](../../runtime-v3/waves.mjs#L438-L470) 的现有因果保护。
 
 ### 7.2 原子性与故障恢复边界
 
-现状 [appendEventsUnlocked](../runtime-v3/cli.mjs#L188-L200) 读取原日志并一次原子替换，普通决定另先写 decisions.json（[cli.mjs:3269–3273、3332–3342](../runtime-v3/cli.mjs#L3269-L3273)；[写序](../runtime-v3/cli.mjs#L3332-L3342)），[store.mjs:275–367](../runtime-v3/store.mjs#L275-L367) 读取日志及文件后合并，完整计划已从日志投影，但决定文件的同 ID 完整行优先。旧流程断在不同文件间可能出现视图与账本不同步；不能把持有任务锁误当成多文件原子事务。[atomicWrite](../runtime-v3/persistence/transactions.mjs#L16-L36) 实现为临时文件写入/sync、rename、目录 sync；rename 后目录 sync 异常可能已经替换目标。这里以真实代码为依据，不宣称任何文件系统都具有全局崩溃原子性。
+现状 [appendEventsUnlocked](../../runtime-v3/cli.mjs#L188-L200) 读取原日志并一次原子替换，普通决定另先写 decisions.json（[cli.mjs:3269–3273、3332–3342](../../runtime-v3/cli.mjs#L3269-L3273)；[写序](../../runtime-v3/cli.mjs#L3332-L3342)），[store.mjs:275–367](../../runtime-v3/store.mjs#L275-L367) 读取日志及文件后合并，完整计划已从日志投影，但决定文件的同 ID 完整行优先。旧流程断在不同文件间可能出现视图与账本不同步；不能把持有任务锁误当成多文件原子事务。[atomicWrite](../../runtime-v3/persistence/transactions.mjs#L16-L36) 实现为临时文件写入/sync、rename、目录 sync；rename 后目录 sync 异常可能已经替换目标。这里以真实代码为依据，不宣称任何文件系统都具有全局崩溃原子性。
 
 拟议：新版本完整决定结果及其所有授权效果以**同一次 journal 原子替换为唯一线性化点**。预先可写不可变候选快照并校验，但未引用快照不成为新基线。不得在该点前写入会被读成有效授权的新 decisions.json/计划/意图范围。之后更新现有视图文件；对新版本同 ID 的 journal 完整结果优先，旧数据仍走历史解析。scope、intent、packages、roles 的既有准备事实及授权提交足以投影有效合同；packages.json、decisions.json 等可重建部分是视图。agents.json 的真实会话映射并非可从任意缺失/坏文件猜测的视图，仍按原保守对账；历史不完整的必要原文件也不被当可任意重建。
 
@@ -329,7 +331,7 @@ I7 要求绑定签发时的事实。这里不丢弃全任务快照，而是把�
 
 ### 9.1 规约逐项复核
 
-依据 [AGENTS.md](../AGENTS.md) 核心规则与 [Runtime v3 验收规约](runtime-v3-charter.md#L15-L43)，以下是设计推理与后续通过标准，而非运行结果。门与卡相关的同源检查亦应通过配套门禁方案的用例。
+依据 [AGENTS.md](../../AGENTS.md) 核心规则与 [Runtime v3 验收规约](../runtime-v3-charter.md#L15-L43)，以下是设计推理与后续通过标准，而非运行结果。门与卡相关的同源检查亦应通过配套门禁方案的用例。
 
 | 原则/不变量 | 本方案为何满足、应验证什么 |
 | --- | --- |
@@ -369,22 +371,22 @@ I7 要求绑定签发时的事实。这里不丢弃全任务快照，而是把�
 
 ### 9.3 哪些旧测试必须调整，哪些保护不能变
 
-- [runtime-v3-intent-contract.test.mjs:152–205](../tests/runtime-v3-intent-contract.test.mjs#L152-L205) 和 [runtime-v3-cli.test.mjs:3849–3889](../tests/runtime-v3-cli.test.mjs#L3849-L3889)：现代新写路径将双卡分支改为单卡未认领/部分认领/明确认领三种，保留取消隔离、目标唯一、全计划实际提交才生效、同字节组合复审及缺真实解除提交拒绝等保护；原双卡形状制作升级前旧记录兼容夹具，不能在新入口继续为了测试签两张。
-- [runtime-v3-cli.test.mjs:3753–3846](../tests/runtime-v3-cli.test.mjs#L3753-L3846)：保留移出非目标≠解除该 blocked、全部差异/原摘要呈现、明确方向、完整候选和取消不生效；局部模式的 effect.plan/choices 改为明确仅应用所列变更，整体模式仍提交整份候选。仅视图字段/凭证新版本调整，不改上述业务断言。
-- [runtime-v3-cli.test.mjs:3892–3984](../tests/runtime-v3-cli.test.mjs#L3892-L3984)：保留未知/坏原事实拒绝、坏投影可原入口重签、历史可核验正文、取消不波及另一卡；3936–3962 的原 ref 可再次请求须保留，并补完全相同请求/候选取消再申请与旧 ID 迟答对照。原“任意 A 计划变化都令 B 刷新失效”仅适用旧 v1 绑定；新版独立局部 A 改变应仍能答 B 原卡；新增相关变更拒绝及整体候选签发冲突对照。
-- [runtime-v3-cli.test.mjs:761–799](../tests/runtime-v3-cli.test.mjs#L761-L799)、[runtime-v3-intent-contract.test.mjs:83–149](../tests/runtime-v3-intent-contract.test.mjs#L83-L149)、[207–266](../tests/runtime-v3-intent-contract.test.mjs#L207-L266)、[292–379](../tests/runtime-v3-intent-contract.test.mjs#L292-L379)：保持明确用户方向免普通意图卡但不免恢复/刷新、真实全局变更旧卡拒绝、精确字段来源、实质变化需复审、未授权拟议不换 floor、DAG 和在途/归属守卫。已签历史人门前置测试（[runtime-v3-cli.test.mjs:2021–2069](../tests/runtime-v3-cli.test.mjs#L2021-L2069)）用真实非人工可通过基线替代仅模拟卡存在后直接 accept 的简化前提，仍须验证迁移/意图先行、零写拒绝和确有安全结束。
-- [runtime-v3-waves-regression.test.mjs:565 起](../tests/runtime-v3-waves-regression.test.mjs#L565)、[runtime-v3-invariants.test.mjs](../tests/runtime-v3-invariants.test.mjs)、[runtime-v3-concurrency.test.mjs](../tests/runtime-v3-concurrency.test.mjs)：保留按包轮次、blocked/retry 实际派发消费、评审与人工门新鲜度、并发锁、终态保护。扩大已有断言覆盖本次真实缺陷，不放宽原路径安全、角色合同、完整交付与归档保护。
-- [dsh-dispatch.test.mjs:2306–2360](../tests/dsh-dispatch.test.mjs#L2306-L2360)、[tool-help-governance.test.mjs](../tests/tool-help-governance.test.mjs) 与现有 help/Skill 契约测试需保持提示单一来源、原样透传、多卡零派发和选项归属；旧候选形态仍能透传，新版则以单卡和精确作用范围作为新增对照。
+- [runtime-v3-intent-contract.test.mjs:152–205](../../tests/runtime-v3-intent-contract.test.mjs#L152-L205) 和 [runtime-v3-cli.test.mjs:3849–3889](../../tests/runtime-v3-cli.test.mjs#L3849-L3889)：现代新写路径将双卡分支改为单卡未认领/部分认领/明确认领三种，保留取消隔离、目标唯一、全计划实际提交才生效、同字节组合复审及缺真实解除提交拒绝等保护；原双卡形状制作升级前旧记录兼容夹具，不能在新入口继续为了测试签两张。
+- [runtime-v3-cli.test.mjs:3753–3846](../../tests/runtime-v3-cli.test.mjs#L3753-L3846)：保留移出非目标≠解除该 blocked、全部差异/原摘要呈现、明确方向、完整候选和取消不生效；局部模式的 effect.plan/choices 改为明确仅应用所列变更，整体模式仍提交整份候选。仅视图字段/凭证新版本调整，不改上述业务断言。
+- [runtime-v3-cli.test.mjs:3892–3984](../../tests/runtime-v3-cli.test.mjs#L3892-L3984)：保留未知/坏原事实拒绝、坏投影可原入口重签、历史可核验正文、取消不波及另一卡；3936–3962 的原 ref 可再次请求须保留，并补完全相同请求/候选取消再申请与旧 ID 迟答对照。原“任意 A 计划变化都令 B 刷新失效”仅适用旧 v1 绑定；新版独立局部 A 改变应仍能答 B 原卡；新增相关变更拒绝及整体候选签发冲突对照。
+- [runtime-v3-cli.test.mjs:761–799](../../tests/runtime-v3-cli.test.mjs#L761-L799)、[runtime-v3-intent-contract.test.mjs:83–149](../../tests/runtime-v3-intent-contract.test.mjs#L83-L149)、[207–266](../../tests/runtime-v3-intent-contract.test.mjs#L207-L266)、[292–379](../../tests/runtime-v3-intent-contract.test.mjs#L292-L379)：保持明确用户方向免普通意图卡但不免恢复/刷新、真实全局变更旧卡拒绝、精确字段来源、实质变化需复审、未授权拟议不换 floor、DAG 和在途/归属守卫。已签历史人门前置测试（[runtime-v3-cli.test.mjs:2021–2069](../../tests/runtime-v3-cli.test.mjs#L2021-L2069)）用真实非人工可通过基线替代仅模拟卡存在后直接 accept 的简化前提，仍须验证迁移/意图先行、零写拒绝和确有安全结束。
+- [runtime-v3-waves-regression.test.mjs:565 起](../../tests/runtime-v3-waves-regression.test.mjs#L565)、[runtime-v3-invariants.test.mjs](../../tests/runtime-v3-invariants.test.mjs)、[runtime-v3-concurrency.test.mjs](../../tests/runtime-v3-concurrency.test.mjs)：保留按包轮次、blocked/retry 实际派发消费、评审与人工门新鲜度、并发锁、终态保护。扩大已有断言覆盖本次真实缺陷，不放宽原路径安全、角色合同、完整交付与归档保护。
+- [dsh-dispatch.test.mjs:2306–2360](../../tests/dsh-dispatch.test.mjs#L2306-L2360)、[tool-help-governance.test.mjs](../../tests/tool-help-governance.test.mjs) 与现有 help/Skill 契约测试需保持提示单一来源、原样透传、多卡零派发和选项归属；旧候选形态仍能透传，新版则以单卡和精确作用范围作为新增对照。
 
 ## 10. 后续实施步骤与实际修改面（拟议）
 
 | 顺序 | 要改的文件/现有职责与验证出口 |
 | --- | --- |
-| 1. 冻结对照与统一值语义 | [domain/intent-contract.mjs](../runtime-v3/domain/intent-contract.mjs) 统一规范计划、差异义务、作用域/相关变化锚与来源核验、具体失败对应的实际撤回义务/精确新增豁免规范化；先对照既有 semanticsVersion、intakeVersion 和旧摘要夹具。将 CLI 中方向逐项匹配、准备依据、直授核验与回读的公共逻辑收敛到该 Module。不得在多个命令各维护一份规范化。 |
-| 2. 合同/历史与持久化 | [derive.mjs](../runtime-v3/derive.mjs) 与 [store.mjs](../runtime-v3/store.mjs) 引入统一 P/E 投影和版本化完整批重放，保留旧 effectiveIntakeIssued、recoveryCommit 等仅作为历史解码；替换 currentConfirmedIntake 依赖最新签卡的判断，统一读取实际角色、计划、范围和授权证据，核具体失败关系随同实际合同授权提交的完整批，不另建状态。commit 使用现有锁/原子写，新决定完整凭证从 journal 读；断点与冷恢复先验证，避免混写版本。 |
-| 3. 卡 Module 和命令 | 收拢到一个纯决定 Module；[cli.mjs](../runtime-v3/cli.mjs) 的 signIntakeApproval、intakeGateCard、directIntentEligibility、reconcilePreparedIntake、recoveryIntakeCard/decision、刷新及准备/答复分支改为唯一计划、签发与提交 Interface。删除新写路径的候选意图卡、所有 intake 一次作废、双重 directCandidate fallback。单 Owner recovery 下复用 --writable 参数及原范围检查。普通 intent/plan/恢复及真实 rework.amend 按第 4.4 节可选窄关系、同源授权与原卡呈现；仅未结可复用、已取消真实再次请求新签。版本化卡面及幂等准备保护先通过 A/B/D。 |
-| 4. 执行与阶段门整合 | 与配套文档共用 StageProjection→GateEvaluation→决策投影→下一边。[derive.mjs](../runtime-v3/derive.mjs) 不再因 raw pending 先跳过 gate；[gate.mjs](../runtime-v3/gate.mjs) 提供完整非人工前置与统一绑定；[cli.mjs](../runtime-v3/cli.mjs) 的 runStatusCard、runTransition、describePendingCards、pendingDecisionDetail、cmdDispatchPlan/cmdDecide 等改消费统一结果。特别去掉仅为重验额度而过滤 journal 的旁路。 |
-| 5. 事实消费者和边界 | [waves.mjs](../runtime-v3/waves.mjs) 的有效 blocked、重试因果、包实例、组合评审/轮次仅读生效计划及已验证提交（不能把普通拟议计划当实际改包）；[intake.mjs:66–92](../runtime-v3/intake.mjs#L66-L92) 目前 freshState 另遍历最新 plan 事件，改与 store 共用生效合同/报告投影，仍用实际冻结派单验收；为已知失败具体适用范围变化只增加第 4.4 节冻结派单关联和 deliver/review 窄 checkScopeEvidence，由 StageProjection 派生取证/复审状态。新确认只产生后续合法波所需事实，不从 decide 派发；复测在途、路径、旧写者、完整清单和额度。 |
+| 1. 冻结对照与统一值语义 | [domain/intent-contract.mjs](../../runtime-v3/domain/intent-contract.mjs) 统一规范计划、差异义务、作用域/相关变化锚与来源核验、具体失败对应的实际撤回义务/精确新增豁免规范化；先对照既有 semanticsVersion、intakeVersion 和旧摘要夹具。将 CLI 中方向逐项匹配、准备依据、直授核验与回读的公共逻辑收敛到该 Module。不得在多个命令各维护一份规范化。 |
+| 2. 合同/历史与持久化 | [derive.mjs](../../runtime-v3/derive.mjs) 与 [store.mjs](../../runtime-v3/store.mjs) 引入统一 P/E 投影和版本化完整批重放，保留旧 effectiveIntakeIssued、recoveryCommit 等仅作为历史解码；替换 currentConfirmedIntake 依赖最新签卡的判断，统一读取实际角色、计划、范围和授权证据，核具体失败关系随同实际合同授权提交的完整批，不另建状态。commit 使用现有锁/原子写，新决定完整凭证从 journal 读；断点与冷恢复先验证，避免混写版本。 |
+| 3. 卡 Module 和命令 | 收拢到一个纯决定 Module；[cli.mjs](../../runtime-v3/cli.mjs) 的 signIntakeApproval、intakeGateCard、directIntentEligibility、reconcilePreparedIntake、recoveryIntakeCard/decision、刷新及准备/答复分支改为唯一计划、签发与提交 Interface。删除新写路径的候选意图卡、所有 intake 一次作废、双重 directCandidate fallback。单 Owner recovery 下复用 --writable 参数及原范围检查。普通 intent/plan/恢复及真实 rework.amend 按第 4.4 节可选窄关系、同源授权与原卡呈现；仅未结可复用、已取消真实再次请求新签。版本化卡面及幂等准备保护先通过 A/B/D。 |
+| 4. 执行与阶段门整合 | 与配套文档共用 StageProjection→GateEvaluation→决策投影→下一边。[derive.mjs](../../runtime-v3/derive.mjs) 不再因 raw pending 先跳过 gate；[gate.mjs](../../runtime-v3/gate.mjs) 提供完整非人工前置与统一绑定；[cli.mjs](../../runtime-v3/cli.mjs) 的 runStatusCard、runTransition、describePendingCards、pendingDecisionDetail、cmdDispatchPlan/cmdDecide 等改消费统一结果。特别去掉仅为重验额度而过滤 journal 的旁路。 |
+| 5. 事实消费者和边界 | [waves.mjs](../../runtime-v3/waves.mjs) 的有效 blocked、重试因果、包实例、组合评审/轮次仅读生效计划及已验证提交（不能把普通拟议计划当实际改包）；[intake.mjs:66–92](../../runtime-v3/intake.mjs#L66-L92) 目前 freshState 另遍历最新 plan 事件，改与 store 共用生效合同/报告投影，仍用实际冻结派单验收；为已知失败具体适用范围变化只增加第 4.4 节冻结派单关联和 deliver/review 窄 checkScopeEvidence，由 StageProjection 派生取证/复审状态。新确认只产生后续合法波所需事实，不从 decide 派发；复测在途、路径、旧写者、完整清单和额度。 |
 | 6. 外部说明/集成 | 同时更新 help 单参数源/恢复提示、Skill/Lead 呈现及必要 DSH 透传文案（不移植业务判定），同步两项窄可选参数及原卡事实/成员语义证据的帮助（含合规拒绝修法），检查未知版本安全停、单卡和多卡回执。实际改文件清单、Roadmap 按获准实施结果同步；设计文档登记由汇总责任处理，本派单路径外不写。执行第 9 节和配套门禁用例、全现有契约与仓库测试，按实际结果报告而非借历史绿色结论。 |
 
 实施应以同一次版本切换作为整体：新卡写路径只有在统一重放、前置、门禁和外部呈现均可消费后才启用；内部提取可逐步验证，不发布“签发已经新协议、读取仍靠旧双卡”的中间状态。不引入平台新审批/后台流程，不顺手修改无关历史缺陷。尚未核验的实际宿主组合、真实长期任务升级、文件系统崩溃边界只能通过后续授权的隔离测试或真实使用验收确认，不能视为本设计已经通过。

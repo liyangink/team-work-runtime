@@ -6,6 +6,10 @@
 
 import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
 import { gateCheck, artifactFingerprints } from "./gate.mjs"
+import { forwardStages } from "./domain/transition.mjs"
+import { applyPackageChanges } from "./domain/resource-edits.mjs"
+import { stageProjection, planFailureActions } from "./domain/evidence.mjs"
+import { actionAuthorization } from "./domain/access.mjs"
 import { validName } from "./store.mjs"
 import { digestValue } from "./domain/digests.mjs"
 
@@ -156,6 +160,14 @@ export function confirmedIntakeHistory(task) {
       preparations.set(event.seq, preparations.has(event.seq) ? null : event)
       if (d?.scope) scope = d.scope
     }
+    if(event.type==="stage-advanced"){priorPlan=plan;plan=d.activation?.packages??null;if(d.activation&&base?.snapshot){const snapshot=d.activation.snapshot;scope={...(scope??{}),writableByStage:snapshot.writableByStage};activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}}
+    if(event.type==="route-recorded"&&d.requestCreated&&base?.snapshot){const snapshot={...base.snapshot,intent:{...base.snapshot.intent,routeRequests:[...(base.snapshot.intent.routeRequests??[]).filter(x=>x.stage!==d.stage),d.requestCreated]}};activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}
+    if(event.type==="package-resources-committed"){
+      priorPlan=plan;plan=applyPackageChanges(plan,d.delta)
+      if(d.proposedOnly)continue
+      if(!base?.snapshot||!d.source)unavailable(event.seq)
+      else {const packages=snapshotPackages(applyPackageChanges(base.snapshot.packages,d.delta)),snapshot={...base.snapshot,packages,intent:{...base.snapshot.intent,...(d.scopeChanges?.length?{checkScopeChanges:[...(base.snapshot.intent.checkScopeChanges??[]),...d.scopeChanges]}:{})}};if(packages.length)delete snapshot.firstWritable;activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}
+    }
     if (modern && isPackagePlanEvent(event)) {
       priorPlan = plan
       plan = Array.isArray(d?.items) ? d.items : null
@@ -230,20 +242,25 @@ export function requiredRolesForTask(task, { useProposed = false } = {}) {
   const { workflow, policy, scope, journal = [] } = task
   const current = currentStageOf(journal, scope)
   const intent = useProposed && (task.scope?.intakeVersion === 2 || latestConfirmedIntake(task)?.snapshot) ? task.intent : authorizedEffectiveIntent(task)
-  const stages = new Set([current])
-  if (scope.completion?.mode === "through-stage") stages.add(scope.completion.stage ?? scope.entry)
-  else {
-    const forward = new Set(["pass", "use-spec", "skip-spec", "run-e2e", "skip-e2e"])
-    for (const stage of stages) {
-      if ((workflow.terminalStages ?? []).includes(stage)) continue
-      for (const edge of workflow.edges ?? []) if (edge.from === stage && forward.has(edge.outcome)) stages.add(edge.to)
-    }
-  }
+  const stages=forwardStages(workflow,scope,current,intent)
   const needsExpert = [...stages].some((stageId) => {
     const stageDef = workflow.stages.find((s) => s.id === stageId)
     return !stageDef || scenePolicy(policy, stageDef.teamScene, { stageId, stageDef, intent }).core
   })
-  return needsExpert ? [...ROLE_KEYS] : ["owner", "challenger"]
+  const future = [...stages].filter(id=>id!==current)
+  const currentPackageOwners = Array.isArray(task.packages)&&task.packages.length>0&&task.packages.every(p=>canonicalModelRef(p.model))
+  const required = ["challenger"]
+  if(!currentPackageOwners||future.some(id=>!(intent?.access?.successors??[]).some(row=>row.to===id&&row.packages?.length&&row.packages.every(p=>canonicalModelRef(p.model)))))required.unshift("owner")
+  if(needsExpert)required.push("expert")
+  return required
+}
+
+// 首个合同的缺档与已有 E 的具体派单缺档不同；Human 不进入模型集合。
+export function inspectRoleReadiness(task,{roles,purpose="intake",role=null,packageId=null}={}){
+  const before=!latestConfirmedIntake(task)?.snapshot
+  const required=purpose==="dispatch"&&!before&&role?[role]:requiredRolesForTask(task,{useProposed:before||purpose==="intake"})
+  const missingRoles=required.filter(r=>!(r==="owner"&&packageId!==null&&canonicalModelRef(task.packages?.find(p=>p.id===packageId)?.model))&&!canonicalModelRef(roles?.[r]))
+  return {ready:!missingRoles.length,missingRoles,code:missingRoles.length?(before?"INTAKE_ROLES_UNRESOLVED":"ROLES_UNRESOLVED"):null}
 }
 
 const state2Packages = (packages) => (Array.isArray(packages) ? packages : null)
@@ -306,7 +323,7 @@ function stalematePackages({ decision, bound, artifacts, stageId, packages }) {
 }
 
 // 新旧确认卡在呈现处区分。校验冻结投影，不从旧 Markdown 或当前规则逆向推算事实。
-export const isConfirmationKind = (kind) => ["intent", "artifact-refresh", "package-recovery"].includes(kind)
+export const isConfirmationKind = (kind) => ["intent", "artifact-refresh", "package-recovery", "package-edit"].includes(kind)
 export const hasConfirmationFacts = (detail) => Object.hasOwn(detail, "factsVersion") || Object.hasOwn(detail, "facts")
 const isSha256 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)
 const optionsValid = (choices) => Array.isArray(choices) && choices.length > 0 && choices.every((c) => Number.isSafeInteger(c?.n) && c.n > 0 && typeof c.label === "string" && c.label.trim()) && new Set(choices.map((c) => c.n)).size === choices.length && new Set(choices.map((c) => c.label)).size === choices.length
@@ -319,6 +336,7 @@ export function refreshFingerprint(detail) {
 
 // 原始签发依据能独立核验，才可作废损坏投影后重签；不能用新事实冒充相同 ID 的旧展示。
 function rawConfirmationValid(detail, kind) {
+  if(detail.protocol==="keyseal/1"&&["artifact-refresh","package-recovery","package-edit"].includes(kind))return recordObject(detail.resourceBinding)&&Array.isArray(detail.resourceBinding.reads)&&Array.isArray(detail.resourceBinding.writes)&&(kind==="artifact-refresh"?recordObject(detail.refresh)&&Array.isArray(detail.refresh.files)&&Array.isArray(detail.refresh.previousFiles):recordObject(detail.recovery)&&recordObject(detail.recovery.delta))
   if (kind === "intent") return recordObject(detail.intakeSnapshot) && isSha256(detail.intakeFingerprint) && digestValue(detail.intakeSnapshot) === detail.intakeFingerprint && recordObject(detail.binding) && sameValue(detail.binding.recoveryAuthorization ?? null, detail.recoveryAuthorization ?? null)
   if (kind === "artifact-refresh") {
     const r = detail.refresh
@@ -346,6 +364,7 @@ function factsShapeValid(detail, kind) {
       packagesValid(c.packages, packages) && (packages.length > 0 || Array.isArray(c.singleOwner?.writable)) && Array.isArray(f.gaps) && Array.isArray(f.answeredGaps) && f.gaps.length + f.answeredGaps.length === intent.gaps.length && Array.isArray(f.missing) &&
       (!f.diff || Array.isArray(f.diff.changes) && f.diff.unchangedFolded === true)
   }
+  if(detail.protocol==="keyseal/1"&&["artifact-refresh","package-recovery","package-edit"].includes(kind))return sameValue(f.resourceBinding,detail.resourceBinding)&&sameValue(f.effect,kind==="artifact-refresh"?detail.refresh:detail.recovery)
   if (kind === "artifact-refresh") {
     const r = detail.refresh
     const old = new Map(r.previousFiles.map((f) => [f.path, f.digest])), current = new Map(r.files.map((f) => [f.path, f.digest]))
@@ -398,9 +417,9 @@ function confirmationCardOf(detail, kind, seq) {
   const problem = confirmationProblem(detail)
   const route = { decisionId: detail.decisionId, kind, ...(detail.stage != null ? { stage: detail.stage } : {}), ...(seq != null ? { seq } : {}) }
   if (problem) return { ...route, ...(hasConfirmationFacts(detail) ? { factsVersion: detail.factsVersion } : {}), readiness: "暂不能确认", stale: true, blockers: [{ code: problem.code, message: problem.message }] }
-  const binding = kind === "intent" ? detail.binding : kind === "artifact-refresh"
+  const binding = detail.resourceBinding??(kind === "intent" ? detail.binding : kind === "artifact-refresh"
     ? { refresh: { fingerprint: detail.refresh.fingerprint, previousReportId: detail.refresh.previousReportId ?? null, previousVer: detail.refresh.previousVer ?? null, planDigest: detail.refresh.planDigest ?? null, intakeConfirmedAtIssue: authorizationReference(detail.refresh.intakeConfirmedAtIssue) } }
-    : { blockedRef: detail.recovery.dispatchKey + "#v" + detail.recovery.reportVersion, currentPlanDigest: detail.recovery.currentPlanDigest, planDigest: detail.recovery.planDigest, intakeConfirmedAtIssue: authorizationReference(detail.recovery.intakeConfirmedAtIssue) }
+    : { blockedRef: detail.recovery.dispatchKey + "#v" + detail.recovery.reportVersion, currentPlanDigest: detail.recovery.currentPlanDigest, planDigest: detail.recovery.planDigest, intakeConfirmedAtIssue: authorizationReference(detail.recovery.intakeConfirmedAtIssue) })
   return { ...route, factsVersion: detail.factsVersion, facts: detail.facts, choices: detail.choices, ...(kind === "intent" ? { intakeFingerprint: detail.intakeFingerprint } : {}), binding, readiness: "待核验", blockers: [] }
 }
 
@@ -424,6 +443,8 @@ export const cardOf = (c) => (hasConfirmationFacts(c.detail) || isConfirmationKi
   ...(c.detail.package != null ? { package: c.detail.package } : {}),
   ...(c.detail.recovery ? { blockedRef: (c.detail.recovery.dispatchKey ?? "") + "#v" + (c.detail.recovery.reportVersion ?? 1), recovery: c.detail.recovery } : {}),
   ...(c.detail.roundLimit ? { roundLimit: c.detail.roundLimit } : {}),
+  ...(c.detail.sealClaims?{sealClaims:c.detail.sealClaims,defaultSigner:c.detail.defaultSigner,signers:c.detail.signers}:{}),
+  ...(c.detail.routeSelection?{routeSelection:c.detail.routeSelection,replaces:c.detail.replaces}:{}),
   ...(c.detail.refresh ? { refresh: c.detail.refresh, proposed: { files: c.detail.refresh.files ?? [], ...(c.detail.refresh.added ? { added: c.detail.refresh.added } : {}), ...(c.detail.refresh.removed ? { removed: c.detail.refresh.removed } : {}) } } : {}),
   binding: { ...(c.detail.fingerprints ? { fingerprints: c.detail.fingerprints } : {}), ...(c.detail.intakeFingerprint ? { intakeFingerprint: c.detail.intakeFingerprint } : {}), ...(c.detail.refresh ? { refresh: c.detail.refresh } : {}), ...(c.detail.recovery ? { recovery: c.detail.recovery } : {}) },
   readiness: "待核验",
@@ -476,7 +497,19 @@ export function pendingDecisionsOf({ journal = [] }) {
   return { open: openCards, duplicateIssued: [...new Set(duplicateIssued)] }
 }
 
-export function deriveTask(task) {
+export function deriveTask(task){
+  const state=deriveStageState(task)
+  if(task.protocol!=='keyseal/1'||state.next.contractUnconfirmed||state.status!=='working')return state
+  // 没有首次阶段权限事实时先准备实际阶段合同（含 E2E 模板），不是一个已授空权限集。
+  // 已确认的空集有 access-set；此时才按实际动作报告缺权。
+  if(!task.journal.some(e=>e.type==='access-set'&&e.detail.stageEntrySeq===stageEntrySeqOf(task.journal)))return state
+  const authorization=actionAuthorization(task,state.next,state.gate)
+  if(!authorization)return state
+  if(authorization.status==='allow')return {...state,next:{...state.next,authorization}}
+  return {...state,status:authorization.status==='blocked'?'blocked':'awaiting-user',next:{kind:'request-authority',action:state.next.kind,authorization,reason:authorization.reason}}
+}
+
+function deriveStageState(task) {
   const { scope, artifacts, reports, decisions, journal, workflow, policy, packages = null, artifactVerification = null } = task
   const execution = executionContractOf(task)
   const intent = execution.snapshot?.intent ?? authorizedEffectiveIntent(task)
@@ -492,7 +525,9 @@ export function deriveTask(task) {
     return { stage: stageId, status: "blocked", wave: null, gate: null, next: { kind: "blocked", reason: `scope.entry ${stageId} 不在 workflow 定义中` } }
   }
   const sp = scenePolicy(policy, stageDef.teamScene, { intent, stageId, stageDef })
-  const stageReports = reports.filter((r) => r.stage === stageId).sort(reportOrderComparator(journal))
+  const projection=task.protocol==="keyseal/1"?stageProjection({...task,intent}):null
+  const failurePlan=projection?planFailureActions(task,projection):null
+  const stageReports = projection?.reports??reports.filter((r) => r.stage === stageId).sort(reportOrderComparator(journal))
   // B（返工终版 §二·B）+ §6.2.2 多卡：所有未决决定卡统一静止——意图确认/换模型/人工门/
   // migrate/刷新/包恢复卡任一未决时任务静止（不推进、不派发）。
   // 单卡时保留旧 next.pending 兼容字段；多卡时省略单卡别名、返回 needsDecisionId:true，
@@ -534,7 +569,11 @@ export function deriveTask(task) {
       },
     }
   }
-  let wave = nextWave({ scenePolicy: sp, reports: stageReports, decisions, packages: state2Packages(packages), journal, stage: stageId, stageEntrySeq, executionFloor: execution.executionFloor })
+  if(projection&&execution.contractReady&&!inflightBatch({journal,reports})&&projection.inputs.some(ref=>!projection.evidence.valid(ref))){
+    const gate=gateCheck({workflow,policy,stageId,scope,intent,artifacts,reports:stageReports,decisions,journal,packages:state2Packages(packages),artifactVerification,executionFloor:execution.executionFloor,contractReady:true,projection,allReports:reports})
+    return {stage:stageId,status:"blocked",wave:null,gate,next:{kind:"blocked",reason:"所用下层材料或确认已失效；先复原可信同版证据，或由 Human 确定合法重新取证方向。"}}
+  }
+  let wave = nextWave({ scenePolicy: sp, reports: stageReports, decisions, packages: state2Packages(packages), journal, stage: stageId, stageEntrySeq, executionFloor: execution.executionFloor,projection,failurePlan })
   // 新候选尚未生效时，只允许回原确认入口或恢复已冻结在途波，不能消费任何新组合结论。
   if (execution.contractReady === false && !inflightBatch({ journal, reports })) {
     return { stage: stageId, status: "working", wave, gate: null, next: { kind: "dispatch", wave, contractUnconfirmed: true } }
@@ -628,14 +667,14 @@ export function deriveTask(task) {
       }
     }
     if (wave.kind === "gate") {
-      const gate = gateCheck({ workflow, policy, stageId, scope, intent, artifacts, reports: stageReports, decisions, journal, packages: state2Packages(packages), artifactVerification, executionFloor: execution.executionFloor, contractReady: execution.contractReady })
+      const gate = gateCheck({ workflow, policy, stageId, scope, intent, artifacts, reports: stageReports, decisions, journal, packages: state2Packages(packages), artifactVerification, executionFloor: execution.executionFloor, contractReady: execution.contractReady,projection,allReports:reports })
       if (gate.passed) {
         const isCompletion = scope.completion?.mode === "through-stage"
           ? scope.completion.stage === stageId
           : (workflow.terminalStages ?? []).includes(stageId)
         return { stage: stageId, status: "working", wave, gate, next: isCompletion ? { kind: "complete" } : { kind: "advance" } }
       }
-      const awaiting = gate.blockers.some((b) => b.awaitingUser)
+      const awaiting = gate.preHumanReady ? Boolean(gate.humanGate) : gate.blockers.some((b)=>b.route && b.awaitingUser) && gate.blockers.every(b=>b.route||b.humanSeal)
       return {
         stage: stageId,
         status: awaiting ? "awaiting-user" : "working",

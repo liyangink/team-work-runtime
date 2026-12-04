@@ -75,7 +75,7 @@ export function loadHelpGroup(group, { packageRoot = DEFAULT_PACKAGE_ROOT, readS
 const nativeFallback = {
   system: { description: "Lead 开单、拆包、决定及正式推进；成员按派单工作并用 deliver/review 登记，不自行开正式团队。按已授权合同和实际卡行动，按 kind/factsVersion/facts 完整呈现并用实际被答卡 ID/原序号；缺漏或争议先停。awaiting-user 核实呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。裁决默认按策略，调整按用户明确方向；独立评审与人工门不变，作废不是旧写者停写证明。普通委派用原生 subagent，成员助手限 junior 只读且不再委托。查 tw help、tw help lead decision。" },
   tw: { description: "CLI 参数数组直传，返回 JSON；成员以 accepted 为登记成功。查 tw help，拒绝按 fix 修正。", parameterDescriptions: { args: "CLI 字符串参数数组，每个旗标和值各一项，JSON 作为一个字符串。" } },
-  "tw-dispatch": { description: "正式派发或恢复。wait-children 仅证本轮收单；wait-prior-turn 至少一项本轮未送、等旧轮；recover 先核对，不盲目重投。awaiting-user 停止。查 tw help tw-dispatch。", parameterDescriptions: { task: "任务名", note: "可选标签简述", writables: "数组或字面 none；省略/[] 沿用。", "writables[].path": "非空项目内相对路径；目录尾 /。", "writables[].kind": "非空且不含冒号的产物类型。", userDirection: "真实原话与本次明确授权范围", "userDirection.quote": "用户实际原话", "userDirection.fields": "实际字段到值的对象；仅本次单 Owner 范围。" } },
+  "tw-dispatch": { description: "正式派发或恢复。wait-children 仅证本轮收单；wait-prior-turn 至少一项本轮未送、等旧轮；recover 先核对，不盲目重投。awaiting-user 停止新波；仅实际可核的受托会话接收原待签卡，不自动签发，无法核实由 Human 确认。查 tw help tw-dispatch。", parameterDescriptions: { task: "任务名", note: "可选标签简述", writables: "数组或字面 none；省略/[] 沿用。", "writables[].path": "非空项目内相对路径；目录尾 /。", "writables[].kind": "非空且不含冒号的产物类型。", userDirection: "真实原话与本次明确授权范围", "userDirection.quote": "用户实际原话", "userDirection.fields": "实际字段到值的对象；仅本次单 Owner 范围。" } },
 }
 export function nativeDescription(name, options) {
   if (!Object.hasOwn(nativeFallback, name)) throw new TypeError("未知原生说明名称")

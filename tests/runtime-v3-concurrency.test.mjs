@@ -11,21 +11,20 @@ import { registerDelivery } from "../runtime-v3/intake.mjs"
 import { autoCaller, caller, makeProject, seedDispatch, asLegacySemantics, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
 
 test("并发 deliver：两个不同 key 同时交付，登记互不丢失", async () => {
-  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-conc-"))
-  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot, name: "conc-deliver", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
-  const task = await loadTask(projectRoot, "conc-deliver", { workflow: FIX_WORKFLOW, FIX_POLICY })
-  // 新契约 §6.1：deliver --paths 是本包完整清单——两个不同包的并发交付互不覆盖（单 owner 才会整包替换）
-  const planFile = path.join(task.root, "packages.json")
-  await writeFile(planFile, JSON.stringify({ items: [{ id: "a", writable: ["A.md:code-review"], done: ["d"], dependsOn: [] }, { id: "b", writable: ["B.md:code-review"], done: ["d"], dependsOn: [] }] }))
-  await seedDispatch(projectRoot, "conc-deliver", { key: "k-a", kind: "produce", role: "owner", round: 1, package: "a", writable: [{ path: "A.md", artifactKind: "code-review" }] })
-  await seedDispatch(projectRoot, "conc-deliver", { key: "k-b", kind: "produce", role: "owner", round: 1, package: "b", writable: [{ path: "B.md", artifactKind: "code-review" }] })
+  const projectRoot = await makeProject()
+  const call=autoCaller(projectRoot)
+  assert.equal((await call(["open","--name","conc-deliver","--entry","code-review","--objective","o"])).ok,true)
+  // 两包同一真实计划、同一已确认波，不能通过改派生索引或交错重拆模拟并发。
+  assert.equal((await call(["plan","--task","conc-deliver","--packages",JSON.stringify([{id:"a",writable:["A.md:code-review"],done:["d"],dependsOn:[]},{id:"b",writable:["B.md:code-review"],done:["d"],dependsOn:[]}])])).ok,true)
+  const dispatched=await call(["dispatch-plan","--task","conc-deliver"])
+  assert.equal(dispatched.waves.length,2,JSON.stringify(dispatched));const keyFor=id=>dispatched.waves.find(w=>w.package===id).dispatchKey
   await writeFile(path.join(projectRoot, "A.md"), "A 内容", "utf8")
   await writeFile(path.join(projectRoot, "B.md"), "B 内容", "utf8")
   const taskA = await loadTask(projectRoot, "conc-deliver", { workflow: FIX_WORKFLOW, FIX_POLICY })
 
   const [ra, rb] = await Promise.all([
-    registerDelivery({ projectRoot, task: taskA, dispatchKey: "k-a", payload: { outcome: "delivered", summary: "A", paths: ["A.md"] } }),
-    registerDelivery({ projectRoot, task: taskA, dispatchKey: "k-b", payload: { outcome: "delivered", summary: "B", paths: ["B.md"] } }),
+    registerDelivery({ projectRoot, task: taskA, dispatchKey: keyFor("a"), payload: { outcome: "delivered", summary: "A", paths: ["A.md"] } }),
+    registerDelivery({ projectRoot, task: taskA, dispatchKey: keyFor("b"), payload: { outcome: "delivered", summary: "B", paths: ["B.md"] } }),
   ])
   assert.equal(ra.accepted, true)
   assert.equal(rb.accepted, true)
@@ -54,7 +53,7 @@ test("并发 dispatch-plan：同波次只派发一次（一个 dispatch key）",
 
 test("多路径部分失败不留孤儿快照（I10 补强：断言 snapshots）", async () => {
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-conc-"))
-  await initTask({ semanticsVersion: null, intakeVersion: null, projectRoot, name: "orphan-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
+  await initTask({ projectRoot, name: "orphan-t", objective: "o", entry: "code-review", completion: { mode: "through-stage", stage: "code-review" }, workflowDigest: "wd", stages: [] })
   const task = await loadTask(projectRoot, "orphan-t", { workflow: FIX_WORKFLOW, FIX_POLICY })
   await seedDispatch(projectRoot, "orphan-t", { key: "k-orp", kind: "produce", role: "owner", round: 1, writable: [{ path: "OK1.md", artifactKind: "code-review" }, { path: "MISSING.md", artifactKind: "code-review" }] })
   await writeFile(path.join(projectRoot, "OK1.md"), "有", "utf8")
@@ -93,8 +92,9 @@ test("并发复用明确指令只登记一次授权和一条派单", async () =>
   const name = "concurrent-direction"
   const call = caller(root)
   const quote = "按指定模型核对报告，只写报告本身。"
+  const access = { presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [], exclude: [], revoke: [], revokeSeals: [], successors: [] }
   const fields = (values) => ["--user-direction", JSON.stringify({ quote, fields: values })]
-  await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对报告", "--raw-requirement", quote, ...fields({ "scope.entry": "code-review", "intent.objective": "核对报告" })])
+  await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对报告", "--raw-requirement", quote, "--access", JSON.stringify(access), ...fields({ "scope.entry": "code-review", "intent.objective": "核对报告", "intent.access": access })])
   await call(["roles", "--task", name, "--set", "owner=示例/甲", "--set", "challenger=示例/乙", "--set", "expert=示例/丙", ...fields({ "roles.owner": "示例/甲", "roles.challenger": "示例/乙", "roles.expert": "示例/丙" })])
   const dispatch = () => call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", ...fields({ writable: ["R.md:code-review"] }), "--json"])
   const results = await Promise.all([dispatch(), dispatch(), dispatch()])
@@ -141,16 +141,15 @@ test("并发屏障：B 先签发后迟到 A 答复，不能消费 B 或写派单
 })
 
 // 使用同一公开接口构造两种锁序和真正的并发窗口；旧语义单独使用历史夹具。
-async function reviewPlanFixture({ legacy = false } = {}) {
+async function reviewPlanFixture() {
   const projectRoot = await makeProject()
   const call = caller(projectRoot)
   const name = "review-plan-race"
   assert.equal((await call(["open", "--name", name, "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])).ok, true)
-  if (legacy) await asLegacySemantics(projectRoot, name)
   const plan = (id) => call(["plan", "--task", name, "--packages", JSON.stringify([{ id, writable: [id.toUpperCase() + ".md:code-review"], done: ["完成"], dependsOn: [] }])])
   assert.equal((await plan("a")).ok, true)
   const first = (await call(["dispatch-plan", "--task", name])).card
-  assert.equal(first.factsVersion, legacy ? 1 : 2)
+  assert.equal(first.factsVersion, 2)
   assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", first.decisionId])).ok, true)
   const owner = (await call(["dispatch-plan", "--task", name])).waves[0]
   await writeFile(path.join(projectRoot, "A.md"), "交付")
@@ -166,17 +165,12 @@ async function reviewPlanFixture({ legacy = false } = {}) {
   }
 }
 
-function assertPlanRaceRefused(f, planned, expectedCode) {
+function assertPlanRaceRefused(f, planned, phase) {
   assert.equal(planned.ok, false, "不得实际登记移出已有有效交付的计划：" + JSON.stringify(planned))
-  if (expectedCode) assert.equal(planned.code, expectedCode)
-  if (planned.code === "PLAN_REJECTED") {
-    assert.match(planned.message, /存在在途派发.*禁止重拆/)
-    assert.ok(planned.message.includes(f.reviewer.dispatchKey), "明确点名尚在途的评审")
-  } else {
-    assert.equal(planned.code, "USAGE", JSON.stringify(planned))
-    assert.match(planned.message, /实质合同变更会使当前包 a 的有效交付.*失去原合法归属/)
-    assert.ok(planned.message.includes(f.delivery.reportId) && planned.message.includes("A.md:code-review"), "必须是原有效交付归属守卫，而非其他 USAGE")
-  }
+  assert.equal(planned.code, "PLAN_REJECTED")
+  if (phase === "inflight") assert.match(planned.message, /实际受影响资源.*在途派发/)
+  else if (phase === "ownership") assert.match(planned.message, /有效制品失去原合法归属：a/)
+  else assert.match(planned.message, /在途派发|有效制品失去原合法归属：a/)
 }
 
 test("新语义并发重拆与返工评审：两种锁序均保护已有交付，评审不重复消费", async (t) => {
@@ -188,14 +182,14 @@ test("新语义并发重拆与返工评审：两种锁序均保护已有交付�
     let planned, reviewed
     if (order === "plan 先完成") {
       planned = await f.replan()
-      assertPlanRaceRefused(f, planned, "PLAN_REJECTED")
+      assertPlanRaceRefused(f, planned, "inflight")
       assert.deepEqual((await f.state()).journal, before.journal, "在途拒绝零写入")
       reviewed = await f.review()
     } else if (order === "review 先完成") {
       reviewed = await f.review()
       const afterReview = await f.state()
       planned = await f.replan()
-      assertPlanRaceRefused(f, planned, "USAGE")
+      assertPlanRaceRefused(f, planned, "ownership")
       assert.deepEqual((await f.state()).journal, afterReview.journal, "归属拒绝零写入")
     } else {
       let release
@@ -217,10 +211,11 @@ test("新语义并发重拆与返工评审：两种锁序均保护已有交付�
     assert.equal(await readFile(path.join(f.projectRoot, "A.md"), "utf8"), "交付")
     assert.deepEqual(after.journal.slice(0, before.journal.length), before.journal)
     const appended = after.journal.slice(before.journal.length)
-    assert.equal(appended.length, 1, "仅合法评审提交事件，无重拆或其他半写")
-    assert.equal(appended[0].type, "report-committed")
-    assert.equal(appended[0].detail.reportId, reviewed.reportId)
-    assert.equal(appended[0].detail.recommendation, "rework")
+    const reports = appended.filter(e => e.type === "report-committed")
+    assert.equal(reports.length, 1, "仅一份合法评审")
+    assert.equal(reports[0].detail.reportId, reviewed.reportId)
+    assert.equal(reports[0].detail.recommendation, "rework")
+    assert.ok(appended.every(e => e.commit.id === reports[0].commit.id && ["report-committed", "key-used"].includes(e.type)), "报告及实际用权在同批提交，无计划半写")
     const retry = await f.review()
     assert.equal(retry.idempotent, true, JSON.stringify(retry))
     assert.equal(retry.reportId, reviewed.reportId)
@@ -231,14 +226,19 @@ test("新语义并发重拆与返工评审：两种锁序均保护已有交付�
   })
 })
 
-test("旧语义重拆对照：在途拒绝、评审完成后沿用历史计划入口和幂等口径", async () => {
-  const f = await reviewPlanFixture({ legacy: true })
-  assertPlanRaceRefused(f, await f.replan(), "PLAN_REJECTED")
-  const reviewed = await f.review()
-  assert.equal(reviewed.accepted, true)
-  const planned = await f.replan()
-  assert.equal(planned.ok, true, JSON.stringify(planned))
-  assert.equal(planned.factsVersion, 1)
-  assert.deepEqual((await f.state()).packages.map((pkg) => pkg.id), ["b"], "旧任务不套新合同归属窗口")
-  assert.equal((await f.review()).idempotent, true, "历史已接受评审仍可幂等重显")
+test("历史任务并发重拆与旧评审写入均拒绝，查询不改日志", async () => {
+  const root = await makeProject(), call = caller(root), name = "history-race"
+  await call(["open", "--name", name, "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  await asLegacySemantics(root, name)
+  const journal = path.join(taskRoot(root, name), "journal.jsonl")
+  const before = await readFile(journal, "utf8")
+  const results = await Promise.all([
+    call(["plan", "--task", name, "--packages", JSON.stringify([{ id: "a", writable: ["A.md:code-review"], done: ["完成"] }])]),
+    call(["review", "--task", name, "--key", "history-key", "--recommendation", "accept", "--summary", "历史评审"]),
+    call(["run", "--task", name]),
+  ])
+  assert.deepEqual(results.slice(0, 2).map(r => r.code), ["TASK_HISTORY_ONLY", "TASK_HISTORY_ONLY"])
+  assert.equal(results[2].status, "history-only")
+  assert.deepEqual(results[2].waves, [])
+  assert.equal(await readFile(journal, "utf8"), before)
 })

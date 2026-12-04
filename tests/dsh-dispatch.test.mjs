@@ -1934,7 +1934,7 @@ test("插件装配：只在成员实际收单后提示，冷恢复重建当前�
   const mount = () => hostPlugin.apply(h.ctx, { tiers }, { registerEmbeddedSkill: async () => {} })
   const firstMount = await mount()
   t.after(firstMount)
-  const lead = { id: "lead-example", session: { header: { cwd: root } } }
+  const lead = { id: "lead-example", session: { header: { id:"lead-example",cwd: root } } }
   const call = (args) => definitions.get("tw").execute({ args }, { agent: lead })
   const dispatch = (params) => definitions.get("tw-dispatch").execute(params, { agent: lead })
   const task = "member-report"

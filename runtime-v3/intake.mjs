@@ -21,9 +21,17 @@ import { readStableArtifact, readStableArtifactBytes } from "./persistence/file-
 import { artifactsFingerprint } from "./gate.mjs"
 import { projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, deliverBaselines } from "./waves.mjs"
 import { currentStageOf } from "./derive.mjs"
-import { readJson, rebuildArtifacts, projectReportsFromJournal, artifactsNeedRebuild, artifactProjectionSeq, parseJournal } from "./store.mjs"
-import { writableMatch } from "./domain/writable.mjs"
+import { readJson, rebuildArtifacts, projectReportsFromJournal, artifactsNeedRebuild, artifactProjectionSeq, parseJournal, loadTask } from "./store.mjs"
+import { commitRecipe } from "./persistence/commit-recipe.mjs"
+import { reportOperation, requireAuthorized, keyUseEvents } from "./domain/access.mjs"
+import { stageProjection, reportEvidence, evidenceIndex, evidenceFiles } from "./domain/evidence.mjs"
+import { checkScopeRows } from "./domain/check-scope.mjs"
+import { reportAuthor } from "./domain/caller-context.mjs"
+import { actorRef, taskInstanceOf, packageLives } from "./domain/keyseal.mjs"
+import { assertDistinctResources } from "./persistence/file-artifact-repository.mjs"
+import { normalizeProjectPath, writableMatch } from "./domain/writable.mjs"
 import { shortLiteral } from "./help/errors.mjs"
+import { parseWritableEntry } from "./help/contract.mjs"
 
 function reject(reasons, issues = []) {
   const error = new Error(Array.isArray(reasons) ? reasons.join("\n") : reasons)
@@ -35,16 +43,15 @@ function reject(reasons, issues = []) {
 
 function normalizeRelative(value) {
   const text = String(value ?? "").trim().replace(/^\.\//, "")
-  if (text === "" || path.isAbsolute(text) || text.split("/").some((s) => s === "" || s === "." || s === "..")) return null
-  return text
+  return normalizeProjectPath(text)
 }
 
 // —— §5 形状校验原语：未知字段（含嵌套）一次聚合拒绝 ——
 
-const DELIVER_FIELDS = new Set(["outcome", "summary", "paths", "checks", "unresolved"])
-const REVIEW_FIELDS = new Set(["summary", "recommendation", "findings", "verdict"])
+const DELIVER_FIELDS = new Set(["outcome", "summary", "paths", "checks", "unresolved", "checkScopeEvidence"])
+const REVIEW_FIELDS = new Set(["summary", "recommendation", "findings", "verdict", "checkScopeEvidence"])
 const CHECK_FIELDS = new Set(["name", "result"])
-const FINDING_FIELDS = new Set(["severity", "statement", "disposition", "scope"])
+const FINDING_FIELDS = new Set(["severity", "statement", "disposition", "scope", "failure"])
 const SCOPE_FIELDS = new Set(["kind", "ids"])
 const VERDICT_FIELDS = new Set(["outcome", "rationale", "confidence", "recommendedAction", "risks"])
 
@@ -63,32 +70,11 @@ export function findDispatch(journal, dispatchKey) {
 // （reports+snapshots）重建，与 loadTask 重建路径同源同序；本函数只在任务锁内（deliver/review 入口）
 // 执行——deliver 落盘本就全量重写 artifacts.json，重建结果随本次交付固化（锁内自愈），review 内存
 // 重建即够（taskSha 口径与健康账本一致）。
-async function freshState(task) {
-  const journalRaw = await readFile(path.join(task.root, "journal.jsonl"), "utf8")
-  const journal = parseJournal(journalRaw)
-  const fileReports = []
-  for (const entry of await readdir(path.join(task.root, "reports")).catch(() => [])) {
-    if (entry.endsWith(".json")) fileReports.push(await readJson(path.join(task.root, "reports", entry)))
-  }
-  // R3-1：报告/计划一律从 journal 事实投影（projectReportsFromJournal 与 loadTask 同源）——
-  // report-committed 已提交而报告视图写前崩溃时，锁内幂等与下一 ver 仍基于已提交事实，不重写同 ver。
-  const reports = projectReportsFromJournal(fileReports, journal)
-  let artifacts = null
-  try {
-    artifacts = JSON.parse(await readFile(path.join(task.root, "artifacts.json"), "utf8"))
-  } catch {
-    artifacts = null
-  }
-  // 与 loadTask 使用同一新鲜度口径；保留无新协议事件的旧索引供 §7 核验。
-  if (artifactsNeedRebuild(artifacts, journal)) {
-    artifacts = { items: (await rebuildArtifacts(task.root, reports, journal)).items, journalSeq: artifactProjectionSeq(journal) }
-  }
-  // R3-1：计划同样从 journal 最新计划事件投影（packages.json 视图滞后不污染校验）
-  let packages = Array.isArray(task.packages) ? task.packages : null
-  for (const e of journal) {
-    if ((e.type === "packages-planned" || e.type === "re-planned") && Array.isArray(e.detail?.items)) packages = e.detail.items
-  }
-  return { journal, artifacts, reports, packages }
+async function freshState(task){
+  const projectRoot=path.dirname(path.dirname(path.dirname(task.root)))
+  const latest=await loadTask(projectRoot,task.name,{workflow:task.workflow,policy:task.policy})
+  if(latest.taskInstance!==task.taskInstance)throw reject("任务实例已变化，拒绝旧派单。")
+  return latest
 }
 
 // 稳定读取走 persistence 保留件：逐段拒符号链接、读中变化检测、realpath 防逃逸（I1）
@@ -157,10 +143,11 @@ export async function verifyArtifactBytes({ projectRoot, files, taskRoot = null 
         continue
       }
       try {
-        const snap = JSON.parse(await readFile(path.join(taskRoot, snapshotRef), "utf8"))
+        const snap = JSON.parse((await readStableArtifactBytes(taskRoot, snapshotRef)).toString("utf8"))
         let snapOk = false
         if (snap.format === "bytes-v1" && typeof snap.data === "string") {
-          snapOk = digestBytes(Buffer.from(snap.data, "base64")) === f.digest
+          const bytes = Buffer.from(snap.data, "base64")
+          snapOk = bytes.toString("base64") === snap.data && snap.digest === f.digest && snap.digestAlgorithm === BYTES_DIGEST_ALGORITHM && f.digestAlgorithm === BYTES_DIGEST_ALGORITHM && digestBytes(bytes) === f.digest
         } else if (typeof snap.content === "string") {
           snapOk = digestValue(snap.content) === f.digest
         }
@@ -202,7 +189,7 @@ export function baselineFiles({ journal, reports, artifacts, stage }) {
   const out = []
   for (const [pkg, base] of baselines) {
     const report = base.report
-    if (Array.isArray(report.files) && report.files.length > 0) {
+    if (Array.isArray(report.files)) {
       out.push({ package: pkg, reportId: report.reportId, ver: report.ver ?? 1, files: report.files.map((f) => ({ path: f.path, digest: f.digest, digestAlgorithm: f.digestAlgorithm ?? null })) })
     } else {
       const items = byReport.get(report.reportId) ?? []
@@ -242,6 +229,7 @@ async function recordRejectedActivity(task, journal, dispatchKey) {
 }
 
 export async function registerDelivery({ projectRoot, task, dispatchKey, payload }) {
+  if(task.protocol!=="keyseal/1")throw Object.assign(new Error("旧任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
   return withOwnerLock(path.join(task.root, "locks", "task.lock"), async () => {
     return deliverLocked({ projectRoot, task, dispatchKey, payload })
   })
@@ -319,7 +307,9 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   }
   // 注意：用户裁决不新增跨波旧 key 禁止守卫——未作废旧 key 异内容重交在此被允许形成新版本（§6.1）。
 
+  const author=reportAuthor(fresh,dispatch)
   const writable = dispatch.detail.writable ?? []
+  const recheck=dispatch.detail.effect==="recordRecheck"
   const validated = validateDeliveryPayload({ payload, writable, dispatch })
   const reasons = [...validated.reasons]
   const issues = [...validated.issues]
@@ -337,6 +327,13 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
       }
     }
   }
+  if(recheck&&validated.paths.length)reasons.push("纯复验派单不得登记或修改材料路径。")
+  if(recheck&&validated.outcome==="delivered"){
+    const names=new Set((dispatch.detail.recheck?.checks??[]).map(f=>f.check))
+    if(!names.size||validated.checks.length!==names.size||validated.checks.some(c=>!names.has(c.name)))reasons.push("复验必须逐项报告派单点名的检查，不得漏报或新增材料。")
+  }
+  const checkScopeEvidence=checkScopeRows(payload.checkScopeEvidence,dispatch,{owner:true,checks:validated.checks})
+  if(validated.outcome==="delivered"&&dispatch.detail.checkScopeOptions?.length&&checkScopeEvidence.length!==dispatch.detail.checkScopeOptions.length)reasons.push("须对派单点名的逐项义务调整提供相应依据；必要性有争议则如实 blocked。")
   if (reasons.length) throw reject([...new Set(reasons)], issues)
 
   // —— §6.1 稳定读取全部路径的原始字节（先读全部再写，单路径失败不留孤儿快照）——
@@ -352,7 +349,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
 
   // F7/§6.1 幂等：key + 规范化 payload + 全部路径内容字节均相同才幂等返回；
   // 文件内容或清单变化则是新版本（ver+1）。
-  const payloadNow = { outcome: validated.outcome, summary: validated.summary, paths: [...validated.paths], checks: [...validated.checks].sort((a, b) => String(a?.name ?? "").localeCompare(String(b?.name ?? ""))), unresolved: [...(validated.unresolved ?? [])].sort() }
+  const payloadNow = { outcome: validated.outcome, summary: validated.summary, paths: [...validated.paths], ...(payload.checkScopeEvidence!==undefined?{checkScopeEvidence:payload.checkScopeEvidence}:{}), checks: [...validated.checks].sort((a, b) => String(a?.name ?? "").localeCompare(String(b?.name ?? ""))), unresolved: [...(validated.unresolved ?? [])].sort() }
   const payloadDigest = digestValue(payloadNow)
   // R3-1：prior 取 journal 投影中该 reportId 的最新 ver 条目（fresh.reports 含全部已提交版本）——
   // report-committed 已提交而报告文件写前崩溃时，重试基于已提交 ver 计算下一 ver，不重写同 ver 事实。
@@ -367,27 +364,31 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
     return { reportId: `deliver-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, registered, manifest: payloadNow.paths, hint: "此前已接受同一交付（相同清单与文件字节，幂等返回）；无需重复操作。" }
   }
 
-  // 回执只比较提交前同阶段、同包的有效清单；新报告继续复用 baselineFiles。
-  let prevBaselineFiles = []
-  if (validated.outcome === "delivered") {
-    const baseline = baselineFiles({ journal: fresh.journal, reports: fresh.reports, artifacts: fresh.artifacts, stage }).find((b) => b.package === pkg)
-    prevBaselineFiles = (baseline?.files ?? []).map((f) => f.path)
-    const previousReport = deliverBaselines({ journal: fresh.journal, reports: fresh.reports.filter((r) => r.stage === stage) }).get(pkg)?.report
-    if (previousReport && !Array.isArray(previousReport.files) && previousReport.origin !== "user-authorized-lead-refresh") {
-      // 旧协议 paths 是增量，同包索引可跨报告；只接纳能证明归属且未作废的报告。
-      const excluded = new Set([...supersededKeys(fresh.journal), ...abortedKeys(fresh.journal)])
-      const reportPackages = new Map()
-      for (const report of fresh.reports) {
-        if (report.stage !== stage || report.role !== "owner" || report.kind !== "deliver" || report.payload?.outcome !== "delivered") continue
-        if (report.dispatchKey != null && excluded.has(report.dispatchKey)) continue
-        const reportPkg = report.package === undefined ? (findDispatch(fresh.journal, report.dispatchKey)?.detail.package ?? null) : report.package
-        if (reportPkg === pkg && report.reportId) reportPackages.set(report.reportId, reportPkg)
-      }
-      prevBaselineFiles = [...new Set(fresh.artifacts.items
-        .filter((item) => item.stage === stage && typeof item.path === "string" && reportPackages.has(item.reportRef) && (item.package ?? reportPackages.get(item.reportRef)) === pkg)
-        .map((item) => item.path))]
-    }
+  const projection=stageProjection(fresh)
+  const retake=projection.retakes.get(pkg)
+  if(retake&&validated.outcome==='delivered'&&dispatch.detail.retakeFor!==retake.requestId)throw reject('当前包已明确请求重新取证，必须使用绑定本次请求的新派单，不能以旧报告替代。')
+  const previous=projection.material.get(pkg)?.report??null
+  const prevBaselineFiles=(previous?.files??[]).map(f=>f.path)
+  if(validated.outcome==='delivered'&&!recheck){
+    const expected=dispatch.detail.baseVersion??null,current=previous?{reportId:previous.reportId,ver:previous.ver??1}:null
+    if(digestValue(expected)!==digestValue(current)&&previous?.dispatchKey!==dispatchKey)throw reject("旧派单的基线版本已变化；请取当前完整清单及新的合法派单，不覆盖已有有效制品。")
   }
+  const allPaths=[...files.map(f=>({owner:pkg,path:f.path})),...projection.material.values()].flatMap(x=>x.report?(x.report.package??null)===pkg?[]:(x.report.files??[]).map(f=>({owner:x.report.package??null,path:f.path})):[x])
+  // 写界准备时还不存在的路径，收单时可能已有实际对象；与所有仍活跃的包写界一并重验。
+  if(validated.outcome==='delivered'&&!recheck){
+    for(const p of fresh.packages??[])for(const spec of p.writable??[])allPaths.push({owner:p.id,path:parseWritableEntry(spec).path})
+    await assertDistinctResources(projectRoot,allPaths)
+  }
+  const requires=dispatch.detail.requires,checkRequires=dispatch.detail.checkRequires
+  if(!Array.isArray(requires)||!Array.isArray(checkRequires))throw reject("派单缺少可核验的直接依据声明；请取当前合法派单。")
+  if(validated.outcome==='delivered'){
+    const ix=evidenceIndex(fresh)
+    if([...requires,...checkRequires].some(ref=>!ix.valid(ref)))throw reject("派单冻结的材料、适用义务或下层依据已失效；取当前版本重新派发。")
+    if(recheck&&dispatch.detail.recheck.checks.some(ref=>!projection.failures.some(f=>digestValue(f.failureRef)===digestValue(ref))))throw reject("纯复验绑定的原失败版本已经变化或结清；取当前检查义务重新派发。")
+    const verified=await verifyArtifactBytes({projectRoot,files:evidenceFiles(fresh,requires),taskRoot:task.root})
+    if(!verified.ok)throw reject(verified.mismatches.map(m=>"冻结依据不可核验："+m.path+"（"+m.reason+"）"))
+  }
+  const auth=requireAuthorized(fresh,reportOperation(fresh,dispatch,files,previous,validated.outcome))
 
   // —— B2/§6.1 落盘（journal 为唯一权威）：快照 → 单次 journal 原子提交（完整版本事实）→ 可丢弃视图 ——
   // 快照文件名即内容摘要、写入幂等，崩溃残留的孤儿快照无害；report-committed 事件携带该 ver 的
@@ -399,17 +400,15 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   // F7：报告身份 = key+ver，落盘带 ver 与 payloadDigest；旧报告无 ver 视为 ver 1。
   // F2：waveId 仅展示字段（投影判定一律经 dispatchKey join journal，不读此字段）。
   const ver = prior ? (prior.ver ?? 1) + 1 : 1
-  // 旧 delivered 报告只有文件与 report-accepted，覆盖文件前随新事件原子保存其完整事实。
-  const priorCommitted = prior && fresh.journal.some((e) => e.type === "report-committed" && e.detail?.reportId === reportId && (e.detail.ver ?? 1) === (prior.ver ?? 1))
-  const legacyPriorReport = prior && prior.payload?.outcome === "delivered" && !priorCommitted ? prior : null
   const filesPublic = files.map(({ bytes: _bytes, ...f }) => ({ ...f, snapshotRef: `snapshots/${f.digest}.json` }))
   const committedDetail = {
     reportId, dispatchKey, kind: "deliver", role: "owner", package: pkg, stage,
-    outcome: payloadNow.outcome, ver, origin: "owner",
+    outcome: payloadNow.outcome, ver, origin: "owner",effect:dispatch.detail.effect,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:dispatch.detail.packageLife,requires,checkRequires,
+    authorRefs:[author,...((previous?.files??[]).some(old=>files.some(f=>f.path===old.path&&f.digest===old.digest&&f.kind===old.kind))?previous.authorRefs??[]:[])].filter((a,i,list)=>list.findIndex(b=>digestValue(a)===digestValue(b))===i),checkScopeEvidence,
+    ...(recheck?{recheck:dispatch.detail.recheck}:{}),
     files: filesPublic.map(({ snapshotRef, kind, ...f }) => f), paths: payloadNow.paths, payloadDigest,
     // B2：完整报告事实进 journal（重建视图不需要依赖可能被覆盖的报告文件）
     payload: payloadNow,
-    ...(legacyPriorReport ? { legacyPriorReport } : {}),
     ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}),
     ...(dispatch.detail.round !== undefined ? { round: dispatch.detail.round } : {}),
     ...(filesPublic.length ? { kinds: Object.fromEntries(filesPublic.map((f) => [f.path, f.kind])) } : {}),
@@ -429,19 +428,22 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
       format: "bytes-v1", digestAlgorithm: BYTES_DIGEST_ALGORITHM, digest,
       path: rel, paths: [...labels], encoding: "base64", data: bytes.toString("base64"), at,
     })
+    const written=JSON.parse((await readStableArtifactBytes(task.root,"snapshots/"+digest+".json")).toString("utf8"))
+    if(written.format!=="bytes-v1"||written.digestAlgorithm!==BYTES_DIGEST_ALGORITHM||written.digest!==digest||Buffer.from(written.data,"base64").toString("base64")!==written.data||digestBytes(Buffer.from(written.data,"base64"))!==digest)throw reject("快照写后核验失败："+rel)
   }
   // 1) journal 单次原子提交（唯一权威事实）
-  await appendReportEvent(task, fresh.journal, { at, event: { type: "report-committed", detail: committedDetail } })
+  await appendReportEvent(task, fresh.journal, { at, event: { type: "report-committed", detail: committedDetail }, auth })
 
   // 2) 视图：报告文件（最新 ver 缓存）——崩溃可由 journal 事件重建（目录被外部删除时自愈重建）
   await mkdir(path.join(task.root, "reports"), { recursive: true })
   const report = {
     reportId, dispatchKey, role: "owner", kind: "deliver", round: dispatch.detail.round, stage, package: pkg,
     ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}),
-    ver, origin: "owner", payloadDigest, files: filesPublic, payload: payloadNow, at,
+    ver, origin: "owner",effect:dispatch.detail.effect,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:dispatch.detail.packageLife,requires,checkRequires,payloadDigest,files:filesPublic,payload:payloadNow,at,
   }
   await atomicJson(path.join(task.root, "reports", `${reportId}.json`), report)
 
+  if(recheck)return {reportId,accepted:true,ver,effect:"recordRecheck",registered:[],manifest:[],recheck:dispatch.detail.recheck,hint:"复验结果已登记，材料清单及版本不变。"}
   // 3) 视图：items 重算（完整清单）——本阶段本包基线整体替换；其他包与其他阶段条目保留。
   // 依据提交后事实（journal2 + allReports）重选各包最新有效清单，旧 key 迟到重交自然改变基线。
   const journal2 = [...fresh.journal, { seq: fresh.journal.length + 1, at, type: "report-committed", detail: committedDetail }]
@@ -463,7 +465,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   for (const [baselinePkg, base] of stageBaselines) {
     // B2 修订：items 一律按**基线报告自身**的 files 展开——基线可能是同 reportId 的旧 ver
     // （先 delivered v1 后 blocked v2 时基线回退 v1），此时不能用本次（blocked 空清单）的 files。
-    const baseFiles = Array.isArray(base.report.files) && base.report.files.length > 0 ? base.report.files : null
+    const baseFiles = Array.isArray(base.report.files) ? base.report.files : null
     if (baseFiles) {
       for (const f of baseFiles) {
         items.push({ path: f.path, digest: f.digest, digestAlgorithm: f.digestAlgorithm, kind: f.kind ?? "misc", stage, package: baselinePkg, reportRef: base.report.reportId, snapshotRef: f.snapshotRef ?? ("snapshots/" + f.digest + ".json") })
@@ -489,16 +491,13 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
 }
 
 // journal 追加（report-committed / report-accepted）：seq 连续、原子替换。
-async function appendReportEvent(task, journal, { at, event }) {
-  const file = path.join(task.root, "journal.jsonl")
-  const raw = await readFile(file, "utf8")
-  const seq = parseJournal(raw).length + 1
-  const separator = raw.endsWith("\n") ? "" : "\n"
-  await atomicWrite(file, `${raw}${separator}${JSON.stringify({ seq, at, ...event })}\n`)
+async function appendReportEvent(task,journal,{at,event,auth}){
+  await commitRecipe({...task,journal},[{...event,at},...(auth?keyUseEvents(auth,event.detail.reportId+"@"+event.detail.ver):[])])
 }
 
 // review：Challenger/Expert 阅卷。§5 强类型 findings/verdict；§6.2 接受前实时核验基线字节摘要。
 export async function registerReview({ projectRoot, task, dispatchKey, payload }) {
+  if(task.protocol!=="keyseal/1")throw Object.assign(new Error("旧任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
   return withOwnerLock(path.join(task.root, "locks", "task.lock"), async () => {
     return reviewLocked({ projectRoot, task, dispatchKey, payload })
   })
@@ -565,28 +564,20 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
     throw reject([`dispatchKey ${dispatchKey} 对应的派单已结清（dispatch-aborted，创建前校验失败从未启动）。该 key 不再接受评审：请重新 tw-dispatch / tw dispatch-plan 推进取新卡。`], [{ rule: "dispatch-aborted", path: "key" }])
   }
 
+  const author=reportAuthor(fresh,dispatch)
   // B4：阶段归属取原派单冻结值（评审派单冻结了被审基线与阶段；旧事件回退当前阶段）
   const stage = typeof dispatch.detail.stage === "string" && dispatch.detail.stage ? dispatch.detail.stage : currentStageOf(fresh.journal, task.scope)
   // B1：锁内重读真实包计划——cmdReview 以 ignorePackages 预读（避免锁外读竞态），多包/单 Owner
   // 判定与 scope 校验必须以锁内当前计划为准，否则所有任务都会被误判为单 Owner 而拒绝定向意见。
-  // R3-1：计划从 journal 最新计划事件投影（fresh.packages）；无事件时回退 packages.json 文件。
-  let lockedPackages = Array.isArray(fresh.packages) ? fresh.packages : task.packages
-  if (!Array.isArray(lockedPackages) || !lockedPackages.length) {
-    try {
-      const plan = JSON.parse(await readFile(path.join(task.root, "packages.json"), "utf8"))
-      if (Array.isArray(plan?.items)) lockedPackages = plan.items
-    } catch (error) {
-      if (error.code !== "ENOENT") {
-        throw reject(["包计划不可读取，请检查并恢复 packages.json 后用原 key 重试：" + String(error?.message ?? error)], [{ rule: "review-plan", path: "packages" }])
-      }
-    }
-  }
+  // keyseal/1 的 null/[] 是权威日志确定的匿名阶段，不读旧视图。
+  const lockedPackages=fresh.packages
   // 被审包集合：当前阶段已形成有效交付基线的包（§5：scope IDs 必须精确属于该集合）。
   const stageReports = fresh.reports.filter((r) => r.stage === stage)
   const baselines = deliverBaselines({ journal: fresh.journal, reports: stageReports })
   const multiPackage = Array.isArray(lockedPackages) && lockedPackages.length > 0
   const reviewableIds = new Set([...baselines.keys()].filter((p) => p != null))
   const singleOwner = !multiPackage
+  if(author.proof==="host-bound"&&[...baselines.values()].some(b=>(b.report.authorRefs??[]).some(a=>a.bindingRef===author.bindingRef)))throw reject("当前调用者是被审材料作者，不能作为其独立评审者。")
   // B3/§6.2：评审派单冻结的被审基线身份——锁内校验当前基线与冻结一致；不一致说明被审内容已变化
   // （旧 key 迟到重交/刷新/retire 回退形成了新基线），本评审不得把结论记到新基线上，拒绝并指引重新推进。
   if (Array.isArray(dispatch.detail.reviewBaseline)) {
@@ -633,6 +624,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
       add("review-shape", "findings[" + i + "].disposition", `${label} disposition 只能是 must-fix|context（返工时必填）`)
     }
     if (f.scope !== undefined) for (const reason of validateScope(f.scope, label, { reviewableIds, singleOwner })) add("review-scope", "findings[" + i + "].scope", reason)
+    if(f.failure!==undefined&&(!Number.isSafeInteger(f.failure)||f.failure<1||f.failure>(dispatch.detail.failureOptions??[]).length||f.disposition!=="must-fix"))add("review-scope","findings["+i+"].failure","failure 必须指向本派单列出的检查项号，且该意见是 must-fix。")
     if (f.disposition === "must-fix") {
       mustFixCount += 1
       if (f.scope && typeof f.scope === "object") hasScopedMustFix = true
@@ -679,6 +671,8 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
       add("review-accept", "findings", "recommendation=accept 是纯通过结论，不得携带 must-fix finding（非阻塞建议用 disposition=context）")
     }
   }
+  const checkScopeEvidence=checkScopeRows(payload.checkScopeEvidence,dispatch)
+  if(recommendation==="accept"&&(!verdict||verdict.outcome==="accept")&&dispatch.detail.checkScopeOptions?.length&&checkScopeEvidence.length!==dispatch.detail.checkScopeOptions.length)reasons.push("肯定评审须逐项核对所列不适用证据；不同意应如实给 finding/rework。")
   if (reasons.length) throw reject([...new Set(reasons)], issues)
 
   // —— §6.2 实时核验：接受评审前稳定读取各活动包基线清单的磁盘字节并比对摘要 ——
@@ -710,8 +704,9 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
     severity: f.severity, statement: f.statement,
     ...(f.disposition !== undefined ? { disposition: f.disposition } : {}),
     ...(f.scope !== undefined ? { scope: f.scope.kind === "packages" ? { kind: "packages", ids: [...new Set(f.scope.ids)].sort() } : { kind: f.scope.kind } } : {}),
+    ...(f.failure!==undefined?{failure:f.failure}:{}),
   }))
-  const payloadNow = { summary, recommendation, findings: normalizedFindings, ...(verdict ? { verdict } : {}) }
+  const payloadNow = { summary, recommendation, findings: normalizedFindings, ...(verdict ? { verdict } : {}),...(payload.checkScopeEvidence!==undefined?{checkScopeEvidence:payload.checkScopeEvidence}:{}) }
   const payloadDigest = digestValue(payloadNow)
   // R3-1：prior 从 journal 投影取最新 ver（同 deliver 口径，不依赖报告文件视图）
   const prior = fresh.reports.filter((r) => r?.reportId === "review-" + dispatchKey).sort((a, b) => (b.ver ?? 1) - (a.ver ?? 1))[0] ?? null
@@ -720,6 +715,21 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
     return { reportId: `review-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, reviewedDigest: prior.taskSha, hint: "此前已接受同一评审（幂等返回）；无需重复操作。" }
   }
 
+  const auth=requireAuthorized(fresh,reportOperation(fresh,dispatch,[],[],"delivered"))
+  const requires=dispatch.detail.requires
+  if(!Array.isArray(requires))throw reject("评审派单缺少完整直接依据，不能作为有效复核。")
+  const ix=evidenceIndex(fresh)
+  if(requires.some(ref=>!ix.valid(ref)))throw reject("评审实际采用的材料、检查凭证或下层依据已变化，须重派评审。")
+  const evidenceCheck=await verifyArtifactBytes({projectRoot,files:evidenceFiles(fresh,requires),taskRoot:task.root})
+  if(!evidenceCheck.ok)throw reject(evidenceCheck.mismatches.map(m=>"评审依据不可核验："+m.path+"（"+m.reason+"）"))
+  const failureOptions=dispatch.detail.failureOptions??[]
+  const lives=packageLives(fresh.journal,dispatch.detail.stageEntrySeq)
+  const currentFailures=ix.failures.map(f=>f.failureRef)
+  const failureTargets=normalizedFindings.filter(f=>f.disposition==="must-fix"&&(f.failure!==undefined||failureOptions.length===1)).map(f=>{
+    const failureRef=failureOptions[(f.failure??1)-1],packages=f.scope.kind==="all-covered"?[...baselines.keys()]:f.scope.ids
+    if(!currentFailures.some(ref=>digestValue(ref)===digestValue(failureRef)))throw reject("定向意见绑定的失败报告版本已变化；按实际失败重取独立复核派单。")
+    return {failureRef,packages,targets:packages.map(pkg=>({package:pkg,life:lives.get(pkg)?.life??null,writable:lives.get(pkg)?.value?.writable??null}))}
+  })
   const at = new Date().toISOString()
   // 被审指纹（taskSha）：评审绑定当前阶段全部登记制品，保持全局口径（非每包映射）。
   const taskSha = artifactsFingerprint(fresh.artifacts.items.filter((item) => item.stage === stage))
@@ -732,14 +742,14 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
   // B2：journal 单次原子提交（唯一权威，含完整评审 payload），报告文件为事后视图
   const committedDetail = {
     reportId, dispatchKey, kind: "review", role: dispatch.detail.role, package: dispatch.detail.package ?? null,
-    stage, recommendation: recommendation ?? null, ver, payloadDigest, ...(dispatch.detail.round !== undefined ? { round: dispatch.detail.round } : {}),
+    stage, recommendation: recommendation ?? null, ver, payloadDigest,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:null,effect:"review",requires,failureTargets,authorRefs:[author],checkScopeEvidence, ...(dispatch.detail.round !== undefined ? { round: dispatch.detail.round } : {}),
     // R3-2：完整报告字段进事件（视图缺失时可等价重建评审事实）
     reviewedPackages, taskSha,
     // B3：记录本次评审实际核对的基线身份（派单冻结 + 锁内校验一致后落账），供新鲜度与审计追溯
     reviewedBaseline: [...baselines.entries()].map(([p, base]) => ({ package: p, reportId: base.report.reportId, ver: base.report.ver ?? 1 })),
     payload: payloadNow,
   }
-  await appendReportEvent(task, fresh.journal, { at, event: { type: "report-committed", detail: committedDetail } })
+  await appendReportEvent(task, fresh.journal, { at, event: { type: "report-committed", detail: committedDetail }, auth })
   await mkdir(path.join(task.root, "reports"), { recursive: true })
   const report = { reportId, dispatchKey, role: dispatch.detail.role, kind: "review", round: dispatch.detail.round, stage, taskSha, reviewedPackages, ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}), ver, payloadDigest, payload: payloadNow, at }
   await atomicJson(path.join(task.root, "reports", `${reportId}.json`), report)

@@ -4,12 +4,19 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 
 import { tw } from "../../runtime-v3/cli.mjs"
-import { loadTask } from "../../runtime-v3/store.mjs"
+import { loadTask, withOwnerLock } from "../../runtime-v3/store.mjs"
+import { commitRecipe } from "../../runtime-v3/persistence/commit-recipe.mjs"
+import { authorizeDispatch } from "../../runtime-v3/domain/access.mjs"
+import { deliverBaselines } from "../../runtime-v3/waves.mjs"
+import { reviewRequirements } from "../../runtime-v3/domain/evidence.mjs"
+import { currentStageOf } from "../../runtime-v3/derive.mjs"
+import { digestBytes } from "../../runtime-v3/domain/digests.mjs"
 
 export const FIX_WORKFLOW = {
-  terminalStages: ["finish"],
+  terminalStages: ["code-review"],
   gates: [],
-  stages: [{ id: "code-review", label: "代码审查", outputs: ["code-review"], teamScene: "code-review", route: "e2e" }],
+  stages: [{ id: "code-review", label: "代码审查", outputs: ["code-review"], teamScene: "code-review" }],
+  edges: [],
 }
 export const FIX_POLICY = { maxAutonomousRounds: 3, costWeights: { junior: 1, senior: 10, expert: 50 }, riskTiers: { critical: "expert", high: "senior" }, roles: { owner: "junior", challenger: "senior", expert: "expert" }, scenes: { "code-review": { core: true } } }
 
@@ -62,9 +69,9 @@ export function autoCaller(projectRoot) {
       ? [...argv, "--raw-requirement", "测试用户的完整合成需求"] : argv
     const result = await call(args)
     const card = args[0] === "dispatch-plan" ? result?.card : result
-    const isIntake = card?.intakeFingerprint && card?.choices?.some((choice) => choice.grant === "accept-intake")
+    const isIntake = (card?.intakeFingerprint && card?.choices?.some(choice=>choice.grant==="accept-intake")) || (card?.kind==="package-edit"&&card.choices?.some(choice=>choice.grant==="edit"))
     if (isIntake && card?.status === "awaiting-user") {
-      const option = card.choices.find((choice) => choice.grant === "accept-intake")
+      const option = card.choices.find(choice=>["accept-intake","edit"].includes(choice.grant))
       const confirmed = await call(["decide", "--task", result.task, "--choice", String(option.n), "--decision-id", card.decisionId])
       // 并发推进时另一测试调用可能已经确认同一张卡；重推导由 Runtime 保证。
       if (confirmed.ok === false && confirmed.code !== "DECISION_STALE") throw new Error("模拟确认失败：" + JSON.stringify(confirmed))
@@ -106,7 +113,7 @@ export async function prepareIntake(projectRoot, name, writable = []) {
   return result.card
 }
 
-// 仅在测试创建后尚未签卡/派发时合成历史模式；旧意图保留其原形状和原写接口。
+// 仅在首次签卡前构造历史只读夹具，不能用来取得新协议执行权限。
 export async function asLegacySemantics(projectRoot, name) {
   const root = path.join(projectRoot, ".team-work", "tasks", name)
   const file = path.join(root, "intent.json")
@@ -117,13 +124,18 @@ export async function asLegacySemantics(projectRoot, name) {
   const journalFile = path.join(root, "journal.jsonl")
   const events = (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
   if (events.some((e) => ["decision-issued", "dispatched", "intent-authorized"].includes(e.type))) throw Error("历史模式夹具只能在首次确认前构造")
-  delete events[0].detail.semanticsVersion
-  for (const e of events) if (e.type === "intent-prepared") e.detail.changes = e.detail.changes.filter((c) => !["intent.waivers", "intent.scope.notes"].includes(c.field))
+  const head=events[0].detail
+  for(const value of [head,head.initialScope])if(value){delete value.protocol;delete value.taskInstance}
+  delete head.semanticsVersion
+  if(head.initialIntent){delete head.initialIntent.semanticsVersion;delete head.initialIntent.waivers;delete head.initialIntent.access;delete head.initialIntent.routeRequests}
+  const scopeFile=path.join(root,"scope.json"),scope=JSON.parse(await readFile(scopeFile,"utf8"))
+  delete scope.protocol;delete scope.taskInstance;await writeFile(scopeFile,JSON.stringify(scope))
+  for(const e of events){delete e.commit;if(e.type==="intent-prepared")e.detail.changes=e.detail.changes.filter(c=>!["intent.waivers","intent.scope.notes","intent.access","intent.routeRequests"].includes(c.field))}
   await writeFile(file, JSON.stringify(intent))
   await writeFile(journalFile, events.map((e) => JSON.stringify(e)).join("\n") + "\n")
 }
 
-// 仅供历史迁移用例模拟无确认协议标记的旧任务；不用于新版确认门用例。
+// 模拟更早的历史布局，同样只读；新版流程不得以此获得执行权限。
 export async function asLegacyTask(projectRoot, name) {
   await asLegacySemantics(projectRoot, name)
   const file = path.join(projectRoot, ".team-work", "tasks", name, "scope.json")
@@ -132,13 +144,33 @@ export async function asLegacyTask(projectRoot, name) {
   await writeFile(file, JSON.stringify(scope))
 }
 
-export async function seedDispatch(projectRoot, name, detail) {
-  const task = await loadTask(projectRoot, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const file = path.join(task.root, "journal.jsonl")
-  const journal = await readFile(file, "utf8")
-  const seq = journal.trim().split("\n").filter((l) => l.trim()).length
-  await writeFile(file, journal + JSON.stringify({ seq: seq + 1, at: new Date().toISOString(), type: "dispatched", detail }) + "\n")
-  return task
+export async function seedDispatch(projectRoot,name,detail){
+  // 只给测试确实声明的资源授权，复用生产授权选择器和提交批次。低层收单测试保留可定位的合成 key。
+  const load=()=>loadTask(projectRoot,name,{workflow:FIX_WORKFLOW,policy:FIX_POLICY}),call=autoCaller(projectRoot),raw=caller(projectRoot),args=["--task",name]
+  let task=await load()
+  if(!task.intent.rawRequirement){const r=await call(["intent",...args,"--raw-requirement","合成收单测试需求"]);if(r.ok===false)throw Error(JSON.stringify(r))}
+  task=await load()
+  const writable=(detail.writable??[]).map(w=>w.path+":"+w.artifactKind),pkg=detail.package??null
+  if(pkg!==null&&!task.packages?.some(p=>p.id===pkg)){
+    const plan=[...(task.packages??[]),{id:pkg,writable,done:["交付本包测试对象"],dependsOn:[]}]
+    const r=await call(["plan",...args,"--packages",JSON.stringify(plan)]);if(r.ok===false)throw Error(JSON.stringify(r))
+    task=await load()
+  }
+  if(!task.journal.some(e=>e.type==="grant-issued")){
+    const r=await raw(["dispatch-plan",...args,...(!task.packages?.length?(writable.length?writable:["none"]).flatMap(w=>["--writable",w]):[])])
+    if(!r.card?.choices?.some(c=>c.grant==="accept-intake"))throw Error("收单种子缺合法确认卡："+JSON.stringify(r))
+    const option=r.card.choices.find(c=>c.grant==="accept-intake");const d=await raw(["decide",...args,"--decision-id",r.card.decisionId,"--choice",String(option.n)]);if(!d.ok)throw Error(JSON.stringify(d))
+    task=await load()
+  }
+  return withOwnerLock(path.join(task.root,"locks","task.lock"),async()=>{
+    task=await load();const stage=currentStageOf(task.journal,task.scope),bases=deliverBaselines({journal:task.journal,reports:task.reports.filter(r=>r.stage===stage)}),base=bases.get(pkg)?.report
+    if(detail.stage!==undefined&&detail.stage!==stage)throw Error("测试种子不能伪造跨阶段派单")
+    const prompt="合成低层收单派单："+detail.key
+    const frozen={...detail,stage,package:pkg,writable:detail.writable??[],prompt,promptDigest:digestBytes(Buffer.from(prompt)),requires:detail.role==="owner"?[]:reviewRequirements(task,detail.role),...(detail.role!=="owner"?{reviewBaseline:[...bases].map(([package_,b])=>({package:package_,reportId:b.report.reportId,ver:b.report.ver}))}:{})}
+    const plan=authorizeDispatch(task,frozen)
+    await commitRecipe(task,[{type:"dispatched",detail:{...plan.detail,baseVersion:base?{reportId:base.reportId,ver:base.ver}:null}},...plan.events])
+    return load()
+  })
 }
 
 export async function seedReviewReport(projectRoot, name, { role, recommendation = "accept", verdict, dispatchKey = "seed", round = 1 }) {
@@ -152,26 +184,23 @@ export async function seedReviewReport(projectRoot, name, { role, recommendation
   return id
 }
 
-// 收敛链夹具：open → Owner 交付 → Challenger accept + Expert accept 裁决 → E2E 路由 skip
-// （E2E-01 静止测试与人工门 rework 测试共用）
+// 收敛链夹具使用实际派发、交付和独立审查；不伪造旧评审文件作为新任务授权。
 export async function seedConvergedStage(projectRoot, name) {
-  const call = autoCaller(projectRoot)
-  await openTask(projectRoot, name)
-  // 历史 F5/F6 台账夹具的人工构造评审报告没有独立派发锚，只用于旧任务兼容验证。
-  await asLegacySemantics(projectRoot, name)
-  const plan = await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])
-  if (!plan.waves?.length) throw new Error("seedConvergedStage: dispatch-plan 未产出派单：" + JSON.stringify(plan))
-  const d = plan.waves[0]
-  await writeFile(path.join(projectRoot, "R.md"), "报告", "utf8")
-  await call(["deliver", "--task", name, "--key", d.dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  const task = await loadTask(projectRoot, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const seedAt = new Date().toISOString()
-  const base = { dispatchKey: d.dispatchKey, round: 1, stage: "code-review", taskSha: "x" }
-  const review = (role, payload) => ({ reportId: role, role, kind: "review", ...base, payload, at: seedAt })
-  await writeFile(path.join(task.root, "reports", "rc.json"), JSON.stringify(review("challenger", { summary: "s", recommendation: "accept" })))
-  await writeFile(path.join(task.root, "reports", "re.json"), JSON.stringify(review("expert", { summary: "s", recommendation: "accept", verdict: { outcome: "accept", rationale: "r", confidence: "high", recommendedAction: "a" } })))
-  await call(["route", "--task", name, "--route", "e2e", "--decision", "skip", "--basis", "夹具跳过"])
-  return { call, task, dispatchKey: d.dispatchKey }
+  const call=autoCaller(projectRoot),args=["--task",name]
+  await openTask(projectRoot,name)
+  const expect=result=>{if(result.ok===false||result.accepted===false)throw Error("收敛夹具失败："+JSON.stringify(result));return result}
+  const dispatch=async(extra=[])=>{const p=expect(await call(["dispatch-plan",...args,...extra]));if(!p.waves?.length)throw Error("收敛夹具未得到派单："+JSON.stringify(p));return p.waves[0]}
+  const owner=await dispatch(["--writable","R.md:code-review"])
+  await writeFile(path.join(projectRoot,"R.md"),"报告","utf8")
+  expect(await call(["deliver",...args,"--key",owner.dispatchKey,"--outcome","delivered","--summary","s","--paths","R.md"]))
+  const challenger=await dispatch()
+  expect(await call(["agent-map",...args,"--key",challenger.dispatchKey,"--agent","fixture-challenger"]))
+  expect(await call(["review",...args,"--key",challenger.dispatchKey,"--summary","s","--recommendation","accept"]))
+  const expert=await dispatch()
+  expect(await call(["agent-map",...args,"--key",expert.dispatchKey,"--agent","fixture-expert"]))
+  expect(await call(["review",...args,"--key",expert.dispatchKey,"--summary","s","--recommendation","accept","--verdict",JSON.stringify({outcome:"accept",rationale:"r",confidence:"high",recommendedAction:"a"})]))
+  const task=await loadTask(projectRoot,name,{workflow:FIX_WORKFLOW,policy:FIX_POLICY})
+  return {call,task,dispatchKey:owner.dispatchKey,challengerKey:challenger.dispatchKey,expertKey:expert.dispatchKey}
 }
 
 // 纯函数层报告构造器（gate/derive 测试共用）；时间戳随轮次单调（裁决新鲜度依赖 at）

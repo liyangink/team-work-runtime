@@ -4,6 +4,7 @@ import path from "node:path"
 import { randomUUID } from "node:crypto"
 
 import { digestValue } from "../domain/digests.mjs"
+import { comparableWritablePath, normalizeProjectPath } from "../domain/writable.mjs"
 
 function failure(code, message) {
   const error = new Error(message)
@@ -17,17 +18,13 @@ function inside(root, target) {
 }
 
 function validateRelativePath(value) {
-  if (
-    typeof value !== "string"
-    || value === ""
-    || path.isAbsolute(value)
-    || value.split(/[\\/]/).some((segment) => ["", ".", ".."].includes(segment))
-  ) throw failure("ARTIFACT_PATH_ESCAPE", "artifact path must remain project-relative")
-  return value
+  const normalized = normalizeProjectPath(value, { allowControl: true })
+  if (normalized === null) throw failure("ARTIFACT_PATH_ESCAPE", "artifact path must remain project-relative")
+  return normalized
 }
 
 function isTaskDeliverable(value, taskId) {
-  const segments = value.split(/[\\/]/)
+  const segments = comparableWritablePath(value).split("/")
   return segments.length > 4
     && segments[0] === ".team-work"
     && segments[1] === "tasks"
@@ -255,4 +252,45 @@ export function createFileArtifactRepository({ projectRoot } = {}) {
       return true
     },
   })
+}
+
+// 声明时允许尚未创建的合法路径；对于已存在的对象及父目录，实际比较原生 dev/ino。
+// 不把 inode 当作跨进程持有的钥匙；每次派发、登记重新核对，并仍由宿主负责外部写入隔离。
+export async function inspectWritableIdentity(projectRoot, declaration) {
+  const root=await realpath(path.resolve(projectRoot)), normalized=normalizeProjectPath(declaration,{allowDirectory:true})
+  if(normalized===null)throw failure('ARTIFACT_PATH_ESCAPE','运行时控制目录或非规范路径不得用作产品写界：'+declaration)
+  const tree=normalized.endsWith('/'), relative=tree?normalized.slice(0,-1):normalized
+  const segments=relative.split('/'), parents=[]
+  let current=root
+  for(const [i,segment] of segments.entries()){
+    current=path.join(current,segment)
+    let stat
+    try{stat=await lstat(current,{bigint:true})}catch(e){if(e.code==='ENOENT')return {path:normalized,tree,parents,missing:segments.slice(i)};throw e}
+    if(stat.isSymbolicLink()||!inside(root,await realpath(current)))throw failure('ARTIFACT_PATH_ESCAPE','写界包含符号链接或越根：'+declaration)
+    if(i<segments.length-1&&!stat.isDirectory()||i===segments.length-1&&(tree?!stat.isDirectory():!stat.isFile()))throw failure('ARTIFACT_NOT_FILE','写界的文件/目录类型与实际对象冲突：'+declaration)
+    parents.push(stat)
+  }
+  return {path:normalized,tree,parents,object:parents.at(-1)}
+}
+export function writableIdentityOverlap(actual,other) {
+  const a=actual.object,b=other.object
+  if(a&&b&&sameFile(a,b)||actual.tree&&a&&other.parents.some(p=>sameFile(p,a))||other.tree&&b&&actual.parents.some(p=>sameFile(p,b)))return true
+  // 未创建的路径也可能经过不同字面地址落到同一个已存在父目录；比较剩余段，而非内容摘要。
+  const lastA=actual.parents.at(-1),lastB=other.parents.at(-1)
+  if(lastA&&lastB&&sameFile(lastA,lastB)&&actual.missing&&other.missing){
+    const left=actual.missing.join('/'),right=other.missing.join('/')
+    return left===right||left.startsWith(right+'/')||right.startsWith(left+'/')
+  }
+  return false
+}
+export async function assertDistinctResources(projectRoot, declarations) {
+  const discovered=[]
+  for(const d of declarations){
+    const actual=await inspectWritableIdentity(projectRoot,d.path)
+    for(const other of discovered){
+      if(other.owner===d.owner)continue
+      if(writableIdentityOverlap(actual,other.actual))throw failure('AUTH_PATH_ALIAS','不同包的写界指向同一实际文件或占用祖先目录：'+other.actual.path+' 与 '+actual.path)
+    }
+    discovered.push({owner:d.owner,actual})
+  }
 }

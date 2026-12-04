@@ -8,6 +8,17 @@ export function shortLiteral(value, limit = 160) {
   return JSON.stringify(s.length > limit ? s.slice(0, limit) + "…" : s)
 }
 const fallback = {
+  TASK_HISTORY_ONLY:"旧任务仅供查资料；核实旧写者停写，以不同名字 open 并真实重新授权，不复制卡或派单。",
+  PROTOCOL_UNSUPPORTED:"保留原件，核对支持的协议版本；不得降级运行或手改标识。",
+  AUTH_KEY_REQUIRED:"按 missingKeys 核对具体动作与实际资源；由 Human 在 intent --access 明示所缺权限，确认后再操作。成员若无法完成原合同则交 blocked，保留原清单。",
+  AUTH_ACTOR_INVALID:"从本任务实际绑定的 Lead 或获派成员会话执行，不靠角色名或卡号冒名。",
+  AUTH_RESOURCE_INVALID:"核对实际目标的任务、阶段、包生命期及完整地址；旧资源不可访问新对象。",
+  AUTH_ITEM_INVALID:"使用已知动作、实际资源及有限期限；查 open/intent --access，不能授未知范围。",
+  AUTH_PATH_ALIAS:"核对真实文件与目录身份，按物理对象分配唯一写者；无法确认则使用隔离工作区。",
+  SEAL_SIGNER_UNRESOLVED:"不代签；保留原卡供 Human 本人确认，或由 Human 明确委派可核身份的非作者再签。",
+  CHECK_SCOPE_INVALID:"核对实际失败及本次确切义务调整、派单项号和具体证据；未关闭的失败不可改写成 pass。",
+  ROUTE_REQUIRED:"只处理本次显式指定的分叉；依法登记匹配的实际选择或撤回对应义务，不走默认边。",
+  WORKFLOW_EDGE_INVALID:"核对图上的唯一 pass 或明确的 defaultOutcome/onExplicit，不按边顺序猜测。",
   TASK_EXISTS: "先用 tw run --task <实际名> 核状态；新工作用另一个合法任务名，不覆盖原任务。",
   TASK_NOT_FOUND: "核对当前项目及实际派单的任务名；只有 Lead 确认新工作后才用 tw open。",
   TASK_NAME_INVALID: "任务名用小写字母或数字开头，其后小写字母、数字或连字符，共 1–64 字符。",
@@ -18,7 +29,7 @@ const fallback = {
   LOCK_CORRUPT: "保留事实，等内置锁恢复；持续异常由维护者核实，不随手删除锁。",
   ROLES_CORRUPT: "保留原 agents.json 与会话 ID，从可信备份或经核验的原映射恢复；不能用 roles --resolve 重建映射，无法核验时请用户决定。",
   AGENTS_STATE_CORRUPT: "保留账本与会话 ID，从可信备份或经核验的原映射恢复；不能用 roles --resolve 猜造映射。",
-  RESTORE_BASELINE_UNAVAILABLE: "先 tw restore --task <任务> --path <文件> --list；可明确选择有效历史源，或合法重新交付/授权刷新，不能猜恢复源。",
+  RESTORE_BASELINE_UNAVAILABLE: "先 tw restore --task <任务> --path <文件> --list；核 versions[].authority 并由 Human 明确授予所选恢复权限；无快照又无候选且原验收请求不可恢复，按实际 H 用 refresh-artifacts --retake 准备原范围取证。不能猜恢复源。",
   RESTORE_SOURCE_INVALID: "用 tw restore --task <任务> --path <文件> --list，从 versions 选有效 reportId@ver；坏版不可选。",
   ARCHIVE_CONFIRM_REQUIRED: "完整呈现归档影响，经真实用户同意后用 tw archive --task <任务> --confirm（无值）；取消则不调用。",
   PLAN_REJECTED: '按原因修正 --packages 数组，例如 [{"id":"alpha","writable":["docs/a.md:design"],"done":["完成方案"],"model":{"provider":"sample-provider","modelName":"sample-model"},"dependsOn":[]}]。相同/祖先路径不能重复授权，model/tier 二选一；未决或在途先走原恢复出口。',

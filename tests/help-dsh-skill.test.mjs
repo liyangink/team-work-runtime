@@ -104,6 +104,8 @@ test("七专题与共享 P-* 组装完整，六个规则主题只反吐真实来
   assert.equal(resource.complete, true)
   assert.deepEqual(Object.keys(resource.data.shared).sort(), [...SHARED_KEYS].sort())
   assert.deepEqual(Object.keys(resource.data.topics).sort(), Object.keys(HELP_TOPICS).sort())
+  const retired = []
+  if (/旧任务\s*trim/.test(resource.data.shared["P-answer"])) retired.push("P-answer：旧任务不得写 gap 答复")
   for (const topic of Object.keys(HELP_TOPICS).filter(name => name !== "tw-dispatch")) {
     const card = await tw(["help", ...topic.split(" ")], f.options)
     assert.equal(card.ok, true, topic)
@@ -123,10 +125,14 @@ test("七专题与共享 P-* 组装完整，六个规则主题只反吐真实来
       assert.equal(card.text, undefined)
       assert.deepEqual(Object.keys(card.navigation).sort(), [...DECISION_TOPIC_KEYS].sort())
       assert.match(card.navigation.K5, /旧摘要不可核验.*原先无文件.*不拿当前磁盘冒充旧摘要/)
-      assert.match(card.navigation.K6, /候选确认.*不提交计划、不解除 blocked.*恢复确认.*仅解除目标记录/)
+      // 恢复现在只有一张资源卡：准备不解阻，确认同批更新点名资源及目标；不得依赖退役的候选意图卡。
+      const recovery = card.navigation.K6
+      if (!/(?:单卡|单张|一张)/.test(recovery) || !/确认.*(?:同批|原子)/.test(recovery) || !/(?:仅|只)解除.*目标/.test(recovery) || !/取消.*不(?:提交|生效|解除|改变)/.test(recovery) || /recoveryAuthorization|candidatePlan|候选确认只授权绑定/.test(recovery)) retired.push("K6：恢复须单卡确认、点名资源同批生效并仅解目标，取消无效果")
       assert.match(card.navigation.K7, /pendingDecisions\/staleDecisions.*按 ID 去重.*前置阻碍/)
       assert.match(card.navigation.K8, /不默认第1项或队首.*实际展示卡 ID\/原序号.*不能拿最新 ID 替旧答/)
-      assert.match(card.navigation.K9, /template.version:1.*不重抄.*坏新卡不降级/)
+      const historical = card.navigation.K9
+      if (!/(?:旧任务|history-only).*只读/.test(historical) || !/(?:另名|另开|不同名称).*重新授权/.test(historical) || /按旧模式|template\.version:1/.test(historical)) retired.push("K9：旧任务仅查历史、另名开单重新授权，不答旧卡")
+      assert.match(historical, /坏新卡不降级/, "未知或损坏的新事实不可降级为旧协议")
     } else if (topic.startsWith("lead ")) {
       assert.ok(card.text.length > 0)
       assert.equal(card.rules, undefined)
@@ -145,6 +151,7 @@ test("七专题与共享 P-* 组装完整，六个规则主题只反吐真实来
   assert.ok(f.ruleReads.length > 0, "规则主题确实读取规则而非静态复写")
   assert.ok(f.ruleReads.every(file => rulePaths.some(relative => file.endsWith(relative) || file.endsWith(relative.replace("team-work/rules/", "user-rules/")))))
   assert.deepEqual(await readdir(f.projectRoot), [])
+  assert.deepEqual(retired, [], "活动帮助仍含已退役的双卡/旧写入口")
 })
 
 test("S0 固定四项静止禁止独立于 Lead 空覆盖、缺层及读取故障，且不常驻候选", async t => {
@@ -331,7 +338,10 @@ test("主 Skill 的 M1–M12（含 M11b）自足保留职责、授权、静止�
     ["M8 推、查、健康等待与不盲重投", /tw-dispatch.*dispatch-plan.*run\/gate 只读查.*健康在途.*不盲重投/],
     ["M9 实质更改重评重批", /初始准备回执不是首派批准.*结束在途并核旧写者.*重审、必要重裁和重批.*同字节.*不代表扩权获准/],
     ["M10 实际卡关联及静止", /tw help lead decision.*实际展示且被答复的卡 ID\/原序号.*不拿最新 ID 代旧答.*next=re-scope.*next=route.*不用阻塞式问答/],
-    ["M11 旧写者与不可逆操作", /候选确认不提交候选计划.*restore.*refresh-artifacts.*作废不是旧写者停写证据.*release-writer.*archive.*--confirm/],
+    ["M11 旧写者与不可逆操作", /单张恢复卡.*同批提交点名资源.*仅解目标.*取消不改资源、不解阻、不动旁卡.*history-only.*restore.*refresh-artifacts.*作废不是旧写者停写证据.*release-writer.*archive.*--confirm/],
+    ["M11c 新协议角色、签封及真实依据", /Human 是原始授予和默认签封角色，不是模型.*明确签发委派、真实宿主绑定且非作者.*核（含纯终端）保留 Human 本人确认.*材料\/直接依据换版须重验.*有封条无走边权不推进/],
+    ["M11d 复验不改变材料与检查义务", /publishMaterial.*recordRecheck.*只复验指定材料与检查，不改文件、不填 paths.*check-scope-evidence.*not-run 不冒作 pass/],
+    ["M11e 明示分叉及历史任务重开", /next=route.*明确指定尚未落实.*不走默认边.*未指定 SPEC\/E2E 走图默认边.*不主动问/],
     ["M11b 修订意见不自动回写返工波", /同 key 重交以最新登记版本为准.*已按旧意见派出的返工波不会自动更新依据.*停止依赖施工.*不把迟到新意见强加/],
     ["M12 不重复装载，真实来源诊断", /自动收到对应规则不重复装载 clarity.*tw help clarity public.*tw help clarity review.*固定职责不被外部规则覆盖.*规则缺失或异常查真实诊断/],
   ]) {

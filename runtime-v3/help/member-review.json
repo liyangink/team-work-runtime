@@ -10,11 +10,13 @@
         "--paths": "普通文件每条重复一次 --paths；兼容单值逗号分隔（逗号一律是分隔符，非文件名字面字符）。不能在一个 --paths 后放多个空格分隔的值。",
         "--paths-json": "完整 JSON 字符串数组，作为一个参数传入，可无损表示带逗号文件名（此时必须用它）；与 --paths 互斥。两种清单方式都不是增量，均省略时清单为 []。",
         "--checks": "JSON 数组 [{name,result}]，仅这两个键；name 非空且唯一，result=pass|fail|not-run。未通过或未运行应如实登记。",
-        "--unresolved": "非空白字符串的 JSON 数组，说明尚未解决的事项及取证路径。"
+        "--unresolved": "非空白字符串的 JSON 数组，说明尚未解决的事项及取证路径。",
+        "--check-scope-evidence": "只在派单列出检查义务调整项时需要。JSON 数组 [{item:1,conclusion:\"not-applicable\",basis:\"具体可定位依据\"}]，item 为本派单真实项号；Owner 同项报告 not-run，评审逐项核对应调整、Owner 证据及实际材料。不得用笼统豁免冒充通过。"
       },
       "branchNotes": [
         "路径必须是本派单授权、稳定可读的项目内真实相对文件；不可登记目录、符号链接、越界路径、重复规范路径或其他活动包已认领的制品。只有目录声明以 / 结尾才授权其下文件。",
-        "交付的是本包当前阶段的完整清单：所有仍需保留的旧制品须重新列入，未列入即移出有效清单（非删除磁盘文件）。delivered 有可写范围时至少一文件；获准无文件的说明可省清单旗标或传 --paths-json []。blocked 必须空清单，不替换上一有效清单。"
+        "交付的是本包当前阶段的完整清单：所有仍需保留的旧制品须重新列入，未列入即移出有效清单（非删除磁盘文件）。delivered 有可写范围时至少一文件；获准无文件的说明可省清单旗标或传 --paths-json []。blocked 必须空清单，不替换上一有效清单。",
+        "publishMaterial：实际路径仍需逐项登记、换版和移出权限；完整清单不足权同步拒绝。recordRecheck：派单指定纯复验时不改产品文件，paths 省略/[]，逐项报告点名 checks；必须重验冻结材料和依赖，不更新基线或制品索引。"
       ],
       "examples": [
         {
@@ -138,7 +140,8 @@
         "--recommendation": "accept：这版交付合格；rework：这版交付必须重做；escalate：升级给用户决定。评价本版交付，不等同产品好坏：产品缺陷写 findings，不因此要求审查 Owner 改产品。",
         "--summary": "非空完整句，先主结论，再证据及必要未覆盖项。",
         "--findings": "JSON 数组，每项仅 {severity,statement,disposition?,scope?}；severity=info|risk|blocker，statement 非空可定位，disposition=must-fix|context（省略不构成返工范围）。旧 package/packages 字段拒绝；severity 本身不决定返工。",
-        "--verdict": "Expert 必填对象 {outcome,rationale,confidence,recommendedAction,risks?}，禁止未知键。outcome=accept|rework|choose-option|need-more-evidence|escalate-to-user，rationale/recommendedAction 为非空文本，confidence=low|medium|high，risks 如给须为非空白字符串的数组（可 []）。Challenger 省略 verdict（历史兼容 null 等同不传）。"
+        "--verdict": "Expert 必填对象 {outcome,rationale,confidence,recommendedAction,risks?}，禁止未知键。outcome=accept|rework|choose-option|need-more-evidence|escalate-to-user，rationale/recommendedAction 为非空文本，confidence=low|medium|high，risks 如给须为非空白字符串的数组（可 []）。Challenger 省略 verdict（历史兼容 null 等同不传）。",
+        "--check-scope-evidence": "只在派单列出检查义务调整项时需要。JSON 数组 [{item:1,conclusion:\"not-applicable\",basis:\"具体可定位依据\"}]，item 为本派单真实项号；Owner 同项报告 not-run，评审逐项核对应调整、Owner 证据及实际材料。不得用笼统豁免冒充通过。"
       },
       "branchNotes": [
         "每条 must-fix 必须显式 scope：{\"kind\":\"all-covered\"}（不带 ids）或 {\"kind\":\"packages\",\"ids\":[\"alpha\"]}（ids 为非空数组，每项非空白字符串且唯一，精确属于当次被审的有效交付包集合，不是仅列于计划的包）。单 Owner 只能 all-covered。context 或省略 disposition 的 finding 可以没有 scope；如果提供仍须合法。",
@@ -149,7 +152,8 @@
         "rework | 拒绝：矛盾 | 返工，须 scoped must-fix | 待用户 | 待用户 | 待用户",
         "escalate | 拒绝：矛盾 | 拒绝：矛盾 | 待用户 | 待用户 | 待用户",
         "九个待决格均不是技术通过，不因 recommendation=accept 而过门；待决类 verdict 不强制至少一条 must-fix（含 recommendation=rework），已有 must-fix 仍必须合法 scope。accept×rework 合法且按 verdict 返工；矛盾格按真实结论纠正，不为通过校验强改结论。",
-        "评审在锁内核对冻结的被审基线身份以及全部当前登记摘要。不匹配不登记报告；若字节不符，由有权成员按有效快照 restore 或合法重交，或由 Lead 按用户明确方向用 refresh-artifacts 准备新基线，经用户对实际确认卡批准后再登记待审。被审基线身份改变必须由 Lead 新派评审 key，不能在旧 key 上冒认新制品。"
+        "评审在锁内核对冻结的被审基线身份以及全部当前登记摘要。不匹配不登记报告；若字节不符，由有权成员按有效快照 restore 或合法重交，或由 Lead 按用户明确方向用 refresh-artifacts 准备新基线，经用户对实际确认卡批准后再登记待审。被审基线身份改变必须由 Lead 新派评审 key，不能在旧 key 上冒认新制品。",
+        "定向修复意见 scope 仍须合法；可用 finding.failure（本次派单失败项号，从 1 起）精确绑定多个失败中的一个，点名真实被审修复包。接受结论冻结实际材料及检查凭证，不能替签验收。"
       ],
       "examples": [
         {

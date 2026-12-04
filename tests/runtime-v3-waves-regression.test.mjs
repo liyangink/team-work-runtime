@@ -1,22 +1,21 @@
 // v3.4 波身份与恢复回归（docs/wave-identity-recovery-plan.md §5 验收表第 1-14 行，第 15 行真实 DSH 复验由用户实机执行）
 // 覆盖：台账 V3-E2E-01~04 确定性复现（在途幂等 / 身份链 / 轮次分叉 / 旧派单冒充）+
 // F5 人工门返工结构因果（blocked/僵局/多包混合）+ F6 双形态（等待期重签 / 二次 accept 不成环）+
-// F7 报告 ver + F8 d 前缀命名 + F9 迁移矩阵（合并/幂等/中断重跑/跨阶段/四类恢复）+ F3 retire + B8 混合态 + 五类鲁棒性。
+// F7 报告 ver + F8 d 前缀命名 + 历史波次只读切换 + F3 retire + 五类鲁棒性。
 // 断言全部基于已核验的实现行为（实施前以探针脚本在临时目录实测各关键流），不臆造形状。
 // run 只读化（docs/dsh-dispatch-tool-plan.md §7）迁移：推进类 run 调用（派单/签卡/流转/完成）已机械迁移为 dispatch-plan；只读场景（wait-inflight 在途重建、已签待决卡重渲染、completed 幂等/归档摘要）保留 run。
 import test from "node:test"
 import assert from "node:assert/strict"
-import { writeFile, readFile, mkdir } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { writeFile, readFile, mkdir, rm } from "node:fs/promises"
 import path from "node:path"
-import { createHash } from "node:crypto"
 
 import { tw } from "../runtime-v3/cli.mjs"
-import { loadTask } from "../runtime-v3/store.mjs"
+import { loadTask, projectReportsFromJournal } from "../runtime-v3/store.mjs"
 import { deriveTask } from "../runtime-v3/derive.mjs"
-import { projectRounds, inflightBatch, waveGroups, supersededKeys, effectiveBlockedSet } from "../runtime-v3/waves.mjs"
-import { humanDecisionFresh } from "../runtime-v3/gate.mjs"
-import { makeProject, autoCaller, openTask, asLegacyTask, seedConvergedStage, seedDispatch, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
+import { stageProjection, reportEvidence } from "../runtime-v3/domain/evidence.mjs"
+import { packageLives } from "../runtime-v3/domain/keyseal.mjs"
+import { projectRounds, inflightBatch, supersededKeys, effectiveBlockedSet } from "../runtime-v3/waves.mjs"
+import { makeProject, autoCaller, openTask, asLegacyTask, seedConvergedStage, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
 
 // dispatch-plan 需要完整三档调用快照。
 process.env.TW_DSH_CONFIG = JSON.stringify({
@@ -54,16 +53,6 @@ async function deliverContent(call, root, name, key, file, content, summary = "s
 async function reviewAccept(call, name, key, verdict = null) {
   return call(["review", "--task", name, "--key", key, "--recommendation", "accept", "--summary", "s",
     ...(verdict ? ["--verdict", JSON.stringify(verdict)] : [])])
-}
-
-// 追加任意 journal 事件（迁移分段/损坏输入测试用；seq 自 journal 事实推导，不引入平行权威）
-async function appendEvents(root, name, events) {
-  const task = await loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const file = path.join(task.root, "journal.jsonl")
-  const raw = await readFile(file, "utf8")
-  let seq = raw.trim().split("\n").filter((l) => l.trim()).length
-  const lines = events.map((e) => JSON.stringify({ seq: ++seq, at: new Date().toISOString(), ...e }) + "\n")
-  await writeFile(file, raw + lines.join(""))
 }
 
 // —— F1/F8 波身份与命名 ——
@@ -142,7 +131,7 @@ test("V3-E2E-01：人工门 rework 后 run×2 / dispatch-plan / 混用 / Promise
   assert.ok([a, b, c, d].every((r) => (r.transition ?? r.stop) === "wait-inflight"), "并发/混用全部 wait-inflight")
   assert.ok([a, b, c, d].every((r) => r.dispatchKey === key), "全部返回同一在途 key")
   const task = await loadTask(root, "inflight-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 2, "首推 + 返工 respond 各一条，重复推进零新增（journal 不增长）")
+  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 4, "首轮三角色 + 返工 respond 一条，重复推进零新增")
 })
 
 test("V3-E2E-01 重启：派发落盘后重新加载推导/重放原 key 不扩大波次", async () => {
@@ -160,7 +149,7 @@ test("V3-E2E-01 重启：派发落盘后重新加载推导/重放原 key 不扩�
   assert.equal(replay.stop, "wait-inflight")
   assert.equal(replay.dispatchKey, first.waves[0].dispatchKey, "重放原 key 返回同一在途卡")
   const task = await loadTask(root, "restart-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 2, "重放不扩大波次")
+  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 4, "首轮三角色 + 返工 respond 一条，重放不扩大波次")
 })
 
 test("门槛 2：多包部分交付后重复推进返回原在途卡、只等未交付包、不提前派 review、不重派已交付包", async () => {
@@ -259,9 +248,9 @@ test("F4：Challenger 复审 expectedAgentId 可解析（无包波按同角色�
 })
 
 test("F4：同名角色/包不跨阶段串线（stage-advanced 边界停止回溯）", async () => {
-  const wf = { terminalStages: ["finish"], gates: [], stages: [
+  const wf = { terminalStages: ["code-review"], gates: [], stages: [
     { id: "research", label: "调研", outputs: [], teamScene: "research" },
-    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review", route: "e2e" },
+    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review" },
   ], edges: [{ from: "research", to: "code-review", outcome: "pass" }] }
   const pol = { maxAutonomousRounds: 3, costWeights: { junior: 1, senior: 10, expert: 50 }, scenes: { research: { core: false }, "code-review": { core: true } } }
   const root = await makeProject({ workflow: wf, policy: pol })
@@ -332,57 +321,55 @@ test("F4/V3-E2E-02：Expert 重裁三次连续派发可解析——首裁 fresh�
 
 // —— 台账复现 3：轮次分叉（V3-E2E-03）+ F2 唯一投影 ——
 
-test("V3-E2E-03/F2：同轮重复报告投影轮不虚增；blocked 不入投影；superseded 波排除（纯函数）", async () => {
-  const journal = [
-    { seq: 1, at: "t1", type: "task-opened", detail: {} },
-    { seq: 2, at: "t2", type: "dispatched", detail: { key: "d1-x", kind: "produce", role: "owner", round: 1, package: null, waveId: "wv1" } },
-    { seq: 3, at: "t3", type: "dispatched", detail: { key: "d2-y", kind: "produce", role: "owner", round: 2, package: null, waveId: "wv2" } },
-    { seq: 4, at: "t4", type: "dispatched", detail: { key: "d3-z", kind: "produce", role: "owner", round: 2, package: null, waveId: "wv3" } },
-  ]
-  const deliver = (id, key, round) => ({ reportId: id, dispatchKey: key, role: "owner", kind: "deliver", round, package: null, payload: { outcome: "delivered" }, at: "t9" })
-  const reports = [deliver("r1", "d1-x", 1), deliver("r2", "d2-y", 2), deliver("r3", "d3-z", 2)]
-  assert.deepEqual([...projectRounds({ journal, reports }).entries()], [[null, 2]], "两条 round 2 重复交付投影轮仍为 2（报告计数口径已删除）")
-  const blockedJournal = [...journal, { seq: 5, at: "t5", type: "dispatched", detail: { key: "d4-b", kind: "produce", role: "owner", round: 3, package: null, waveId: "wv4" } }]
-  const blockedReports = [...reports, { ...deliver("r4", "d4-b", 3), payload: { outcome: "blocked" } }]
-  assert.deepEqual([...projectRounds({ journal: blockedJournal, reports: blockedReports }).entries()], [[null, 2]], "blocked 报告不入投影")
-  const supersededJournal = [...blockedJournal, { seq: 6, at: "t6", type: "dispatch-superseded", detail: { waveId: "wv2" } }]
-  assert.deepEqual([...supersededKeys(supersededJournal)], ["d2-y"], "superseded 波 key 集合解析")
-  assert.deepEqual([...projectRounds({ journal: supersededJournal, reports: blockedReports }).entries()], [[null, 2]], "被作废波报告不入投影（d3 仍轮 2）")
-  assert.equal(inflightBatch({ journal: supersededJournal, reports: blockedReports }), null, "全部已结/作废后无在途")
-})
+test("V3-E2E-03/F2：同轮重复报告投影轮不虚增；blocked 不入投影；superseded 波排除（新协议事实）", async t => {
+  const root = await makeProject(), call = autoCaller(root), name = "round-projection"
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const args = ["--task", name]
+  const plan = [...JSON.parse(PKGS2), { id: "third", writable: ["T.md:code-review"], done: ["d"], dependsOn: [] }]
+  const paths = { store: "S.md", intake: "I.md", third: "T.md" }
+  const push = () => call(["dispatch-plan", ...args])
+  const load = () => loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  // 与实际波次机同源：仅取当前阶段的权威报告计算预算，不将报告版本数量当轮次。
+  const rounds = task => Object.fromEntries(projectRounds({ journal: task.journal, reports: stageProjection(task).budgetReports }))
+  await openTask(root, name)
+  assert.equal((await call(["plan", ...args, "--packages", JSON.stringify(plan)])).ok, true)
+  const first = await push()
+  assert.equal(first.stop, null)
+  assert.equal(first.waves.length, 3)
+  for (const w of first.waves) assert.equal((await deliverContent(call, root, name, w.dispatchKey, paths[w.package], "初稿")).accepted, true)
+  const review = (await push()).waves[0]
+  assert.equal(review.role, "challenger")
+  assert.equal((await call(["review", ...args, "--key", review.dispatchKey, "--recommendation", "rework", "--summary", "需要修订", "--findings", JSON.stringify([{ severity: "risk", statement: "核对各包", disposition: "must-fix", scope: { kind: "all-covered" } }])])).accepted, true)
+  const second = await push()
+  assert.deepEqual(second.waves.map(w => w.round), [2, 2, 2])
+  const store = second.waves.find(w => w.package === "store"), intake = second.waves.find(w => w.package === "intake"), third = second.waves.find(w => w.package === "third")
+  assert.equal((await deliverContent(call, root, name, store.dispatchKey, paths.store, "修订材料")).ver, 1)
+  const revised = await deliverContent(call, root, name, store.dispatchKey, paths.store, "修订材料", "补足本轮报告")
+  assert.equal(revised.accepted, true)
+  assert.equal(revised.ver, 2)
+  assert.equal((await call(["deliver", ...args, "--key", intake.dispatchKey, "--outcome", "blocked", "--summary", "本轮受阻"])).accepted, true)
 
-test("V3-E2E-03 全链路：同轮重复 key 迁移后 review 轮次不抬高、accept 后不再重复派 review、快照与判定同源（F2）", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "dup-t")
-  await asLegacyTask(root, "dup-t") // 该用例模拟无新版确认门的历史任务
-  // 注入历史重复 key（同轮 round 2 两条、无 waveId——迁移前旧事实形态）；
-  // 历史重复交付以报告文件 + 双条目制品索引播种（同 digest → 机械合并，不触发异 digest 冲突卡）
-  await seedDispatch(root, "dup-t", { key: "w1-dup", kind: "produce", role: "owner", round: 2, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  await seedDispatch(root, "dup-t", { key: "w2-dup", kind: "produce", role: "owner", round: 2, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  const task0 = await loadTask(root, "dup-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  // 同轮重复 key 的两条交付走真实协议（完整清单 + 字节 SHA + 快照 + journal 事实）；
-  // dispatch 事件本身保持迁移前旧形态（无 prompt 冻结等新字段，模拟历史任务）。
-  await writeFile(path.join(root, "R.md"), "历史交付内容", "utf8")
-  await call(["deliver", "--task", "dup-t", "--key", "w1-dup", "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  await call(["deliver", "--task", "dup-t", "--key", "w2-dup", "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  // 完整清单语义：同轮跨 key 双交付不再机械合并，迁移出用户取舍卡（§9「旧 key 用户取舍」行）
-  const mig = await call(["migrate", "--task", "dup-t"])
-  assert.ok(mig.decisionId, "迁移出同轮多版本取舍卡")
-  assert.match(mig.question, /多个不同内容的交付版本/)
-  await call(["decide", "--task", "dup-t", "--choice", "2", "--decision-id", mig.decisionId])
-  const after = await loadTask(root, "dup-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const rv = await call(["dispatch-plan", "--task", "dup-t", "--json"])
-  assert.equal(rv.waves[0].role, "challenger")
-  assert.equal(rv.waves[0].round, 2, "review 轮次按投影轮 2，不被重复报告抬高到 3")
-  await reviewAccept(call, "dup-t", rv.waves[0].dispatchKey)
-  const task = await loadTask(root, "dup-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const lastReview = task.reports.filter((r) => r.role === "challenger").at(-1)
-  assert.deepEqual(lastReview.reviewedPackages, [{ package: null, round: 2 }], "reviewedPackages 快照与投影同源（F2 写入处换源）")
-  const next = await call(["dispatch-plan", "--task", "dup-t", "--json"])
-  assert.equal(next.waves[0].role, "expert", "Challenger accept 后进入裁决，不再重复派同轮 review（死循环根除）")
-  assert.equal(next.waves[0].round, 2)
-  assert.notEqual(next.stop, "awaiting-user", "真实轮 2 不触发轮次耗尽")
+  const task = await load(), projected = stageProjection(task)
+  assert.equal(task.protocol, "keyseal/1")
+  const versions = projected.reports.filter(r => r.dispatchKey === store.dispatchKey)
+  const life = packageLives(task.journal, projected.stageEntrySeq).get("store").life
+  assert.deepEqual(versions.map(r => [r.ver, r.round, r.stageEntrySeq, r.packageLife]), [[1, 2, projected.stageEntrySeq, life], [2, 2, projected.stageEntrySeq, life]])
+  assert.ok(versions.every(r => task.journal.some(e => e.seq === r.commitSeq && e.type === "report-committed" && e.detail.ver === r.ver)))
+  assert.equal(projected.material.get("store").report.ver, 2)
+  assert.equal(projected.blocked.get("intake").dispatchKey, intake.dispatchKey)
+  assert.equal(projected.material.get("intake").report.round, 1, "blocked 保留原材料")
+  assert.deepEqual(rounds(task), { store: 2, intake: 1, third: 1 }, "同轮两版本不增轮，blocked 不入投影")
+  assert.deepEqual(inflightBatch(task).open.map(d => d.key), [third.dispatchKey], "只等待真实尚未提交的包")
+
+  const retired = await call(["retire", ...args, "--wave", store.waveId, "--reason", "本批还有未结派单，整波作废"])
+  assert.equal(retired.ok, true, JSON.stringify(retired))
+  const after = await load(), afterProjection = stageProjection(after)
+  assert.deepEqual(supersededKeys(after.journal), new Set(second.waves.map(w => w.dispatchKey)))
+  assert.equal(after.reports.filter(r => r.dispatchKey === store.dispatchKey).length, 2, "已提交版本保留审计")
+  assert.ok(!afterProjection.reports.some(r => second.waves.some(w => w.dispatchKey === r.dispatchKey)), "作废波排除于当前证据")
+  assert.deepEqual(rounds(after), { store: 1, intake: 1, third: 1 }, "作废实际轮次回退到未作废交付")
+  assert.equal(afterProjection.blocked.size, 0)
+  assert.equal(inflightBatch(after), null, "所有旧波已结或作废")
 })
 
 // —— 台账复现 4 + F5：人工门返工结构因果（人工门用例 1）——
@@ -401,14 +388,12 @@ test("V3-E2E-04/F5：决定前旧 key 同/异内容重交均不能完成返工�
   const w1 = await call(["dispatch-plan", "--task", "imp-t", "--json"])
   assert.equal(w1.stop, "wait-inflight", "同内容旧 key 重交后仍在途（绑定波未交付）")
   assert.equal(w1.dispatchKey, k2)
-  // 旧 key 异内容重交 → ver+1，仍结构性无效（不绑定该决定的报告不能消费本次返工）
-  const changed = await deliverContent(call, root, "imp-t", k1, "R.md", "被旧key改动", "旧key重交")
-  assert.equal(changed.ver, 2)
-  const w2 = await call(["dispatch-plan", "--task", "imp-t", "--json"])
-  assert.equal(w2.stop, "wait-inflight", "异内容旧 key 重交仍不能完成返工（deliveredAfter 时间判据已移除）")
-  assert.equal(w2.dispatchKey, k2)
-  // 绑定波报告（真正修订）→ 返工完成 → 评审链 → 二次人工门
-  await deliverContent(call, root, "imp-t", k2, "R.md", "绑定波真正修复", "修复")
+  // 当前基线由绑定 respond 波正式发布后，旧 key 不得再替换这个版本。
+  const fixed = await deliverContent(call, root, "imp-t", k2, "R.md", "绑定波真正修复", "修复")
+  assert.equal(fixed.accepted, true)
+  const changed = await call(["deliver", "--task", "imp-t", "--key", k1, "--outcome", "delivered", "--summary", "旧 key 迟到修订", "--paths", "R.md"])
+  assert.equal(changed.ok, false, "旧派单不能覆盖当前材料基线")
+  assert.match(changed.message, /基线版本已变化/)
   const rv = await call(["dispatch-plan", "--task", "imp-t", "--json"])
   assert.equal(rv.waves[0].role, "challenger")
   await reviewAccept(call, "imp-t", rv.waves[0].dispatchKey)
@@ -423,6 +408,45 @@ test("V3-E2E-04/F5：决定前旧 key 同/异内容重交均不能完成返工�
   const task = await loadTask(root, "imp-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   const bound = task.journal.find((e) => e.type === "dispatched" && e.detail.key === k2)
   assert.match(bound.detail.causeDecisionId ?? "", /^dec-/, "respond 派发抄写返工决定（causeDecisionId，P4）")
+})
+
+test("V3-E2E-04/F5：实际绑定返工在途时，原报告合法修订不能充当当前回应", async t => {
+  const root = await makeProject(), name = "pending-rework-revision"
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { call, dispatchKey: originalKey } = await seedConvergedStage(root, name)
+  const args = ["--task", name], push = () => call(["dispatch-plan", ...args])
+  const load = () => loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const card = await push()
+  assert.equal(card.card.kind, "human-gate")
+  const decisionId = card.card.decisionId
+  assert.equal((await call(["decide", ...args, "--decision-id", decisionId, "--choice", "2", "--note", "实际要求返工"])).ok, true)
+  const plan = await push()
+  assert.equal(plan.stop, null)
+  const bound = plan.waves[0]
+  assert.equal(bound.kind, "respond")
+  const before = await load()
+  const binding = before.journal.find(e => e.type === "dispatched" && e.detail.key === bound.dispatchKey)
+  assert.equal(binding.detail.causeDecisionId, decisionId)
+  const v1 = stageProjection(before).material.get(null).report
+  assert.equal(v1.dispatchKey, originalKey)
+
+  // 原报告仍为当前基线且有合法收单权：修订原报告的实际检查，不改文件字节，也不是幂等重交。
+  const revised = await call(["deliver", ...args, "--key", originalKey, "--outcome", "delivered", "--summary", "补充原报告检查结果", "--paths", "R.md", "--checks", JSON.stringify([{ name: "格式核对", result: "pass" }])])
+  assert.equal(revised.accepted, true, JSON.stringify(revised))
+  assert.equal(revised.ver, 2)
+  assert.equal(revised.reportId, v1.reportId)
+  const after = await load(), projection = stageProjection(after), current = projection.material.get(null).report
+  assert.equal(current.ver, 2)
+  assert.deepEqual(current.files, v1.files, "同字节的真实发布仍是新报告版本")
+  assert.ok(current.commitSeq > binding.seq, "原报告修订确实提交于本次返工派发之后")
+  assert.ok(!after.reports.some(r => r.dispatchKey === bound.dispatchKey), "尚无本次实际返工回应")
+  assert.deepEqual(inflightBatch(after).open.map(d => d.key), [bound.dispatchKey])
+  const waiting = await push()
+  assert.equal(waiting.stop, "wait-inflight", "原报告的较晚新版本不能兑现绑定返工")
+  assert.equal(waiting.dispatchKey, bound.dispatchKey)
+  assert.deepEqual(waiting.waves, [])
+  assert.equal((await load()).journal.length, after.journal.length, "不因原报告修订另签门或派发另一波")
+  // 原 respond 冻结的基线若已失鲜，应走真实停写／重新派发通路；不要求其旧权限继续接受提交。
 })
 
 test("F5：blocked → converge-user 不无限重派；重派 respond 绑定同一返工决定；再 blocked 仍回仲裁卡", async () => {
@@ -440,7 +464,7 @@ test("F5：blocked → converge-user 不无限重派；重派 respond 绑定同�
   const again = await call(["run", "--task", "blk-t"])
   assert.equal(again.decisionId, card.card.decisionId, "静止：重复推进不签新卡、不重派")
   const task = await loadTask(root, "blk-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 2, "blocked 后零新增派发")
+  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 4, "首轮三角色 + 返工 respond 一条，blocked 后零新增派发")
   await call(["decide", "--task", "blk-t", "--choice", "1"])
   const rerun = await call(["dispatch-plan", "--task", "blk-t", "--json", "--writable", "R.md:code-review"])
   assert.equal(rerun.waves[0].kind, "respond", "用户选择重派 → 新 respond 波")
@@ -455,52 +479,89 @@ test("F5：blocked → converge-user 不无限重派；重派 respond 绑定同�
   assert.match(card2.card.question, /无法完成本次返工/, "再次 blocked 仍回仲裁卡，不无限重派 respond")
 })
 
-test("有效 blocked（seq 因果纯函数）：同毫秒不误判、墙钟回拨不误静止；锚后新派发/重拆解除", () => {
-  const at = "2026-01-01T00:00:00.000Z" // 全部事件同毫秒：seq 是唯一可靠因果序
-  const mkJournal = (events) => events.map((e, i) => ({ seq: i + 1, at, ...e }))
-  const blockedReport = (key, pkg = null) => ({ reportId: `b-${key}`, dispatchKey: key, role: "owner", kind: "deliver", round: 1, stage: "code-review", ...(pkg != null ? { package: pkg } : {}), payload: { outcome: "blocked", summary: "范围不够" }, at })
-  const ownerDispatch = (key, pkg = null) => ({ type: "dispatched", detail: { key, role: "owner", ...(pkg != null ? { package: pkg } : {}) } })
-  // 1) blocked 后无新事件 → 有效（同毫秒不影响 seq 因果；旧 at 严格 > 口径在同毫秒会误判）
-  const j1 = mkJournal([ownerDispatch("k1"), { type: "report-accepted", detail: { reportId: "b-k1" } }])
-  assert.equal(effectiveBlockedSet({ journal: j1, reports: [blockedReport("k1")], packages: null }).has(null), true)
-  // 2) §6.3（F-N3）：新派发与重拆都不再自动解除 blocked——恢复必须走 blocked-resolved 事件
-  const j2 = mkJournal([
-    ownerDispatch("k1"),
-    { type: "report-accepted", detail: { reportId: "b-k1" } },
-    { ...ownerDispatch("k2"), at: "2025-01-01T00:00:00.000Z" },
-    { type: "re-planned", detail: { packages: [] } },
-  ])
-  assert.equal(effectiveBlockedSet({ journal: j2, reports: [blockedReport("k1")], packages: null }).has(null), true, "锚后新派发/重拆不解除 blocked（计划变更不构成恢复授权）")
-  // 3) 恢复事件（seq 晚于锚、绑定 key/版本匹配）→ 解除；旧版本/错包事件不解除
-  const resolveEvent = (pkg = null, key = "k1", version = 1) => ({ type: "blocked-resolved", detail: { package: pkg, dispatchKey: key, reportVersion: version, action: "retry" } })
-  const j3 = mkJournal([
-    ownerDispatch("k1", "a"),
-    { type: "report-accepted", detail: { reportId: "b-k1" } },
-    resolveEvent("a"),
-  ])
-  assert.equal(effectiveBlockedSet({ journal: j3, reports: [blockedReport("k1", "a")], packages: [{ id: "a" }] }).has("a"), false, "匹配的 blocked-resolved 事件解除该包")
-  const j3b = mkJournal([
-    ownerDispatch("k1", "a"),
-    { type: "report-accepted", detail: { reportId: "b-k1" } },
-    resolveEvent("a", "k1", 1),
-    { type: "report-accepted", detail: { reportId: "b2-k1", ver: 2 } },
-  ])
-  const blockedV2 = { ...blockedReport("k1", "a"), reportId: "b2-k1", ver: 2 }
-  assert.equal(effectiveBlockedSet({ journal: j3b, reports: [blockedReport("k1", "a"), blockedV2], packages: [{ id: "a" }] }).has("a"), true, "旧恢复事件不解除新 blocked 版本（重放不消费新版本）")
-  // 4) 报告全序也走 seq：同 at 下后接受的 delivered 覆盖 blocked（最新 owner 报告为 delivered）
-  const j4 = mkJournal([
-    ownerDispatch("k1"),
-    { type: "report-accepted", detail: { reportId: "b-k1" } },
-    ownerDispatch("k2"),
-    { type: "report-accepted", detail: { reportId: "o-k2" } },
-  ])
-  const deliveredAfter = { ...blockedReport("k2"), reportId: "o-k2", payload: { outcome: "delivered", summary: "s", paths: ["R.md"] } }
-  assert.equal(effectiveBlockedSet({ journal: j4, reports: [blockedReport("k1"), deliveredAfter], packages: null }).size, 0, "最新 owner 报告为 delivered → 不在有效 blocked 集")
-  // 5) 多包隔离：包 a blocked、包 b 无报告 → 只有 a 进集合
-  const j5 = mkJournal([ownerDispatch("k1", "a"), { type: "report-accepted", detail: { reportId: "b-k1" } }])
-  const s5 = effectiveBlockedSet({ journal: j5, reports: [blockedReport("k1", "a")], packages: [{ id: "a" }, { id: "b" }] })
-  assert.deepEqual([...s5.keys()], ["a"], "集合按包隔离，值为该包最新 blocked 报告")
-  assert.equal(s5.get("a")?.payload?.summary, "范围不够")
+test("有效 blocked（新协议提交序）：同毫秒与墙钟回拨、精确恢复报告版本、连续包生命期及包隔离", async t => {
+  const root = await makeProject(), call = autoCaller(root), name = "blocked-order"
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const args = ["--task", name], plan = JSON.parse(PKGS2)
+  const load = () => loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const block = (w, summary) => call(["deliver", ...args, "--key", w.dispatchKey, "--outcome", "blocked", "--summary", summary])
+  const planPackages = items => call(["plan", ...args, "--packages", JSON.stringify(items)])
+  const ref = async pkg => {
+    const run = await call(["run", ...args])
+    const item = run.blockedPackages.find(x => x.package === pkg)
+    assert.ok(item?.ref, JSON.stringify(run))
+    return item.ref
+  }
+  const recover = async (pkg, action) => {
+    const recovery = await call(["plan", ...args, "--resolve-blocked", JSON.stringify({ package: pkg, action, reason: "用户明确选择本包恢复方式" }), "--blocked-ref", await ref(pkg)])
+    assert.equal(recovery.kind, "package-recovery", JSON.stringify(recovery))
+    assert.equal((await call(["decide", ...args, "--decision-id", recovery.decisionId, "--choice", "1"])).ok, true)
+  }
+  const refs = projection => Object.fromEntries([...projection.blocked].map(([pkg, report]) => [pkg, report.dispatchKey + "#v" + report.ver]))
+  // 所有业务事件来自实际 CLI，不补造 report-accepted、恢复事件或包实例；只在内存重放中改变顶层时钟。
+  async function assertBlocked(expected) {
+    const task = await load()
+    assert.equal(task.protocol, "keyseal/1")
+    const actual = stageProjection(task)
+    assert.deepEqual(refs(actual), expected)
+    for (const at of [() => "2026-01-01T00:00:00.000Z", seq => new Date(Date.UTC(2026, 0, 1) - seq * 1000).toISOString()]) {
+      const journal = task.journal.map(e => ({ ...e, at: at(e.seq) }))
+      const reports = projectReportsFromJournal([], journal).reverse()
+      assert.deepEqual(refs(stageProjection({ ...task, journal, reports })), expected, "同毫秒、回拨及报告输入顺序都不能改变真实提交序的恢复效果")
+    }
+    return { task, projection: actual }
+  }
+  await openTask(root, name)
+  assert.equal((await planPackages(plan)).ok, true)
+  const first = await call(["dispatch-plan", ...args])
+  assert.equal(first.stop, null)
+  const a = first.waves.find(w => w.package === "store"), b = first.waves.find(w => w.package === "intake")
+  const a1 = a.dispatchKey + "#v1", a2 = a.dispatchKey + "#v2", b1 = b.dispatchKey + "#v1"
+  assert.equal((await block(a, "甲包受阻")).accepted, true)
+  await assertBlocked({ store: a1 })
+  assert.equal((await block(b, "乙包受阻")).accepted, true)
+  const initial = await assertBlocked({ store: a1, intake: b1 })
+  const originalLife = initial.projection.blocked.get("store").packageLife
+  const bLife = initial.projection.blocked.get("intake").packageLife
+
+  await recover("store", "retry")
+  await assertBlocked({ intake: b1 })
+  const revised = await block(a, "甲包仍有新的阻碍信息")
+  assert.equal(revised.accepted, true, JSON.stringify(revised))
+  assert.equal(revised.ver, 2)
+  const newer = await assertBlocked({ store: a2, intake: b1 })
+  assert.equal(await ref("store"), a2, "旧版恢复不能清除新的 blocked 版本")
+  const recovery1 = newer.task.journal.find(e => e.type === "blocked-resolved" && e.detail.dispatchKey === a.dispatchKey)
+  assert.equal(recovery1.detail.reportVersion, 1)
+  assert.ok(newer.projection.blocked.get("store").commitSeq > recovery1.seq, "新版同报告实际提交于旧恢复之后")
+
+  const changed = plan.map(p => p.id === "store" ? { ...p, done: ["明确本包新的验收条目"] } : p)
+  assert.equal((await planPackages(changed)).ok, true)
+  const replanned = await assertBlocked({ store: a2, intake: b1 })
+  assert.deepEqual(replanned.task.packages.find(p => p.id === "store").done, changed[0].done)
+  assert.equal(packageLives(replanned.task.journal, replanned.projection.stageEntrySeq).get("store").life, originalLife, "合同修订不结束连续包实例，也不解除 blocked")
+  const held = await call(["dispatch-plan", ...args])
+  assert.equal(held.stop, "awaiting-user", "旧版恢复及改计划均不能重派新版受阻包")
+  assert.deepEqual(held.waves, [])
+  await recover("store", "retry")
+  await assertBlocked({ intake: b1 })
+  const retry = await call(["dispatch-plan", ...args])
+  assert.deepEqual(retry.waves.map(w => w.package), ["store"], "只重派已恢复的包")
+  assert.notEqual(retry.waves[0].dispatchKey, a.dispatchKey)
+  await assertBlocked({ intake: b1 })
+  assert.equal((await deliverContent(call, root, name, retry.waves[0].dispatchKey, "S.md", "实际解决甲包阻碍")).accepted, true)
+  const delivered = await assertBlocked({ intake: b1 })
+  assert.equal(delivered.projection.material.get("store").report.dispatchKey, retry.waves[0].dispatchKey)
+  assert.ok(delivered.projection.material.get("store").report.commitSeq > delivered.task.reports.find(r => r.dispatchKey === a.dispatchKey && r.ver === 2).commitSeq)
+
+  // 乙无有效材料，用户可以明确移出后同名重加；旧报告只在审计历史中，不是新包的阻碍。
+  await recover("intake", "remove")
+  await assertBlocked({})
+  assert.equal((await planPackages(changed)).ok, true)
+  const rejoined = await assertBlocked({})
+  assert.notEqual(packageLives(rejoined.task.journal, rejoined.projection.stageEntrySeq).get("intake").life, bLife)
+  assert.ok(rejoined.task.reports.some(r => r.dispatchKey === b.dispatchKey && r.packageLife === bLife))
+  assert.ok(!rejoined.projection.reports.some(r => r.dispatchKey === b.dispatchKey), "同名新实例不继承历史 blocked")
 })
 
 test("F5×produceBlocked 交叉：人工门 rework 多包一 delivered 一 blocked → 出 F5 仲裁卡（不被 produceBlocked 遮蔽）；重派交付后不再触发 blocked 仲裁", async () => {
@@ -670,7 +731,6 @@ test("展示轮继续累加：两次有效人工返工不耗自主额度，耗�
   assert.equal((await reviewAccept(call, name, initialReview.dispatchKey)).accepted, true)
   const initialExpert = (await advance()).waves[0]
   assert.equal((await reviewAccept(call, name, initialExpert.dispatchKey, VERDICT)).accepted, true)
-  assert.equal((await call(["route", "--task", name, "--route", "e2e", "--decision", "skip", "--basis", "测试报告无需端到端验证"])).ok, true)
   for (const round of [2, 3]) {
     const { card: gate } = await advance()
     assert.equal(gate.kind, "human-gate", "返工须由本轮实际人工门授权")
@@ -825,36 +885,32 @@ test("F5 多包混合：已改包交付进入评审链、未修包僵局卡列�
 
 // —— F6：评审链指纹 + 重出卡（人工门用例 2）——
 
-test("F6-2：等待期改写 Challenger 报告 → 旧卡自动作废、重签新卡且只呈一次；旧卡直答被拒", async () => {
+test("F6-2：等待期 Challenger 合法发布新评审版本，旧卡不能答复；必要 Expert 重裁后另签", async () => {
   const root = await makeProject()
-  const { call } = await seedConvergedStage(root, "f6s-t")
-  const card1 = await call(["dispatch-plan", "--task", "f6s-t", "--json"])
+  const { call, challengerKey } = await seedConvergedStage(root, "f6s-t")
+  const argv = ["--task", "f6s-t"]
+  const card1 = await call(["dispatch-plan", ...argv])
   assert.equal(card1.stop, "awaiting-user")
-  // 等待期改写评审结论（recommendation 保持 accept，仅内容变化 → 评审链指纹变化）
-  const task = await loadTask(root, "f6s-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const rcPath = path.join(task.root, "reports", "rc.json")
-  const rc = JSON.parse(await readFile(rcPath, "utf8"))
-  rc.payload.summary = "改写后的结论：补充两条新发现"
-  await writeFile(rcPath, JSON.stringify(rc))
-  const card2 = await call(["dispatch-plan", "--task", "f6s-t", "--json"])
+  const revise = await call(["review", ...argv, "--key", challengerKey, "--recommendation", "accept", "--summary", "补充独立核验依据"])
+  assert.equal(revise.accepted, true, JSON.stringify(revise))
+  assert.equal(revise.ver, 2)
+  // 旧卡所依赖的是旧评审版本；不能直接使用原选项签署改变过的依据。
+  const stale = await call(["decide", ...argv, "--decision-id", card1.card.decisionId, "--choice", "1"])
+  assert.equal(stale.ok, false)
+  assert.equal(stale.code, "DECISION_STALE")
+  const gate = await call(["gate", ...argv])
+  assert.equal(gate.passed, false)
+  assert.equal(gate.preHumanReady, false, "新评审版使依赖旧版的核心技术裁决失效")
+  const next = await call(["dispatch-plan", ...argv])
+  assert.equal(next.stop, null, JSON.stringify({stop: next.stop, code: next.code, card: next.card?.kind}))
+  assert.equal(next.waves[0].role, "expert")
+  assert.equal((await reviewAccept(call, "f6s-t", next.waves[0].dispatchKey, VERDICT)).accepted, true)
+  const card2 = await call(["dispatch-plan", ...argv])
   assert.equal(card2.stop, "awaiting-user")
-  assert.notEqual(card2.card.decisionId, card1.card.decisionId, "指纹失效 → 作废旧卡重签新卡")
-  const again = await call(["run", "--task", "f6s-t"])
-  assert.equal(again.decisionId, card2.card.decisionId, "新卡只呈一次（重复 run 幂等）")
-  const t2 = await loadTask(root, "f6s-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  // 只看人工门旧卡自身的收口事件（意图确认卡是另一张卡，不计入本断言）。
-  const superseded = t2.journal.filter((e) => e.type === "decided" && e.detail.decisionId === card1.card.decisionId).map((e) => e.detail)
-  assert.deepEqual(superseded.map((d) => d.choice), ["superseded"], "旧卡以 decided:superseded 只增作废（不删事实）")
-  // 旧卡直答被拒（签发指纹再变化后 decide 旧卡）
-  rc.payload.summary = "第三次改写"
-  await writeFile(rcPath, JSON.stringify(rc))
-  const staleDecide = await call(["decide", "--task", "f6s-t", "--choice", "1"])
-  assert.equal(staleDecide.ok, false)
-  assert.equal(staleDecide.code, "DECISION_STALE")
-  const card3 = await call(["dispatch-plan", "--task", "f6s-t", "--json"])
-  assert.notEqual(card3.card.decisionId, card2.card.decisionId, "再变化 → 再次重签")
-  const okDecide = await call(["decide", "--task", "f6s-t", "--choice", "1"])
-  assert.equal(okDecide.ok, true, "取新卡后 decide 成功（指引闭环）")
+  assert.notEqual(card2.card.decisionId, card1.card.decisionId)
+  assert.equal((await call(["run", ...argv])).decisionId, card2.card.decisionId)
+  assert.equal((await call(["decide", ...argv, "--decision-id", card2.card.decisionId, "--choice", "1"])).ok, true)
+  assert.equal((await call(["dispatch-plan", ...argv])).stop, "completed")
 })
 
 test("F6-1：同门多次决定 → 二次 accept 后门通过、不再成环；批准后制品变化 → 旧批准失效重签", async () => {
@@ -875,15 +931,6 @@ test("F6-1：同门多次决定 → 二次 accept 后门通过、不再成环；
   // 人工门决定（排除意图确认卡的"确认开始"）：恰好两次 accept，无循环重签。
   const accepted = t2.decisions.filter((d) => d.gateId && d.gateId !== "intake-approval").map((d) => d.choice)
   assert.deepEqual(accepted, ["accept"], "恰好一次 accept：磁盘恢复后原决定仍新鲜，不触发循环重签")
-})
-
-test("F6/R2：旧决定缺 reviewFingerprint 降级仅制品指纹（纯函数；新决定启用双指纹）", async () => {
-  const legacy = { fingerprint: "fp-old", artifactFingerprint: { null: "fp-old" } }
-  assert.equal(humanDecisionFresh({ decided: legacy, artifactFp: { null: "fp-old" }, reviewFp: "rf-new" }), true, "旧决定缺 reviewFingerprint → 仅制品指纹比对（评审链变化不失效）")
-  assert.equal(humanDecisionFresh({ decided: legacy, artifactFp: { null: "fp-changed" }, reviewFp: "rf-new" }), false)
-  const fresh = { artifactFingerprint: { null: "fp-old" }, reviewFingerprint: "rf-old" }
-  assert.equal(humanDecisionFresh({ decided: fresh, artifactFp: { null: "fp-old" }, reviewFp: "rf-old" }), true)
-  assert.equal(humanDecisionFresh({ decided: fresh, artifactFp: { null: "fp-old" }, reviewFp: "rf-new" }), false, "新决定双指纹：评审链变化即失效")
 })
 
 // —— F7：报告版本 ver ——
@@ -913,225 +960,152 @@ test("F7：同 key 同 payload 幂等 ver 不变；变 payload ver+1；report-ac
   assert.equal(evts.length, 2, "幂等重交不追加第二条事件")
 })
 
-test("F7：v1 fail + v2 pass → 门按最新 ver 判定（同 key 修订覆盖单文件）", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "verpass-t")
-  const d = await call(["dispatch-plan", "--task", "verpass-t", "--json", "--writable", "R.md:code-review"])
+test("F7：同包新派单发布有效 pass 结清旧 fail，须完成新的独立评审和裁决", async () => {
+  const root = await makeProject(), call = autoCaller(root), name = "verpass-t"
+  await openTask(root, name)
+  const args = ["--task", name]
+  const first = (await call(["dispatch-plan", ...args, "--writable", "R.md:code-review"])).waves[0]
   await writeFile(path.join(root, "R.md"), "v1", "utf8")
-  await call(["deliver", "--task", "verpass-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md",
-    "--checks", JSON.stringify([{ name: "t", result: "fail" }])])
-  const rv = await call(["dispatch-plan", "--task", "verpass-t", "--json"])
-  await reviewAccept(call, "verpass-t", rv.waves[0].dispatchKey)
-  const ve = await call(["dispatch-plan", "--task", "verpass-t", "--json"])
-  await reviewAccept(call, "verpass-t", ve.waves[0].dispatchKey, VERDICT)
-  await call(["route", "--task", "verpass-t", "--route", "e2e", "--decision", "skip", "--basis", "测试"])
-  const g1 = await call(["gate", "--task", "verpass-t"])
-  assert.ok(g1.blockers.some((b) => /检查未通过/.test(b.requirement)), "v1 fail 阻塞门禁")
-  const v2 = await call(["deliver", "--task", "verpass-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md",
-    "--checks", JSON.stringify([{ name: "t", result: "pass" }])])
+  const submit = (wave, result) => call(["deliver", ...args, "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "报告", "--paths", "R.md", "--checks", JSON.stringify([{ name: "t", result }])])
+  assert.equal((await submit(first, "fail")).accepted, true)
+  assert.ok((await call(["gate", ...args])).blockers.some(b => /检查未通过/.test(b.requirement)))
+  const next = (await call(["dispatch-plan", ...args])).waves[0]
+  assert.equal(next.role, "owner")
+  assert.notEqual(next.dispatchKey, first.dispatchKey)
+  assert.equal((await submit(next, "pass")).accepted, true)
+  const gate = await call(["gate", ...args])
+  assert.equal(gate.passed, false, "复验通过不能代替独立评审")
+  assert.ok(!gate.blockers.some(b => /检查未通过/.test(b.requirement)))
+  const review = (await call(["dispatch-plan", ...args])).waves[0]
+  assert.equal(review.role, "challenger")
+  assert.equal((await reviewAccept(call, name, review.dispatchKey)).accepted, true)
+  const verdict = (await call(["dispatch-plan", ...args])).waves[0]
+  assert.equal(verdict.role, "expert")
+  assert.equal((await reviewAccept(call, name, verdict.dispatchKey, VERDICT)).accepted, true)
+  const card = await call(["dispatch-plan", ...args])
+  assert.equal(card.card.kind, "human-gate")
+})
+
+test("F7：同一真实派单的 fail/pass 修订按提交版本结账，历史仍在且须重做独审", async t => {
+  const root = await makeProject(), call = autoCaller(root), name = "same-key-check-version"
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const args = ["--task", name], push = () => call(["dispatch-plan", ...args])
+  const load = () => loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const gate = () => call(["gate", ...args])
+  await openTask(root, name)
+  const owner = (await call(["dispatch-plan", ...args, "--writable", "R.md:code-review"])).waves[0]
+  await writeFile(path.join(root, "R.md"), "稳定材料", "utf8")
+  const submit = result => call(["deliver", ...args, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "本次检查", "--paths", "R.md", "--checks", JSON.stringify([{ name: "t", result }])])
+  const v1 = await submit("fail")
+  assert.equal(v1.accepted, true)
+  assert.equal(v1.ver, 1)
+  const failed = await gate()
+  assert.equal(failed.preHumanReady, false)
+  assert.equal(failed.failures.length, 1)
+  const failureRef = failed.failures[0].failureRef
+  assert.equal(failureRef.reportId, v1.reportId)
+  assert.equal(failureRef.ver, 1)
+
+  const v2 = await submit("pass")
+  assert.equal(v2.accepted, true, JSON.stringify(v2))
+  assert.equal(v2.reportId, v1.reportId)
   assert.equal(v2.ver, 2)
-  const g2 = await call(["gate", "--task", "verpass-t"])
-  assert.ok(!g2.blockers.some((b) => /检查未通过/.test(b.requirement)), "门按最新 ver 判定（v1 fail 不阻塞 v2 pass）")
+  assert.deepEqual(v2.registered, v1.registered, "同字节的真实材料发布不混同纯复验")
+  const initialPass = await load(), p2 = stageProjection(initialPass)
+  assert.equal(p2.material.get(null).report.effect, "publishMaterial")
+  assert.equal(p2.material.get(null).report.ver, 2)
+  assert.equal(p2.failures.length, 0, "同报告新版 pass 结清原 fail")
+  const passRef = reportEvidence(initialPass, p2.material.get(null).report, "check", "t")
+  assert.deepEqual(p2.checks, [passRef])
+  assert.equal(p2.evidence.valid(passRef), true)
+  assert.equal((await gate()).preHumanReady, false, "有效检查通过还不是独立审查")
+
+  const reviewAndSeal = async () => {
+    const c = (await push()).waves[0]
+    assert.equal(c.role, "challenger")
+    assert.equal((await reviewAccept(call, name, c.dispatchKey)).accepted, true)
+    assert.equal((await gate()).preHumanReady, false, "核心场景必须有新裁决")
+    const e = (await push()).waves[0]
+    assert.equal(e.role, "expert")
+    assert.equal((await reviewAccept(call, name, e.dispatchKey, VERDICT)).accepted, true)
+    const next = await push()
+    assert.equal(next.card.kind, "human-gate")
+    assert.equal((await call(["decide", ...args, "--decision-id", next.card.decisionId, "--choice", "1"])).ok, true)
+    const approved = await gate()
+    assert.equal(approved.passed, true)
+    return { challenger: c.dispatchKey, expert: e.dispatchKey, card: next.card.decisionId, seal: approved.seal.sealId }
+  }
+  const accepted = await reviewAndSeal()
+  // 同一报告保持完整材料，但失去已用于结账的检查版本，原 fail 仍有其确切失败引用。
+  const v3 = await submit("not-run")
+  assert.equal(v3.accepted, true, JSON.stringify(v3))
+  assert.equal(v3.ver, 3)
+  const reopened = await gate()
+  assert.equal(reopened.passed, false)
+  assert.deepEqual(reopened.failures.map(f => f.failureRef), [failureRef])
+  const v4 = await submit("pass")
+  assert.equal(v4.accepted, true, JSON.stringify(v4))
+  assert.equal(v4.ver, 4)
+  const updated = await load(), p4 = stageProjection(updated)
+  const versions = updated.reports.filter(r => r.reportId === v1.reportId)
+  assert.deepEqual(versions.map(r => [r.ver, r.payload.checks[0].result]), [[1, "fail"], [2, "pass"], [3, "not-run"], [4, "pass"]], "保留全部已提交的检查历史")
+  assert.ok(versions.every((r, i) => i === 0 || r.commitSeq > versions[i - 1].commitSeq))
+  assert.ok(versions.every(r => r.dispatchKey === owner.dispatchKey && r.files[0].digest === v1.registered[0].digest))
+  assert.equal(p4.material.get(null).report.ver, 4)
+  assert.deepEqual(p4.checks, [reportEvidence(updated, versions[3], "check", "t")])
+  assert.equal(p4.evidence.valid(passRef), false, "已被替代的 v2 检查凭证不复活")
+  const needReview = await gate()
+  assert.deepEqual(needReview.failures, [])
+  assert.equal(needReview.preHumanReady, false)
+  assert.equal(needReview.seal, null, "旧版独审和签封不能证明新检查版本")
+  const fresh = await reviewAndSeal()
+  for (const field of ["challenger", "expert", "card", "seal"]) assert.notEqual(fresh[field], accepted[field], "对新材料与检查版本重新核验：" + field)
 })
 
-// —— F8：d 前缀命名与 agents.json 键空间 ——
-
-test("F8：agents.json 旧 w 键只读保留、新 d 键并存；跨版本 w/d 混存回溯不断链", async () => {
+// 旧波次、未赋号记录和迁移卡均不再参与任务推进。
+test("F8/F9/B8：历史派发与迁移卡只读，另名新任务不继承旧会话", async () => {
   const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "wdmix-t")
-  await asLegacyTask(root, "wdmix-t") // 该用例模拟无新版确认门的历史任务
-  // 旧 w 前缀派发（迁移前事实）+ 旧键映射
-  await seedDispatch(root, "wdmix-t", { key: "w1-aa", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  await call(["agent-map", "--task", "wdmix-t", "--key", "w1-aa", "--agent", "child-W"])
-  await deliverContent(call, root, "wdmix-t", "w1-aa", "R.md", "v1")
-  const mig = await call(["migrate", "--task", "wdmix-t"])
-  assert.deepEqual(mig.assignedWaves, [{ waveId: "wv1", dispatchKeys: ["w1-aa"] }])
-  const rv = await call(["dispatch-plan", "--task", "wdmix-t", "--json"])
-  assert.match(rv.waves[0].dispatchKey, KEY_RE, "新派发用 d 前缀")
-  await call(["review", "--task", "wdmix-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl = await call(["dispatch-plan", "--task", "wdmix-t", "--json", "--writable", "R.md:code-review"])
-  const k2 = pl.waves[0]
-  assert.equal(k2.expectedAgentId, "child-W", "跨版本 w/d 混存：d 派发回溯 w 键映射不断链（F4 按 key 精匹配）")
-  await call(["agent-map", "--task", "wdmix-t", "--key", k2.dispatchKey, "--agent", "child-D"])
-  const agents = JSON.parse(await readFile(path.join(root, ".team-work", "tasks", "wdmix-t", "agents.json"), "utf8"))
-  assert.equal(agents.mappings["w1-aa"], "child-W", "旧 w 键只读保留")
-  assert.equal(agents.mappings[k2.dispatchKey], "child-D", "新 d 键并存")
-})
-
-// —— F9：既有任务迁移 ——
-
-test("F9：合并规则——同(kind,role,round)不同包合并一波、同包重复各自成波、package=null 各自成波；迁移前后投影等价；重跑幂等", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "mig-t")
-  await call(["plan", "--task", "mig-t", "--packages", JSON.stringify([
-    { id: "a", writable: ["A.md:k"], done: ["d"], dependsOn: [] },
-    { id: "b", writable: ["B.md:k"], done: ["d"], dependsOn: [] },
-  ])])
-  // 注入迁移前历史派发（无 waveId）
-  await seedDispatch(root, "mig-t", { key: "w1-aa", kind: "produce", role: "owner", round: 1, package: "a", writable: [{ path: "A.md", artifactKind: "k" }] })
-  await seedDispatch(root, "mig-t", { key: "w2-bb", kind: "produce", role: "owner", round: 1, package: "b", writable: [{ path: "B.md", artifactKind: "k" }] })
-  await seedDispatch(root, "mig-t", { key: "w3-cc", kind: "produce", role: "owner", round: 1, package: "a", writable: [{ path: "A.md", artifactKind: "k" }] })
-  await seedDispatch(root, "mig-t", { key: "w4-dd", kind: "produce", role: "owner", round: 2, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  await seedDispatch(root, "mig-t", { key: "w5-ee", kind: "produce", role: "owner", round: 2, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  const mig = await call(["migrate", "--task", "mig-t"])
-  assert.equal(mig.ok, true)
-  assert.deepEqual(mig.assignedWaves, [
-    { waveId: "wv1", dispatchKeys: ["w1-aa", "w2-bb"] },
-    { waveId: "wv2", dispatchKeys: ["w3-cc"] },
-    { waveId: "wv3", dispatchKeys: ["w4-dd"] },
-    { waveId: "wv4", dispatchKeys: ["w5-ee"] },
-  ], "不同包合并一波；同包重复各自成波；package=null 一律各自成波；按 journal 序赋号")
-  assert.equal(mig.equivalent, true, "迁移前后投影对比输出且状态等价")
-  const mig2 = await call(["migrate", "--task", "mig-t"])
-  assert.equal(mig2.ok, true)
-  assert.deepEqual(mig2.assignedWaves, [], "重跑不重复赋号（幂等）")
-  const task = await loadTask(root, "mig-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(task.journal.filter((e) => e.type === "wave-assigned").length, 4)
-  assert.ok(task.journal.filter((e) => e.type === "dispatched").every((e) => !e.detail.waveId), "既有 journal 行未被改写（追加式，B4）")
-  // 迁移后继续推进：先结清全部 legacy 派发（同组同内容避免异 digest 冲突卡），
-  // 新派发 waveId/key 序号从 max(dispatchedCount, maxWvN)+1 接续（5 条派发、maxWv=4 → wv6 / d6）
-  await deliverContent(call, root, "mig-t", "w1-aa", "A.md", "a1", "交付1")
-  await deliverContent(call, root, "mig-t", "w2-bb", "B.md", "b1", "交付2")
-  await deliverContent(call, root, "mig-t", "w3-cc", "A.md", "a1", "交付3")
-  await deliverContent(call, root, "mig-t", "w4-dd", "R.md", "r1", "交付4")
-  await deliverContent(call, root, "mig-t", "w5-ee", "R.md", "r1", "交付5")
-  const first = await call(["dispatch-plan", "--task", "mig-t", "--json"])
-  assert.equal(first.stop, null)
-  assert.equal(first.waves[0].role, "challenger")
-  assert.equal(first.waves[0].waveId, "wv6", "新号从 max(wvN)/dispatched 数接续（恒大于已赋最大值）")
-  assert.match(first.waves[0].dispatchKey, /^d6-/, "d 序号同样从 dispatched 事件数接续")
-})
-
-test("F9：中断重跑等价——半迁移 journal（部分已赋号）可续跑至完整、不重复赋号", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "half-t")
-  await call(["plan", "--task", "half-t", "--packages", JSON.stringify([
-    { id: "a", writable: ["A.md:k"], done: ["d"], dependsOn: [] },
-    { id: "b", writable: ["B.md:k"], done: ["d"], dependsOn: [] },
-  ])])
-  await seedDispatch(root, "half-t", { key: "w1-aa", kind: "produce", role: "owner", round: 1, package: "a", writable: [{ path: "A.md", artifactKind: "k" }] })
-  await seedDispatch(root, "half-t", { key: "w2-bb", kind: "produce", role: "owner", round: 1, package: "b", writable: [{ path: "B.md", artifactKind: "k" }] })
-  await seedDispatch(root, "half-t", { key: "w3-cc", kind: "produce", role: "owner", round: 1, package: "a", writable: [{ path: "A.md", artifactKind: "k" }] })
-  // 模拟迁移中断：只落盘了第一段赋号
-  await appendEvents(root, "half-t", [{ type: "wave-assigned", detail: { waveId: "wv1", dispatchKeys: ["w1-aa"] } }])
-  const mig = await call(["migrate", "--task", "half-t"])
-  assert.deepEqual(mig.assignedWaves, [{ waveId: "wv2", dispatchKeys: ["w2-bb", "w3-cc"] }], "续跑只补未赋号段，号从 max(wvN) 接续")
-  const mig2 = await call(["migrate", "--task", "half-t"])
-  assert.deepEqual(mig2.assignedWaves, [], "重跑等价（不重复赋号）")
-  const task = await loadTask(root, "half-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const events = task.journal.filter((e) => e.type === "wave-assigned").map((e) => e.detail)
-  assert.equal(events.length, 2, "半迁移 + 续跑 = 完整赋号（中断重跑等价）")
-})
-
-test("F9：跨阶段不误并——以最近 stage-advanced 事件为界，前段派发不参与赋号", async () => {
-  const wf = { terminalStages: ["finish"], gates: [], stages: [
-    { id: "research", label: "调研", outputs: [], teamScene: "research" },
-    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review" },
-  ], edges: [{ from: "research", to: "code-review", outcome: "pass" }] }
-  const pol = { maxAutonomousRounds: 3, costWeights: { junior: 1, senior: 10, expert: 50 }, scenes: { research: { core: false }, "code-review": { core: false } } }
-  const root = await makeProject({ workflow: wf, policy: pol })
-  const call = autoCaller(root)
-  await openTask(root, "seg-t", { entry: null }) // 默认从 research 起（workflow 模式）
-  await seedDispatch(root, "seg-t", { key: "w-old-stage", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "A.md", artifactKind: "k" }] })
-  await appendEvents(root, "seg-t", [{ type: "stage-advanced", detail: { from: "research", to: "code-review" } }])
-  await seedDispatch(root, "seg-t", { key: "w-cur-1", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  await seedDispatch(root, "seg-t", { key: "w-cur-2", kind: "produce", role: "owner", round: 2, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  const mig = await call(["migrate", "--task", "seg-t"])
-  assert.deepEqual(mig.assignedWaves, [
-    { waveId: "wv1", dispatchKeys: ["w-cur-1"] },
-    { waveId: "wv2", dispatchKeys: ["w-cur-2"] },
-  ], "只赋号最近 stage-advanced 之后的派发（不跨阶段并波）")
-  const task = await loadTask(root, "seg-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(task.journal.some((e) => e.type === "wave-assigned" && (e.detail.dispatchKeys ?? []).includes("w-old-stage")), false)
-})
-
-test("F9 四类恢复矩阵：零/单报告与同 digest 多报告机械收敛；异 digest 多报告出用户选择卡、其余写 dispatch-superseded", async () => {
-  // 同 digest 多报告：机械合并，无用户卡
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "m4a-t")
-  await seedDispatch(root, "m4a-t", { key: "w1-aa", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  await seedDispatch(root, "m4a-t", { key: "w2-bb", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  const task0 = await loadTask(root, "m4a-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const mkReport = (key, id) => writeFile(path.join(task0.root, "reports", id + ".json"), JSON.stringify({ reportId: id, dispatchKey: key, role: "owner", kind: "deliver", round: 1, stage: "code-review", package: null, payload: { outcome: "delivered", summary: "s", paths: ["R.md"] }, at: new Date().toISOString() }))
-  await mkReport("w1-aa", "ra")
-  await mkReport("w2-bb", "rb")
-  await writeFile(path.join(task0.root, "artifacts.json"), JSON.stringify({ items: [
-    { path: "R.md", digest: "d1", kind: "k", stage: "code-review", reportRef: "deliver-w1-aa", snapshotRef: "s1" },
-    { path: "R.md", digest: "d1", kind: "k", stage: "code-review", reportRef: "deliver-w2-bb", snapshotRef: "s1" },
-  ] }))
-  const migA = await call(["migrate", "--task", "m4a-t"])
-  assert.equal(migA.ok, true)
-  assert.notEqual(migA.next, "decide", "同 digest 多报告机械合并、不出用户选择卡")
-  assert.equal(migA.equivalent, true)
-  // 异 digest 多报告：出用户选择卡，decide 保留一版、其余写 dispatch-superseded，二次迁移收敛
-  const root2 = await makeProject()
-  const call2 = autoCaller(root2)
-  await openTask(root2, "m4b-t")
-  await seedDispatch(root2, "m4b-t", { key: "w1-aa", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  await seedDispatch(root2, "m4b-t", { key: "w2-bb", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "k" }] })
-  const task1 = await loadTask(root2, "m4b-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const mkReport2 = (key, id) => writeFile(path.join(task1.root, "reports", id + ".json"), JSON.stringify({ reportId: id, dispatchKey: key, role: "owner", kind: "deliver", round: 1, stage: "code-review", package: null, payload: { outcome: "delivered", summary: "s", paths: ["R.md"] }, at: new Date().toISOString() }))
-  await mkReport2("w1-aa", "ra")
-  await mkReport2("w2-bb", "rb")
-  await writeFile(path.join(task1.root, "artifacts.json"), JSON.stringify({ items: [
-    { path: "R.md", digest: "d1", kind: "k", stage: "code-review", reportRef: "deliver-w1-aa", snapshotRef: "s1" },
-    { path: "R.md", digest: "d2", kind: "k", stage: "code-review", reportRef: "deliver-w2-bb", snapshotRef: "s2" },
-  ] }))
-  const migB = await call2(["migrate", "--task", "m4b-t"])
-  assert.equal(migB.status, "awaiting-user")
-  assert.equal(migB.next, "decide", "异 digest 多报告 → 用户选择卡")
-  assert.deepEqual(migB.choices.map((c) => c.label), ["保留 w1-aa 的版本", "保留 w2-bb 的版本"])
-  await call2(["decide", "--task", "m4b-t", "--choice", "1"])
-  const t2 = await loadTask(root2, "m4b-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.deepEqual(t2.journal.filter((e) => e.type === "dispatch-superseded").map((e) => e.detail.waveId), ["wv2"], "其余版本波写 dispatch-superseded（无删除）")
-  const migB2 = await call2(["migrate", "--task", "m4b-t"])
-  assert.equal(migB2.ok, true)
-  assert.equal(migB2.equivalent, true, "解决冲突后二次迁移收敛（迁移前后投影等价）")
-  const rounds = projectRounds({ journal: t2.journal, reports: t2.reports })
-  assert.deepEqual([...rounds.entries()], [[null, 1]], "被作废版本不混入收敛投影")
-})
-
-test("F9 加固：migrate 冲突卡 pending 期间 run 静止（migratePending）、intake 照常接受交付；decide 后恢复推进", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "mgpend-t")
-  await asLegacyTask(root, "mgpend-t") // 该用例模拟无新版确认门的历史任务
-  // 三条历史派发：w1/w2 同轮异 digest（冲突），w3 在途未交付
-  await seedDispatch(root, "mgpend-t", { key: "w1-aa", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  await seedDispatch(root, "mgpend-t", { key: "w2-bb", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  await seedDispatch(root, "mgpend-t", { key: "w3-cc", kind: "produce", role: "owner", round: 2, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  const task0 = await loadTask(root, "mgpend-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const mkReport = (key, id) => writeFile(path.join(task0.root, "reports", id + ".json"), JSON.stringify({ reportId: id, dispatchKey: key, role: "owner", kind: "deliver", round: 1, stage: "code-review", package: null, payload: { outcome: "delivered", summary: "s", paths: ["R.md"] }, at: new Date().toISOString() }))
-  await mkReport("w1-aa", "ra")
-  await mkReport("w2-bb", "rb")
-  await writeFile(path.join(task0.root, "artifacts.json"), JSON.stringify({ items: [
-    { path: "R.md", digest: "d1", kind: "code-review", stage: "code-review", reportRef: "deliver-w1-aa", snapshotRef: "s1" },
-    { path: "R.md", digest: "d2", kind: "code-review", stage: "code-review", reportRef: "deliver-w2-bb", snapshotRef: "s2" },
-  ] }))
-  const mig = await call(["migrate", "--task", "mgpend-t"])
-  assert.equal(mig.status, "awaiting-user")
-  assert.equal(mig.next, "decide", "异 digest 冲突 → 迁移卡待决")
-  // pending 期间：run 静止，重呈同一 migrate 卡、零新增派发（未决冲突内容不参与推导/派发）
-  const still = await call(["run", "--task", "mgpend-t"])
-  assert.equal(still.status, "awaiting-user")
-  assert.equal(still.decisionId, mig.decisionId, "pending 期间 run 静止、重呈同一 migrate 卡（不推进、不代答）")
-  const t1 = await loadTask(root, "mgpend-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(t1.journal.filter((e) => e.type === "dispatched").length, 3, "pending 期间零新增派发")
-  // pending 期间 intake 照常接受在途派发交付（不因迁移卡误拒）
-  await writeFile(path.join(root, "R.md"), "w3 内容", "utf8")
-  const dl = await call(["deliver", "--task", "mgpend-t", "--key", "w3-cc", "--outcome", "delivered", "--summary", "w3交付", "--paths", "R.md"])
-  assert.equal(dl.accepted, true, "pending 期间 intake 照常接受交付")
-  // decide 保留 w1 版本 → 恢复推进（被作废版本不入投影）
-  await call(["decide", "--task", "mgpend-t", "--choice", "1"])
-  const next = await call(["dispatch-plan", "--task", "mgpend-t", "--json"])
-  assert.equal(next.stop, null)
-  assert.equal(next.waves[0].role, "challenger", "decide 后任务恢复推进（进入评审链）")
-  assert.equal(next.waves[0].round, 2, "保留版（轮 1）+ 在途交付（轮 2）→ 投影轮 2")
+  const call = autoCaller(root), old = "old-wave-task", fresh = "new-wave-task"
+  await openTask(root, old)
+  await asLegacyTask(root, old)
+  const dir = path.join(root, ".team-work/tasks", old)
+  const log = path.join(dir, "journal.jsonl")
+  const previous = await readFile(log, "utf8")
+  const records = [
+    { type: "dispatched", detail: { key: "w1-example", stage: "code-review", role: "owner", round: 1 } },
+    { type: "wave-assigned", detail: { waveId: "wv1", dispatchKeys: ["w1-example"] } },
+    { type: "dispatched", detail: { key: "w2-example", stage: "code-review", role: "owner", round: 2 } },
+    { type: "decision-issued", detail: { decisionId: "old-migration", kind: "migrate-conflict", choices: [{ n: 1, label: "保留旧版本" }] } },
+  ]
+  await writeFile(log, previous + records.map((e, i) => JSON.stringify({ ...e, seq: previous.trim().split("\n").length + i + 1, at: "2026-01-01T00:00:00Z" })).join("\n") + "\n")
+  const registry = path.join(dir, "agents.json"), reportFile = path.join(dir, "reports/old-review.json")
+  await writeFile(registry, JSON.stringify({ mappings: { "w1-example": "old-child" } }))
+  await mkdir(path.dirname(reportFile), { recursive: true })
+  const report = { reportId: "old-review", dispatchKey: "w1-example", role: "owner", kind: "deliver", payload: { summary: "历史交付", outcome: "delivered", paths: ["R.md"] } }
+  await writeFile(reportFile, JSON.stringify(report))
+  await writeFile(path.join(root, "R.md"), "历史字节")
+  const files = [log, registry, reportFile, path.join(root, "R.md")]
+  const before = await Promise.all(files.map(f => readFile(f)))
+  for (const cmd of ["run", "gate"]) {
+    const history = await call([cmd, "--task", old])
+    assert.equal(history.status, "history-only")
+    assert.equal(history.waves.length, 0)
+    assert.ok(history.reports.some(r => r.reportId === report.reportId))
+  }
+  for (const [cmd, ...args] of [["dispatch-plan"], ["migrate"], ["agent-map", "--key", "w1-example", "--agent", "new-child"], ["decide", "--decision-id", "old-migration", "--choice", "1"], ["deliver", "--key", "w2-example", "--outcome", "delivered", "--summary", "旧任务", "--paths", "R.md"]]) {
+    assert.equal((await call([cmd, "--task", old, ...args])).code, "TASK_HISTORY_ONLY")
+  }
+  assert.deepEqual(await Promise.all(files.map(f => readFile(f))), before)
+  await openTask(root, fresh)
+  const raw = argv => tw(argv, { projectRoot: root })
+  const card = await raw(["dispatch-plan", "--task", fresh, "--writable", "R.md:code-review"])
+  assert.equal(card.stop, "awaiting-user")
+  assert.equal(card.waves.length, 0)
+  assert.equal((await raw(["decide", "--task", fresh, "--decision-id", card.card.decisionId, "--choice", "1"])).ok, true)
+  const next = await raw(["dispatch-plan", "--task", fresh])
+  assert.match(next.waves[0].dispatchKey, KEY_RE)
+  assert.equal(next.waves[0].continuation, false)
+  assert.equal(next.waves[0].expectedAgentId, undefined, "新实例不沿用历史会话")
 })
 
 // —— F3：retire 作废恢复边 ——
@@ -1223,22 +1197,6 @@ test("F3 retire：部分交付后 retire——已交付报告保留审计、投�
 
 // —— B8：未迁移任务混合态 ——
 
-test("B8：无 waveId 派发按 key 兜底各自成波，守卫回退尾部连续批次、不重复派发", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "legacy-t")
-  await asLegacyTask(root, "legacy-t") // 该用例模拟无新版确认门的历史任务
-  await seedDispatch(root, "legacy-t", { key: "w9-legacy", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
-  const w = await call(["dispatch-plan", "--task", "legacy-t", "--json"])
-  assert.equal(w.stop, "wait-inflight", "无 waveId 在途派发按 key 兜底（不重复派发）")
-  assert.equal(w.dispatchKey, "w9-legacy")
-  const groups = waveGroups((await loadTask(root, "legacy-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })).journal)
-  assert.deepEqual(groups, [{ waveId: null, keys: ["w9-legacy"] }], "无 waveId 事实：每条派发各视为独立波（退化语义）")
-  await deliverContent(call, root, "legacy-t", "w9-legacy", "R.md", "v1")
-  const next = await call(["dispatch-plan", "--task", "legacy-t", "--json"])
-  assert.equal(next.waves[0].role, "challenger", "交付后正常推进（迁移前等价语义）")
-})
-
 // —— 五类鲁棒性（AGENTS 变更要求：损坏输入/非法流转/并发/恢复/幂等）——
 
 test("损坏输入与重复决定：损坏 journal 抛错不静默；重复 decide 拒绝 DECISION_STALE", async () => {
@@ -1326,7 +1284,7 @@ test("F-9：定点返工 blocked 不解锁依赖也不冻结无关包，确认�
   assert.deepEqual(wave.waves.map((w) => ({ package: w.package, kind: w.kind })), [{ package: "c", kind: "produce" }], "a 回应并审过后，依赖包 c 才能开工")
 })
 
-test("并发：retire×run 与 迁移×交付 并发后状态一致（任务锁串行化，任意顺序均收敛）", async () => {
+test("并发：retire×推进与重复交付 并发后状态一致（任务锁串行化，任意顺序均收敛）", async () => {
   // retire×run 并发
   const root = await makeProject()
   const call = autoCaller(root)
@@ -1344,21 +1302,16 @@ test("并发：retire×run 与 迁移×交付 并发后状态一致（任务锁�
   assert.ok(resumed && resumed !== d.waves[0].dispatchKey, "作废后推进不再指向旧 key（新卡或新卡在途）")
   const oldDeliver = await call(["deliver", "--task", "cc1-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   assert.equal(oldDeliver.ok, false, "旧 key 在任何顺序下都被拒")
-  // 迁移×交付并发
-  const root2 = await makeProject()
-  const call2 = autoCaller(root2)
+  // 同一派单两次相同交付竞争只产生一个材料版本。
+  const root2 = await makeProject(), call2 = autoCaller(root2)
   await openTask(root2, "cc2-t")
-  await seedDispatch(root2, "cc2-t", { key: "w1-cc", kind: "produce", role: "owner", round: 1, package: null, writable: [{ path: "R.md", artifactKind: "code-review" }] })
+  const p = await call2(["dispatch-plan", "--task", "cc2-t", "--writable", "R.md:code-review"])
   await writeFile(path.join(root2, "R.md"), "v1", "utf8")
-  const [mig, dl] = await Promise.all([
-    call2(["migrate", "--task", "cc2-t"]),
-    call2(["deliver", "--task", "cc2-t", "--key", "w1-cc", "--outcome", "delivered", "--summary", "s", "--paths", "R.md"]),
-  ])
-  assert.equal(dl.accepted, true)
-  const mig2 = await call2(["migrate", "--task", "cc2-t"])
-  assert.equal(mig2.ok, true)
+  const args = ["deliver", "--task", "cc2-t", "--key", p.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"]
+  const submitted = await Promise.all([call2(args), call2(args)])
+  assert.ok(submitted.every(r => r.accepted))
+  assert.equal(submitted.filter(r => r.idempotent).length, 1)
   const t2 = await loadTask(root2, "cc2-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(t2.journal.filter((e) => e.type === "wave-assigned").length, 1, "迁移×交付并发后赋号事实恰好一条（不重复）")
-  assert.equal(t2.reports.filter((r) => r.kind === "deliver").length, 1)
-  assert.ok(mig.ok === true || mig.status === "awaiting-user", "迁移调用正常返回（两种顺序均合法）")
+  assert.equal(t2.reports.filter(r => r.kind === "deliver").length, 1)
+  assert.equal(t2.journal.filter(e => e.type === "report-committed").length, 1)
 })

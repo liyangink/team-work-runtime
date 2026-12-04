@@ -7,7 +7,7 @@ import test from "node:test"
 
 import { tw } from "../runtime-v3/cli.mjs"
 import { loadTask } from "../runtime-v3/store.mjs"
-import { makeProject, autoCaller, caller, openTask, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
+import { makeProject, autoCaller, caller, openTask, asLegacyTask, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
 
 const PKGS = JSON.stringify([
   { id: "store", writable: ["S.md:code-review"], done: ["store 结论"], dependsOn: [] },
@@ -208,16 +208,20 @@ test("respond blocked（返工波）：owner 无法返工时出静止卡，不�
   assert.match(d3.waves[0].prompt, /上一轮 blocked 原因/)
 })
 
-test("tw plan 重拆窗口：在途派发时拒绝", async () => {
+test("tw plan 重拆窗口：在途期间同值零写，真实变更受影响包才拒绝", async () => {
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "replan-t")
   await call(["plan", "--task", "replan-t", "--packages", PKGS])
   const d = await call(["dispatch-plan", "--task", "replan-t"])
   assert.equal(d.waves.length, 2, "首波只有无依赖包")
-  const blocked = await call(["plan", "--task", "replan-t", "--packages", PKGS])
-  assert.equal(blocked.ok, false)
+  const before = await loadTask(root, "replan-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal((await call(["plan", "--task", "replan-t", "--packages", PKGS])).changed, false)
+  const changed = JSON.parse(PKGS).map((p, i) => i === 0 ? { ...p, done: ["修改在途包目标"] } : p)
+  const blocked = await call(["plan", "--task", "replan-t", "--packages", JSON.stringify(changed)])
+  assert.equal(blocked.code, "PLAN_REJECTED")
   assert.match(blocked.message, /在途派发/)
+  assert.deepEqual((await loadTask(root, "replan-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })).journal, before.journal)
 })
 
 test("多包全链路：并行派发 → 批次在途 → 组合评审 → 选择性重派(continuation) → 依赖解锁 → 人工门", async () => {
@@ -531,110 +535,121 @@ test("expert rework 后的 respond 派单内嵌裁决原因（reworkContext 不�
   }
 })
 
-test("路由 blocker 优先于人工门卡（E2E 实测缺陷：人工门提前签发死循环）", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "route-t")
-  const d = await call(["dispatch-plan", "--task", "route-t", "--writable", "R.md:code-review"])
-  await writeFile(path.join(root, "R.md"), "x", "utf8")
-  await call(["deliver", "--task", "route-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  const rv = await call(["dispatch-plan", "--task", "route-t"])
-  await call(["review", "--task", "route-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  const ve = await call(["dispatch-plan", "--task", "route-t"])
-  await call(["review", "--task", "route-t", "--key", ve.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s", "--verdict", JSON.stringify({ outcome: "accept", rationale: "r", confidence: "high", recommendedAction: "a" })])
-  // gate 此时有 E2E 路由 + 人工门两个 awaiting blocker → 必须先出路由卡，不签 decision-issued
-  const card1 = await call(["dispatch-plan", "--task", "route-t"])
-  assert.equal(card1.card.status, "awaiting-user", "路由静止卡（await-route 卡 stop 归 blocked，卡内 status 为准）")
-  assert.equal(card1.card.next, "route", "路由卡优先")
-  assert.equal(card1.card.route, "e2e")
-  assert.match(card1.card.fix ?? card1.card.note, /route|路由/)
-  const task1 = await loadTask(root, "route-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const issuedGates = task1.journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId && e.detail.gateId !== "intake-approval")
-  assert.equal(issuedGates.length, 0, "未提前签发人工门决定（意图确认卡不计）")
-  // route 判定后 → 人工门卡出现 → decide → completed
-  await call(["route", "--task", "route-t", "--route", "e2e", "--decision", "skip", "--basis", "测试"])
-  const card2 = await call(["dispatch-plan", "--task", "route-t"])
-  assert.equal(card2.card.next, "decide", "路由决定后人工门卡才出现")
-  await call(["decide", "--task", "route-t", "--choice", "1"])
-  const done = await call(["dispatch-plan", "--task", "route-t"])
-  assert.equal(done.stop, "completed", "decide 后完成，不再循环签卡")
-  assert.equal(done.card.status, "completed")
+test("SPEC/E2E 仅明示指定才启用：默认不问路，指定未落实不签门，真实 run/skip 后依据图选边", async (t) => {
+  for (const feature of ["spec", "e2e"]) for (const mode of ["default", "default-reversed", "run", "skip"]) await t.test(feature + " · " + mode, async () => {
+    const fork = feature === "spec" ? "design-review" : "code-review"
+    const destination = feature === "spec" ? "implementation" : "finish"
+    const run = feature === "spec" ? "use-spec" : "run-e2e", skip = "skip-" + feature
+    const wf = { terminalStages: [destination], gates: [{ gateId: "route-approval", stage: fork, requirement: "required", artifactKind: fork }], stages: [
+      { id: "research", label: "调研", outputs: [], teamScene: "research" },
+      { id: fork, label: "分叉前审查", outputs: [fork], teamScene: fork, route: { feature, defaultOutcome: skip, onExplicit: { run, skip } } },
+      { id: feature, label: "显式路线", outputs: [], teamScene: feature },
+      { id: destination, label: "默认落点", outputs: [], teamScene: destination },
+    ], edges: [
+      { from: "research", to: fork, outcome: "pass" },
+      { from: fork, to: "research", outcome: "rework" },
+      { from: fork, to: feature, outcome: run },
+      { from: fork, to: destination, outcome: skip },
+      { from: feature, to: destination, outcome: "pass" },
+    ] }
+    if (mode === "default-reversed") wf.edges.reverse()
+    const policy = { ...FIX_POLICY, scenes: Object.fromEntries(wf.stages.map(s => [s.id, { core: false }])) }
+    const root = await makeProject({ workflow: wf, policy }), call = autoCaller(root), name = "route-flow"
+    const explicit = mode === "run" || mode === "skip"
+    await openTask(root, name, { entry: null, extra: explicit ? ["--route-requests", JSON.stringify([{ stage: fork, feature, values: [mode] }])] : [] })
+    const args = ["--task", name]
+    const push = (...rest) => call(["dispatch-plan", ...args, ...rest])
+    const answer = (card) => call(["decide", ...args, "--decision-id", card.decisionId, "--choice", "1"])
+    const accept = async () => {
+      const next = await push()
+      assert.equal(next.waves[0].role, "challenger")
+      assert.equal((await call(["review", ...args, "--key", next.waves[0].dispatchKey, "--summary", "独审通过", "--recommendation", "accept"])).accepted, true)
+    }
+    const owner = await push("--writable", "none")
+    assert.equal(owner.stage, "research")
+    assert.equal((await call(["deliver", ...args, "--key", owner.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研完成"])).accepted, true)
+    await accept()
+    const reached = await push("--writable", "R.md:" + fork)
+    assert.equal(reached.stage, fork, "普通 pass 边不受可选路线影响")
+    await writeFile(path.join(root, "R.md"), "当前独立审查材料", "utf8")
+    assert.equal((await call(["deliver", ...args, "--key", reached.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])).accepted, true)
+    await accept()
+    let current = await push()
+    if (explicit) {
+      assert.equal(current.card.next, "route", "有生效指定但未选择，不签默认验收门")
+      assert.equal(current.waves.length, 0)
+      assert.equal((await call(["gate", ...args])).preHumanReady, false)
+      const before = await loadTask(root, name, { workflow: wf, policy })
+      assert.equal(before.journal.some(e => e.type === "decision-issued" && e.detail.gateId === "route-approval"), false)
+      const result = await call(["route", ...args, "--route", feature, "--decision", mode, "--basis", "已核对适用范围"])
+      assert.equal(result.ok, true, JSON.stringify(result))
+      if (result.kind === "route-choice") assert.equal((await answer(result)).ok, true)
+      current = await push()
+    }
+    assert.equal(current.card.kind, "human-gate", "正常与显式边均须真实验收，不以 route 代签")
+    assert.equal((await answer(current.card)).ok, true)
+    const next = await push("--writable", "none")
+    const expected = mode === "run" ? feature : destination
+    assert.equal(next.stage, expected)
+    const task = await loadTask(root, name, { workflow: wf, policy })
+    assert.equal(task.journal.findLast(e => e.type === "stage-advanced").detail.to, expected)
+    assert.deepEqual(task.journal.filter(e => e.type === "route-recorded").map(e => e.detail.choice), explicit ? [mode] : [], "未指定不写虚构 skip 选择")
+  })
 })
 
-test("D7：advance 按 e2e 路由决定选边（run→e2e 阶段 / skip→finish），无路由阶段不回归", async () => {
-  // workflow：code-review --(run-e2e)--> e2e --(pass)--> finish；code-review --(skip-e2e)--> finish
-  const wf = { terminalStages: ["finish"], gates: [], stages: [
-    { id: "research", label: "调研", outputs: [], teamScene: "research" },
-    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review", route: "e2e" },
-    { id: "e2e", label: "端到端", outputs: ["e2e-result"], teamScene: "e2e", route: "e2e" },
-    { id: "finish", label: "收尾", outputs: [], teamScene: "finish" },
-  ], edges: [
-    { from: "research", to: "code-review", outcome: "pass" },
-    { from: "code-review", to: "e2e", outcome: "run-e2e" },
-    { from: "code-review", to: "implementation", outcome: "implementation-defect" },
-    { from: "code-review", to: "finish", outcome: "skip-e2e" },
-    { from: "e2e", to: "finish", outcome: "pass" },
-  ] }
-  const pol = { maxAutonomousRounds: 3, scenes: { research: { core: false }, "code-review": { core: false }, e2e: { core: false }, finish: { core: false } } }
-  const root = await makeProject({ workflow: wf, policy: pol })
-  const call = autoCaller(root)
-  await openTask(root, "d7-t", { entry: null })  // workflow 模式：gate 过 → advance（through-stage 会走 complete）
-  // research（非 core 无 outputs）一轮收敛 → advance 到 code-review
-  const r0 = await call(["dispatch-plan", "--task", "d7-t", "--writable", "none"])
-  await call(["deliver", "--task", "d7-t", "--key", r0.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研完成"])
-  const rv0 = await call(["dispatch-plan", "--task", "d7-t"])
-  await call(["review", "--task", "d7-t", "--key", rv0.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  // advance 中间卡消失：dispatch-plan 锁内 continue 直至派发点——research 过门后直达 code-review 派发
-  const d = await call(["dispatch-plan", "--task", "d7-t", "--writable", "R.md:code-review"])
-  assert.equal(d.stage, "code-review", "research 过门推进到 code-review")
-  await writeFile(path.join(root, "R.md"), "x", "utf8")
-  await call(["deliver", "--task", "d7-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  const rv = await call(["dispatch-plan", "--task", "d7-t"])
-  await call(["review", "--task", "d7-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  // skip → 直达 finish（原实现恒取 implementation-defect 弹回）
-  await call(["route", "--task", "d7-t", "--route", "e2e", "--decision", "skip", "--basis", "测试"])
-  const skipped = await call(["dispatch-plan", "--task", "d7-t", "--writable", "none"])
-  assert.equal(skipped.stage, "finish", "skip-e2e 边被选择")
-  // run → e2e 阶段
-  const root2 = await makeProject({ workflow: wf, policy: pol })
-  const call2 = autoCaller(root2)
-  await openTask(root2, "d7r-t", { entry: null })
-  const r1 = await call2(["dispatch-plan", "--task", "d7r-t", "--writable", "none"])
-  await call2(["deliver", "--task", "d7r-t", "--key", r1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研"])
-  const rv1 = await call2(["dispatch-plan", "--task", "d7r-t"])
-  await call2(["review", "--task", "d7r-t", "--key", rv1.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  const d2 = await call2(["dispatch-plan", "--task", "d7r-t", "--writable", "R.md:code-review"])  // advance + code-review 派发一步到位
-  await writeFile(path.join(root2, "R.md"), "x", "utf8")
-  await call2(["deliver", "--task", "d7r-t", "--key", d2.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  const rv2 = await call2(["dispatch-plan", "--task", "d7r-t"])
-  await call2(["review", "--task", "d7r-t", "--key", rv2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  await call2(["route", "--task", "d7r-t", "--route", "e2e", "--decision", "run", "--basis", "适用"])
-  const ran = await call2(["dispatch-plan", "--task", "d7r-t", "--writable", "E.md:e2e-result"])
-  assert.equal(ran.stage, "e2e", "run-e2e 边被选择（原实现恒弹回 implementation）")
-})
-
-test("D1：索引重建从派发事件还原 kind（gate 按 kind 匹配通过）；无事件兜底 misc", async () => {
-  const root = await makeProject()
-  const call = autoCaller(root)
-  await openTask(root, "d1-t")
-  const d = await call(["dispatch-plan", "--task", "d1-t", "--writable", "R.md:code-review"])
-  await writeFile(path.join(root, "R.md"), "x", "utf8")
-  await call(["deliver", "--task", "d1-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
-  // 删索引触发重建
+test("D1：索引缺失从权威报告完整清单恢复 kind；无权威提交的历史报告只作资料", async t => {
+  const root = await makeProject(), call = autoCaller(root), name = "d1-t", historyName = "d1-history"
   const { rm } = await import("node:fs/promises")
-  await rm(path.join(root, ".team-work/tasks/d1-t/artifacts.json"))
-  const task = await loadTask(root, "d1-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  const rebuilt = task.artifacts.items.find((it) => it.path === "R.md")
-  assert.equal(rebuilt.kind, "code-review", "kind 从派发事件 writable 还原（原硬编码 misc）")
-  // gate 按 kind 匹配：产出物在场检查应通过（blockers 不含"code-review 尚未登记"）
-  const { gateCheck } = await import("../runtime-v3/gate.mjs")
-  const g = gateCheck({ workflow: FIX_WORKFLOW, policy: FIX_POLICY, stageId: "code-review", scope: task.scope, artifacts: task.artifacts, reports: task.reports, decisions: [], journal: task.journal })
-  assert.ok(!g.blockers.some((b) => /code-review 尚未登记/.test(b.requirement)), "重建后 gate 按 kind 匹配通过")
-  // 无派发事件的历史报告兜底 misc
-  const rogue = { reportId: "r-rogue", dispatchKey: "k-unknown", role: "owner", kind: "deliver", round: 1, stage: "code-review", payload: { outcome: "delivered", summary: "s", paths: ["R.md"] }, at: new Date().toISOString() }
-  const rebuilt2 = await (await import("../runtime-v3/store.mjs")).rebuildForTest?.(path.join(root, ".team-work/tasks/d1-t"), [rogue], task.journal) ?? null
-  // rebuildForTest 不存在则直接验证逻辑分支：rogue 的 dispatchKey 不在 journal → kind 兜底
-  assert.ok(rebuilt2 === null || rebuilt2[0].kind === "misc", "未知派发事件兜底 misc")
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const args = ["--task", name]
+  const load = () => loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+
+  // 历史孤立报告没有可核实派单提交，只能查阅，不能退化成新任务的 misc 制品。
+  await openTask(root, historyName)
+  await asLegacyTask(root, historyName)
+  const historic = { reportId: "old-report", dispatchKey: "old-unknown", role: "owner", kind: "deliver", round: 1, stage: "code-review", payload: { outcome: "delivered", summary: "历史资料", paths: ["H.md"] }, at: "2026-01-01T00:00:00Z" }
+  const oldFile = path.join(root, ".team-work/tasks", historyName, "reports", "old-report.json")
+  await mkdir(path.dirname(oldFile), { recursive: true })
+  await writeFile(oldFile, JSON.stringify(historic))
+  await writeFile(path.join(root, "H.md"), "既有历史资料")
+  const oldBytes = await readFile(oldFile)
+  const old = await call(["gate", "--task", historyName])
+  assert.equal(old.status, "history-only")
+  assert.deepEqual(old.waves, [])
+  assert.ok(old.reports.some(r => r.reportId === historic.reportId))
+  assert.equal((await call(["dispatch-plan", "--task", historyName])).code, "TASK_HISTORY_ONLY")
+  assert.deepEqual(await readFile(oldFile), oldBytes)
+
+  await openTask(root, name)
+  const d = await call(["dispatch-plan", ...args, "--writable", "R.md:code-review"])
+  assert.equal(d.stop, null)
+  const opened = await load()
+  assert.equal(opened.protocol, "keyseal/1")
+  // 模拟派生报告视图中残留的旧资料：无本实例的 report-committed，不能登记任何材料。
+  const orphan = path.join(opened.root, "reports", "old-report.json")
+  await writeFile(orphan, oldBytes)
+  const missing = await call(["gate", ...args])
+  assert.ok(missing.blockers.some(b => /code-review 尚未登记/.test(b.requirement)))
+  const noMaterial = await load()
+  assert.deepEqual(noMaterial.reports, [])
+  assert.deepEqual(noMaterial.artifacts.items, [])
+
+  await writeFile(path.join(root, "R.md"), "x", "utf8")
+  const receipt = await call(["deliver", ...args, "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  assert.equal(receipt.accepted, true)
+  const before = await load(), report = before.reports.find(r => r.reportId === receipt.reportId)
+  assert.equal(report.files[0].kind, "code-review", "实际授权的类型进入权威报告清单")
+  assert.deepEqual(before.artifacts.items.map(i => [i.path, i.kind, i.digest, i.reportRef]), [["R.md", "code-review", receipt.registered[0].digest, report.reportId]])
+  const index = path.join(before.root, "artifacts.json")
+  await rm(index)
+  const cold = await load()
+  assert.deepEqual(cold.artifacts, before.artifacts, "索引缺失时冷读恢复权威完整清单及类型")
+  assert.deepEqual(cold.reports, before.reports, "孤立历史报告不能进入当前权威报告集")
+  const g = await call(["gate", ...args])
+  assert.ok(!g.blockers.some(b => /code-review 尚未登记/.test(b.requirement)), "真实材料的类型满足产出要求")
+  assert.equal(g.passed, false, "材料在场仍不代替独立评审")
+  await assert.rejects(readFile(index), { code: "ENOENT" }, "只读重放不修写视图")
+  assert.deepEqual(await readFile(orphan), oldBytes, "未核验历史来源保持原貌")
 })
 
 test("D2：拒绝文案带派单身份（key 错配提示在途清单；路径越界附角色/包/轮次）", async () => {
@@ -854,7 +869,7 @@ test("后续 Owner 派单只接受已授权路径和类型，不接受别名", a
     const writable = { subset: "docs/R.md:code-review", prefix: "docs-other/R.md:code-review", kind: "docs/R.md:source", alias: "docs/alias/R.md:code-review", parent: "docs/:code-review" }[mode]
     const next = await plan(writable)
     if (mode === "alias") {
-      assert.equal(next.code, "USAGE")
+      assert.equal(next.code, "ARTIFACT_PATH_ESCAPE")
       assert.match(next.message, /符号链接/)
     } else if (mode === "subset") {
       assert.equal(next.stop, null)
@@ -945,99 +960,48 @@ test("plan：非数组可写范围只报告类型错误，不制造逐字符重�
   }
 })
 
-test("Windows 分隔符别名的计划互斥拒绝且保留原计划，POSIX 不改变路径含义", async () => {
-  const root = await makeProject()
-  const call = caller(root)
-  await call(["open", "--name", "windows-overlap", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
-  await call(["open", "--name", "posix-names", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
-  const plan = (name, items) => call(["plan", "--task", name, "--packages", JSON.stringify(items)])
-  const packageOf = (id, writable) => ({ id, writable: [writable + ":code-review"], done: ["完成"], dependsOn: [] })
-  const existing = [packageOf("old", "keep.md")]
-  assert.equal((await plan("windows-overlap", existing)).ok, true)
-  const planFile = path.join(root, ".team-work", "tasks", "windows-overlap", "packages.json")
-  const journalFile = path.join(root, ".team-work", "tasks", "windows-overlap", "journal.jsonl")
-  const oldPlan = await readFile(planFile, "utf8"), oldJournal = await readFile(journalFile, "utf8")
-  const pairs = [
-    ["docs/", "docs\\shared.js"],
-    ["docs/shared.js", "docs\\shared.js"],
-    ["docs\\sub/", "docs/sub\\child.js"],
-    ["docs\\", "docs/file.js"],
-  ]
-  const nativeSep = path.sep, nativeIsAbsolute = path.isAbsolute
-  const posixIsAbsolute = path.posix.isAbsolute, windowsIsAbsolute = path.win32.isAbsolute
-  try {
-    path.sep = "\\"
-    path.isAbsolute = windowsIsAbsolute
-    for (const [a, b] of pairs) {
-      const physicalA = path.win32.resolve("C:\\workspace\\project", a)
-      const physicalB = path.win32.resolve("C:\\workspace\\project", b)
-      assert.ok(path.win32.relative(physicalA, physicalB) === "" || !path.win32.relative(physicalA, physicalB).startsWith(".."), "Windows 路径应为同一文件或子路径")
-      const rejected = await plan("windows-overlap", [packageOf("a", a), packageOf("b", b)])
-      assert.equal(rejected.code, "PLAN_REJECTED", JSON.stringify(rejected))
-      assert.match(rejected.message, /可写范围重叠/)
-      assert.equal(await readFile(planFile, "utf8"), oldPlan, "拒绝不覆盖既有计划")
-      assert.equal(await readFile(journalFile, "utf8"), oldJournal, "拒绝不追加计划或派单事件")
-    }
-    const safe = [packageOf("a", "docs/"), packageOf("b", "docs-archive\\shared.js")]
-    assert.equal((await plan("windows-overlap", safe)).ok, true, "兄弟前缀与合法反斜杠路径不受影响")
-    const card = (await call(["dispatch-plan", "--task", "windows-overlap"])).card
-    assert.deepEqual(card.facts.contract.packages.map((pkg) => pkg.writable), safe.map((pkg) => pkg.writable.map((spec) => ({ path: spec.slice(0, spec.lastIndexOf(":")), output: "代码审查报告" }))), "签卡与存盘保留原始声明")
-    path.sep = "/"
-    path.isAbsolute = posixIsAbsolute
-    const posix = [packageOf("a", "docs/"), packageOf("b", "docs\\shared.js"), packageOf("c", "C:relative.md")]
-    assert.equal((await plan("posix-names", posix)).ok, true, "POSIX 中反斜杠和冒号是文件名字符，不合并成路径别名")
-    const posixCard = (await call(["dispatch-plan", "--task", "posix-names"])).card
-    assert.deepEqual(posixCard.facts.contract.packages.map((pkg) => pkg.writable), posix.map((pkg) => pkg.writable.map((spec) => ({ path: spec.slice(0, spec.lastIndexOf(":")), output: "代码审查报告" }))))
-  } finally {
-    path.sep = nativeSep
-    path.isAbsolute = nativeIsAbsolute
+test("原生路径别名和祖先重叠拒绝且保留计划，POSIX 不改变反斜杠文件名语义", async () => {
+  const root = await makeProject(), call = caller(root), name = "native-overlap"
+  await openTask(root, name)
+  const plan = items => call(["plan", "--task", name, "--packages", JSON.stringify(items)])
+  const pkg = (id, file) => ({ id, writable: [file + ":code-review"], done: ["完成"], dependsOn: [] })
+  assert.equal((await plan([pkg("old", "keep.md")])).ok, true)
+  const files = ["packages.json", "journal.jsonl"].map(f => path.join(root, ".team-work/tasks", name, f))
+  const before = await Promise.all(files.map(f => readFile(f)))
+  const pairs = [["docs/", "docs/shared.js"], ["docs/shared.js", "docs/shared.js"], ["docs/sub/", "docs/sub/child.js"]]
+  if (path.sep === "\\") pairs.push(["docs/", "docs\\shared.js"], ["docs\\sub/", "docs/sub\\child.js"])
+  for (const [a, b] of pairs) {
+    const denied = await plan([pkg("a", a), pkg("b", b)])
+    assert.equal(denied.code, "PLAN_REJECTED", JSON.stringify(denied))
+    assert.match(denied.message, /可写范围重叠/)
+    assert.deepEqual(await Promise.all(files.map(f => readFile(f))), before)
   }
+  const safe = path.sep === "\\" ? [pkg("a", "docs/"), pkg("b", "docs-archive/shared.js")] : [pkg("a", "docs/"), pkg("b", "docs\\shared.js"), pkg("c", "C:relative.md")]
+  const accepted = await plan(safe)
+  assert.equal(accepted.ok, true, JSON.stringify(accepted))
+  const prepared = await call(["dispatch-plan", "--task", name])
+  assert.equal(prepared.stop, "awaiting-user")
+  assert.deepEqual(prepared.card.facts.contract.packages.map(p => p.writable), safe.map(p => p.writable.map(spec => ({ path: spec.slice(0, spec.lastIndexOf(":")), output: "代码审查报告" }))))
 })
 
-test("旧版已存 Windows 重叠计划不能确认或派发，可重新登记互斥计划恢复", async () => {
-  const root = await makeProject()
-  const call = caller(root)
-  for (const name of ["old-overlap-pending", "old-overlap-accepted"]) {
-    await call(["open", "--name", name, "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
-  }
-  const plan = (name, items) => call(["plan", "--task", name, "--packages", JSON.stringify(items)])
-  const old = [
-    { id: "a", writable: ["docs/:code-review"], done: ["完成 A"], dependsOn: [] },
-    { id: "b", writable: ["docs\\shared.js:code-review"], done: ["完成 B"], dependsOn: [] },
-  ]
-  const corrected = [old[0], { ...old[1], writable: ["docs-archive\\shared.js:code-review"] }]
-  const nativeSep = path.sep, nativeIsAbsolute = path.isAbsolute
-  const posixIsAbsolute = path.posix.isAbsolute, windowsIsAbsolute = path.win32.isAbsolute
-  try {
-    // 用 POSIX 规则构造与修复前 Windows 可持久化内容相同的事实，模拟升级前留下的计划。
-    path.sep = "/"
-    path.isAbsolute = posixIsAbsolute
-    for (const name of ["old-overlap-pending", "old-overlap-accepted"]) assert.equal((await plan(name, old)).ok, true)
-    const pending = (await call(["dispatch-plan", "--task", "old-overlap-pending"])).card
-    const accepted = (await call(["dispatch-plan", "--task", "old-overlap-accepted"])).card
-    assert.equal((await call(["decide", "--task", "old-overlap-accepted", "--choice", "1", "--decision-id", accepted.decisionId])).ok, true)
-    path.sep = "\\"
-    path.isAbsolute = windowsIsAbsolute
-    for (const [name, action] of [["old-overlap-pending", ["decide", "--task", "old-overlap-pending", "--choice", "1", "--decision-id", pending.decisionId]], ["old-overlap-accepted", ["dispatch-plan", "--task", "old-overlap-accepted"]]]) {
-      const before = await loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-      const refused = await call(action)
-      assert.equal(refused.code, "STATE_CORRUPT", JSON.stringify(refused))
-      assert.match(refused.message, /可写范围重叠/)
-      const after = await loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-      assert.deepEqual(after.decisions, before.decisions, "拒绝不写接受决定")
-      assert.deepEqual(after.journal, before.journal, "拒绝不追加事件或派单")
-      assert.equal(after.journal.some((event) => event.type === "dispatched"), false)
-      const repaired = await plan(name, corrected)
-      assert.equal(repaired.status, "awaiting-user", "可重新计划安全路径并重新确认")
-      assert.notEqual(repaired.decisionId, name === "old-overlap-pending" ? pending.decisionId : accepted.decisionId)
-      assert.deepEqual(repaired.facts.contract.packages[1].writable, [{ path: "docs-archive\\shared.js", output: "代码审查报告" }])
-      assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", repaired.decisionId])).ok, true)
-      const dispatch = await call(["dispatch-plan", "--task", name])
-      assert.equal(dispatch.stop, null, "互斥重拆经新卡确认后可继续")
-      assert.equal(dispatch.waves.length, 2)
-    }
-  } finally {
-    path.sep = nativeSep
-    path.isAbsolute = nativeIsAbsolute
-  }
+test("旧重叠计划保留为 history-only，另开新任务的实际互斥范围重新确认后才派发", async () => {
+  const root = await makeProject(), call = caller(root), old = "old-overlap", fresh = "fresh-overlap"
+  const pkg = (id, file) => ({ id, writable: [file + ":code-review"], done: ["完成"], dependsOn: [] })
+  await openTask(root, old)
+  await asLegacyTask(root, old)
+  const planFile = path.join(root, ".team-work/tasks", old, "packages.json"), journalFile = path.join(path.dirname(planFile), "journal.jsonl")
+  await writeFile(planFile, JSON.stringify({ items: [pkg("a", "docs/"), pkg("b", "docs/shared.js")] }))
+  const before = await Promise.all([readFile(planFile), readFile(journalFile)])
+  const safe = [pkg("a", "docs/"), pkg("b", "docs-archive/shared.js")]
+  assert.equal((await call(["run", "--task", old])).status, "history-only")
+  assert.equal((await call(["plan", "--task", old, "--packages", JSON.stringify(safe)])).code, "TASK_HISTORY_ONLY")
+  assert.equal((await call(["dispatch-plan", "--task", old])).code, "TASK_HISTORY_ONLY")
+  assert.deepEqual(await Promise.all([readFile(planFile), readFile(journalFile)]), before)
+  await openTask(root, fresh)
+  assert.equal((await call(["plan", "--task", fresh, "--packages", JSON.stringify(safe)])).ok, true)
+  const prepared = await call(["dispatch-plan", "--task", fresh])
+  assert.equal(prepared.stop, "awaiting-user")
+  assert.equal(prepared.waves.length, 0)
+  assert.equal((await call(["decide", "--task", fresh, "--decision-id", prepared.card.decisionId, "--choice", "1"])).ok, true)
+  assert.equal((await call(["dispatch-plan", "--task", fresh])).waves.length, 2)
 })

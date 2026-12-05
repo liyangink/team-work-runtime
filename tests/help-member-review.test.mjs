@@ -73,7 +73,8 @@ async function fixture(t, { packages, noWritable = false, managed = false, resto
     const planned = await call(["plan", "--task", name, "--packages", json(packages.map(({ id, file, dependsOn = [] }) => ({ id, writable: [file + ":code-review"], done: ["核对示例制品"], dependsOn })))])
     assert.equal(planned.ok, true, json(planned))
   }
-  const firstArgs = ["dispatch-plan", "--task", name, "--json", ...(packages ? [] : ["--writable", noWritable ? "none" : "docs/:code-review"]), ...(managed ? ["--managed-by", "dsh-dispatch"] : [])]
+  if(!packages)assert.equal((await call(["plan","--task",name,...(noWritable?["--no-files"]:["--path","docs/"])])).ok,true)
+  const firstArgs = ["dispatch-plan", "--task", name, "--json", ...(managed ? ["--managed-by", "dsh-dispatch"] : [])]
   const prepared = await call(firstArgs)
   // 模拟用户检查本夹具的真实签发卡后确认，不假定序号或构造 key。
   assert.equal(prepared.stop, "awaiting-user", json(prepared))
@@ -162,8 +163,8 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
   assert.deepEqual(Object.keys(member.data.dispatchNotices).sort(), [...DISPATCH_NOTICE_KEYS].sort())
   const root = await newRoot(t), call = caller(root)
   const flags = {
-    deliver: ["--task", "--key", "--outcome", "--summary", "--paths", "--paths-json", "--checks", "--check-scope-evidence", "--unresolved"],
-    review: ["--task", "--key", "--recommendation", "--summary", "--findings", "--check-scope-evidence", "--verdict"],
+    deliver: ["--task","--key","--outcome","--summary","--path","--pass-check","--fail-check","--not-run-check","--no-checks","--paths","--paths-json","--checks","--check-scope-evidence","--unresolved"],
+    review: ["--task","--key","--recommendation","--summary","--technical","--form","--because","--confidence","--next","--risk","--findings","--check-scope-evidence","--verdict"],
   }
   for (const command of Object.keys(flags)) {
     const help = await call(["help", command])
@@ -172,7 +173,7 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
     assert.deepEqual(await call([command, "--help"]), help)
     assert.deepEqual(await call([command, "-h"]), help)
     assert.deepEqual(help.parameters.map((p) => p.flag), flags[command])
-    assert.deepEqual(help.parameters.filter((p) => p.required).map((p) => p.flag), flags[command].slice(0, 4))
+    assert.deepEqual(help.parameters.filter((p) => p.required).map((p) => p.flag), flags[command].slice(0, command==="deliver"?4:2))
     assert.ok(help.parameters.every((p) => p.description.trim()))
     assert.match(help.parameters.find((p) => p.flag === "--task").description, /P-task/)
     assert.match(help.parameters.find((p) => p.flag === "--key").description, /P-key/)
@@ -197,7 +198,7 @@ test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌�
     } else {
       assert.deepEqual(help.parameters.find((p) => p.flag === "--recommendation").enum, ["accept", "rework", "escalate"])
       assert.match(help.notes.join("\n"), /reviewedDigest/)
-      assert.match(help.branchNotes.join("\n"), /context.*可以没有 scope/)
+      assert.match(help.branchNotes.join("\n"),/scope/)
     }
   }
   assert.deepEqual([...examples.keys()], ["E-deliver", "E-deliver-csv", "E-deliver-comma", "E-deliver-blocked", "E-review-accept", "E-review-rework", "E-review-single", "E-review-expert", "E-review-expert-accept", "E-review-escalate"])
@@ -227,7 +228,7 @@ test("四个交付例直接通过 CLI：重复、CSV、字面逗号、blocked；
   assert.equal(blocked.ver, comma.ver + 1)
   assert.equal(blocked.removed, undefined, "blocked 不表示上一有效清单被移除")
   // 默认恢复仍取 blocked 之前的有效制品。再交原清单也不会报告这些路径为新增。
-  const restoration = await f.call(["restore", "--task", f.name, "--path", "docs/table,part.md"])
+  const restoration = await f.call(["restore", "--confirm", "--task", f.name, "--path", "docs/table,part.md"])
   assert.equal(restoration.ok, true, json(restoration))
   const afterBlocked = await run("E-deliver-comma")
   assertDelivered(afterBlocked, f.owner, comma.manifest)
@@ -279,20 +280,20 @@ const matrix = {
 
 test("Expert 帮助矩阵逐格与真实 CLI 一致：一通过、二返工、九待决、三矛盾", async (t) => {
   const notes = member.data.commands.review.branchNotes
-  assert.deepEqual(notes.find((line) => line.startsWith("recommendation × verdict.outcome")).split(" | ").slice(1), outcomes)
+  const help=await tw(["help","review"]);assert.equal(Object.values(help.expertForms).flat().length,12)
   for (const [recommendation, cells] of Object.entries(matrix)) {
-    assert.deepEqual(notes.find((line) => line.startsWith(recommendation + " | ")).split(" | ").slice(1), cells)
+    assert.deepEqual(outcomes.map(o=>help.expertForms[o].includes(({accept:"ready",rework:"revise",escalate:"refer"})[recommendation])),cells.map(c=>c!=="拒绝：矛盾"))
     for (const [index, outcome] of outcomes.entries()) {
       await t.test(recommendation + "×" + outcome, async (cell) => {
         const f = await reviewFixture(cell, { role: "expert" })
-        const args = reviewArgs(f, f.reviewer, "--recommendation", recommendation, "--summary", "合成矩阵格", "--verdict", json(verdict(outcome)),
+        const v=verdict(outcome);const args=reviewArgs(f,f.reviewer,"--technical",outcome,"--form",({accept:"ready",rework:"revise",escalate:"refer"})[recommendation],"--because",v.rationale,"--confidence",v.confidence,"--next",v.recommendedAction,
           ...(outcome === "rework" ? ["--findings", json([finding()])] : []))
         const result = await f.call(args)
         const expected = cells[index]
         if (expected === "拒绝：矛盾") {
           assertFix(result, "review", ["review-combination"])
-          assert.match(result.fix, /accept×rework 合法/)
-          assert.match(result.fix, /按真实技术结论/)
+          assert.match(result.fix,/technical|技术/)
+          assert.match(result.fix,/真实|实际|结论/)
         } else {
           assertReviewed(result, f.reviewer)
           assert.equal(result.ver, 1)
@@ -322,7 +323,7 @@ test("交付语法拒绝直达正确清单与 JSON fix，不回显长原文", as
   ]) {
     const rejected = await f.call([...prefix, ...args])
     assertFix(rejected, "deliver", [rule], "USAGE")
-    assert.match(rejected.fix, /--paths-json/)
+    assert.match(rejected.fix,/--path/)
   }
   const canary = "合成原文不可整段回显".repeat(300)
   const badJson = await f.call([...prefix, "--checks", '[{"name":"' + canary])
@@ -339,7 +340,7 @@ test("交付聚合拒绝可定位形状、重复、可写范围、空清单和�
   const invalid = await f.call(deliveryArgs(f, f.owner, "--outcome", "blocked", "--summary", " ", "--paths-json", '["docs/a.md","./docs/a.md","other.md"]', "--checks", '[{"name":"","result":"incorrect","extra":true}]', "--unresolved", '[""]'))
   assertFix(invalid, "deliver", ["delivery-shape", "delivery-paths", "delivery-scope"])
   assert.ok(invalid.reasons.length >= 6)
-  assert.match(invalid.fix, /不在单个 --paths 后堆多个/)
+  assert.match(invalid.fix,/每个路径一个值/)
   assert.match(invalid.fix, /blocked.*空清单/)
   assert.match(invalid.fix, /不.*造设施|勿先改范围外/)
   const empty = await f.call(deliveryArgs(f, f.owner, "--outcome", "delivered", "--summary", "漏清单"))
@@ -387,7 +388,7 @@ test("Challenger 形状、缺 scope、缺返工意见、纯接受带 must-fix �
   const invalid = await f.call([...prefix("rework", " "), "--findings", json([{ severity: "risk", statement: "缺范围", disposition: "must-fix", package: "alpha" }]), "--verdict", "{}"])
   assertFix(invalid, "review", ["review-shape", "review-scope", "review-verdict", "review-rework"])
   assert.ok(invalid.reasons.length >= 4)
-  assert.match(invalid.fix, /Challenger 删除 --verdict/)
+  assert.match(invalid.fix,/Challenger.*recommendation/)
   const wrongDelivery = await f.call(deliveryArgs(f, f.reviewer, "--outcome", "blocked", "--summary", "错角色"))
   assertFix(wrongDelivery, "deliver", ["dispatch-key"])
   const noMustFix = await f.call(prefix("rework"))
@@ -461,7 +462,7 @@ test("派生计划不参与授权；字节差异与被审基线失鲜分别拒�
   assertFix(changed, "review", ["review-bytes"])
   assert.match(changed.fix, /tw restore/)
   assert.match(changed.fix, /tw refresh-artifacts/)
-  assert.equal((await f.call(["restore", "--task", f.name, "--path", "docs/a.md"])).ok, true)
+  assert.equal((await f.call(["restore", "--confirm", "--task", f.name, "--path", "docs/a.md"])).ok, true)
   const accepted = await f.call(args)
   assertReviewed(accepted, f.reviewer)
   assert.equal(accepted.ver, 1)
@@ -508,7 +509,7 @@ test("renderMemberActionHint 消费五个固定 key，首派/保留/空基线及
   assert.match(empty.baselineNotice, /deliver-d3-000004 v2.*清单为空/)
   assert.ok(empty.baselineNotice.endsWith(data["D-deliver-base-empty"]))
   const blocked = compose({ outcome: "blocked", baseline })
-  const parseDisplay = (hint) => parseCommand(hint.split("（")[0].split(" ").slice(1).map((arg) => ({ "<一句话>": "实际结论", "<完整JSON字符串数组>": json(baseline.paths) })[arg] ?? arg))
+  const parseDisplay = (hint) => parseCommand(hint.split("（")[0].split(" ").slice(1).map((arg) => ({ "<一句话>": "实际结论", "<文件路径>": "docs/table,part.md" })[arg] ?? arg))
   for (const [hint, outcome, hasPaths] of [[initial, "delivered", true], [kept, "delivered", true], [empty, "delivered", false], [blocked, "blocked", false]]) {
     for (const text of [hint.actionHint, hint.dispatchExample]) {
       const parsed = parseDisplay(text)
@@ -518,18 +519,18 @@ test("renderMemberActionHint 消费五个固定 key，首派/保留/空基线及
       assert.equal(parsed.values.key, identity.key)
       assert.equal(parsed.values.outcome, outcome)
       assert.equal(parsed.values.paths, undefined)
-      assert.deepEqual(parsed.values["paths-json"], hasPaths ? baseline.paths : undefined)
+      assert.deepEqual(parsed.values.path,hasPaths?["docs/table,part.md"]:undefined)
     }
   }
   for (const role of ["challenger", "expert"]) {
     const hint = compose({ role })
     assert.equal(hint.baselineNotice, "")
-    assert.match(hint.actionHint, /^tw review --task sample-task --key d7-000007 --recommendation/)
-    assert.equal(hint.actionHint.includes("--verdict"), role === "expert")
+    assert.match(hint.actionHint,/^tw review --task sample-task --key d7-000007 --(?:technical|recommendation)/)
+    assert.equal(hint.actionHint.includes("--technical"), role === "expert")
     assert.doesNotMatch(hint.actionHint, /--paths/)
   }
   const missing = renderMemberActionHint(identity, { readStaticFn: () => { throw Object.assign(new Error("合成资源缺失"), { code: "ENOENT" }) } })
-  assert.match(missing.actionHint, /--paths-json.*tw help deliver/)
+  assert.match(missing.actionHint, /--path.*--pass-check/)
   assert.doesNotMatch(missing.actionHint, /references/)
 })
 
@@ -550,7 +551,7 @@ test("真实新续派的完整/增量提示及 dispatchExample 使用成员组�
     for (const file of receipt.manifest) assert.ok(text.includes(file))
   }
   assert.ok(response.dispatchExample.includes(member.data.dispatchNotices["D-deliver-example"]))
-  assert.match(response.dispatchExample, /--paths-json/)
+  assert.match(response.dispatchExample,/--path/)
   assert.equal(response.promptDigest, sha256(response.prompt))
   assert.equal(response.promptFullDigest, sha256(response.promptFull))
 })

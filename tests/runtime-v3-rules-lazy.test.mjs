@@ -89,7 +89,7 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
   assert.equal(io(), 0, "任务不存在路径零成员规则 I/O")
 
   // ② 真正派发（owner）：恰好 1 次；规则正文照常随卡到达（基线层完整）
-  const d = await call(["dispatch-plan", "--task", "lazy-t", "--writable", "none"])
+  const d = await call(["dispatch-plan", "--task", "lazy-t", "--fixture-plan", "none"])
   assert.equal(d.stop, null)
   assert.equal(d.waves.length, 1)
   assert.equal(io(), 1, "派发路径恰好 1 次成员规则 I/O")
@@ -109,7 +109,7 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
 
   // ⑤ 评审 accept 后 advance 转移（research → implementation）：转移本身零成员规则 I/O，落点派发付 1 次
   await call(["review", "--task", "lazy-t", "--key", c.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
-  const adv = await call(["dispatch-plan", "--task", "lazy-t", "--writable", "src.mjs:source"])
+  const adv = await call(["dispatch-plan", "--task", "lazy-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(adv.stop, null)
   assert.equal(adv.stage, "implementation")
   assert.equal(adv.waves[0].role, "owner")
@@ -122,7 +122,7 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
   assert.equal(c2.waves[0].role, "challenger")
   assert.equal(io(), 5, "implementation 阶段评审派发恰好 1 次成员规则 I/O")
   await call(["review", "--task", "lazy-t", "--key", c2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
-  const adv2 = await call(["dispatch-plan", "--task", "lazy-t", "--writable", "none"])
+  const adv2 = await call(["dispatch-plan", "--task", "lazy-t", "--fixture-plan", "none"])
   assert.equal(adv2.stop, null)
   assert.equal(adv2.stage, "finish")
   assert.equal(adv2.waves[0].role, "owner")
@@ -142,7 +142,7 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
   // ⑧ 幂等完成卡（run 只读幂等返回同一完成卡）：零成员规则 I/O
   const again = await call(["run", "--task", "lazy-t"])
   assert.equal(again.status, "completed")
-  assert.equal(again.next, "archive")
+  assert.equal(again.next,undefined);assert.equal(again.receipt.exit.kind,"STOP")
   assert.equal(io(), 7, "幂等完成卡零成员规则 I/O")
 })
 
@@ -162,7 +162,7 @@ test("dispatch-plan 路径惰性化：推进到派发点恰好一次成员规则
 
   // ② 派发：恰好 1 次
   await openTask(projectRoot, "plan-t", { objective: "实现模块 X", entry: "implementation" })
-  const plan = await call(["dispatch-plan", "--task", "plan-t", "--writable", "src.mjs:source"])
+  const plan = await call(["dispatch-plan", "--task", "plan-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(plan.stop, null)
   assert.equal(plan.waves.length, 1)
   assert.equal(io(), 1, "dispatch-plan 派发路径恰好 1 次成员规则 I/O")
@@ -186,7 +186,7 @@ test("awaiting-user 静止路径（意图确认卡）零成员规则 I/O，确�
   const io = () => warns.length
 
   // open 出意图确认卡（awaiting-user 静止 stop，不派发）：静止渲染路径零成员规则 I/O。
-  const r = await caller(projectRoot)(["dispatch-plan", "--task", "intake-lazy-t", "--writable", "src.mjs:source"])
+  const r = await caller(projectRoot)(["dispatch-plan", "--task", "intake-lazy-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(r.stop, "awaiting-user")
   assert.equal(r.waves.length, 0)
   assert.ok(r.card.decisionId, "决定卡在 card 下（首签归 open/dispatch 通道）")
@@ -194,7 +194,7 @@ test("awaiting-user 静止路径（意图确认卡）零成员规则 I/O，确�
 
   // 确认后真正派发：恰好 1 次
   await call(["decide", "--task", "intake-lazy-t", "--choice", "1", "--decision-id", r.card.decisionId])
-  const d = await call(["dispatch-plan", "--task", "intake-lazy-t", "--writable", "src.mjs:source"])
+  const d = await call(["dispatch-plan", "--task", "intake-lazy-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(d.stop, null)
   assert.equal(d.waves.length, 1)
   assert.equal(io(), 1, "确认后派发恰好 1 次成员规则 I/O")
@@ -215,20 +215,20 @@ test("确认卡独立规则惰性：未到决定点零读取，实际卡各读�
   await call(["run", "--task", name])
   await call(["gate", "--task", name])
   assert.deepEqual(counts(), [0, 0])
-  const first = await call(["dispatch-plan", "--task", name, "--writable", "src.mjs:source", "--json"])
+  const first = await call(["dispatch-plan", "--task", name, "--fixture-plan", "src.mjs:source", "--json"])
   assert.equal(first.card.factsVersion, 2)
   assert.deepEqual(counts(), [0, 1], "签卡只读一次决定点规则，不读成员规则")
   assert.match(first.card.presentation, /完整事实呈现.*原序号.*实际展示/)
   assert.doesNotMatch(first.card.presentation, /关键阻碍和未验证项|推荐哪项/, "意图卡不附人工审阅短段")
   const run = await call(["run", "--task", name])
-  assert.deepEqual(counts(), [0, 2], "重复读取只在实际决定卡再次读对应短段")
+  assert.deepEqual(counts(),[0,1],"只读查询不再注入决定呈现规则")
   assert.deepEqual(run.facts, first.card.facts)
   assert.deepEqual(run.choices, first.card.choices)
   await call(["decide", "--task", name, "--decision-id", first.card.decisionId, "--choice", "1"])
-  assert.deepEqual(counts(), [0, 2], "决定回执不附新提示")
+  assert.deepEqual(counts(),[0,1],"决定回执不附新提示")
   const wave = await call(["dispatch-plan", "--task", name, "--json"])
   assert.equal(wave.stop, null)
-  assert.deepEqual(counts(), [1, 2], "成员规则仍只在真实派发读取")
+  assert.deepEqual(counts(),[1,1],"成员规则仍只在真实派发读取")
 })
 
 test("blocked 卡路径（门失败且非人工阻塞）零成员规则 I/O", async () => {
@@ -243,7 +243,7 @@ test("blocked 卡路径（门失败且非人工阻塞）零成员规则 I/O", as
   const io = () => warns.length
 
   // ① research 阶段完整收敛（派发 ×2），advance 直达 implementation 派发点
-  const r1 = await call(["dispatch-plan", "--task", "blk-t", "--writable", "none"])
+  const r1 = await call(["dispatch-plan", "--task", "blk-t", "--fixture-plan", "none"])
   assert.equal(r1.stop, null)
   assert.equal(io(), 1, "research 派发恰好 1 次成员规则 I/O")
   await call(["deliver", "--task", "blk-t", "--key", r1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成"])
@@ -251,7 +251,7 @@ test("blocked 卡路径（门失败且非人工阻塞）零成员规则 I/O", as
   assert.equal(rc.waves[0].role, "challenger")
   assert.equal(io(), 2, "research 评审派发恰好 1 次成员规则 I/O")
   await call(["review", "--task", "blk-t", "--key", rc.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
-  const adv = await call(["dispatch-plan", "--task", "blk-t", "--writable", "src.mjs:source"])
+  const adv = await call(["dispatch-plan", "--task", "blk-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(adv.stop, null)
   assert.equal(adv.stage, "implementation")
   assert.equal(adv.waves[0].role, "owner")
@@ -321,7 +321,7 @@ test("热变语义：修改项目规则文件后下一次派发生效（无模�
   const call = autoCaller(projectRoot)
   await openTask(projectRoot, "hot-t", { objective: "实现模块 X", entry: "implementation" })
 
-  const d = await call(["dispatch-plan", "--task", "hot-t", "--writable", "src.mjs:source"])
+  const d = await call(["dispatch-plan", "--task", "hot-t", "--fixture-plan", "src.mjs:source"])
   assert.match(d.waves[0].prompt, /第一版覆盖条目/, "首次派发注入当前规则")
   assert.doesNotMatch(d.waves[0].prompt, /第二版覆盖条目/, "新内容尚未写入")
 
@@ -331,7 +331,7 @@ test("热变语义：修改项目规则文件后下一次派发生效（无模�
   const c = await call(["dispatch-plan", "--task", "hot-t"])
   await call(["review", "--task", "hot-t", "--key", c.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "返工", "--findings", '[{\"severity\":\"risk\",\"statement\":\"返工\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
   await writeRule(projectRoot, "common/index.md", "## 规范\n\n- 第二版覆盖条目")
-  const rw = await call(["dispatch-plan", "--task", "hot-t", "--writable", "src.mjs:source"])
+  const rw = await call(["dispatch-plan", "--task", "hot-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(rw.waves[0].kind, "respond")
   assert.match(rw.waves[0].prompt, /第二版覆盖条目/, "修改规则文件后下次派发生效（热变）")
   assert.doesNotMatch(rw.waves[0].prompt, /第一版覆盖条目/, "旧内容不残留（无模块级缓存）")

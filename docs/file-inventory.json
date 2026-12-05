@@ -1250,6 +1250,7 @@
     "runtime-v3/domain/check-scope.mjs",
     "runtime-v3/domain/evidence.mjs",
     "runtime-v3/domain/keyseal.mjs",
+    "runtime-v3/domain/owner-scope.mjs",
     "runtime-v3/domain/resource-edits.mjs",
     "runtime-v3/domain/transition.mjs",
     "runtime-v3/dsh-map.mjs",
@@ -1362,7 +1363,8 @@
     "docs/archive/gate-and-recovery-flow-design.md",
     "docs/archive/twr-post-blind-optimization-design.md",
     "docs/twr-core-auth-gate-design.md",
-    "docs/twr-post-blind-three-task-roadmap.md"
+    "docs/twr-post-blind-three-task-roadmap.md",
+    "docs/twr-ux-simplify-design.md"
   ],
   "sharedBuild": [
     "package.json"

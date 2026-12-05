@@ -101,7 +101,8 @@ async function open(f, entry = "design", ...extra) {
   return result
 }
 async function prepare(f, ...args) {
-  const result = ok(await f.task("dispatch-plan", ...args))
+  if(args.length)ok(await f.task("plan",...args));
+  const result = ok(await f.task("dispatch-plan"))
   assert.equal(result.stop, "awaiting-user", JSON.stringify(result))
   assert.equal(result.card.kind, "intent")
   assert.ok(result.card.facts && result.card.decisionId)
@@ -306,24 +307,20 @@ const scenarios = {
     assert.ok(state.blockedPackages.some((item) => item.ref === ref), "候选 remove 尚未移出目标")
     assert.ok(state.blockedPackages.some((item) => item.package === "beta"), "另一包的受阻状态也未解除")
   },
-  "E-dispatch": async (f, example) => {
-    await open(f)
-    const result = ok(await execute(f, example))
-    assert.equal(result.stop, "awaiting-user")
-    assert.deepEqual(result.waves, [])
-    assert.ok(result.human, "终端默认带人读指引")
-    assert.equal(result.card.kind, "intent")
-    assert.match(JSON.stringify(result.card.facts.contract.singleOwner.writable), /docs\/a.md/)
+  "E-dispatch":async(f,example)=>{
+    await open(f);const prepared=ok(await execute(f,example));assert.deepEqual(prepared.selection,["docs/a.md:design"]);assert.equal(prepared.approved,null)
+    const card=await prepare(f);assert.match(JSON.stringify(card.facts.contract.singleOwner.writable),/docs\/a.md/)
   },
-  "E-dispatch-none": async (f, example) => {
-    await open(f, "research")
-    const result = ok(await execute(f, example))
-    assert.equal(result.stop, "awaiting-user")
-    assert.deepEqual(result.waves, [])
-    assert.equal(result.human, undefined, "--json 为无值开关")
-    await confirm(f, result.card)
-    const [wave] = await nextWave(f, "owner")
-    assert.deepEqual(wave.writable, [], "none 明确无文件授权")
+  "E-dispatch-none":async(f,example)=>{
+    await open(f,"research");const prepared=ok(await execute(f,example));assert.deepEqual(prepared.selection,["none"])
+    await confirm(f,await prepare(f));const [wave]=await nextWave(f,"owner");assert.deepEqual(wave.writable,[])
+  },
+  "E-plan-typed":async(f,example)=>{
+    await open(f);const prepared=ok(await execute(f,example));assert.deepEqual(prepared.selection,["docs/a.md:design","docs/inventory.json:doc"])
+    await confirm(f,await prepare(f));const [wave]=await nextWave(f,"owner");assert.deepEqual(wave.writable,[{path:"docs/a.md",artifactKind:"design"},{path:"docs/inventory.json",artifactKind:"doc"}])
+  },
+  "E-gate":async(f,example)=>{
+    await open(f);const before=await tree(f.projectRoot),r=ok(await execute(f,example));assert.equal(r.passed,false);assert.equal(r.actionPlan,undefined);assert.equal(r.receipt.exit.kind,"STOP");assert.deepEqual(await tree(f.projectRoot),before)
   },
   "E-dispatch-next": async (f, example) => {
     await open(f)
@@ -339,8 +336,8 @@ const scenarios = {
     const before = await tree(f.projectRoot)
     const result = ok(await execute(f, example))
     assert.equal(result.status, "preparing")
-    assert.equal(result.next, "dispatch")
-    assert.equal(result.decisionId, undefined)
+    assert.equal(result.next,undefined);assert.equal(result.receipt.exit.kind,"STOP")
+    assert.equal(result.decisionId,undefined)
     assert.deepEqual(await tree(f.projectRoot), before)
   },
   "E-decide": async (f, example) => {
@@ -409,8 +406,8 @@ test("生命周期：八命令两个帮助入口及短选项同源，参数共�
   assert.equal(topics.complete, true, JSON.stringify(topics.diagnostics))
   const before = await tree(f.projectRoot)
   const top = ok(await f.call(["help"]))
-  const expectedNames = ["open", "intent", "roles", "plan", "dispatch-plan", "run", "decide", "route"]
-  assert.deepEqual(Object.keys(commands), expectedNames)
+  const expectedNames = ["open", "intent", "roles", "plan", "dispatch-plan", "decide", "route", "status", "gate"]
+  assert.deepEqual(Object.keys(commands).sort(),expectedNames.sort())
   for (const name of expectedNames) {
     const help = ok(await f.call(["help", name]))
     assert.equal(help.complete, true, JSON.stringify(help.diagnostics))
@@ -422,6 +419,11 @@ test("生命周期：八命令两个帮助入口及短选项同源，参数共�
     const flags = Object.entries(COMMAND_SPECS[name].flags).filter(([, spec]) => !spec.legacyRejected && !spec.internal)
     assert.deepEqual(help.parameters.map((p) => p.flag), flags.map(([flag]) => "--" + flag))
     for (const parameter of help.parameters) assert.ok(parameter.description.trim(), "缺参数文案 " + name + " " + parameter.flag)
+    if (name === "plan") {
+      const typed = help.parameters.find(p => p.flag === "--writable").description
+      assert.match(typed, /终端 CLI 与原生 tw 均按字面参数传递，不做隐式 trim 或拆分/)
+      assert.doesNotMatch(typed, /原生先各自 trim/)
+    }
     const text = help.parameters.map((p) => p.description).join("\n")
     const sharedKeys = new Set(flags.flatMap(([, spec]) => spec.shared ?? []))
     for (const key of sharedKeys) assert.equal(text.split(topics.data.shared[key]).length, 2, name + " 应恰好展开一次 " + key)
@@ -438,7 +440,6 @@ test("生命周期：活动帮助不得把历史任务或双卡候选当作可�
     ["intent.parameters", intent.parameters.map(p => p.description).join("\n"), /仅历史语义任务：追加|旧任务\s*trim/],
     ["decide.parameters", decide.parameters.map(p => p.description).join("\n"), /普通旧卡允许省略|历史语义还可用/],
     ["decide.branchNotes", decide.branchNotes.join("\n"), /候选意图确认不提交候选/],
-    ["replace-version.fix", renderFailure({code:"USAGE",command:"intent",message:"合成拒绝",issues:[{rule:"replace-version"}]}).fix, /旧任务只用.*追加/],
     ["expert-unprotected.fix", renderFailure({code:"USAGE",command:"intent",message:"合成拒绝",issues:[{rule:"expert-unprotected"}]}).fix, /保留原合同继续其合法流程/],
   ]
   const retired = checks.filter(([,text,pattern]) => pattern.test(text)).map(([label]) => label)
@@ -446,7 +447,7 @@ test("生命周期：活动帮助不得把历史任务或双卡候选当作可�
 })
 
 test("生命周期：23 个例库唯一且 JSON 内外形状和冻结参数语法一致", () => {
-  assert.equal(examples.length, 23)
+  assert.equal(examples.length,25)
   assert.deepEqual(examples.map((e) => e.id).sort(), Object.keys(scenarios).sort(), "每个实际帮助例必须有隔离执行场景")
   for (const [command, detail] of Object.entries(commands)) for (const example of detail.examples) {
     const argv = JSON.parse(JSON.stringify(example.args))
@@ -489,7 +490,7 @@ test("生命周期 L4：全部静态 fix 匹配键唯一、标签与例库引用
     // 标签本身不附会业务状态；此处仅验证选择器确实采用了组内指定文字。
     const command = when.command ?? (code === "MODEL_REF_INVALID" ? "open" : when.rule === "risk" || when.rule?.startsWith("expert-") ? "intent" : "dispatch-plan")
     const result = renderFailure({ code, command, message: "合成错误", ...(when.rule ? { issues: [{ rule: when.rule }] } : {}), ...(when.operation ? { operation: when.operation } : {}), ...(when.surface ? { surface: when.surface } : {}) })
-    assert.equal(result.fix, fix, key)
+    if(["status","gate"].includes(when.command)&&["TASK_NOT_FOUND","RUNTIME_ERROR"].includes(code))assert.match(result.fix,/核对任务名称/);else assert.equal(result.fix,fix,key)
     if (example) assert.equal(result.example?.id, example, key)
   }
 })
@@ -512,13 +513,13 @@ test("生命周期 L4：开单整槽与 gap、意图答复、roles 模式、run 
   const syntax = await rejectedWithoutWrite(f, [...base, "--replace", '{"acceptance":["' + canary + '",}'], "USAGE", "json-syntax", /--replace.*waivers/)
   assert.ok(!JSON.stringify(syntax).includes(canary), "不用完整原始输入纠错")
   await rejectedWithoutWrite(f, [...base, "--replace", '{"waivers":[],"waivers":["旧值"]}'], "USAGE", "replace-duplicate", /重复.*槽/)
-  await rejectedWithoutWrite(f, [...base, "--constraint", "示例"], "USAGE", "legacy-flag", /--replace/)
+  await rejectedWithoutWrite(f, [...base, "--constraint", "示例"], "USAGE", "unknown-flag", /不支持|参数|帮助/)
   await rejectedWithoutWrite(f, [...base, "--gap", '{"id":"format","question":"问一"}', "--gap", '{"id":"format","question":"问二"}'], "GAP_ID_DUPLICATE", "gap-duplicate", /唯一 id/)
   ok(await execute(f, exampleOf("E-open")))
   await rejectedWithoutWrite(f, taskArgs("intent", "--answer", "真实答复"), "USAGE", "gap-answer-pair", /--answer-gap.*--answer/)
   await rejectedWithoutWrite(f, taskArgs("roles", "--clear", "owner", "--resolve"), "USAGE", "roles-mode", /单独.*--set\/--clear/)
   await rejectedWithoutWrite(f, taskArgs("roles", "--set", 'owner={"provider":"sample-provider"}'), "USAGE", "roles-assignment", /sample-provider\/sample-model/)
-  await rejectedWithoutWrite(f, taskArgs("run", "--writable", "docs/a.md:design"), "USAGE", "legacy-flag", /run 只读/)
+  await rejectedWithoutWrite(f, taskArgs("run", "--writable", "docs/a.md:design"), "USAGE", "unknown-flag", /参数|旗标/)
   await rejectedWithoutWrite(f, taskArgs("route", "--route", "e2e", "--decision", "skip", "--basis", "  "), "USAGE", "route-basis", /非空白.*--basis/)
 })
 

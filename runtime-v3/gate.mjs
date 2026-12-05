@@ -126,10 +126,10 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   const reviewInput = { reports, journal, stage: stageId, stageEntrySeq, executionFloor }
   const stageDef = workflow.stages.find((s) => s.id === stageId)
   if (!stageDef) {
-    return { passed: false, blockers: [{ requirement: `workflow 没有阶段 ${stageId}`, evidence: [], recovery: "检查 scope.json 的 entry 与 workflow 定义" }] }
+    return { passed: false, blockers: [{ requirement: `workflow 没有阶段 ${stageId}`, evidence: [], recovery: "阶段入口与工作流定义一致。" }] }
   }
   const blockers = []
-  if (modern && (!contractReady || executionFloor === null)) blockers.push({ requirement: "当前执行合同尚未获完整可核验授权", evidence: [], recovery: "经 tw dispatch-plan 核对意图、实际计划和批准事实后确认", awaitingUser: true })
+  if (modern && (!contractReady || executionFloor === null)) blockers.push({ requirement: "当前执行合同尚未获完整可核验授权", evidence: [], recovery: "完整意图、实际计划与有效批准事实可核验。", awaitingUser: true })
   const current = projection?[...projection.material.values()].flatMap(b=>b.report.files??[]):stageArtifacts(artifacts, stageId)
 
   // 0. §6.2 实时字节核验（调用方稳定读取磁盘后传入结果；run/gate 只读、写入口在锁内重算）：
@@ -139,15 +139,15 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
       blockers.push({
         requirement: `磁盘内容与登记摘要不一致：${m.path}（${m.reason}）`,
         evidence: [m.expected ?? "—", m.actual ?? "未知"],
-        recovery: "成员按报告清单恢复文件后重新交付（tw restore --path 可从有效快照恢复原始字节），或 Lead 在用户明确确认后用 tw refresh-artifacts 刷新待审基线",
+        recovery: "可信同版快照、实际恢复权限与停写及覆盖确认齐备后恢复的字节，或已明确授权并登记的新待审基线。",
       })
     }
   }
 
-  if(projection)for(const [pkg,refs] of projection.invalidMaterials??[])blockers.push({requirement:'包 '+(pkg??'单 Owner')+' 的直接材料依据已换版或失效',evidence:refs,recovery:'按实际依赖顺序派本包重新取证，随后复评；不以旧材料签封。'})
-  if(projection)for(const [pkg,request] of projection.retakes??[])blockers.push({requirement:'尚未兑现 Human 指定的原范围重新取证：'+(pkg??'单 Owner'),evidence:[request.baseline],recovery:'按已授权的原范围和剩余额度取得新派单并实际交付，不接受旧 key 代替。'})
+  if(projection)for(const [pkg,refs] of projection.invalidMaterials??[])blockers.push({requirement:'包 '+(pkg??'单 Owner')+' 的直接材料依据已换版或失效',evidence:refs,recovery:'实际依赖齐备的有效新取证材料及其独立复评。'})
+  if(projection)for(const [pkg,request] of projection.retakes??[])blockers.push({requirement:'尚未兑现 Human 指定的取证请求：'+(pkg??'单 Owner'),evidence:[{requestId:request.requestId,baseline:request.baseline,effect:request.effect??'publishMaterial'}],recovery:'实际依赖、权限、轮额与停写条件齐备，绑定本请求的新派单及有效回应。'})
 
-  if(failurePlan)for(const [pkg,refs] of failurePlan.waitingRechecks??[])blockers.push({requirement:'包 '+(pkg??'单 Owner')+' 的复验直接依据不可用',evidence:refs,recovery:'先核对列出的材料版本及适用义务；恢复同版可信字节或按实际失效依赖重新取证，不重复派发纯复验。'})
+  if(failurePlan)for(const [pkg,refs] of failurePlan.waitingRechecks??[])blockers.push({requirement:'包 '+(pkg??'单 Owner')+' 的复验直接依据不可用',evidence:refs,recovery:'所列材料版本、适用义务及真实修复/复验直接依据可核验。'})
 
   // 1. 产出物在场：阶段合同 outputs 的每个 kind 至少一个登记产出物
   for (const kind of stageDef.outputs ?? []) {
@@ -155,7 +155,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
       blockers.push({
         requirement: `阶段产出物 ${kind} 尚未登记`,
         evidence: current.map(({ path }) => path),
-        recovery: "派发 Owner 波次产出该制品并用 deliver 登记路径",
+        recovery: "该种类实际制品及有效登记在场。",
       })
     }
   }
@@ -175,7 +175,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
     blockers.push({
       requirement: `检查未通过：${f.check.name}`,
       evidence: f.failureRef?[f.failureRef]:[f.report],
-      recovery: "按当前失败的合法修复目标派发修复，原观察包复验并完成独立复评。",
+      recovery: "实际失败获得合法修复与原观察包复验、独立复评。",
     })
   }
 
@@ -186,7 +186,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
     blockers.push({
       requirement: "非作者评审未接受当前交付",
       evidence: challenger ? [challenger.reportId] : [],
-      recovery: "派发 Challenger 评审波次；未收敛时按波次推进处理",
+      recovery: "当前组合的非作者独立评审与肯定结论。",
     })
   }
 
@@ -197,21 +197,21 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
       blockers.push({
         requirement: (sp.policyCore ? "核心场景" : "当前阶段") + "缺少非作者 Expert 接受裁决",
         evidence: expert ? [expert.reportId] : [],
-        recovery: "派发 Expert 裁决波次（verdict）",
+        recovery: "当前已独立评审组合的新鲜有效技术裁决。",
       })
     }
   }
 
   // 新语义门禁与派单同用组合覆盖、依赖、blocked 与提交锚判定。
-  if (modern && nextWave({ scenePolicy: sp, ...reviewInput, decisions, packages,projection,failurePlan }).kind !== "gate") blockers.push({ requirement: "当前阶段组合尚未按有效合同收敛", evidence: [], recovery: "按现行波次完成独立评审、必要裁决或按包恢复" })
+  if (modern && nextWave({ scenePolicy: sp, ...reviewInput, decisions, packages,projection,failurePlan }).kind !== "gate") blockers.push({ requirement: "当前阶段组合尚未按有效合同收敛", evidence: [], recovery: "当前组合真实收敛、独立评审、必要技术裁决及实际恢复完成。" })
 
   // 分叉指定与实际选择来自同一事实；正常前进不解释边数组顺序。
   if(projection){
     const invalid=projection.inputs.filter(ref=>!projection.evidence.valid(ref))
-    if(invalid.length)blockers.push({requirement:"所依赖的下层材料、阶段通过或封条已失效",evidence:invalid,recovery:"先核对失效依据的版本；能恢复同版可信快照则复原，否则依原合同重新取证、独审及确认，无法合法补证时请 Human 调整范围或停止。"})
+    if(invalid.length)blockers.push({requirement:"所依赖的下层材料、阶段通过或封条已失效",evidence:invalid,recovery:"可信同版下层材料及依赖封条有效，或实际获授权重新取证、独审与确认后的有效依据。"})
   }
   const transition=resolveTransition({workflow,scope,stageId,intent,journal,policy})
-  if(transition.kind==='blocked')blockers.push({requirement:transition.reason,evidence:transition.route?.request?[transition.route.request]:[],recovery:transition.reason,...(transition.code==='ROUTE_REQUIRED'?{awaitingUser:true,route:transition.route.feature}:{})})
+  if(transition.kind==='blocked')blockers.push({requirement:transition.reason,evidence:transition.route?.request?[transition.route.request]:[],recovery:transition.code==='ROUTE_REQUIRED'?'Human 实际授权的路线选择及相应依据已登记。':'当前阶段存在唯一合法适用边及其依据。',...(transition.code==='ROUTE_REQUIRED'?{awaitingUser:true,route:transition.route.feature}:{})})
   // 6. 人工门（AGENTS 17）：workflow 声明的门 + through-stage 的 scoped final-acceptance
   const humanRequired = (workflow.gates ?? []).find((g) => g.stage === stageId && g.requirement === "required")
     ?? ((scope.completion?.mode === "through-stage" && scope.completion.stage === stageId && !(workflow.gates ?? []).some((g) => g.stage === stageId))
@@ -228,13 +228,13 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   }
   if(projection){
     const invalid=evidenceRefs.filter(ref=>!projection.evidence.valid(ref))
-    if(invalid.length)blockers.push({requirement:"当前组合使用的直接依据已失效",evidence:invalid,recovery:"复原可核验的原材料版本，或按实际失效依据重新交付、复验、独审及必要签封。"})
+    if(invalid.length)blockers.push({requirement:"当前组合使用的直接依据已失效",evidence:invalid,recovery:"当前组合的直接材料版本、实际检查凭证及独立评审和必要签封有效。"})
   }
   const preHumanReady=blockers.length===0
   if(humanRequired&&projection){
     seal=currentSeal(view,sealClaims,projection)
     if(seal&&preHumanReady)evidenceRefs.push(sealEvidence(view,seal))
-    if(!seal&&preHumanReady)blockers.push({requirement:"人工门 "+humanRequired.gateId+" 缺当前材料与依据的确认封条",evidence:sealClaims.requires,recovery:"呈现当前签封卡，由 Human 或已明确获托且身份可核的非作者实际确认。",awaitingUser:true,humanSeal:true})
+    if(!seal&&preHumanReady)blockers.push({requirement:"人工门 "+humanRequired.gateId+" 缺当前材料与依据的确认封条",evidence:sealClaims.requires,recovery:"当前材料及依据得到 Human 或有明确委派、身份可核的非作者实际签封。",awaitingUser:true,humanSeal:true})
   } else if (humanRequired && preHumanReady) {
     const issued = journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId === humanRequired.gateId).at(-1)
     // §6.2.2-7 同 ID 匹配：accept 决定必须对应其实际签发卡（decisionId → issued 卡 gateId 一致），
@@ -263,15 +263,15 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
       blockers.push({
         requirement: `人工门 ${humanRequired.gateId} 等待用户决定`,
         evidence: issued ? [issued.detail.decisionId] : [],
-        recovery: "向用户呈现卡片并等待 decide；任务保持静止",
+        recovery: "原卡绑定事实与实际用户答复齐备。",
         awaitingUser: true,
-        ...(stale ? { staleFingerprint: true, note: "等待期评审链或制品已变化，旧卡已失效，将重新签发" } : {}),
+        ...(stale ? { staleFingerprint: true, note: "等待期评审链或制品已变化，旧卡已失效" } : {}),
       })
     } else if (!humanDecisionFresh({ decided, artifactFp, reviewFp, expertRequired: sp.core, policyCore: sp.policyCore, executionFloor }) || decisionSeqOf(journal, decided.decisionId) < baselineCommitFloor({ journal, reports })) {
       blockers.push({
         requirement: `人工门 ${humanRequired.gateId} 的批准指纹已过期（制品或评审链在批准后发生变化，或基线报告身份已更新）`,
         evidence: [decided.decisionId],
-        recovery: "重新呈现卡片请求用户确认",
+        recovery: "当前有效材料及评审依据对应的新鲜实际批准。",
         awaitingUser: true,
       })
     }

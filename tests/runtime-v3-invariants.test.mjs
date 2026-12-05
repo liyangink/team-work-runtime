@@ -6,7 +6,7 @@ import assert from "assert/strict"
 import { writeFile, rm, readFile, mkdir } from "node:fs/promises"
 import path from "node:path"
 
-import { tw } from "../runtime-v3/cli.mjs"
+import { fixtureTw as tw } from "./support/v3-fixtures.mjs"
 import { initTask, loadTask } from "../runtime-v3/store.mjs"
 import { registerDelivery } from "../runtime-v3/intake.mjs"
 import { deriveTask, authorizedExpertReview, executionContractOf } from "../runtime-v3/derive.mjs"
@@ -20,7 +20,7 @@ test("I2：名字寻址——重名拒绝并提示、未知任务拒绝并给修
   const dup = await call(["open", "--name", "dup-t", "--objective", "x", "--entry", "code-review"])
   assert.equal(dup.ok, false)
   assert.equal(dup.code, "TASK_EXISTS")
-  assert.match(dup.fix, /换一个任务名|run/)
+  assert.match(dup.fix, /不同合法 name|status/)
   const missing = await call(["run", "--task", "never-opened"])
   assert.equal(missing.ok, false)
   assert.equal(missing.code, "TASK_NOT_FOUND")
@@ -30,7 +30,7 @@ test("I4：门禁判定是任务目录的纯函数——两次加载推导一致
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "pure-t")
-  const d = await call(["dispatch-plan", "--task", "pure-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "pure-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "内容", "utf8")
   await call(["deliver", "--task", "pure-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const first = await loadTask(root, "pure-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -54,7 +54,7 @@ test("§3 五处同源指纹：未授权拟议隔离，跳过→要求作废旧�
   const run = () => call(["run", "--task", name])
   const hasExpertBlocker = (g) => g.blockers.some((b) => /Expert.*裁决/.test(b.requirement))
   await openTask(root, name, { extra: ["--expert-review", "skip"] })
-  const first = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])).card
+  const first = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])).card
   assert.deepEqual(first.facts.contract.expertReview, { default: "跳过裁决", stages: [] })
   assert.equal(first.facts.contract.roles[2].state, "未启用")
   assert.match(first.facts.contract.roles[2].source, /拟按任务设置跳过/)
@@ -180,7 +180,7 @@ test("I3：artifacts.json 删除后从 reports+snapshots 自动重建", async ()
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "rebuild-t")
-  const d = await call(["dispatch-plan", "--task", "rebuild-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "rebuild-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "内容 v1", "utf8")
   await call(["deliver", "--task", "rebuild-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const task = await loadTask(root, "rebuild-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -251,7 +251,7 @@ test("agent-map 合法空账本正常登记（不假成功、不误报损坏）�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "emptymap-t")
-  const d = await call(["dispatch-plan", "--task", "emptymap-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "emptymap-t", "--fixture-plan", "R.md:code-review"])
   const task = await loadTask(root, "emptymap-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   // 合法空账本（mappings 空对象）是正常态：登记成功、无 registryRebuilt 假成功/误报
   await writeFile(path.join(task.root, "agents.json"), JSON.stringify({ mappings: {} }), "utf8")
@@ -260,7 +260,7 @@ test("agent-map 合法空账本正常登记（不假成功、不误报损坏）�
   assert.equal(mapped.registryRebuilt, undefined, "合法空账本不是损坏重建")
   // runtime 投影：owner 波在途 + 登记事实 → run 的 wait-inflight 卡带 registered=true + mappedAgentId
   const runCard = await call(["run", "--task", "emptymap-t"])
-  assert.equal(runCard.transition, "wait-inflight")
+  assert.ok(runCard.inflight?.length);assert.equal(runCard.next,undefined)
   const entry = runCard.inflight.find((it) => it.key === d.waves[0].dispatchKey)
   assert.equal(entry.registered, true)
   assert.equal(entry.mappedAgentId, "child-x1")
@@ -274,7 +274,7 @@ test("I9：未指定 E2E 不主动阻塞；显式指定后才要求落实路线"
   ], edges: [{ from: "research", to: "e2e", outcome: "run-e2e" }, { from: "research", to: "finish", outcome: "skip-e2e" }, { from: "e2e", to: "finish", outcome: "pass" }] }
   const root = await makeProject({ workflow }), call = autoCaller(root)
   await openTask(root, "route-t", { entry: null })
-  const owner = (await call(["dispatch-plan", "--task", "route-t", "--writable", "R.md:code-review"])).waves[0]
+  const owner = (await call(["dispatch-plan", "--task", "route-t", "--fixture-plan", "R.md:code-review"])).waves[0]
   assert.ok(owner.dispatchKey)
   assert.ok(!(await call(["gate", "--task", "route-t"])).blockers.some(b => b.route === "e2e"))
   const bad = await call(["route", "--task", "route-t", "--route", "e2e", "--decision", "skip"])
@@ -308,7 +308,7 @@ test("E2E-02：用户约束与排除项进入派单文本", async () => {
   const call = autoCaller(root)
   await openTask(root, "con-t")
   await call(["intent", "--task", "con-t", "--replace", JSON.stringify({ constraints: ["重点看认证"], exclusions: ["不看样式"] })])
-  const d = await call(["dispatch-plan", "--task", "con-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "con-t", "--fixture-plan", "R.md:code-review"])
   assert.equal(d.stop, null)
   assert.match(d.waves[0].prompt, /重点看认证/)
   assert.match(d.waves[0].prompt, /不看样式/)
@@ -362,7 +362,7 @@ test("人工门 rework → 回 Owner 回应波次（回归：该分支曾静默�
   assert.equal(card.status, "awaiting-user")
   const rework = await call(["decide", "--task", "hgw-t", "--choice", "2", "--note", "请按 Expert 保留意见修订"])
   assert.equal(rework.choice, "rework")
-  const next = await call(["dispatch-plan", "--task", "hgw-t", "--writable", "R.md:code-review"])
+  const next = await call(["dispatch-plan", "--task", "hgw-t", "--fixture-plan", "R.md:code-review"])
   assert.equal(next.stop, null)
   assert.ok(next.waves.length > 0)
   assert.equal(next.waves[0].kind, "respond")
@@ -374,15 +374,15 @@ test("I8：tw restore 从最后注册快照恢复被污染制品", async () => {
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "restore-t", { extra: ["--access", JSON.stringify({ presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [{ holder: "Lead", verb: "restore", path: "R.md", kind: "code-review", mode: "current" }] })] })
-  const d = await call(["dispatch-plan", "--task", "restore-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "restore-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "正确内容", "utf8")
   await call(["deliver", "--task", "restore-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   await writeFile(path.join(root, "R.md"), "被篡改", "utf8")
-  const r = await call(["restore", "--task", "restore-t", "--path", "R.md"])
+  const r = await call(["restore","--confirm", "--task", "restore-t", "--path", "R.md"])
   assert.equal(r.ok, true)
   assert.equal(r.restored, "R.md")
   assert.equal(await readFile(path.join(root, "R.md"), "utf8"), "正确内容")
-  const miss = await call(["restore", "--task", "restore-t", "--path", "OTHER.md"])
+  const miss = await call(["restore","--confirm", "--task", "restore-t", "--path", "OTHER.md"])
   assert.equal(miss.ok, false)
   assert.equal(miss.code, "RESTORE_BASELINE_UNAVAILABLE")
   assert.match(miss.fix, /--list/, "未知路径拒绝并给历史查询指引")
@@ -394,7 +394,7 @@ test("run/gate 零写：artifacts.json 损坏时只读重建呈现、文件字�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "ro-t")
-  const d = await call(["dispatch-plan", "--task", "ro-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "ro-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "内容", "utf8")
   await call(["deliver", "--task", "ro-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const task = await loadTask(root, "ro-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -419,7 +419,7 @@ test("agents.json 派生视图损坏不改变已提交的角色或会话映射",
   const root = await makeProject()
   const call = autoCaller(root), name = "mapfix-t"
   await openTask(root, name)
-  const d = await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])
   const key = d.waves[0].dispatchKey
   assert.equal((await call(["agent-map", "--task", name, "--key", key, "--agent", "child-x"])).ok, true)
   const task = await loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -438,7 +438,7 @@ test("retire 遇损坏账本不挡死：作废成功并重建账本（retire 是
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "retc-t")
-  const d = await call(["dispatch-plan", "--task", "retc-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "retc-t", "--fixture-plan", "R.md:code-review"])
   const task = await loadTask(root, "retc-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   await writeFile(path.join(task.root, "agents.json"), "{corrupt", "utf8")
   const r = await call(["retire", "--task", "retc-t", "--wave", d.waves[0].waveId, "--reason", "作废场景"])
@@ -452,13 +452,13 @@ test("E2E-07 v3：respond 派单注入返工原因（意见随派单到达 Owner
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "rework-ctx")
-  const d1 = await call(["dispatch-plan", "--task", "rework-ctx", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "rework-ctx", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "v1", "utf8")
   await call(["deliver", "--task", "rework-ctx", "--key", d1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const d2 = await call(["dispatch-plan", "--task", "rework-ctx"])
   await call(["review", "--task", "rework-ctx", "--key", d2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "覆盖不足", "--findings", '[{"severity":"risk","statement":"并发场景未分析","disposition":"must-fix","scope":{"kind":"all-covered"}}]'])
   // 夹具为非核心场景：challenger rework 直接派 respond（findings 意见随派单到达 Owner）
-  const d3 = await call(["dispatch-plan", "--task", "rework-ctx", "--writable", "R.md:code-review"])
+  const d3 = await call(["dispatch-plan", "--task", "rework-ctx", "--fixture-plan", "R.md:code-review"])
   assert.equal(d3.stop, null, JSON.stringify(d3).slice(0, 200))
   assert.match(d3.waves[0].prompt, /本轮返工\/回应原因/)
   assert.match(d3.waves[0].prompt, /并发场景未分析/)
@@ -469,7 +469,7 @@ test("E2E-07b v3：单包 review 与 verdict 派单内嵌被审制品清单、Ow
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "verdict-ctx")
-  const d1 = await call(["dispatch-plan", "--task", "verdict-ctx", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "verdict-ctx", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "v1", "utf8")
   await call(["deliver", "--task", "verdict-ctx", "--key", d1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成 calc 审查", "--paths", "R.md"])
   const d2 = await call(["dispatch-plan", "--task", "verdict-ctx"])

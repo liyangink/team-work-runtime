@@ -8,7 +8,7 @@ import { deterministicSessionId } from "../runtime-v3/store.mjs"
 import { abortedKeys, releasedKeys } from "../runtime-v3/waves.mjs"
 import { makeProject, autoCaller, openTask, seedDispatch } from "./support/v3-fixtures.mjs"
 
-const writable = ["--writable", "R.md:code-review"]
+const writable = ["--fixture-plan", "R.md:code-review"]
 const findings = JSON.stringify([{ severity: "risk", statement: "需修订", disposition: "must-fix", scope: { kind: "all-covered" } }])
 const verdict = JSON.stringify({ outcome: "accept", rationale: "核验通过", confidence: "high", recommendedAction: "继续" })
 const ok = (result) => { assert.equal(result.ok, true, JSON.stringify(result)); return result }
@@ -68,7 +68,7 @@ test("受控首派 dispatch-abort 结清且幂等，拒绝交卷/映射/retire�
   const d = wave(await f.dispatch(...writable)), k = d.dispatchKey
   const args = ["--code", "TW_SUB_MODEL_INVALID", "--reason", "模型预检失败"]
   assert.equal(ok(await f.abort(k, ...args)).idempotent, false)
-  assert.deepEqual(await f.abort(k, ...args), { ok: true, idempotent: true, aborted: true })
+  assert.deepEqual(await f.abort(k,...args).then(({receipt,...rest})=>{assert.equal(receipt.effect,"replayed");return rest}),{ok:true,idempotent:true,aborted:true})
   const events = (await f.journal()).filter((e) => e.type === "dispatch-aborted")
   assert.equal(events.length, 1)
   assert.deepEqual(events[0].detail, { key: k, waveId: d.waveId, code: "TW_SUB_MODEL_INVALID", reason: "模型预检失败" })
@@ -178,12 +178,12 @@ test("多包中已交卷的零映射 key 作废后仍需核实停写，不误判
 
 test("release-writer 验证矩阵与事件形状：必须作废 Owner、核实理由/原话，幂等并可撤销/重验", async () => {
   const f = await fixture("release-check")
-  const d = wave(await f.dispatch("--writable", "docs/:code-review")), k = d.dispatchKey
+  const d = wave(await f.dispatch("--fixture-plan", "docs/:code-review")), k = d.dispatchKey
   assert.equal((await f.release("missing-key")).code, "RELEASE_KEY_UNKNOWN")
   assert.equal((await f.release(k)).code, "RELEASE_KEY_NOT_RETIRED")
   ok(await f.map(k, "old-session"))
   ok(await f.retire(d))
-  const blocked = await f.dispatch("--writable", "docs/a.md:code-review")
+  const blocked = await f.dispatch("--fixture-plan", "docs/a.md:code-review")
   assert.equal(blocked.code, "WRITER_SAFETY_UNKNOWN")
   assert.equal((await f.journal()).filter((e) => e.type === "dispatched").length, 1, "先拦截，不开死波")
   const base = ["--key", k]

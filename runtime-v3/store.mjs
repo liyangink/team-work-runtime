@@ -9,7 +9,7 @@ import { deliverBaselines, reportOrderComparator, isPackagePlanEvent } from "./w
 import { digestValue } from "./domain/digests.mjs"
 import { assertTaskSemantics, validIntentSemantics, normalizePackageDefinition } from "./domain/intent-contract.mjs"
 import { applyPackageChanges } from "./domain/resource-edits.mjs"
-import { invocation } from "./domain/caller-context.mjs"
+import { invocation, observeWriteAttempt, observeWriteApplied } from "./domain/caller-context.mjs"
 import { PROTOCOL, protocolOf, packageLives } from "./domain/keyseal.mjs"
 import { parseJournal, commitRecipe } from "./persistence/commit-recipe.mjs"
 export { parseJournal }
@@ -111,6 +111,7 @@ export async function initTask({ projectRoot, name, objective, entry, completion
     error.code = "TASK_EXISTS"
     throw error
   }
+  observeWriteAttempt() // 已创建任务骨架；只有首开事实及必要视图都在场才证明成功。
   const at = new Date().toISOString()
   const taskInstance = randomUUID()
   const initialScope = { entry, completion, stages, workflowDigest, createdAt: at, protocol: PROTOCOL, taskInstance, intakeVersion: 2 }
@@ -131,6 +132,7 @@ export async function initTask({ projectRoot, name, objective, entry, completion
     atomicJson(path.join(root, "artifacts.json"), { items: [] }),
     atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry, protocol: PROTOCOL, taskInstance, creation: { at, mode: "open", ...(invocation()?.caller?{leadSession:invocation().caller.sessionId}:{}) }, initialScope, initialIntent, semanticsVersion } })}\n`),
   ])
+  observeWriteApplied()
   return { root, at, taskInstance }
 }
 

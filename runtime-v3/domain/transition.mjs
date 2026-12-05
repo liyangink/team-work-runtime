@@ -61,7 +61,7 @@ export function resolveTransition(view){
   const {workflow,scope,stageId}=view,stage=stageId??view.journal.findLast(e=>e.type==="stage-advanced")?.detail.to??scope.entry
   if(scope.completion?.mode==="through-stage"&&scope.completion.stage===stage || scope.completion?.mode!=="through-stage"&&(workflow.terminalStages??[]).includes(stage))return {kind:"complete",stage,outcome:"complete"}
   const route=routeProjection({...view,stageId:stage})
-  if(route?.state==="pending")return {kind:"blocked",code:"ROUTE_REQUIRED",route,reason:"本次已指定 "+route.feature+"，尚无满足当前指定的选择；用 tw route 登记或由 Human 修订对应义务。"}
+  if(route?.state==="pending")return {kind:"blocked",code:"ROUTE_REQUIRED",route,reason:"本次已指定 "+route.feature+"，尚无满足当前指定的实际选择或经 Human 授权修订的义务。"}
   if(route?.state==="blocked")return {kind:"blocked",code:route.code??"STATE_CORRUPT",route,reason:route.reason}
   const outcome=route?route.outcome:"pass"
   const edges=(workflow.edges??[]).filter(e=>e.from===stage&&e.outcome===outcome)

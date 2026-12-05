@@ -28,7 +28,7 @@
 - **Lead**：流程与完整性核对，不做技术裁决；`tw open/plan/dispatch-plan/run 查状态/decide/intent/route` 的调用者，派单的转发者（DSH 内经 tw-dispatch 派发）。
 - **Owner**：唯一范围与制品负责人；`tw deliver` 交付，回应轮 = 同路径原地修订或证据反驳。
 - **Challenger**：非作者攻击事实/推理/边界/失败路径；只出 findings 与 recommendation，不改制品；组合评审的 findings 标包归属。
-- **Expert（裁决者）**：获派裁决波时作技术裁决；`tw review --verdict`；制品变化强制重新裁决；新语义实质合同实际变化后先新组合 Challenger 再必要 Expert（同字节也重评），原轮次/额度规则不变。
+- **Expert（裁决者）**：获派裁决波时作技术裁决；`tw review --technical`；制品变化强制重新裁决；新语义实质合同实际变化后先新组合 Challenger 再必要 Expert（同字节也重评），原轮次/额度规则不变。
 
 各角色共享本轮验收基线。Owner 独立核验并可证据反驳；Challenger 的 rework findings 只放本轮关闭依据，其他发现保留在摘要或已有交付物；Expert 区别技术风险与修复授权，扩大需求由 Lead 先请用户决定。详细分流见[场景指导](scenarios.md#验收基线与意见分流)。
 

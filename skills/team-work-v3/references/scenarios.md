@@ -18,7 +18,7 @@ Policy 的 `availablePerspectives` 只是 Lead 的候选目录，不是强制覆
 
 ## 验收基线与意见分流
 
-用户原始需求和已批准方案是授权依据。Lead 对新语义按主技能分义务、豁免、明确禁止和待答；必要的方案/需求引用通过派单自然语言承载，有包时 done 只细化仍有效的义务。旧任务沿用原字段口径。各角色、正常续派及恢复正文都使用同一当前基线：Owner 仅本包 done，组合 Challenger/Expert 拿各包标准与交付状态，未交付包仅了解计划，不作本轮缺交付的返工依据。无包按任务目标、约束和阶段交付合同判断；完成条件不明先澄清，不发明理想标准，空约束/排除不猜补。Runtime 原样投影事实，不解析用户批准；修订 intent、done 或可写目录不自动取得新功能授权。新语义原话和实际答复随每个新独立评审/裁决 key、首派或冷恢复 Owner 尾附完整相关证据，普通 Owner 增量续派不重附；旧冻结 key 不改。历史撤回条款不复活，核对原话时不把其当第二份执行合同。未做豁免项、未采纳偏好本身不是缺陷；必要性有争议按原暂停出口处理。
+用户原始需求和已批准方案是授权依据。Lead 对新语义按主技能分义务、豁免、明确禁止和待答；必要的方案/需求引用通过派单自然语言承载，有包时 done 只细化仍有效的义务。history-only 旧任务仅查原事实。各角色、正常续派及恢复正文都使用同一当前基线：Owner 仅本包 done，组合 Challenger/Expert 拿各包标准与交付状态，未交付包仅了解计划，不作本轮缺交付的返工依据。无包按任务目标、约束和阶段交付合同判断；完成条件不明先澄清，不发明理想标准，空约束/排除不猜补。Runtime 原样投影事实，不解析用户批准；修订 intent、done 或可写目录不自动取得新功能授权。新语义原话和实际答复随每个新独立评审/裁决 key、首派或冷恢复 Owner 尾附完整相关证据，普通 Owner 增量续派不重附；旧冻结 key 不改。历史撤回条款不复活，核对原话时不把其当第二份执行合同。未做豁免项、未采纳偏好本身不是缺陷；必要性有争议按原暂停出口处理。
 
 意见按与本轮交付的关系处置：
 
@@ -28,7 +28,7 @@ Policy 的 `availablePerspectives` 只是 Lead 的候选目录，不是强制覆
 
 先查已有监控、权限、恢复、兼容和治理能力是否覆盖具体触发条件。未找到不代表不存在；存在但不足要指出缺口，保护足够以证据关闭，不重复建设。未验证推断标待确认，不直接要求开发防护能力；若关系本次安全交付，先做职责内针对性查证。证据不足以接受时说明缺什么，沿已有分歧/升级路径处理，不能机械通过或无限发散。
 
-沿用现有报告字段，不新增分类标签或必填章节。rework 时 findings 只放需要本轮关闭的依据，逐条带 `disposition:"must-fix"` 与显式 `scope`——多包点名 `{"kind":"packages","ids":[...]}`、整组 `{"kind":"all-covered"}`，返工目标是 must-fix 范围并集，`context` 不扩大范围，旧 `package`/`packages` 字段会被拒绝；非阻塞建议与范围外发现放同一报告 summary 或已有交付物，说明不属本轮修复清单。accept 时可在 findings 保留有价值的风险/信息并说明处置（用 `disposition:"context"`），不要求零意见，纯 accept 不得携带 must-fix。info/risk/blocker 严重度枚举不变，严重度不能代替必要性和授权。Expert 返工裁决（verdict=rework）同样以带 scope 的 must-fix 集合决定返工目标，其他观察分开说明，不借裁决增加需求。
+沿用现有报告字段，不新增分类标签或必填章节。rework 时 findings 只放需要本轮关闭的依据，逐条带 `disposition:"must-fix"` 与显式 `scope`——多包点名 `{"kind":"packages","ids":[...]}`、整组 `{"kind":"all-covered"}`，返工目标是 must-fix 范围并集，`context` 不扩大范围，旧 `package`/`packages` 字段会被拒绝；非阻塞建议与范围外发现放同一报告 summary 或已有交付物，说明不属本轮修复清单。accept 时可在 findings 保留有价值的风险/信息并说明处置（用 `disposition:"context"`），不要求零意见，纯 accept 不得携带 must-fix。info/risk/blocker 严重度枚举不变，严重度不能代替必要性和授权。Expert 返工裁决（--technical rework）同样以带 scope 的 must-fix 集合决定返工目标，其他观察分开说明，不借裁决增加需求。
 
 实施交付自身违反需求可以返工。审查任务发现产品缺陷通常应准确报告，不能因此要求审查 Owner 修产品；审查报告缺证据、归因错误或遗漏约定内容仍可返工。Owner 独立核验意见，以证据修正或反驳，不为换取通过全盘接受。复审先查既有阻塞关闭与修改引起的回归，已关闭事项无新证据不重开；第三轮聚焦关闭条件及残余风险，新重大问题仍可提出，但须重述证据与本轮关系。技术分歧在当前获准要求裁决且实际获派 Expert 波时由 Expert 裁决；已授权跳过裁决时仍须非作者 Challenger 独立评审，有合法 must-fix 按原波次返工，未解实质分歧按 review 升级（escalate）与用户决定路径处理，不自行增减角色或重写技术结论；成本和范围控制不能强行接受缺陷，自主收敛最多三轮，三轮未收敛交用户决定。
 
@@ -42,22 +42,22 @@ Policy 的 `availablePerspectives` 只是 Lead 的候选目录，不是强制覆
 
 - Owner：停止依赖修订，以 deliver 的 outcome=blocked 报告，summary/unresolved 引用基线、证据、分歧与待确认方向，paths 留空，保留原有效制品；不以 delivered 假称完成。
 - Challenger：未决授权前提用 recommendation=escalate，保留真实发现/证据，不把 rework 当扩建授权，也不为了控成本机械 accept。这里升级的是用户方向，不是模型档位。
-- Expert：技术风险及必要性/修法授权未决时，以既有 verdict.outcome=escalate-to-user 表明方向问题；rationale/recommendedAction 保留证据与备选，recommendation 按真实立场填写，不改技术结论。
+- Expert：技术风险及必要性/修法授权未决时，以既有 --technical escalate-to-user 表明方向问题；rationale/recommendedAction 保留证据与备选，recommendation 按真实立场填写，不改技术结论。
 - Lead：收到上述报告或看到无可定位批准的新增方向，在下一次 tw-dispatch/dispatch-plan 前停，不为取卡继续派修补波，不自行改目标或扩 writable。核现有事实，用普通最终消息说清停在哪、什么尚未实施、原目标与新要求差异、风险、最小方向及代价，结束本轮等新用户输入；不代改成员报告。
 
 正常范围内必要局部修正按原合同做；无关历史发现报告、不修、不阻塞、不自动开任务，不把所有技术分歧都变人工问题。争议停的是授权前提，不预判技术意见无关，也不宣称旧机制安全。已派在途成员不因普通消息自动停止，不能假称全任务机械冻结或已撤回投递。
 
-普通消息等待不新增 Runtime 状态，也不等于签卡/消费卡；正式 awaiting-user 则不调查、派发、轮询、代答或推进，须新用户输入恢复。用户方向确认、追加轮数、角色模型调整、阶段接受和部署授权各自独立。默认 converge-user 卡只有追加一轮/结束，不是方向审批工具，不改 choices/grant，不把 extra-round 记成扩范围批准。
+普通消息等待不新增 Runtime 状态，也不等于签卡/消费卡；正式 awaiting-user 则不调查、派发、轮询、代答或推进，须新用户输入恢复。用户方向确认、追加轮数、角色模型调整、阶段接受和部署授权各自独立。真实 round-limit 卡按精确包追加一轮或结束；Expert 待决仅保留真实结束选项，方向或缺证经实际合同、刷新或定向补证确认后才恢复，不是额度审批工具，不改 choices/grant，不把 extra-round 记成扩范围批准。
 
 恢复先读当前需求、报告、制品及用户原句，核是否有原待决卡。未签卡时，只有原 key 有效、原作者已按明确方向重核且未变交付仍合格，才可用原同 key 报告修订重新给结论；payload 变化按原 ver+1 与当前制品指纹绑定。只改 intent 不解除 escalate；不把同 key 修订当 accept 捷径，实际需改制品才走原回应轮，不强制每次追加轮数。已签卡仍按原卡真实语义处理，聊天不消耗卡，接口不支持的恢复如实说明。
 
-Owner blocked 时 run/dispatch-plan 以只读 `blockedPackages` 列出证据（包名、blocked 报告 key/version 与摘要），blocked 静止卡以 stop=awaiting-user（`next:"re-scope"`、无 decisionId）返回、本身不是 decision 卡。收到用户对某包的明确方向后，Lead 用 `tw plan --task <名> --resolve-blocked '{"package":"<包>","action":"retry","reason":"<用户方向>"}' --blocked-ref <blockedPackages 列出的 ref>` 准备 `package-recovery` 卡（action 二选一：'retry' 或 'remove'；单 Owner 省略 package 字段），用户按实际 decision-id 确认后只解除目标包本次绑定的受阻记录；若同时提交候选计划，计划中其他包也可能增删或变更。仍在计划中的其他包不直接解除，移出的包不再派发或列入当前受阻集合而旧报告、文件保留；单独计划变更本身不解除任何 blocked，同内容重复 plan 零写入（changed:false）。机械恢复不证明产品授权，Lead 先获用户明确方向再准备卡。范围改变按原合同更新方案/意图/包计划；批准正文不为记账改写，实际制品/评审链指纹变化仍重批。不得新增角色、轮次、状态或万能恢复 handler。
+Owner blocked 时 status/dispatch-plan 以只读 `blockedPackages` 列出证据（包名、blocked 报告 key/version 与摘要），blocked 静止卡以 stop=awaiting-user（`next:"re-scope"`、无 decisionId）返回、本身不是 decision 卡。收到用户对某包的明确方向后，Lead 用 `tw plan --task <名> --resolve-blocked '{"package":"<包>","action":"retry","reason":"<用户方向>"}' --blocked-ref <blockedPackages 列出的 ref>` 准备 `package-recovery` 卡（action 二选一：'retry' 或 'remove'；单 Owner 省略 package 字段），用户按实际 decision-id 确认后只解除目标包本次绑定的受阻记录；若同时提交候选计划，计划中其他包也可能增删或变更。仍在计划中的其他包不直接解除，移出的包不再派发或列入当前受阻集合而旧报告、文件保留；单独计划变更本身不解除任何 blocked，同内容重复 plan 零写入（changed:false）。机械恢复不证明产品授权，Lead 先获用户明确方向再准备卡。范围改变按原合同更新方案/意图/包计划；批准正文不为记账改写，实际制品/评审链指纹变化仍重批。不得新增角色、轮次、状态或万能恢复 handler。
 
 ## 方案讨论
 
 方案审查按实际问题选择需求与范围、假设与事实、方案取舍、接口与约束、失败与恢复等相关方向，不套代码八视角。可由一个 Owner 与非作者 Challenger 交叉核验，获派 Expert 时照常裁决；仅在范围确需独立交付时由 Lead 拆包。
 
-先固定比较基线与必要条件（新语义用 tw intent --replace 完整覆盖相应槽，旧任务仍用原追加接口），随派单送达。完整方案是需求、范围与实现方向的唯一批准基线，保留完整修改点、影响、技术约束、失败与恢复；改与不改界定审查范围，建议不自动进入方案。未批准草案可修订；批准后正文冻结，不为记账改正文或评审链，真实需求/范围/方向变化才修订并走原重批，实际指纹变化不豁免。
+先固定比较基线与必要条件（用 tw intent --replace 完整覆盖相应槽；旧任务仅查历史资料），随派单送达。完整方案是需求、范围与实现方向的唯一批准基线，保留完整修改点、影响、技术约束、失败与恢复；改与不改界定审查范围，建议不自动进入方案。未批准草案可修订；批准后正文冻结，不为记账改正文或评审链，真实需求/范围/方向变化才修订并走原重批，实际指纹变化不豁免。
 
 表达与修订按规则库条目承载，[公共规范](../../clarity-guidance/output-standard.md)保留供独立使用或经 `tw help clarity public` 按需查阅（不再每卡自动反吐）；关键选择/阻碍按[审阅规则](../../clarity-review/references/review-rules.md)（TWR 真正人工审阅卡自动取其同源短节选，完整必读可经 `tw help clarity review` 查阅），不重复定义首屏细则。选择和证据放原授权报告或未批准方案，简报链接现有资料，不另建批准正文或独立账本。
 
@@ -65,7 +65,7 @@ Owner 自检约定交付；Challenger 挑战假设、依赖及实际缺口，给
 
 ## 并行施工
 
-前提是可写范围互斥（每个 Owner 派单的 --writable 集合不相交）；跨 Owner 的共享文件必须收敛为串行或设立集成轮。并行 Owner 各自完整走交付与挑战；集成问题在合并后统一裁决，不要求并行成员互相等待。
+前提是可写范围互斥（每个 Owner 派单冻结的实际写界不相交）；跨 Owner 的共享文件必须收敛为串行或设立集成轮。并行 Owner 各自完整走交付与挑战；集成问题在合并后统一裁决，不要求并行成员互相等待。
 
 ## 测试协作
 

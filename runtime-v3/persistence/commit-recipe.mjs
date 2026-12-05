@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import { atomicWrite } from "./transactions.mjs"
 import { digestValue } from "../domain/digests.mjs"
 import { PROTOCOL, protocolOf } from "../domain/keyseal.mjs"
+import { observeWriteAttempt, observeWriteApplied } from "../domain/caller-context.mjs"
 
 const EVENT_TYPES = new Set(["task-opened","intent-prepared","intent-authorized","packages-planned","re-planned","packages-model-materialized","package-resources-committed","roles-initialized","role-models-changed","registry-committed","decision-issued","decided","route-recorded","dispatched","dispatch-superseded","dispatch-aborted","report-committed","blocked-resolved","stage-advanced","task-completed","session-reset","writer-activity","writer-released","writer-release-revoked","access-set","grant-issued","grant-derived","key-used","key-revoked","seal-issued","seal-revoked","check-scope-changed","artifact-restored","archive-authorized","artifact-retake-requested"])
 const corrupt = (message) => Object.assign(new Error(message),{code:"STATE_CORRUPT"})
@@ -64,7 +65,9 @@ export async function commitRecipe(task, events, {operationId=randomUUID(), sour
   const batch={protocol:PROTOCOL,taskInstance,id:operationId,baseSeq:previous.length,count:plain.length,digest:digestValue({events:plain,source:source??null}),source}
   const entries=plain.map((event,index)=>({...event,commit:{...batch,index}}))
   const separator=raw.endsWith("\n")?"":"\n"
+  observeWriteAttempt()
   await atomicWrite(file,raw+separator+entries.map(e=>JSON.stringify(e)+"\n").join(""))
   task.journal=[...previous,...entries]
+  observeWriteApplied()
   return {journal:task.journal,entries,operationId,idempotent:false}
 }

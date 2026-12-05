@@ -2,7 +2,7 @@
 // 工作目录只来自当前调用会话的 cwd，避免插件配置跨项目影响任务目录。
 import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { classifyHelpQuery, isStrictReadOnlyHelpArgs } from "../runtime-v3/help/parse.mjs"
+import { classifyHelpQuery, isStrictReadOnlyHelpArgs, parseCommand } from "../runtime-v3/help/parse.mjs"
 import { nativeDescription } from "../runtime-v3/help/content.mjs"
 import { renderFailure } from "../runtime-v3/help/errors.mjs"
 import { hostCaller, withHostInvocation } from "../runtime-v3/domain/caller-context.mjs"
@@ -90,7 +90,7 @@ export function twToolDefinition(deps = {}) {
         return failure("TW_CWD_UNRESOLVED", "无法确定当前子会话的工作目录；请在已打开项目的 DSH 会话中重试。")
       }
       const caller=hostCaller(exec)
-      if(!caller&&exec?.agent?.session?.header?.parentSession&&!strictHelp&&!(["deliver","review","run","gate","models"].includes(args[0])))return failure("AUTH_ACTOR_INVALID","成员实际调用绑定不可核验；保留 Human 本人确认，不能通过未绑定调用代表用户操作。")
+      if(!caller&&exec?.agent?.session?.header?.parentSession&&!strictHelp&&!(["deliver","review","status","gate","models"].includes(parseCommand(args,{allowGlobal:false}).command)))return failure("AUTH_ACTOR_INVALID","成员实际调用绑定不可核验；保留 Human 本人确认，不能通过未绑定调用代表用户操作。")
       let result
       try { result=await (deps.runTw?deps.runTw(resolveTwExecutable(),args,cwd,snapshot):caller?withHostInvocation(caller,snapshot,()=>tw(args,{projectRoot:cwd})):runTw(resolveTwExecutable(),args,cwd,snapshot)) }
       catch(error){result=renderFailure({surface:"tw",command:args[0],code:error?.code??"RUNTIME_ERROR",message:String(error?.message??error)})}

@@ -73,7 +73,7 @@ function assertNotReady(gate) {
 }
 
 async function acceptStage(f) {
-  const owner = await wave(f, "owner", "--writable", "R.md:code-review")
+  const owner = await wave(f, "owner", "--fixture-plan", "R.md:code-review")
   await f.deliver(owner, "R.md", "合成审查材料")
   const challenger = await wave(f, "challenger")
   await f.review(challenger)
@@ -117,7 +117,7 @@ test("技术裁决四态：策略原值、任务默认、阶段显式覆盖及�
 for (const required of [false, true]) {
   test("门禁只免裁决：Challenger 和人工批准仍必需（" + (required ? "require" : "skip") + "）", async t => {
     const f = await fixture(t, "gate-contract", { expertReview: required ? "require" : "skip", graph: workflow, teamPolicy: policy })
-    const owner = await wave(f, "owner", "--writable", "R.md:code-review")
+    const owner = await wave(f, "owner", "--fixture-plan", "R.md:code-review")
     // 直接从 code-review 介入，不把历史阶段产物当成此阶段必交项。
     const initial = await f.gate()
     assertNotReady(initial)
@@ -158,7 +158,7 @@ for (const required of [false, true]) {
 for (const setting of ["skip", "require"]) {
   test("首轮 Challenger 建议升级沿用户出口，不冒充接受（" + setting + "）", async t => {
     const f = await fixture(t, "escalate-review", { expertReview: setting })
-    await f.deliver(await wave(f, "owner", "--writable", "R.md:code-review"), "R.md", "合成材料")
+    await f.deliver(await wave(f, "owner", "--fixture-plan", "R.md:code-review"), "R.md", "合成材料")
     await f.review(await wave(f, "challenger"), { recommendation: "escalate" })
     assertNotReady(await f.gate())
     const result = await f.advance()
@@ -170,7 +170,7 @@ for (const setting of ["skip", "require"]) {
 
 test("首轮 Expert 建议升级，不能直接越过技术裁决", async t => {
   const f = await fixture(t, "escalate-expert")
-  await f.deliver(await wave(f, "owner", "--writable", "R.md:code-review"), "R.md", "合成材料")
+  await f.deliver(await wave(f, "owner", "--fixture-plan", "R.md:code-review"), "R.md", "合成材料")
   await f.review(await wave(f, "challenger"))
   await f.review(await wave(f, "expert"), { outcome: "escalate-to-user" })
   assertNotReady(await f.gate())
@@ -252,7 +252,7 @@ test("人工门新鲜度：磁盘暂偏离时不放行，恢复可信同版字�
   assertNotReady(stale)
   assert.ok(stale.blockers.some(b => /磁盘内容与登记摘要不一致/.test(b.requirement)))
   assert.equal((await f.advance()).stop, "blocked")
-  const receipt = await f.call("restore", "--path", "R.md")
+  const receipt = await f.call("restore","--confirm", "--path", "R.md")
   assert.equal(receipt.ok, true, JSON.stringify(receipt))
   assert.deepEqual(await readFile(material), original)
   const restored = await f.gate()
@@ -304,7 +304,7 @@ test("裁决新鲜度：Challenger 合法发布新版 accept 后，旧 Expert �
 
 test("门：Owner 的 fail 检查先派合法修复，随后独审和必要裁决，不能先签门", async t => {
   const f = await fixture(t, "failed-check")
-  const first = await wave(f, "owner", "--writable", "R.md:code-review")
+  const first = await wave(f, "owner", "--fixture-plan", "R.md:code-review")
   await f.deliver(first, "R.md", "初稿", [{ name: "lint", result: "fail" }])
   const gate = await f.gate()
   assertNotReady(gate)

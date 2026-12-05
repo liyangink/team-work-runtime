@@ -557,7 +557,7 @@ test("派单卡段序固定：卡头 → 验收基线 → 锁定契约 → 规�
   const call = autoCaller(projectRoot)
   await resetUserRules()
   await openTask(projectRoot, "order-t", { objective: "实现示例行为", entry: "implementation" })
-  const prompt = (await call(["dispatch-plan", "--task", "order-t", "--writable", "src.mjs:source", "--json"])).waves[0].prompt
+  const prompt = (await call(["dispatch-plan", "--task", "order-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0].prompt
   assertAscending(positions(prompt, [
     "# 派单（key: ",
     "任务：order-t",
@@ -593,7 +593,7 @@ test("规则来源顺序 角色 → 角色×场景 → 场景公共 → 公共�
   const call = autoCaller(projectRoot)
   await resetUserRules()
   await openTask(projectRoot, "isolation-t", { objective: "设计示例模块", entry: "design" })
-  const prompt = (await call(["dispatch-plan", "--task", "isolation-t", "--writable", "DESIGN.md:design", "--json"])).waves[0].prompt
+  const prompt = (await call(["dispatch-plan", "--task", "isolation-t", "--fixture-plan", "DESIGN.md:design", "--json"])).waves[0].prompt
   for (const fact of ["项目角色条目", "项目设计场景条目", "项目公共通用条目", "项目角色场景建议"]) {
     assert.ok(prompt.includes(fact), "项目规则必须并入卡片：" + fact)
   }
@@ -615,7 +615,7 @@ test("用户公共层整份取代包内默认、项目层追加；锁定契约�
   await writeProjectRules(projectRoot, { "owner/README.md": "## 规范\n\n- 项目追加角色规范" })
   const call = autoCaller(projectRoot)
   await openTask(projectRoot, "merge-t", { objective: "实现示例行为", entry: "implementation" })
-  const prompt = (await call(["dispatch-plan", "--task", "merge-t", "--writable", "src.mjs:source", "--json"])).waves[0].prompt
+  const prompt = (await call(["dispatch-plan", "--task", "merge-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0].prompt
   assert.match(prompt, /用户改写角色规范/)
   assert.match(prompt, /项目追加角色规范/)
   assert.match(prompt, /用户公共通用规范/)
@@ -630,7 +630,7 @@ test("成员卡是单块业务正文：无明晰段、无 requiredGuidance；续
   const call = autoCaller(projectRoot)
   await resetUserRules()
   await openTask(projectRoot, "single-block-t", { objective: "实现示例行为", entry: "implementation" })
-  const owner = (await call(["dispatch-plan", "--task", "single-block-t", "--writable", "src.mjs:source", "--json"])).waves[0]
+  const owner = (await call(["dispatch-plan", "--task", "single-block-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0]
   assert.equal(Object.hasOwn(owner, "requiredGuidance"), false, "成员卡不再投影第二块规则")
   assert.doesNotMatch(owner.prompt, /## clarity|明晰表达必读/, "明晰段只随 Lead 反吐出现")
   assert.match(owner.prompt, /## 工作流职责（TWR 固定契约）/)
@@ -643,7 +643,7 @@ test("成员卡是单块业务正文：无明晰段、无 requiredGuidance；续
   assert.match(reviewer.prompt, /Challenger/, "评审卡带 challenger 角色契约")
   assert.match(reviewer.prompt, /review --recommendation escalate/, "范围争议的升级通道随角色契约送达")
   await call(["review", "--task", "single-block-t", "--key", reviewer.dispatchKey, "--recommendation", "rework", "--summary", "补失败路径证据", "--findings", '[{\"severity\":\"risk\",\"statement\":\"补失败路径证据\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const response = (await call(["dispatch-plan", "--task", "single-block-t", "--writable", "src.mjs:source", "--json"])).waves[0]
+  const response = (await call(["dispatch-plan", "--task", "single-block-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0]
   assert.equal(response.kind, "respond")
   for (const prompt of [response.prompt, response.promptFull]) {
     assert.match(prompt, /## 工作流职责（TWR 固定契约）/, "续派与全量变体都带锁定契约")
@@ -737,8 +737,8 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   assert.match(expert.prompt, /组合评审\/裁决仍覆盖本轮已交付包/)
   assert.match(expert.prompt, /重建审查团队/)
   assert.doesNotMatch(expert.prompt, /仅承担本包/)
-  assert.match(expert.prompt, /Expert 裁决语义/)
-  assert.match(expert.prompt, /review.*--verdict/)
+  assert.match(expert.prompt, /技术结论.*形态/)
+  assert.match(expert.prompt, /review.*--technical/)
   assert.match(expert.prompt, /escalate-to-user/, "范围争议的升级通道随裁决者契约送达")
   assert.equal(expert.prompt.split(lockedWorkflowContract("expert", { modern: true })).length - 1, 1)
 })
@@ -764,7 +764,7 @@ test("审查类派单：角色×场景规则按场景区分，仍交付并经过
     const call = autoCaller(projectRoot)
     await resetUserRules()
     await openTask(projectRoot, "cross-t", { objective: "审查示例局部修改", entry: scene })
-    const dispatched = await call(["dispatch-plan", "--task", "cross-t", "--writable", "REVIEW.md:" + scene, "--json"])
+    const dispatched = await call(["dispatch-plan", "--task", "cross-t", "--fixture-plan", "REVIEW.md:" + scene, "--json"])
 
 
     assert.equal(dispatched.waves.length, 1)
@@ -785,7 +785,7 @@ test("审查类派单：角色×场景规则按场景区分，仍交付并经过
     const expert = (await call(["dispatch-plan", "--task", "cross-t", "--json"])).waves[0]
     assert.equal(expert.role, "expert")
     assert.match(expert.prompt, /技术裁决者/)
-    assert.match(expert.prompt, /review.*--verdict/)
+    assert.match(expert.prompt, /review.*--technical/)
     for (const pattern of expected.expert) assert.match(expert.prompt, pattern, scene + " Expert 规则到达")
   }
 })
@@ -832,7 +832,7 @@ test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认�
   const call = caller(root), name = "confirm-custom-rules"
   const constraints = Array.from({ length: 12 }, (_, i) => "第 " + (i + 1) + " 项限制：" + "逐项完整核对原始约束与业务影响。".repeat(8))
   await openTask(root, name, { extra: ["--replace", JSON.stringify({ constraints })] })
-  const card = (await call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", "--json"])).card
+  const card = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])).card
   assert.match(card.presentation, /公共确认版式[\s\S]*项目确认版式/)
   assert.match(card.presentation, /原序号.*实际展示/)
   assert.doesNotMatch(card.presentation, /公共人工审阅规则|项目人工审阅规则|关键阻碍和未验证项/)
@@ -843,10 +843,10 @@ test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认�
   assert.deepEqual([card.facts.contract.scope.notes, card.facts.gaps, card.facts.answeredGaps], [[], [], []], "空数组保持事实结构，仅省略卡面空标题")
   await writeFile(publicFile, "仅保留人工审阅规则，旧用户定制没有确认段")
   const again = await call(["run", "--task", name])
-  assert.match(again.presentation, /项目确认版式/)
-  assert.doesNotMatch(again.presentation, /公共确认版式|仅保留人工审阅规则/)
-  assert.match(again.presentation, /完整事实呈现.*原序号.*实际展示/)
-  for (const { presentation } of [card, again]) {
+  assert.equal(again.presentation,undefined)
+  assert.equal(again.receipt.exit.kind,"STOP")
+  assert.deepEqual(again.facts,card.facts)
+  const dispatch=await call(["dispatch-plan","--task",name,"--json"]);assert.match(dispatch.card.presentation,/项目确认版式/);assert.doesNotMatch(dispatch.card.presentation,/公共确认版式|仅保留人工审阅规则/);for(const {presentation} of [card,dispatch.card]){
     for (const pattern of [
       /自然语言句子.*纯文本.*禁止.*反引号/,
       /行内代码仅用于路径、模型名、命令、短枚举或哈希/,
@@ -877,7 +877,7 @@ test("场景规则内容：设计、审查、实施与测试各自按约定交�
     const call = autoCaller(projectRoot)
     await resetUserRules()
     await openTask(projectRoot, "scene-t", { objective: "完成约定交付", entry: scene })
-    const owner = (await call(["dispatch-plan", "--task", "scene-t", "--writable", "RESULT.md:doc", "--json"])).waves[0]
+    const owner = (await call(["dispatch-plan", "--task", "scene-t", "--fixture-plan", "RESULT.md:doc", "--json"])).waves[0]
     assert.match(owner.prompt, expectation, scene + " 的场景规则随派单到达")
     for (const other of SCENES.filter((name) => name !== scene && expectations[name])) {
       assert.doesNotMatch(owner.prompt, expectations[other], scene + " 派单不得串入 " + other + " 的场景规则")
@@ -890,7 +890,7 @@ test("方案场景：Owner、Challenger、返工和在途重建均带同一份�
   const call = autoCaller(projectRoot)
   await resetUserRules()
   await openTask(projectRoot, "design-t", { objective: "设计示例模块", entry: "design" })
-  const d = await call(["dispatch-plan", "--task", "design-t", "--writable", "DESIGN.md:design", "--json"])
+  const d = await call(["dispatch-plan", "--task", "design-t", "--fixture-plan", "DESIGN.md:design", "--json"])
   assert.match(d.waves[0].prompt, /完整方案是需求、范围与实现方向的唯一人工批准正文/, "设计场景 Owner 规则到达")
   assert.match(d.waves[0].prompt, /交付前自检/)
   assert.doesNotMatch(d.waves[0].prompt, /实施以原需求为基线/, "实施场景规则不串入设计派单")
@@ -901,15 +901,13 @@ test("方案场景：Owner、Challenger、返工和在途重建均带同一份�
   assert.match(r.waves[0].prompt, /挑战方案的假设与依赖/, "设计场景 Challenger 规则到达")
   assert.match(r.waves[0].prompt, /不另写一份方案/)
   await call(["review", "--task", "design-t", "--key", r.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "补充取舍依据", "--findings", '[{\"severity\":\"risk\",\"statement\":\"补充取舍依据\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const rw = await call(["dispatch-plan", "--task", "design-t", "--writable", "DESIGN.md:design", "--json"])
+  const rw = await call(["dispatch-plan", "--task", "design-t", "--fixture-plan", "DESIGN.md:design", "--json"])
   assert.equal(rw.waves[0].kind, "respond")
   assert.match(rw.waves[0].prompt, /## 工作流职责（TWR 固定契约）/)
   const status = await call(["run", "--task", "design-t"])
   const inflight = await call(["dispatch-plan", "--task", "design-t", "--json"])
   assert.equal(inflight.stop, "wait-inflight")
-  for (const card of [status, inflight]) {
-    assert.equal(card.inflight[0].prompt, rw.waves[0].prompt, "在途重建与续派同源")
-  }
+  assert.equal(status.inflight[0].prompt,undefined,"只读查询不含投递正文");assert.equal(inflight.inflight[0].prompt,rw.waves[0].prompt,"明确派发重验仍保留冻结正文")
 })
 
 test("clarity 同源短段：按需读取、操作内共享，下一操作更新且不加载详细正文", async () => {

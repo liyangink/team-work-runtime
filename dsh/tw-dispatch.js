@@ -16,10 +16,9 @@ import {
 import { createSleepConfirmGuard } from "./sleep-confirm.js"
 import { resolveChildCwd, resolveTwExecutable } from "./tw-tool.js"
 import { hostCaller, withHostInvocation } from "../runtime-v3/domain/caller-context.mjs"
-import { tw } from "../runtime-v3/cli.mjs"
+import { tw, inspectDispatchInflight } from "../runtime-v3/cli.mjs"
 import { nativeDescription } from "../runtime-v3/help/content.mjs"
-import { encodeWritableSpec } from "../runtime-v3/help/contract.mjs"
-import { renderFailure } from "../runtime-v3/help/errors.mjs"
+import { renderFailure, attachReceipt } from "../runtime-v3/help/errors.mjs"
 import { dispatchLockPath, deterministicSessionId, withOwnerLock } from "../runtime-v3/store.mjs"
 
 export const TOOL_NAME = "tw-dispatch"
@@ -99,6 +98,7 @@ export const TW_DISPATCH_OUTPUT_SCHEMA = Object.freeze({
     fix: { type: "string", description: "实际失败修复指引" },
     note: { type: "string", description: "整批共享提示" },
     presentation: { type: "string", description: "适用的 Lead 呈现规则" },
+    receipt:{type:"object",description:"本次效果、全部阻碍与唯一合法出口"},
   },
 })
 
@@ -255,26 +255,12 @@ export function twDispatchDefinition(ctx, deps = {}) {
       properties: {
         task: { type: "string", description: descriptions.task },
         note: { type: "string", description: descriptions.note },
-        userDirection: {
-          type: "object", description: descriptions.userDirection,
-          properties: { quote: { type: "string", description: descriptions["userDirection.quote"] }, fields: { type: "object", description: descriptions["userDirection.fields"] } },
-          required: ["quote", "fields"],
-        },
-        writables: {
-          description: descriptions.writables,
-          oneOf: [
-            { type: "array", items: { type: "object", properties: {
-              // 宿主参数校验器不支持 pattern；非空、trim 和无损冒号校验统一留在 execute 的 encodeWritableSpec。
-              path: { type: "string", description: descriptions["writables[].path"] },
-              kind: { type: "string", description: descriptions["writables[].kind"] },
-            }, required: ["path", "kind"] } },
-            { type: "string", enum: ["none"] },
-          ],
-        },
+
       },
       required: ["task"],
     },
     async execute(params, exec) {
+      if(!params||typeof params!=="object"||Array.isArray(params)||Object.keys(params).some(k=>!["task","note"].includes(k))||params.note!==undefined&&typeof params.note!=="string")return failCard("USAGE","tw-dispatch 仅接受 task 与可选 note；单 Owner 范围须先经 tw plan 准备。",[{rule:"unknown-flag"}])
       let snapshot
       try { snapshot = (deps.configSnapshot ?? (() => ({ tiers: {}, entryId: "team-work-dsh", profile: "unresolved" })))() } catch (error) {
         return failCard("TW_DSH_CONFIG_UNRESOLVED", "配置快照读取失败；核对当前配置来源。")
@@ -284,26 +270,13 @@ export function twDispatchDefinition(ctx, deps = {}) {
       const task = typeof params?.task === "string" ? params.task.trim() : ""
       if (!task) return failCard("TW_DISPATCH_TASK_REQUIRED", "task 必须是非空字符串（任务名）")
       const note = typeof params?.note === "string" && params.note.trim() ? params.note.trim() : null
-      const writables = params?.writables
-      const tokens = []
-      if (writables === "none") tokens.push("none")
-      else if (writables !== undefined) {
-        if (!Array.isArray(writables)) return failCard("TW_DISPATCH_WRITABLES_INVALID", 'writables 必须是数组（[{path, kind}]）或字面 "none"', [{ flag: "writables", rule: "writables-shape" }])
-        for (const [index, item] of writables.entries()) {
-          try { tokens.push(encodeWritableSpec(item)) } catch (error) {
-            const field = "writables[" + index + "]." + error.field
-            return failCard("TW_DISPATCH_WRITABLES_INVALID", field + " 需要" + error.expected, [{ flag: "writables", path: field, rule: "writables-field", expected: error.expected }])
-          }
-        }
-      }
+
       const cwd = resolveChildCwd(exec)
       if (!cwd) {
         return failCard("TW_DISPATCH_CWD_UNRESOLVED", "无法确定当前会话的工作目录；请在已打开项目的 DSH 会话中重试")
       }
 
       const args = ["dispatch-plan", "--task", task, "--json", "--managed-by", "dsh-dispatch"]
-      for (const token of tokens) args.push("--writable", token)
-      if (params?.userDirection !== undefined) args.push("--user-direction", JSON.stringify(params.userDirection))
       const plan = await runTw(args, cwd)
       const isDispatchPlan = plan?.ok === true && plan.stop === null && Array.isArray(plan.waves) && plan.waves.length > 0
       const isInflight = plan?.ok === true && plan.stop === "wait-inflight" && Array.isArray(plan.inflight)
@@ -311,7 +284,9 @@ export function twDispatchDefinition(ctx, deps = {}) {
         const stopped=decisionOutput(plan?.ok===false&&!plan.fix?renderFailure({...plan,command:'dispatch-plan',surface:'tw-dispatch'}):plan)
         const getService=deps.getService??(name=>ctx&&typeof ctx.get==='function'?ctx.get(name):ctx?.[name])
         const delivery=await deliverDelegatedCard({plan:stopped,task,cwd,caller,exec,runTw,getService,attempts:sealAttempts})
-        return delivery?{...stopped,delegatedDecision:delivery}:stopped
+        // CLI 的已证效果不可被原样回显改写；受托卡送达是另一个已核宿主事实。
+        const effect=delivery?.status==='received'&&delivery.messageId?'committed':stopped?.receipt?.effect??(stopped?.ok===false?undefined:'observed')
+        return attachReceipt(delivery?{...stopped,delegatedDecision:delivery}:stopped,{command:'dispatch-plan',surface:'tw-dispatch',effect})
       }
 
       const getService = deps.getService ?? ((name) => (ctx && typeof ctx.get === "function" ? ctx.get(name) : ctx ? ctx[name] : undefined))
@@ -326,7 +301,10 @@ export function twDispatchDefinition(ctx, deps = {}) {
       const presentation = leadPresentation === undefined ? {} : { presentation: leadPresentation }
       const keyOf = (item) => typeof item?.dispatchKey === "string" && item.dispatchKey ? item.dispatchKey : typeof item?.key === "string" ? item.key : ""
       // 重验必须只读：dispatch-plan 是推进通道，调用它会在原波已完成时产生未投递的新波。
-      const inspectPlan = () => runTw(["run", "--task", task], cwd)
+      const inspectPlan=async()=>{
+        try{return await (deps.inspectDispatch?deps.inspectDispatch(task,cwd,snapshot):caller?withHostInvocation(caller,snapshot,()=>inspectDispatchInflight({projectRoot:cwd,name:task})):inspectDispatchInflight({projectRoot:cwd,name:task}))}
+        catch(error){return failCard(error.code??"RUNTIME_ERROR",error.message)}
+      }
       const mapAgent = (key, id) => runTw(["agent-map", "--task", task, "--key", key, "--agent", id], cwd)
 
       // 两种入口走同一条对账链。锁路径与 retire 共用：先 key 锁，再由 CLI 短持任务锁，
@@ -579,8 +557,14 @@ export function twDispatchDefinition(ctx, deps = {}) {
         nextAction, ...(isInflight ? { inflight: items } : { dispatched: items }), ...presentation,
         ...(failures ? { failures, note: "有条目需要核对；其他条目的结果保留，不得重投未知项。" } : nextAction === "wait-children" ? { note: "已核实本轮宿主收单；收单不等于成员活动、完成或通知可达，请等待正式结项通知。" } : nextAction === "recover" ? { note: "本波已报告或没有可证明的等待条件；请重新推进或按条目核对。" } : {}),
       }
-      if (nextAction === "wait-children") sleepConfirm.noteDispatch(exec, result)
-      return result
+      const localCommitted=plan.receipt?.effect==='committed'||isDispatchPlan
+      const newReceipt=items.some(i=>i.aborted===true||i.ok===true&&i.receiptVerified===true&&!i.reused&&!i.priorActivityConfirmed)
+      const registered=items.some(i=>i.registered===true)
+      const effect=nextAction==='recover'?(localCommitted||newReceipt||registered?'partial':'unknown'):
+        nextAction==='wait-prior-turn'?(localCommitted||newReceipt?'partial':'observed'):localCommitted||newReceipt?'committed':'observed'
+      const receipt=attachReceipt(result,{command:'dispatch-plan',surface:'tw-dispatch',effect})
+      if(nextAction==="wait-children")sleepConfirm.noteDispatch(exec,receipt)
+      return receipt
     },
     output: {
       schema: { ...TW_DISPATCH_OUTPUT_SCHEMA, properties: Object.fromEntries(Object.entries(TW_DISPATCH_OUTPUT_SCHEMA.properties).map(([name, property]) => [name, { ...property, description: content.outputDescriptions[name] ?? property.description, ...(["dispatched", "inflight"].includes(name) ? { items: { ...receiptSchema, properties: Object.fromEntries(Object.entries(receiptSchema.properties).map(([field, shape]) => [field, { ...shape, ...(content.outputDescriptions[name + "[]." + field] ? { description: content.outputDescriptions[name + "[]." + field] } : {}) }])) } } : {}) }])) },

@@ -1,4 +1,4 @@
-import { COMMAND_SPECS, HELP_TOPICS, publicParameters, commandUsage, GLOBAL_SPECS } from "./contract.mjs"
+import { COMMAND_SPECS, HELP_TOPICS, publicParameters, commandUsage, GLOBAL_SPECS, EXPERT_FORMS } from "./contract.mjs"
 import { loadHelpGroup, COMMAND_GROUPS, DEFAULT_PACKAGE_ROOT, nativeDescription } from "./content.mjs"
 import { resolveLeadGeneralRules, resolveLeadRules, splitDecisionRules, CONFIRMATION_FACTS_HINT, inspectClarityHelp } from "../rules.mjs"
 
@@ -10,7 +10,8 @@ function rootHelp(options) {
     ok: true,
     complete: topics.complete && [...groups.values()].every((g) => g.complete),
     diagnostics: [...groups.values(), topics].flatMap((g) => g.diagnostics),
-    commands: Object.fromEntries(Object.entries(COMMAND_SPECS).map(([name, spec]) => [name, groups.get(spec.group).data?.commands[name].summary ?? "tw help " + name])),
+    commands: Object.fromEntries(Object.entries(COMMAND_SPECS).filter(([,spec])=>spec.group!=="recovery-ops").map(([name,spec])=>[name,groups.get(spec.group).data?.commands[name].summary??"tw help "+name])),
+    operations:{title:"配置/恢复/运维（按实际要求查单命令帮助）",commands:Object.keys(COMMAND_SPECS).filter(name=>COMMAND_SPECS[name].group==="recovery-ops"),usage:"tw help <命令>"},
     topics: overview ? [overview["H1-1"], overview["H1-2"]] : ["tw help <命令> 或 tw <命令> --help", ...Object.keys(HELP_TOPICS).map((topic) => "tw help " + topic)],
     notes: overview ? [overview["H1-3"], overview["H1-4"], overview["H1-5"], topics.data.shared["P-root"], topics.data.shared["P-exit"]] : ["开工时 Lead 查 tw help lead；成员查 tw help deliver 或 tw help review。终端 --project-root 优先于 TW_PROJECT_ROOT、cwd。"],
   }
@@ -33,7 +34,7 @@ function commandHelp(command, options) {
   return {
     ok: true, command, complete: group.complete && shared.complete,
     diagnostics: [...group.diagnostics, ...shared.diagnostics],
-    usage: commandUsage(command), summary: detail?.summary ?? "静态命令说明暂缺，以下为实际参数规格。", parameters,
+    usage: commandUsage(command),...(spec.positionals?{positionals:spec.positionals,aliases:command==="status"?["run"]:[]}:{}),...(command==="review"?{expertForms:EXPERT_FORMS}:{}), summary: detail?.summary ?? "静态命令说明暂缺，以下为实际参数规格。", parameters,
     branchNotes: detail?.branchNotes ?? [], examples: detail?.examples ?? [], notes: detail?.notes ?? [], seeAlso: detail?.seeAlso ?? ["tw help"],
   }
 }
@@ -44,12 +45,11 @@ function dispatchTopicHelp(options) {
   const descriptions = nativeDescription("tw-dispatch", options).parameterDescriptions
   return { ok: true, topic: "tw-dispatch", complete: group.complete && native.complete,
     diagnostics: [...group.diagnostics, ...native.diagnostics],
-    tool: "tw-dispatch", usage: "tw-dispatch({task,note?,writables?,userDirection?})",
+    tool: "tw-dispatch", usage: "tw-dispatch({task,note?})",
     parameters: [
       { name: "task", required: true, type: "string", description: descriptions.task },
       { name: "note", required: false, type: "string", description: descriptions.note },
-      { name: "writables", required: false, type: 'Array<{path,kind}> | "none"', description: [descriptions.writables, group.data?.shared["P-writable"], group.data?.shared["P-kind"]].filter(Boolean).join("\n") },
-      { name: "userDirection", required: false, type: "{quote,fields}", description: descriptions.userDirection },
+
     ],
     sections: topic?.sections ?? {}, examples: topic?.examples ?? [], nativeExamples: topic?.nativeExamples ?? [],
     notes: topic?.notes ?? ["awaiting-user 静止；recover 先核原状态，不盲目重投。"],

@@ -11,15 +11,15 @@ import { fileURLToPath } from "node:url"
 import { initTask, loadTask, taskExists, taskRoot, archiveRoot, controlRoot, atomicJson, atomicWrite, withOwnerLock, validName, readJson, rebuildArtifacts, dispatchLockPath, deterministicSessionId, parseJournal, inspectTaskProtocol, readTaskHistory } from "./store.mjs"
 import { packageChanges, checkPackageChanges, recoveryBinding, refreshBinding, bindingCurrent, cardConflict, withReplacement } from "./domain/resource-edits.mjs"
 import { PROTOCOL, projectKeys, authorize, itemScopeKey, actorRef, stageResource, confirmationSeal, taskInstanceOf, packageLives, fileResource, resourceRef } from "./domain/keyseal.mjs"
-import { invocation, boundActor } from "./domain/caller-context.mjs"
+import { invocation, boundActor, observeOperation, observeWriteAttempt, observeWriteApplied } from "./domain/caller-context.mjs"
 import { validateScopeChanges } from "./domain/check-scope.mjs"
-import { stageProjection, stageInputs, reportEvidence, reviewRequirements, evidenceFiles } from "./domain/evidence.mjs"
+import { stageProjection, stageInputs, reportEvidence, reviewRequirements, evidenceFiles, planFailureActions, contractRequirements } from "./domain/evidence.mjs"
 import { assertDistinctResources, inspectWritableIdentity, readStableArtifactBytes, writableIdentityOverlap } from "./persistence/file-artifact-repository.mjs"
 import { normalizeAccess, expandAccess, effectiveAccessSpec, grantEffects, grantEvents, materialReplacement, restoreTarget, signingScope, authorityView, requireAuthorized, keyUseEvents, authorizeDispatch, advanceOperation, human, lead, validateSuccessors, successorActivation } from "./domain/access.mjs"
 import { validateRouteRequests, routeProjection, resolveTransition, routeChoiceProblem, routeSelectionClaim } from "./domain/transition.mjs"
 import { commitRecipe } from "./persistence/commit-recipe.mjs"
 import { syncDirectory } from "./persistence/transactions.mjs"
-import { deriveTask, currentStageOf, stageEntrySeqOf, pendingDecisionsOf, duplicateIssuedIds, cardOf, INTAKE_GATE, ROLE_KEYS, sameValue, recordObject, canonicalModelRef, acceptedIntakeFor, effectiveIntakeIssued, modelRollbackChange, preparedIntentSource, latestConfirmedIntake, confirmedIntakeHistory, executionContractOf, staleExecutionCards, authorizedEffectiveIntent, requiredRolesForTask, inspectRoleReadiness, hasConfirmationFacts, isConfirmationKind, confirmationProblem, freezeConfirmationFacts, refreshFingerprint } from "./derive.mjs"
+import { deriveTask, currentStageOf, stageEntrySeqOf, pendingDecisionsOf, duplicateIssuedIds, cardOf, INTAKE_GATE, ROLE_KEYS, sameValue, recordObject, canonicalModelRef, acceptedIntakeFor, effectiveIntakeIssued, modelRollbackChange, preparedIntentSource, latestConfirmedIntake, confirmedIntakeHistory, executionContractOf, staleExecutionCards, technicalCardState, authorizedEffectiveIntent, requiredRolesForTask, inspectRoleReadiness, hasConfirmationFacts, isConfirmationKind, confirmationProblem, freezeConfirmationFacts, refreshFingerprint } from "./derive.mjs"
 import { gateCheck, artifactsFingerprint, artifactFingerprints, reviewChainFingerprint, humanDecisionFresh, baselineCommitFloor, latestRouteDecision } from "./gate.mjs"
 import { scenePolicy, projectRounds, inflightBatch, supersededKeys, abortedKeys, releasedKeys, normalizedComparableScope, sessionKeysFor, waveGroups, waveIdOf, deliverBaselines, reportOrderComparator, effectiveBlockedSet, isPackagePlanEvent, currentReviewEvidence } from "./waves.mjs"
 import { registerDelivery, registerReview, verifyArtifactBytes } from "./intake.mjs"
@@ -28,9 +28,10 @@ import { TIERS, resolveTiers, computeModelHint, normalizeModelRef, modelRefFromH
 import { digestValue, digestBytes, BYTES_DIGEST_ALGORITHM } from "./domain/digests.mjs"
 import { comparableWritablePath, normalizeProjectPath, writableMatch, writablePathsOverlap, writableIncludes } from "./domain/writable.mjs"
 import { parseCommand } from "./help/parse.mjs"
-import { COMMAND_SPECS, parseWritableEntry } from "./help/contract.mjs"
+import { prepareOwnerScope, ownerScopeForDispatch, ownerScopeState, materialScope, baselineRef, encodeRange, validRange } from "./domain/owner-scope.mjs"
+import { COMMAND_SPECS, FORM_RECOMMENDATION, parseWritableEntry } from "./help/contract.mjs"
 import { getHelp } from "./help/index.mjs"
-import { renderFailure, shortLiteral } from "./help/errors.mjs"
+import { renderFailure, shortLiteral, attachReceipt } from "./help/errors.mjs"
 import { renderMemberActionHint } from "./help/member-hints.mjs"
 export { KNOWN_COMMANDS } from "./help/contract.mjs"
 export { classifyHelpQuery, isStrictReadOnlyHelpArgs } from "./help/parse.mjs"
@@ -201,9 +202,9 @@ async function appendEventsUnlocked(task,events,afterCommit=null){
   for(const original of events){
     let event=original
     if(event.type==='dispatched'){
-      const result=authorizeDispatch(view,event.detail)
       const base=deliverBaselines({journal:view.journal,reports:view.reports.filter(r=>r.stage===event.detail.stage)}).get(event.detail.package??null)?.report
-      event={type:'dispatched',detail:{...result.detail,baseVersion:base?{reportId:base.reportId,ver:base.ver??1}:null}}
+      const result=authorizeDispatch(view,{...event.detail,baseVersion:baselineRef(base)})
+      event={type:'dispatched',detail:result.detail}
       stage(event);for(const auth of result.events)stage(auth)
       continue
     }
@@ -955,7 +956,7 @@ function assertCompleteIntake(task, roles) {
   } else if (!Array.isArray(stageWritable(task.scope,task.scope.entry,currentStageOf(task.journal,task.scope))) || !stageWritable(task.scope,task.scope.entry,currentStageOf(task.journal,task.scope)).length ||
       !(stageWritable(task.scope,task.scope.entry,currentStageOf(task.journal,task.scope)).length===1&&stageWritable(task.scope,task.scope.entry,currentStageOf(task.journal,task.scope))[0]==="none")&&!stageWritable(task.scope,task.scope.entry,currentStageOf(task.journal,task.scope)).every(validWritableSpec)) {
     const outputs = (task.workflow?.stages?.find((stage) => stage.id === task.scope.entry)?.outputs ?? []).join("、")
-    throw fail("DISPATCH_INPUT_REQUIRED", "首派单 Owner 需要声明有效的项目相对路径:产物类型（入口阶段产出：" + (outputs || "无") + "）；无产物时使用 --writable none。")
+    throw fail("DISPATCH_INPUT_REQUIRED", "单 Owner 需先由 plan 明确项目相对路径（实际阶段产出：" + (outputs || "无") + "）；唯一产物可用 --path，其他用 --writable；明确空写界用 --no-files。")
   }
 }
 
@@ -1025,20 +1026,19 @@ function intentPreparation(task, before, after, direction, touched, writableFiel
   const changes = intakeFieldChanges(before, after)
   const base = latestConfirmedIntake(task)
   const claims = directionClaims(direction, writableField)
-  if (!newSemantics(after.intent) && claims.has("intent.waivers")) throw fail("USAGE", "旧任务不能认领新语义 waivers 字段。", { issues: [{ rule: "replace-version" }] })
   if (before == null && direction?.quote === after.intent.rawRequirement) claims.set("intent.rawRequirement", direction.quote)
   const staged = { seq: task.journal.length + 1, type: "intent-prepared", detail: { changes } }
   const prepares = task.journal.filter((e) => e.seq > (base?.seq ?? 0) && e.type === "intent-prepared" && Array.isArray(e.detail?.changes))
   const localObligations = intentObligations(before, after)
-  const obligations = [...(newSemantics(after.intent) ? directObligations(base, after, [...prepares, staged]) : intentObligations(base?.snapshot, after)), ...localObligations]
+  const obligations = [...directObligations(base, after, [...prepares, staged]), ...localObligations]
   const covered = [...new Map(obligations.filter((item) => touched(item.field) && matchesClaim(item, claims.get(item.field), after))
     .map((item) => [digestValue(item), item])).values()]
   // policy 在无默认时被规范化为删键；记录这一等价前提，之后若任务默认变化不能继续认领为继承。
   const expertPolicyClears = covered.filter((row) => row.field.startsWith("intent.expertReview.stages.") && row.value === null && claims.get(row.field) === "policy").map((row) => row.field)
-  const hasQuote = Boolean(covered.length || newSemantics(after.intent) && direction?.quote)
+  const hasQuote = Boolean(covered.length || direction?.quote)
   const related = []
   let relatedContext = null
-  if (newSemantics(after.intent) && direction?.quote) {
+  if (direction?.quote) {
     // 相关性不是直接授权。完整数组认领在删除/改序时是整槽授权，但对保留项的
     // 无变更补充按具体条目关联，不能因另一项新增/机械范围准备而丢失原话。
     const current = intakeBusinessFields(after)
@@ -1071,13 +1071,12 @@ function intentPreparation(task, before, after, direction, touched, writableFiel
   }
   if (!changes.length) {
     if (!hasQuote) return null
-    if (!newSemantics(after.intent) && base?.snapshot && currentConfirmedIntake(task) && sameValue(base.snapshot, after)) return null
-    const last = task.journal.findLast((event) => event.type === "intent-prepared" && (!newSemantics(after.intent) || event.detail?.changes?.length || event.detail?.quote === direction?.quote))?.detail
+    const last = task.journal.findLast((event) => event.type === "intent-prepared" && (event.detail?.changes?.length || event.detail?.quote === direction?.quote))?.detail
     if (last?.fingerprint === digestValue(after) && last.quote === direction?.quote && sameValue(last.covered, covered) && sameValue(last.expertPolicyClears ?? [], expertPolicyClears) &&
-        (!newSemantics(after.intent) || sameValue(last.related ?? [], related) && sameValue(last.relatedContext ?? null, relatedContext))) return null
+        (sameValue(last.related ?? [], related) && sameValue(last.relatedContext ?? null, relatedContext))) return null
   }
   return { type: "intent-prepared", detail: { beforeFingerprint: before ? digestValue(before) : null, fingerprint: digestValue(after), changes,
-    ...(hasQuote ? { quote: direction.quote, covered, ...(newSemantics(after.intent) ? { related, ...(relatedContext ? { relatedContext } : {}) } : {}), proof: { mode: "caller-reported" }, ...(expertPolicyClears.length ? { expertPolicyClears } : {}) } : {}) } }
+    ...(hasQuote ? { quote: direction.quote, covered, related, ...(relatedContext ? { relatedContext } : {}), proof: { mode: "caller-reported" }, ...(expertPolicyClears.length ? { expertPolicyClears } : {}) } : {}) } }
 }
 
 
@@ -1370,10 +1369,7 @@ function changeCovered(change, sources) {
     : change.path === c.field || change.path.startsWith(c.field + "[") || change.path.startsWith(c.field + "."))
 }
 
-function currentIntentNotes(task, snapshot, staged = []) {
-  if (newSemantics(snapshot.intent)) return currentContractNotes(task, snapshot, staged)
-  return legacyIntentNotes(task, snapshot)
-}
+function currentIntentNotes(task,snapshot,staged=[]){return currentContractNotes(task,snapshot,staged)}
 
 function currentContractNotes(task, snapshot, staged) {
   const journal = [...task.journal, ...staged.map((e, i) => ({ ...e, seq: task.journal.length + i + 1 }))]
@@ -1426,32 +1422,6 @@ function currentContractNotes(task, snapshot, staged) {
   return [...new Set(notes)]
 }
 
-function legacyIntentNotes(task, snapshot) {
-  const prepares = task.journal.filter((e) => e.type === "intent-prepared" && Array.isArray(e.detail?.changes))
-  const fields = intakeBusinessFields(snapshot)
-  const candidates = new Map()
-  for (const event of prepares) for (const row of Array.isArray(event.detail.covered) ? event.detail.covered : []) {
-    if (!row || typeof row.field !== "string" || !Object.hasOwn(row, "item") && !Object.hasOwn(row, "value")) continue
-    if (matchesClaim(row, fields.get(row.field) ?? null, snapshot)) candidates.set(digestValue(row), row)
-  }
-  // 候选恢复计划可能经意图确认后整体提交而没有逐字段准备事件；仍要以有效历史确认阻断已移除的旧来源。
-  const issued = new Map(task.journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId === INTAKE_GATE && effectiveIntakeIssued(task, e.detail)).map((e) => [e.detail.decisionId, e.detail]))
-  const confirmed = task.journal.flatMap((e) => {
-    if (e.type !== "decided" || !issued.has(e.detail?.decisionId)) return []
-    const accepted = acceptedIntakeFor(task, issued.get(e.detail.decisionId))
-    const snap = accepted?.intakeSnapshot
-    if (!snap || !recordObject(snap.intent) || !Array.isArray(snap.packages) || digestValue(snap) !== accepted.intakeFingerprint) return []
-    return [{ seq: e.seq, snapshot: snap, fields: intakeBusinessFields(snap) }]
-  })
-  const sources = []
-  for (const change of candidates.values()) {
-    const event = latestPreparationFor(prepares, change)
-    const source = preparedIntentSource(event, change, task.journal, snapshot)
-    if (!source?.quote || confirmed.some((base) => base.seq > source.seq && (!matchesClaim(change, base.fields.get(change.field) ?? null, base.snapshot) || !preparedIntentSource(event, change, task.journal, base.snapshot)))) continue
-    sources.push(source)
-  }
-  return [...new Set(sources.sort((a, b) => a.seq - b.seq).map((row) => row.quote).filter((quote) => quote !== snapshot.intent.rawRequirement))]
-}
 
 function intakeFacts(task, snapshot, eligibility, recoveryAuthorization, candidateEvidence = []) {
   const { base, missing, gaps, sources } = eligibility
@@ -1915,19 +1885,21 @@ function dispatchCard(task, stageDef, wave, detail, memberRules = "", model = nu
         return { reportId: base.report.reportId, ver: base.report.ver ?? 1, paths }
       })()
     : null
-  const hints = renderMemberActionHint({ task: task.name, key: detail.key, role: wave.role, hasWritable: detail.writable.length > 0, baseline, commandPrefix: twCommand() })
+  const hints = renderMemberActionHint({ task: task.name, key: detail.key, role: wave.role, hasWritable: detail.writable.length > 0, baseline,recheck:detail.effect==="recordRecheck", commandPrefix: twCommand() })
+  const keep=wave.role==="owner"&&detail.effect!=="recordRecheck"?materialScope(task,{...detail,stage:stageDef.id}).keepCandidates:[]
   const tailParts = [
     '## 行动与交付',
     scopeParts[0],
     scopeParts[1],
     wave.role === 'owner' ? '可写路径（仅限）：\n' + (boundaries.map((b) => '- ' + b).join('\n') || '（无，纯回应派单）') : '只读派单：不得修改任何文件',
+    keep.length?"只读原样保留（交付时仍逐项列出，未经实际移出授权不得漏列、删改）：\n"+keep.map(f=>"- "+f.path+":"+f.kind+" · "+f.digest).join("\n"):"",
     detail.effect==='recordRecheck'?'本次只复验，不发布材料；不得写产品文件，paths 留空。点名检查及冻结材料版本：'+JSON.stringify(detail.recheck):hints.baselineNotice,
     detail.repairFor?'本轮实际修复对象及其原失败：'+JSON.stringify(detail.repairFor):'',
-    detail.retakeFor?'本轮按已批准原范围重新取证；原不可恢复的验收请求已退役，必须实际重新生成并交付材料。':'',
+    detail.evidence?"本轮已确认的定向补证："+JSON.stringify(detail.evidence)+"；按实际报告效果提交，不超范围。":detail.retakeFor?'本轮按已批准原范围重新取证；原不可恢复的验收请求已退役，必须实际重新生成并交付材料。':'',
     checkScopeOptions.length?'本次逐项不适用证据（按从1起的项号提供 --check-scope-evidence [{item,conclusion:"not-applicable",basis}]；Owner 同项列 not-run）：'+JSON.stringify(checkScopeOptions):'',
     failureOptions.length?'本次需要定位的实际失败（从 1 起；must-fix finding 可用 failure 项号精确关联；scope 点名真正修复包）：'+JSON.stringify(failureOptions):'',
     // §4 写边界补强（phase3 方案）：声明越界后果——三层防线可见化（派单纪律/ deliver 校验/快照恢复）
-    wave.role === 'owner' ? '可写范围外的修改会被 deliver 拒绝；已越界污染的产出物可在恢复轮回滚（tw restore 快照恢复）。不要尝试绕过。' : '',
+    wave.role === 'owner' ? '可写范围外的修改会被 deliver 拒绝；已越界污染的产出物可在恢复轮回滚（Lead 预览可信快照，经确认与授权后恢复）。不要尝试绕过。' : '',
     wave.scope === 'consolidation' ? '组合评审：对象是本轮全部已交付包的组合制品——重点审包间接缝、需求偏移与集成风险；findings 请标注 package 归属（哪个包的问题）。被审制品清单：' + NLART(task, stageDef.id) : '',
     reviewVerdictContext(task, stageDef.id, wave),
     // D6（台账）：评审/裁决派单内嵌包计划事实——把编排事实给到裁决者，
@@ -1941,8 +1913,8 @@ function dispatchCard(task, stageDef, wave, detail, memberRules = "", model = nu
           }).join('、') + '——未交付包不构成 rework 依据；仅用于了解计划，对完整性的非阻塞顾虑写进 summary 或已有交付物。' + (modern ? '\n各包范围及依赖（计划事实）：\n' + task.packages.map((p) => '- ' + p.id + '；可写：' + p.writable.join('、') + '；依赖：' + ((p.dependsOn ?? []).join('、') || '无')).join('\n') : '')
         })()
       : '',
-    detail.effect==='recordRecheck'?'完成后用 deliver 交 outcome、summary、checks；paths 留空（不换版）。':'完成后调用：' + hints.actionHint,
-    wave.kind === 'verdict' ? 'Expert 裁决语义：recommendation 概括立场；verdict 是技术裁决正文（outcome/rationale/confidence/recommendedAction）。两者都通过上面的 review 调用提交，不要只写成文字。' : '',
+    detail.effect==='recordRecheck'?'完成后用 deliver 交真实检查（--pass-check/--fail-check/--not-run-check）；不传路径（不换版）。':'完成后调用：' + hints.actionHint,
+    wave.kind === 'verdict' ? 'Expert 分别判断技术结论与本版交付形态，提供真实依据、信心和建议；用 review 提交，不只写文字。' : '',
     wave.kind === 'respond' ? reworkContext(task, stageDef.id, pkg) : '',
     lastBlocked ? '## 上一轮 blocked 原因\n' + lastBlocked + '\n本轮路径仅是可写边界，不代表争议已获用户批准；先核明确方向与授权，再按原合同工作。若仍不能完成，以 --outcome blocked 报告并保留原有效制品，不自行扩权。' : '',
     '上下文与派单已内嵌；不要读取 .team-work 内部状态，不要扫描项目外路径。',
@@ -1981,7 +1953,7 @@ function dispatchCard(task, stageDef, wave, detail, memberRules = "", model = nu
       ...(pkg != null ? { package: pkg } : {}),
       continuation: Boolean(detail.continuation),
       ...(wave.causeDecisionId ? { causeDecisionId: wave.causeDecisionId } : {}),
-      writable: detail.writable ?? [],requires:[...requires,...checkScopeOptions.filter(x=>wave.role==="owner"&&!requires.some(r=>sameValue(r,x.changeRef))).map(x=>x.changeRef)],failureOptions,checkScopeOptions,...(detail.effect?{effect:detail.effect}:{}),...(detail.recheck?{recheck:detail.recheck}:{}),...(detail.repairFor?{repairFor:detail.repairFor}:{}),...(detail.retakeFor?{retakeFor:detail.retakeFor}:{}),
+      writable: detail.writable ?? [],...(detail.ownerSelectionRef?{ownerSelectionRef:detail.ownerSelectionRef}:{}),requires:[...requires,...checkScopeOptions.filter(x=>wave.role==="owner"&&!requires.some(r=>sameValue(r,x.changeRef))).map(x=>x.changeRef)],failureOptions,checkScopeOptions,...(detail.effect?{effect:detail.effect}:{}),...(detail.recheck?{recheck:detail.recheck}:{}),...(detail.repairFor?{repairFor:detail.repairFor}:{}),...(detail.retakeFor?{retakeFor:detail.retakeFor}:{}),...(detail.evidence?{evidence:detail.evidence}:{}),
       ...(wave.scope ? { scope: wave.scope } : {}),
       prompt,
       ...(detail.continuation ? { promptFull } : {}),
@@ -1991,9 +1963,8 @@ function dispatchCard(task, stageDef, wave, detail, memberRules = "", model = nu
 
 // 开任务（§3.1/§3.4）：initTask 写 intent → 锁内解析三角色 ModelRef 写 agents.json.roles
 // → journal roles-initialized；首次推进才签发完整意图确认卡。
-async function cmdOpen({ projectRoot, direction, name, objective, entry, risk, expertReview, expertStages, rawRequirement, access, routeRequests, replace = {}, constraints = [], exclusions = [], scopeNotes = [], acceptance = [], gaps = [] }) {
-  if ([constraints, exclusions, scopeNotes, acceptance].some((list) => list.length)) throw fail("USAGE", "新任务的列表只用 --replace JSON 完整初始化；不接受旧 --constraint/--exclusion/--acceptance/--scope-note。", { issues: [{ rule: "replace-version" }] })
-  ;({ constraints = [], exclusions = [], scopeNotes = [], acceptance = [] } = validateReplace(replace))
+async function cmdOpen({ projectRoot, direction, name, objective, entry, risk, expertReview, expertStages, rawRequirement, access, routeRequests, replace = {}, gaps = [] }) {
+  const { constraints = [], exclusions = [], scopeNotes = [], acceptance = [] } = validateReplace(replace)
   if (!name || !objective) throw fail("OPEN_INPUT_REQUIRED", "open 需要 --name 与 --objective")
   if (risk && !COMMAND_SPECS.open.flags.risk.enum.includes(risk)) throw fail("USAGE", "--risk 只能是 normal | high | critical（只升 owner 角色档；包级模型由 tw plan 显式指定）", { issues: [{ flag: "--risk", rule: "risk" }] })
   const { workflow, policy } = await loadDefinitions(projectRoot)
@@ -2054,36 +2025,16 @@ async function archivedCard(projectRoot, name) {
   }
 }
 
-// run 的下一步指引（§7 修订 v2）：run 只读后，一切推进（开单/签发/流转/完成）经 dispatch 通道。
-const DISPATCH_HINT = "推进：调 tw-dispatch（{ task }，单次调用完成开单+创建+登记）；无 DSH 插件的终端用 tw dispatch-plan --task <名> [--writable <路径>:<kind>]"
-
-// run（§7.2 修订 v2 + 返工终版 §二·D）：只读状态卡 + 下一步指引。推进是 dispatch 侧的单一写者
-//（AGENTS 规则 6）：开单、决定卡签发、阶段流转与完成都在任务锁内由 dispatch 通道完成——dispatch-plan
-// 是编排机器接口兼无插件终端的推进通道（人读输出），DSH 内由 tw-dispatch 调用；卡片即呈现单位。
-// run 只读且**无锁**（与 gate 同一口径）：旧实现取任务锁会在锁目录创建/写入/删除锁文件——锁目录
-// 只读时 run 抛 EACCES，不是只读；且锁外首次读有一致性窗口。无锁快照承诺：锁目录只读时 run 照常
-// 返回状态卡、盘上零变化（含锁文件）。单文件原子写保证各文件不撕裂，跨文件尽力一致——卡面标注
-// 所读 journal seq 版本（journalSeq）供调用方对账；自愈写回只在锁内写命令（loadTask repair=false）。
-// awaiting-user 静止；completed 重复调用幂等返回同一完成卡片。
-async function cmdRun({ projectRoot, name, writable = [] }) {
-  if (writable.length) {
-    throw fail("USAGE", "run 已只读，不接受 --writable；扩权重派/推进请用 tw-dispatch（writables 参数）或 tw dispatch-plan --writable <路径>:<kind>", { issues: [{ rule: "legacy-flag" }] })
+// 查询只读取实际事实，不输出推进器、可投递正文或默认写动作。
+async function cmdRun({projectRoot,name}){
+  const {workflow,policy}=await loadDefinitions(projectRoot)
+  if(!await taskExists(projectRoot,name)){
+    const archived=await archivedCard(projectRoot,name)
+    if(archived){delete archived.next;archived.note="任务已归档；原写者和权限不可用于新任务。";return archived}
   }
-  const { workflow, policy } = await loadDefinitions(projectRoot)
-  if (!await taskExists(projectRoot, name)) {
-    const archived = await archivedCard(projectRoot, name)
-    if (archived) return archived
-  }
-  const task = await loadTask(projectRoot, name, { workflow, policy })
-  // §6.2 只读实时核验：磁盘字节与各包有效清单摘要不一致时状态卡如实呈现 blocker（run 零写）
-  const artifactVerification = await verifyStageArtifacts(projectRoot, task, currentStageOf(task.journal, task.scope))
-  const state = deriveTask({ ...task, artifactVerification })
-  const card = await runStatusCard({ projectRoot, name, task, state, workflow, policy })
-  const lastSeq = task.journal.length ? task.journal[task.journal.length - 1].seq : 0
-  const stale = staleExecutionCards(task)
-  // 旁包仍可复评、复验时，未解阻包的报告引用仍须可见，不能因下一波可派而隐藏恢复入口。
-  const blockedPackages=state.status==='completed'?[]:blockedEvidenceOf(task,state.stage)
-  return { ...card, ...(blockedPackages.length?{blockedPackages}:{}), ...(stale.length ? { staleDecisions: [...(card.staleDecisions ?? []), ...stale.filter((c) => !card.staleDecisions?.some((d) => d.decisionId === c.detail.decisionId)).map((c) => ({ ...cardOf(c), stale: true, readiness: "已失效", blockers: [{ code: "STALE_EXECUTION_CONTRACT", message: "实质合同已变，原评审依据不可复用；重新推进获得新评审。" }] }))] } : {}), journalSeq: lastSeq }
+  const task=await loadTask(projectRoot,name,{workflow,policy}),stage=currentStageOf(task.journal,task.scope)
+  const verification=await verifyStageArtifacts(projectRoot,task,stage),state=deriveTask({...task,artifactVerification:verification})
+  return readStatusFacts(projectRoot,task,state,verification)
 }
 
 // 只读状态卡渲染（cmdRun 专用）：分支与 runTransition 平行但零写入——runTransition 是 dispatch 通道的
@@ -2096,140 +2047,64 @@ function authorizationCard(task,state){
     ...(state.gate?{passed:state.gate.passed,preHumanReady:state.gate.preHumanReady,seal:state.gate.seal}:{}),
     fix:needsUser?'完整呈现本次缺项，请 Human 明确授权；用 tw intent --task '+task.name+' --access 按实际 suggestedItems 补权或调整已耗尽项、取消对应排除规则，并保留其他已授权规则；确认后再推进。尚无授权时不派发、不走边。':authorization.reason}
 }
-async function runStatusCard({ projectRoot, name, task, state, workflow, policy }) {
-  if(state.next.kind==='request-authority')return authorizationCard(task,state)
-  // E2E-14：终态幂等——重复 run 返回与完成时完全相同的卡片
-  if (state.status === "completed") {
-    return { ok: true, task: name, stage: state.stage, status: "completed", next: "archive", transition: "complete", note: "任务完成。先 tw archive --task 查看归档影响，用户明确同意后追加 --confirm。" }
+// 编排绑定内部的只读重验 seam，仅在真实派发中取冻结完整正文，不开放为 CLI 命令。
+export async function inspectDispatchInflight({projectRoot,name}){
+  const {workflow,policy}=await loadDefinitions(projectRoot),initial=await loadTask(projectRoot,name,{workflow,policy})
+  return withOwnerLock(path.join(initial.root,"locks","task.lock"),async()=>{
+    const task=await loadTask(projectRoot,name,{workflow,policy})
+    if(invocation()?.caller&&boundActor(task)?.role!=="Lead")throw fail("AUTH_ACTOR_INVALID","原 Lead 绑定不可核验。")
+    const state=deriveTask(task)
+    return {ok:true,stage:state.stage,transition:state.next.kind==="wait-inflight"?"wait-inflight":"none",inflight:state.next.kind==="wait-inflight"?await inflightDispatches(projectRoot,task,state.stage):[]}
+  })
+}
+// 同一实际 W 与旧写者守卫，供只读现况及实际派发点使用；查询不创建 key、读取规则或写入。
+function ownerDeclarations(task,wave){
+  return (wave.owners??[{package:null,round:wave.round,continuation:wave.continuation}]).map(owner=>({owner,selection:ownerScopeForDispatch(task,owner)}))
+}
+function ownerWriterSafety(task,registry,declarations){return writerSafetyOf(task,registry,declarations.flatMap(d=>d.selection.writeNow??[]))}
+const safetyCondition='重叠旧写者已核实停写或撤权，且实际会话登记可核验。'
+async function readStatusFacts(projectRoot,task,state,verification){
+  const {stage}=state,entry=stageEntrySeqOf(task.journal),info=await intakeState(task),accepted=currentConfirmedIntake(task)
+  const intake={issued:task.journal.some(e=>e.type==="decision-issued"&&e.detail.gateId===INTAKE_GATE),confirmed:accepted?.fingerprint===info.fingerprint,fingerprint:info.fingerprint}
+  const completed=task.journal.find(e=>e.type==="task-completed"),blockers=[]
+  let safety=null,registryBlocked=false
+  if(!completed){
+    if(state.next.reason)blockers.push({requirement:'当前实际动作的阻碍',evidence:[],recovery:'明确相关必要条件及实际授权；保持原事实。',message:state.next.reason})
+    const registry=await readRegistry(task)
+    registryBlocked=Boolean(registry.corrupt)
+    if(registry.corrupt)blockers.push({code:'AGENTS_STATE_CORRUPT',requirement:'会话登记可核验',evidence:[registry.corrupt],recovery:'可信原会话映射及登记事实可核验。'})
+    if(state.next.kind==='dispatch'&&state.next.wave?.role==='owner'&&intake.confirmed){
+      const declarations=ownerDeclarations(task,state.next.wave)
+      if(declarations.every(d=>!d.selection.problem)){
+        const actual=ownerWriterSafety(task,registry,declarations)
+        if(actual.required){safety={status:actual.status,required:true,conflicts:actual.conflicts};blockers.push({code:'WRITER_SAFETY_UNKNOWN',requirement:'旧写者停写尚未核实',evidence:actual.conflicts,recovery:safetyCondition})}
+      }
+    }
+    if(state.gate)blockers.push(...state.gate.blockers.map(readBlocker))
+    else if(executionContractOf(task).contractReady){
+      const p=stageProjection({...task,artifactVerification:verification})
+      for(const failure of p.failures)blockers.push({requirement:'检查未通过：'+failure.name,evidence:[failure.failureRef],recovery:'实际失败获得合法修复与原观察包复验，并有独立复评。'})
+      for(const [pkg,r] of p.retakes)blockers.push({requirement:'尚未兑现定向取证：'+(pkg??'单 Owner'),evidence:[{requestId:r.requestId,baseline:r.baseline,effect:r.effect}],recovery:'绑定该请求的真实新派单与有效材料或复验报告，所需权限、依赖和轮额齐备。'})
+    }
+    if(!intake.confirmed)blockers.push({requirement:"当前完整意图及范围尚未核准"})
+    const missingRoles=requiredRolesForTask(task,{useProposed:!intake.confirmed}).filter(role=>!info.roles[role])
+    if(missingRoles.length)blockers.push({code:"INTAKE_ROLES_UNRESOLVED",missingRoles,requirement:"实际所需角色模型齐备"})
+    if(!task.packages?.length&&!stageWritable(task.scope,task.scope.entry,stage))blockers.push({code:"DISPATCH_INPUT_REQUIRED",requirement:"本阶段尚无明确计划范围",outputs:task.workflow.stages.find(s=>s.id===stage)?.outputs??[]})
+    if(!verification.ok)blockers.push(...verification.mismatches.map(m=>({...m,requirement:"可信同版字节或已获准的新材料基线"})))
   }
-  if (state.next.kind === "dispatch") {
-    if (task.scope?.intakeVersion === 2 && !latestConfirmedIntake(task) && !task.journal.some((event) => event.type === "decision-issued" && event.detail?.gateId === INTAKE_GATE)) {
-      return { ok: true, task: name, stage: state.stage, status: "preparing", next: "dispatch", note: "准备完成后由首次推进核对明确授权；仍有内容待对齐时才签卡。" }
-    }
-    if (!state.next.wave) {
-      // 门失败且非人工阻塞（如裁决/指纹失效且无法自动重派）：呈现 blocker 卡（I5；只读推导）
-      const blockers = (state.gate?.blockers ?? state.next.hint ?? []).map((b2) => (typeof b2 === "string" ? { message: b2, recovery: b2 } : b2))
-      return { ok: true, task: name, stage: state.stage, status: "blocked", next: "none", blockers, transition: "blocked" }
-    }
-    const wave = state.next.wave
-    // 只读检查（run 零写入）：确认未完成或配置已变化时只给重签指引，签发归 dispatch 通道。
-    const intakeIssued = task.journal.some((event) => event.type === "decision-issued" && event.detail?.gateId === INTAKE_GATE && effectiveIntakeIssued(task, event.detail))
-    if (intakeIssued || latestConfirmedIntake(task)?.direct) {
-      const stateInfo = await intakeState(task)
-      const accepted = currentConfirmedIntake(task)
-      if (!accepted || accepted.fingerprint !== stateInfo.fingerprint) {
-        return { ok: true, task: name, stage: state.stage, status: "working", next: "dispatch", wave: { kind: wave.kind, role: wave.role, round: wave.round }, note: "意图确认未完成或配置已变化：调 tw-dispatch（或 tw dispatch-plan）重签确认卡并等待用户确认；确认前不派发" }
-      }
-    }
-    return {
-      ok: true, task: name, stage: state.stage, status: "working", next: "dispatch",
-      wave: { kind: wave.kind, role: wave.role, round: wave.round },actionPlan:state.next,
-      note: "有待派发波次（" + wave.kind + " · " + wave.role + " 第 " + wave.round + " 轮）。" + DISPATCH_HINT,
-    }
-  }
-  if (["advance", "complete"].includes(state.next.kind) && (task.scope?.intakeVersion === 2 || latestConfirmedIntake(task))) {
-    const info = await intakeState(task)
-    if (currentConfirmedIntake(task)?.fingerprint !== info.fingerprint) return { ok: true, task: name, stage: state.stage, status: "working", next: "dispatch", note: "当前意图仍有未确认的改变；须先经推进通道核对并确认后才能继续。" + DISPATCH_HINT }
-  }
-  if (state.next.kind === "advance") {
-    return { ok: true, task: name, stage: state.stage, status: "working", next: "dispatch", actionPlan:state.next, note: "当前阶段门禁已通过、待进入下一阶段。" + DISPATCH_HINT }
-  }
-  if (state.next.kind === "complete") {
-    return { ok: true, task: name, stage: state.stage, status: "working", next: "dispatch", actionPlan:state.next, note: "任务完成条件已满足、待收尾出完成卡。" + DISPATCH_HINT }
-  }
-  if (state.next.kind === "wait-inflight") {
-    // F3/F4 在途重建（只读）：卡内嵌原派单全文与兜底判定事实（modelRef/expectedAgentId/registered）。
-    // 恢复入口 = tw-dispatch：按条目 registered/expectedAgentId 逐条自动处置（已登记等待/续派指引/补派）；
-    // 无插件终端按 dsh-orchestration 的 wait-inflight 规程手工处置。
-    const inflight = await inflightDispatches(projectRoot, task, state.stage) // 惰性：在途重建按需解析规则
-    return {
-      ok: true, task: name, stage: state.stage, status: "working", next: "wait", transition: "wait-inflight",
-      dispatchKey: state.next.dispatchKey,
-      ...(state.next.waveId ? { waveId: state.next.waveId } : {}),
-      wave: { kind: state.wave.kind, role: state.wave.role, round: state.wave.round },
-      inflight,
-      note: "波次 " + state.wave.kind + "（" + state.wave.role + " 轮次 " + state.wave.round + "）已派发、部分在途（inflight 可原样转发补派：" + inflight.map((d) => d.key).join("、") + "）。" + DISPATCH_HINT,
-    }
-  }
-  if (state.next.kind === "await-decision") {
-    // 阶段工作摘要（呈现素材）：与 runTransition 的用户决定点共用同一 stageProgress 推导
-    const progressText = stageProgress(task, state.stage)
-    // blocked 静止卡（produce/respond 波，非 decision 卡）：只读呈现；恢复 = 扩权重派，入口在 dispatch 通道
-    if (Array.isArray(state.next.produceBlocked)) {
-      return {
-        ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "re-scope", transition: "await-decision",
-        blocked: state.next.produceBlocked, blockedPackages: blockedEvidenceOf(task, state.stage), question: state.next.reason,
-        ...(progressText ? { progress: progressText } : {}),
-        note: "任务静止等待用户：先核必要性和授权；用户给出明确方向后，Lead 用 tw plan --task " + name + " --resolve-blocked '{\"package\":\"<包>\",\"action\":\"retry\",\"reason\":\"<用户方向>\"}' --blocked-ref <blockedPackages 列出的 ref> 准备按包恢复卡（单 owner 省略 package），用户按卡片 decision-id 确认后该包解除 blocked（retry 需新范围再推进；remove 移出计划）；或决定结束。计划变更本身不解除任何 blocked；路径参数不代表产品授权",
-      }
-    }
-    // R3-6/§6.2.2：多卡时直接返回全部现有待决卡（不签新卡）——derive 多卡静止省略单卡别名，
-    // 此处若落入首次签发会追加第三张 decision-issued（假门卡）；同钉渲染第一张的账本正文 + 完整列表。
-    if (!state.next.pending && Array.isArray(state.next.pendingDecisions) && state.next.pendingDecisions.length > 1) {
-      const first = pendingDecisionsOf({ journal: task.journal }).open[0]
-      if (first) {
-        return {
-          ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision",
-          ...await pendingCardLists(projectRoot, task, state.stage, state.next.pendingDecisions),
-          ...(progressText ? { progress: progressText } : {}),
-          note: "当前有多张待决卡（" + state.next.pendingDecisions.length + " 张）：用 --decision-id 指定实际答复的卡片；不签发新卡。",
-        }
-      }
-    }
-    const pending = state.next.pending ?? null
-    if (pending?.kind === "round-limit") {
-      const { stale } = inspectRoundLimit(task, pending)
-      return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: stale ? "re-sign" : "decide", transition: "await-decision", ...roundLimitCard(pending), ...(stale ? { stale, note: "原额度卡已失效：可按原 ID 安全结束，或重新推进签卡。" } : {}) }
-    }
-    const multiList = Array.isArray(state.next.pendingDecisions) && state.next.pendingDecisions.length ? state.next.pendingDecisions : null
-    if (!pending && multiList) {
-      return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", ...await pendingCardLists(projectRoot, task, state.stage, multiList), ...(state.next.duplicateIssued?.length ? { duplicateIssued: state.next.duplicateIssued } : {}), ...(progressText ? { progress: progressText } : {}), note: "当前有多张待决卡：用 --decision-id 指定实际答复的卡片（列表见 pendingDecisions）。" }
-    }
-    if (pending) {
-      if (isConfirmationKind(pending.kind) || pending.gateId === INTAKE_GATE || hasConfirmationFacts(pending)) return confirmationReceipt(projectRoot, task, pending)
-      if (pending.migrate) {
-        // F9 迁移冲突卡：只读渲染其签出时的 question/choices（迁移卡无指纹语义，decide 直答）
-        return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", decisionId: pending.decisionId, question: pending.reason, choices: pending.choices, note: "迁移冲突卡待决：decide 保留版本后任务恢复推进" }
-      }
-      if (pending.gateId && pending.gateId !== INTAKE_GATE && !humanDecisionFresh({ decided: pending.fingerprints, artifactFp: currentArtifactFpOf(task, state, workflow, policy), ...currentReviewFpOf(task, state, workflow, policy) })) {
-        // 指纹失效（§7.5.2 死循环封堵）：只读 run 不作废不重签（写归 dispatch 通道），返回失效指引卡——
-        // 调 tw-dispatch / tw dispatch-plan 推进时由 runTransition 作废旧卡（decided:superseded）并重签。
-        return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "re-sign", transition: "await-decision", decisionId: pending.decisionId, stale: true, question: pending.reason, note: "该待决卡已失效（签发后制品或评审链又变化，原选项不可再 decide）：调 tw-dispatch（或 tw dispatch-plan）重签最新卡片后重新 decide" }
-      }
-      if (isLegacyEscalationCard(pending)) {
-        return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "re-sign", transition: "await-decision", decisionId: pending.decisionId, stale: true, question: pending.reason, note: "该卡属于已删除的升档审批机制：调 tw-dispatch（或 tw dispatch-plan）推进一次即自动收口（decided:superseded）并重推导" }
-      }
-      if (pending.requiresFreshSession && pending.freshSessionFingerprint !== undefined) {
-        const current = await currentFreshFingerprint(task, pending.requiresFreshSession)
-        if (!current.fingerprint || current.fingerprint !== pending.freshSessionFingerprint) {
-          return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "re-sign", transition: "await-decision", decisionId: pending.decisionId, stale: true, question: pending.reason, note: "换模型确认卡已失效（角色/包模型在签发后变化）：调 tw-dispatch（或 tw dispatch-plan）重签后再决定" }
-        }
-      }
-      if(pending.kind==="human-gate"&&!state.next.pendingDecisions?.length){
-        const [card]=await describePendingCards(projectRoot,task,state.stage,[cardOf({detail:pending})])
-        return {ok:true,task:name,stage:state.stage,status:"awaiting-user",next:"decide",transition:"await-decision",...card,...(progressText?{progress:progressText}:{})}
-      }
-      return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", decisionId: pending.decisionId, kind: pending.kind, gateId: pending.gateId, question: pending.reason, choices: pending.choices, ...(Array.isArray(state.next.pendingDecisions) && state.next.pendingDecisions.length ? { pendingDecisions: await describePendingCards(projectRoot, task, state.stage, state.next.pendingDecisions), ...(blockedEvidenceOf(task, state.stage).length ? { blockedPackages: blockedEvidenceOf(task, state.stage) } : {}), ...(state.next.pendingDecisions.length > 1 ? { needsDecisionId: true } : {}) } : {}), ...(state.next.duplicateIssued?.length ? { duplicateIssued: state.next.duplicateIssued } : {}), ...(progressText ? { progress: progressText } : {}) }
-    }
-    // 路由类 blocker（pending 之后——routeBlocker 在场时 derive 不会静止）：只读呈现路由指引
-    const routeBlocker = (state.gate?.blockers ?? []).find((b) => b.route && b.awaitingUser)
-    if (routeBlocker) {
-      return {
-        ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "route", transition: "await-route",
-        route: routeBlocker.route,
-        question: routeBlocker.requirement,
-        fix: routeBlocker.recovery,
-        ...(progressText ? { progress: progressText } : {}),
-        note: "先做路由判定（tw route），完成后人工门卡才会出现",
-      }
-    }
-    // 未签发（人工门首签/僵局/blocked 决定卡首签归 dispatch 通道，§7.5.3 收窄）：只读给指引不签发
-    return { ok: true, task: name, stage: state.stage, status: "working", next: "dispatch", ...(state.next.reason ? { question: state.next.reason } : {}), note: (state.next.reason ? "需要用户决定（" + state.next.reason + "）" : "需要用户决定") + "；决定卡由 dispatch 通道签发。" + DISPATCH_HINT }
-  }
-  if (state.next.kind === "blocked") {
-    return { ok: true, task: name, stage: state.stage, status: "blocked", next: "none", transition: "blocked", blockers: [{ message: state.next.reason, recovery: state.next.reason }] }
-  }
-  return { ok: true, task: name, stage: state.stage, status: state.status, next: "dispatch", note: DISPATCH_HINT }
+  const open=pendingDecisionsOf(task).open
+  const cards=open.length?await pendingCardLists(projectRoot,task,stage,open.map(cardOf)):{}
+  const single=open.length===1?(cards.pendingDecisions?.[0]??cards.staleDecisions?.[0]):null
+  const inflight=state.next.kind==="wait-inflight"?await inflightDispatches(projectRoot,task,stage):[]
+  const wave=state.wave?{kind:state.wave.kind,role:state.wave.role,round:state.wave.round,state:inflight.length?"inflight":state.next.kind==="dispatch"?"pending":state.wave.kind==="done"?"done":"reported"}:null
+  const authorization=state.next.authorization
+  return {ok:true,task:task.name,stage,status:completed?"completed":registryBlocked||(safety||!verification.ok)&&state.next.kind!=="wait-inflight"&&!open.length?"blocked":!intake.confirmed&&!open.length?"preparing":state.status,journalSeq:task.journal.at(-1)?.seq??0,
+    ...(completed?{form:completed.detail.form??(completed.detail.partial?"partial":"completed")}:{}),wave,intake,
+    materials:[...deliverBaselines({journal:task.journal,reports:task.reports.filter(r=>r.stage===stage)}).values()].map(b=>({package:b.package,reportId:b.report.reportId,ver:b.report.ver,files:b.report.files?.map(f=>({path:f.path,kind:f.kind,digest:f.digest}))})),
+    reports:task.reports.filter(r=>r.stageEntrySeq===entry).map(r=>({reportId:r.reportId,ver:r.ver,role:r.role,package:r.package,round:r.round,outcome:r.payload.outcome??r.payload.recommendation})),
+    ...(inflight.length?{inflight:inflight.map(d=>({key:d.key,dispatchKey:d.key,waveId:d.waveId,role:d.role,package:d.package,round:d.round,registered:d.registered,mappedAgentId:d.mappedAgentId,expectedAgentId:d.expectedAgentId,registeredUnresolved:d.registeredUnresolved,promptFrozen:d.promptFrozen,writerSafety:d.writerSafety?.required?{required:true,conflicts:d.writerSafety.conflicts}:undefined}))}:{}),
+    blockedPackages:completed?[]:blockedEvidenceOf(task,stage),...cards,...(single?{decisionId:single.decisionId,kind:single.kind,choices:single.choices,question:single.question,...(single.facts?{facts:single.facts,factsVersion:single.factsVersion,binding:single.binding,intakeFingerprint:single.intakeFingerprint}:{}),...(single.stale?{stale:true}:{}),readiness:single.readiness}:{}),blockers:[...blockers,...(single?.blockers??[])],
+    ...(authorization?{code:authorization.code,authorization:{status:authorization.status,code:authorization.code,reason:authorization.reason},missingKeys:authorization.missingKeys,suggestedItems:authorization.suggestedItems}:{}),...(safety?{writerSafety:safety}:{}),note:"查询完成，无任务变更；本次停止"}
 }
 
 // B（pre-phase3 §B）：e2eTemplate 物化——e2e 场景阶段首次派发前，任务无 packages 时按 policy 模板生成
@@ -2281,7 +2156,7 @@ function dispatchedDetail(dispatch, wave, writable, extras = {}) {
     package: dispatch.package ?? null,
     continuation: dispatch.continuation,
     ...(dispatch.scope ? { scope: dispatch.scope } : {}),
-    writable,requires:dispatch.requires??[],failureOptions:dispatch.failureOptions??[],checkScopeOptions:dispatch.checkScopeOptions??[],...(dispatch.effect?{effect:dispatch.effect}:{}),...(dispatch.recheck?{recheck:dispatch.recheck}:{}),...(dispatch.repairFor?{repairFor:dispatch.repairFor}:{}),...(dispatch.retakeFor?{retakeFor:dispatch.retakeFor}:{}),
+    writable,...(dispatch.ownerSelectionRef?{ownerSelectionRef:dispatch.ownerSelectionRef}:{}),requires:dispatch.requires??[],failureOptions:dispatch.failureOptions??[],checkScopeOptions:dispatch.checkScopeOptions??[],...(dispatch.effect?{effect:dispatch.effect}:{}),...(dispatch.recheck?{recheck:dispatch.recheck}:{}),...(dispatch.repairFor?{repairFor:dispatch.repairFor}:{}),...(dispatch.retakeFor?{retakeFor:dispatch.retakeFor}:{}),...(dispatch.evidence?{evidence:dispatch.evidence}:{}),
     ...(extras.managedBy ? { managedBy: extras.managedBy } : {}),
     ...(extras.rebuildsFreshSession ? { rebuildsFreshSession: true } : {}),
     ...(extras.replacesSessionId ? { replacesSessionId: extras.replacesSessionId } : {}),
@@ -2370,6 +2245,7 @@ function eligibleSigners(task,gateId,claims){
 }
 
 function decisionChoicesFor({ state, human }) {
+  if(state.wave.expertWait)return [{n:1,label:"结束任务",desc:"按 partial 停止，保留当前有效制品；归档需另行授权"}]
   if (state.wave.kind === "round-limit") return [
     { n: 1, label: "追加一轮", desc: "每个列出的耗尽包各追加一轮，其他包额度不变", grant: "extra-round" },
     { n: 2, label: "结束任务", desc: "以当前形态终止并归档" },
@@ -2430,50 +2306,14 @@ function dispatchModelFor(task, roles, state, role, pkg) {
   }
 }
 
-async function runTransition({ projectRoot, name, writable, workflow, policy, task, state, preparedRoles, managedBy = null }) {
+function planMissingCard(task,state){
+  const outputs=task.workflow.stages.find(s=>s.id===state.stage)?.outputs??[]
+  return renderFailure({command:"dispatch-plan",code:"DISPATCH_INPUT_REQUIRED",message:state.next.reason??"本阶段尚未准备实际单 Owner 范围（实际产出类型："+(outputs.join("、")||"无")+"）。",task:task.name,stage:state.stage,status:"blocked",transition:"blocked",outputs})
+}
+async function runTransition({ projectRoot, name, workflow, policy, task, state, preparedRoles, managedBy = null }) {
   if(state.next.kind==='request-authority')return authorizationCard(task,state)
 
-  // blocked 静止卡的用户恢复通道（单 owner）：Lead 携新的可写范围经 dispatch 通道重派 = 用户重派指示
-  // （规则 6：awaiting-user 只由新的用户输入恢复）。直接派新 produce 波——新 dispatched 晚于 blocked 报告，
-  // 波次机的 blocked 判定自然解除；多包恢复走 plan 重拆（re-planned 同样晚于 blocked）后经 dispatch 通道推进。
-  if (Array.isArray(state.next?.produceBlocked) && writable.length && writable[0] !== 'none' && !(Array.isArray(task.packages) && task.packages.length)) {
-    // §6.3：单 Owner 保留 writables 重派通道，但必须绑定实际 blocked 报告和用户方向——
-    // 未确认 package-recovery（blocked 仍在有效投影）时不自动重派；计划变更也不解除 blocked。
-    const blockedNow = effectiveBlockedSet({ journal: task.journal, reports: task.reports.filter((r) => r.stage === state.stage), packages: null })
-    if (blockedNow.size > 0) {
-      return {
-        ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "re-scope", transition: "await-decision",
-        blocked: state.next.produceBlocked, blockedPackages: blockedEvidenceOf(task, state.stage),
-        question: state.next.reason,
-        note: "单 Owner 恢复需先绑定用户方向：先 tw plan --task " + name + " --resolve-blocked '{\"action\":\"retry\",\"reason\":\"<用户方向>\"}' --blocked-ref <blockedPackages 中的引用> 准备恢复卡，用户按卡片 ID 确认后再携新可写范围经 tw-dispatch / dispatch-plan 推进。",
-      }
-    }
-    const stageDef = workflow.stages.find((st) => st.id === state.stage)
-    const prepared = preparedRoles ? { roles: preparedRoles } : await prepareDispatch({ task, workflow, policy, state, projectRoot })
-    if (prepared.card) return prepared.card
-    const { waveId, dispatchSeq } = nextWaveIdentity(task)
-    const decl = writable.map(parseWritableEntry)
-    const round = (projectRounds({ journal: task.journal, reports: task.reports }).get(null) ?? 0) + 1
-    const wave = { kind: 'produce', role: 'owner', round, owners: [{ package: null, round, continuation: false }] }
-    const d = { key: 'd' + dispatchSeq + '-' + randomBytes(3).toString('hex'), waveId, package: null, round, continuation: false, writable: decl }
-    const model = dispatchModelFor(task, prepared.roles, state, 'owner', null)
-    if (model.errorCard) return model.errorCard
-    const rules = await memberRulesText({ projectRoot, workflow, teamScene: stageDef.teamScene, roles: ['owner'] })
-    const dispatch = dispatchCard({ ...task, policy }, stageDef, wave, d, rules.get('owner') ?? "", model).dispatch
-    const fresh = await freshSessionGate({ task, state, cards: [dispatch] })
-    if (fresh.card) return fresh.card
-    const preRegistry = await readRegistry(task)
-    const preSafety = writerSafetyOf(task, preRegistry, decl)
-    if (preSafety.required) {
-      return {
-        ok: true, task: name, stage: state.stage, status: 'blocked', next: 'none', transition: 'blocked',
-        code: 'WRITER_SAFETY_UNKNOWN', writerSafety: preSafety,
-        blockers: [{ message: '存在重叠的已作废旧写者，未证明其停写或撤权；未开单。', recovery: preSafety.recovery }],
-      }
-    }
-    await appendEventsUnlocked(task, [{ type: 'dispatched', detail: dispatchedDetail(dispatch, wave, decl, { stage: state.stage, managedBy, ...(managedBy === 'dsh-dispatch' ? { deterministicTargetId: deterministicSessionId(name, dispatch.key) } : {}) }) }])
-    return { ok: true, task: name, stage: state.stage, status: 'working', next: 'dispatch', transition: 'dispatch', dispatch, dispatches: [dispatch], wave: { kind: wave.kind, role: wave.role, round: wave.round }, note: '已按传入可写范围重派 produce（机械恢复不代表产品授权）；派单卡保留上一轮 blocked 原因' }
-  }
+
 
   if (state.next.kind === 'dispatch') {
     if (!state.next.wave) {
@@ -2492,7 +2332,7 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
           ok: true, task: name, stage: state.stage, status: 'blocked', next: 'none', transition: 'blocked',
           blockers: verification.mismatches.map((m) => ({
             message: '磁盘内容与登记摘要不一致：' + (m.path ?? '?') + '（' + m.reason + '；期望 ' + (m.expected ?? '?') + (m.actual ? '，实际 ' + m.actual : '') + '）',
-            recovery: 'tw restore --task ' + name + ' --path <路径> 从有效快照恢复原始字节；或 Lead 在用户明确确认后用 tw refresh-artifacts 刷新待审基线；快照缺损时依据 journal 事件重做交付',
+            recovery: '先以 tw restore --task '+name+' --path <路径> 预览实际可信源及覆盖影响；确有恢复授权、停写且用户确认后才用所选 source 和 --confirm。或依法确认刷新待审基线。',
           })),
         }
       }
@@ -2504,28 +2344,12 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
     const { waveId, dispatchSeq } = nextWaveIdentity(task)
     const newKey = () => 'd' + dispatchSeq + '-' + randomBytes(3).toString('hex')
     if (wave.role === 'owner') {
-      let decls
-      if (pkgItems) {
-        // 多包：可写范围来自包定义（--writable 不适用）；每包独立 key/轮次/continuation
-        decls = wave.owners.map((o) => {
-          const pkg = pkgItems.find((p) => p.id === o.package)
-          return { ...o,key:newKey(),waveId,writable:o.effect==="recordRecheck"?[]:(pkg?.writable??[]).map(parseWritableEntry) }
-        })
-      } else {
-        if (!writable.length) {
-          const outputs = (stageDef.outputs ?? []).map((k) => '  --writable <路径>:' + k).join('\n')
-          throw fail('DISPATCH_INPUT_REQUIRED', 'Owner 波次需要声明可写路径与产物类型。阶段 ' + stageDef.id + ' 的产出物合同：\n' + (outputs || '  （无声明产出物，纯调查/回应类派单可直接 --writable none）'))
-        }
-        const o = wave.owners?.[0]
-        // --writable none = 无产物派单（纯调查/回应，outputs 为空的阶段）；其余按 路径:kind 解析
-        const decl = parseWritableScope(writable)
-        const authorized = currentConfirmedIntake(task)
-        const approved = stageWritable(authorized?.snapshot, task.scope.entry, state.stage)
-        if (!approved || !writableIncludes(parseWritableScope(approved), decl)) {
-          throw fail("INTAKE_UNCONFIRMED", "当前阶段没有覆盖实际派单的可核验范围；请核对路径、类型及用户授权后继续，已冻结派单不变。")
-        }
-        await verifyWritablePaths(projectRoot, writable)
-        decls = [{ ...o,key:newKey(),waveId,package:null,round:o?.round??wave.round,continuation:o?.continuation??false,writable:o?.effect==="recordRecheck"?[]:decl }]
+      const declarations=ownerDeclarations(task,wave)
+      const decls=[]
+      for(const {owner:o,selection} of declarations){
+        if(selection.problem)throw fail("DISPATCH_INPUT_REQUIRED",selection.problem)
+        await verifyWritablePaths(projectRoot,selection.range)
+        decls.push({...o,key:newKey(),waveId,package:o.package??null,round:o.round??wave.round,continuation:o.continuation??false,writable:selection.writeNow,...(selection.ownerSelectionRef?{ownerSelectionRef:selection.ownerSelectionRef}:{})})
       }
       // 惰性：仅到达真正派发点才解析规则
       const rules = await memberRulesText({ projectRoot, workflow, teamScene: stageDef.teamScene, roles: ['owner'] })
@@ -2541,8 +2365,7 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
       const fresh = await freshSessionGate({ task, state, cards })
       if (fresh.card) return fresh.card
       const preRegistry = await readRegistry(task)
-      const unionWritable = decls.flatMap((d) => d.writable)
-      const preSafety = writerSafetyOf(task, preRegistry, unionWritable)
+      const preSafety=ownerWriterSafety(task,preRegistry,declarations)
       if (preSafety.required) {
         return {
           ok: true, task: name, stage: state.stage, status: 'blocked', next: 'none', transition: 'blocked',
@@ -2612,7 +2435,7 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
   if (state.next.kind === "complete") {
     const auth=requireAuthorized(task,advanceOperation(task,{outcome:"complete"},state.gate?.passed===true))
     await appendEventsUnlocked(task,[...keyUseEvents(auth,"complete:"+stageEntrySeqOf(task.journal)),{type:"task-completed",detail:{stage:state.stage,requires:state.gate.evidenceRefs??[]}}])
-    return { ok: true, task: name, stage: state.stage, status: "completed", next: "archive", transition: "complete", note: "任务完成。先 tw archive --task 查看归档影响，用户明确同意后追加 --confirm。" }
+    return { ok: true, task: name, stage: state.stage, status: "completed", transition:"complete",note:"任务完成；本次停止。" }
   }
   if (state.next.kind === 'wait-inflight') {
     // F3/F4：在途卡内嵌原派单全文（从 journal dispatched 事实重建）+ §7.3 兜底判定事实三字段；
@@ -2634,7 +2457,7 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
     // Lead 不必翻任务目录；空摘要（如 blocked 静止单包无交付）自然省略字段。
     const progressText = stageProgress(task, state.stage)
     // blocked 静止卡（produce/respond 波，非 decision 卡）：不签发 decision-issued（无 decide 语义），
-    // 恢复通道 = 扩权重派（入口在 dispatch 通道：tw-dispatch writables / tw dispatch-plan --writable 新范围；
+    // 恢复通道 = 扩权重派（入口在 dispatch 通道：tw plan 准备及实际恢复；
     // 多包先 tw plan 重拆）；重复推进幂等返回本卡。
     if (Array.isArray(state.next.produceBlocked)) {
       return {
@@ -2729,7 +2552,7 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
         const [card]=await describePendingCards(projectRoot,task,state.stage,[cardOf({detail:pending})])
         return {ok:true,task:name,stage:state.stage,status:"awaiting-user",next:"decide",transition:"await-decision",...card,...(progressText?{progress:progressText}:{})}
       }
-      return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", decisionId: pending.decisionId, kind: pending.kind, gateId: pending.gateId, question: pending.reason, choices: pending.choices, ...(Array.isArray(state.next.pendingDecisions) && state.next.pendingDecisions.length ? { pendingDecisions: await describePendingCards(projectRoot, task, state.stage, state.next.pendingDecisions), ...(blockedEvidenceOf(task, state.stage).length ? { blockedPackages: blockedEvidenceOf(task, state.stage) } : {}), ...(state.next.pendingDecisions.length > 1 ? { needsDecisionId: true } : {}) } : {}), ...(state.next.duplicateIssued?.length ? { duplicateIssued: state.next.duplicateIssued } : {}), ...(progressText ? { progress: progressText } : {}) }
+      return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", decisionId: pending.decisionId, kind: pending.kind,...(pending.expertWait?{expertWait:pending.expertWait}:{}), gateId: pending.gateId, question: pending.reason, choices: pending.choices, ...(Array.isArray(state.next.pendingDecisions) && state.next.pendingDecisions.length ? { pendingDecisions: await describePendingCards(projectRoot, task, state.stage, state.next.pendingDecisions), ...(blockedEvidenceOf(task, state.stage).length ? { blockedPackages: blockedEvidenceOf(task, state.stage) } : {}), ...(state.next.pendingDecisions.length > 1 ? { needsDecisionId: true } : {}) } : {}), ...(state.next.duplicateIssued?.length ? { duplicateIssued: state.next.duplicateIssued } : {}), ...(progressText ? { progress: progressText } : {}) }
       }
     }
     const decisionId = `dec-${randomBytes(3).toString("hex")}`
@@ -2738,6 +2561,7 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
     await appendEventsUnlocked(task, [{ type: "decision-issued", detail: {
       decisionId, kind, gateId: human, stage: state.stage, stageEntrySeq: stageEntrySeqOf(task.journal),
       ...(roundLimit ? { roundLimit } : {}),
+      ...(state.wave.expertWait?{expertWait:state.wave.expertWait}:{}),
       ...(state.next.causeDecisionId ? { causeDecisionId: state.next.causeDecisionId } : {}),
       reason: state.next.reason ?? `人工门 ${human}：是否接受交付？`,
       choices: cardChoices,
@@ -2748,8 +2572,9 @@ async function runTransition({ projectRoot, name, writable, workflow, policy, ta
       // 不得回退人工门默认选项）
       ...(state.next.reworkBlocked ? { reworkBlocked: true } : {}),
     } }])
-    return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", decisionId, kind, gateId: human,...(kind==="human-gate"?{sealClaims:state.gate?.sealClaims,defaultSigner:"Human",signers:eligibleSigners(task,human,state.gate?.sealClaims)}:{}), ...(roundLimit ? { roundLimit } : {}), question: state.next.reason ?? `人工门 ${human}：是否接受交付？`, choices: cardChoices, ...(progressText ? { progress: progressText } : {}) }
+    return { ok: true, task: name, stage: state.stage, status: "awaiting-user", next: "decide", transition: "await-decision", decisionId, kind, gateId: human,...(state.wave.expertWait?{expertWait:state.wave.expertWait}:{}),...(kind==="human-gate"?{sealClaims:state.gate?.sealClaims,defaultSigner:"Human",signers:eligibleSigners(task,human,state.gate?.sealClaims)}:{}), ...(roundLimit ? { roundLimit } : {}), question: state.next.reason ?? `人工门 ${human}：是否接受交付？`, choices: cardChoices, ...(progressText ? { progress: progressText } : {}) }
   }
+  if(state.next.kind==="prepare-plan")return planMissingCard(task,state)
   if (state.next.kind === "blocked") {
     return { ok: true, task: name, stage: state.stage, status: "blocked", next: "none", transition: "blocked", blockers: [{ message: state.next.reason, recovery: state.next.reason }] }
   }
@@ -3224,6 +3049,9 @@ async function cmdDecide({ projectRoot, name, choice, note, decisionId, directio
     if (card.kind === "package-edit") return commitPackageEdit({projectRoot,task,name,pending,picked,submitter})
     if (card.kind === "package-recovery" || pending.kind === "package-recovery") return decidePackageRecoveryCard({ projectRoot, task, name, pending, picked, choice, note,submitter })
 
+    const technical=technicalCardState(task,pending)
+    if((technical||pending.expertWait)&&picked.grant==="extra-round")throw fail("DECISION_STALE","待决专家结论须实际用户方向或定向补证，不可追加轮次替代。",{issues:[{rule:"decision-round-stale"}]})
+    if(technical&&!decisionId)throw fail("DECISION_STALE","请用实际展示的技术卡 ID 答复。",{issues:[{rule:"decision-id"}]})
     const stageId = deriveTask(task).stage
     const staleExecution = staleExecutionCards(task).some((c) => c.detail.decisionId === pending.decisionId)
     if (staleExecution && picked.label !== "结束任务") throw fail("DECISION_STALE", "现行实质合同已变化，原卡绑定的评审或返工依据已失效；重新推进后按新卡答复。", { issues: [{ rule: "decision-contract-stale" }] })
@@ -3251,7 +3079,7 @@ async function cmdDecide({ projectRoot, name, choice, note, decisionId, directio
     // F6-3 + R3-7：未决人工门卡做「签发指纹 vs 当前指纹」与「签发序 vs 基线提交序」双重对比——
     // 同字节刷新（指纹不变）形成新基线身份后，旧卡签发早于新基线，迟到 accept 一律拒绝（须重签）。
     if (pending.gateId && pending.gateId !== INTAKE_GATE && !humanDecisionFresh({ decided: pending.fingerprints, artifactFp, ...reviewState })) {
-      throw fail("DECISION_STALE", "该卡片的签发指纹已失效（等待期评审链或制品发生变化）：tw run 查看状态，调 tw-dispatch / tw dispatch-plan 重签最新卡片后重新 decide", { issues: [{ rule: "decision-human-stale" }] })
+      throw fail("DECISION_STALE", "该卡片的签发指纹已失效（等待期评审链或制品发生变化）：tw status 查看事实，调 tw-dispatch / tw dispatch-plan 重签最新卡片后重新 decide", { issues: [{ rule: "decision-human-stale" }] })
     }
     if (pending.gateId && pending.gateId !== INTAKE_GATE) {
       const floor = baselineCommitFloor({ journal: task.journal, reports: task.reports.filter((r) => r.stage === stageId) })
@@ -3297,7 +3125,7 @@ async function cmdDecide({ projectRoot, name, choice, note, decisionId, directio
         if (!confirmationSnapshot) throw fail("DECISION_STALE", "候选恢复计划、受阻报告或当前授权已变化：该候选意图卡不可确认，请重新准备恢复卡。", { issues: [{ rule: "recovery-candidate" }] })
       }
       if (pending.intakeFingerprint !== digestValue(confirmationSnapshot)) {
-        throw fail("DECISION_STALE", "意图、角色模型或包模型在签发后已变化：tw run 查看状态，调 tw-dispatch / tw dispatch-plan 重签确认卡后重新 decide", { issues: [{ rule: "decision-intake-stale" }] })
+        throw fail("DECISION_STALE", "意图、角色模型或包模型在签发后已变化：tw status 查看事实，调 tw-dispatch / tw dispatch-plan 重签确认卡后重新 decide", { issues: [{ rule: "decision-intake-stale" }] })
       }
       intakeRoles = stateInfo.roles
       if (picked.grant === "accept-intake") {
@@ -3323,7 +3151,7 @@ async function cmdDecide({ projectRoot, name, choice, note, decisionId, directio
     if (fresh && pending.freshSessionFingerprint !== undefined) {
       const current = await currentFreshFingerprint(task, fresh)
       if (!current.fingerprint || current.fingerprint !== pending.freshSessionFingerprint) {
-        throw fail("DECISION_STALE", "该换模型卡签发后角色/包模型已变化（当前卡片与配置不再一致）：tw run 查看状态，调 tw-dispatch / tw dispatch-plan 重签后再决定", { issues: [{ rule: "decision-model-stale" }] })
+        throw fail("DECISION_STALE", "该换模型卡签发后角色/包模型已变化（当前卡片与配置不再一致）：tw status 查看事实，调 tw-dispatch / tw dispatch-plan 重签后再决定", { issues: [{ rule: "decision-model-stale" }] })
       }
     }
     const decision = {
@@ -3466,19 +3294,19 @@ async function readSnapshotBytes(taskRootDir, snapshotRef, expectedDigest, expec
 // --list 只读列出可验证的非作废历史版本（journal 事件流保留每 ver 事实，含被视图覆盖的同 key 旧版）；
 // --source 恢复用户明确选择的历史版本。写回沿用防逃逸/防符号链接保护（交付后路径被替换为
 // 目录符号链接时拒绝越出项目）。历史恢复只写文件、不改当前有效清单；字节异于基线时后续门禁不通过。
-async function cmdRestore({ projectRoot, name, target, source = null, list = false }) {
+async function cmdRestore({ projectRoot, name, target, source = null, list = false,confirm=false }) {
   target=normalizeProjectPath(target)
   if (target===null) throw fail("USAGE", "restore 需要合法 --path <项目内相对路径>（可恢复路径见 tw gate / 任务登记清单）", { issues: [{ flag: "--path", rule: "restore-path" }] })
   const { workflow, policy } = await loadDefinitions(projectRoot)
   const initial = await loadTask(projectRoot, name, { workflow, policy })
-  if (list) return restoreSelection({ projectRoot, task: initial, name, target, source, list })
+  if (!confirm) return resolveRestore({ projectRoot, task: initial, name, target, source, list,confirm })
   return withOwnerLock(path.join(initial.root, "locks", "task.lock"), async () => {
     const task = await loadTask(projectRoot, name, { workflow, policy })
-    return restoreSelection({ projectRoot, task, name, target, source, list })
+    return resolveRestore({ projectRoot, task, name, target, source, list,confirm })
   })
 }
 
-async function restoreSelection({ projectRoot, task, name, target, source, list }) {
+async function resolveRestore({ projectRoot, task, name, target, source, list,confirm }) {
   // 只从新协议权威发布报告选择历史/当前版本，纯复验、旧视图不提供快照来源。
   // B6：候选版本从 journal 事件流取（每 (reportId, ver) 一条，非作废 delivered），视图文件只作补充。
   const excluded = supersededKeys(task.journal)
@@ -3523,12 +3351,13 @@ async function restoreSelection({ projectRoot, task, name, target, source, list 
     return readSnapshotBytes(task.root, c.snapshotRef, c.digest, c.algorithm)
   }
   if (list) {
+    const targetState=await restoreTargetState(projectRoot,target).catch(error=>({status:"unknown",reason:error.message}))
     const versions = [], brokenVersions = []
     for (const c of candidates) {
       const identity = { source: c.reportId + "@" + c.ver, current: isCurrent(c) }
       try {
         await verify(c)
-        versions.push({ ...identity, inCurrentManifest: Boolean(currentBaselineOwner && c.reportId === currentBaselineOwner.reportId), dispatchKey: c.dispatchKey, stage: c.stage, digestAlgorithm: c.algorithm ?? "legacy-text", digest: c.digest, at: c.at, authority:describeAuthority(task,restoreOperation(task,target,c,!isCurrent(c))) })
+        versions.push({ ...identity, inCurrentManifest: Boolean(currentBaselineOwner && c.reportId === currentBaselineOwner.reportId), dispatchKey: c.dispatchKey, stage: c.stage, digestAlgorithm: c.algorithm ?? "legacy-text", digest: c.digest, at: c.at, authority:targetState.status==="unknown"?{status:"unknown",reason:targetState.reason}:describeAuthority(task,restoreOperation(task,target,c,!isCurrent(c),targetState.digest)) })
       } catch (error) {
         brokenVersions.push({ ...identity, code: error.code ?? "STATE_CORRUPT", reason: error.message, fix: "核对可信快照或合法重交/授权刷新；不可选择此坏版。" })
       }
@@ -3536,35 +3365,50 @@ async function restoreSelection({ projectRoot, task, name, target, source, list 
     if (currentBaselineOwner && !candidates.some(isCurrent)) brokenVersions.push({ source: currentBaselineOwner.reportId + "@" + currentBaselineOwner.ver, current: true, code: "RESTORE_BASELINE_UNAVAILABLE", reason: "当前基线没有对应快照候选", fix: "核对可信快照、合法重交或授权刷新。" })
     return { ok: true, task: name, path: target, ...(currentBaselineOwner ? {} : { notInCurrentManifest: true }), complete: brokenVersions.length === 0, versions, brokenVersions }
   }
-  return restoreExecute({ projectRoot, task, name, target, source, candidates, currentBaselineOwner, verify })
+  return restoreExecute({ projectRoot, task, name, target, source, candidates, currentBaselineOwner, verify,confirm })
 }
 
-function restoreOperation(task,target,selected,historical){
-  return {kind:'restore',actor:lead(task),target:restoreTarget(task,target,selected.kind),scope:{path:target,mode:historical?'history':'current',source:selected.reportId+'@'+selected.ver,digest:selected.digest,toDigest:selected.digest,baselineVersion:{reportId:selected.reportId,ver:selected.ver}}}
+function restoreOperation(task,target,selected,historical,fromDigest){
+  return {kind:'restore',actor:lead(task),target:restoreTarget(task,target,selected.kind),scope:{path:target,mode:historical?'history':'current',source:selected.reportId+'@'+selected.ver,digest:selected.digest,toDigest:selected.digest,fromDigest,baselineVersion:{reportId:selected.reportId,ver:selected.ver}}}
 }
-async function restoreExecute({ projectRoot, task, name, target, source, candidates, currentBaselineOwner, verify }) {
+async function restoreTargetState(projectRoot,target){
+  try{await inspectWritableIdentity(projectRoot,target)}catch(error){if(error.code==="ARTIFACT_NOT_FILE")throw fail("USAGE","恢复路径须为普通项目相对文件，不能覆盖目录。",{issues:[{flag:"--path",rule:"restore-path"}]});throw error}
+  try{const bytes=await readStableArtifactBytes(projectRoot,target);return {status:"present",digest:digestBytes(bytes),size:bytes.length}}
+  catch(error){if(error.code==="ARTIFACT_MISSING")return {status:"missing",digest:null,size:null};throw error}
+}
+async function restoreExecute({ projectRoot, task, name, target, source, candidates, currentBaselineOwner, verify,confirm }) {
   // 恢复只改变实际文件的字节，不登记材料新版本；锁内核对历史源、物理目标及重叠写者。
   const safeWrite = async (bytes, selected) => {
     const claim = { path: target, source: selected.reportId + "@" + selected.ver, digest: selected.digest }
     const historical=currentBaselineOwner?.reportId!==selected.reportId||currentBaselineOwner?.ver!==selected.ver
-    const operation=restoreOperation(task,target,selected,historical),targetRef=operation.target
+    const targetState=await restoreTargetState(projectRoot,target)
+    const operation=restoreOperation(task,target,selected,historical,targetState.digest),targetRef=operation.target
     const range = [{ path: target, artifactKind: selected.kind }]
     const registry = await readRegistry(task)
     const writers = inflightBatch(task)?.open.filter(d => d.role === "owner") ?? []
-    if (registry.corrupt || writerSafetyOf(task, registry, range).required || writers.some(d => !Array.isArray(d.writable) || d.writable.some(w => writablePathsOverlap(w.path, target)))) throw fail("WRITER_SAFETY_UNKNOWN", "恢复目标仍可能由在途或已作废旧写者修改；先核实停写，不写回文件。")
+    let writerBlocked=registry.corrupt || writerSafetyOf(task, registry, range).required || writers.some(d => !Array.isArray(d.writable) || d.writable.some(w => writablePathsOverlap(w.path, target)))
+    if(confirm&&writerBlocked)throw fail("WRITER_SAFETY_UNKNOWN","恢复目标仍可能由在途或已作废旧写者修改；须核实停写。")
     const declarations = writers.flatMap(d => d.writable.map(w => ({ owner: d.key, path: w.path })))
     try { await assertDistinctResources(projectRoot, [{ owner: "restore-target", path: target }, ...declarations]) }
     catch (error) {
       // 共用物理路径校验先于写回；保留 restore 原有普通文件拒绝及恢复指引，仍不写目录。
-      if (error.code === 'ARTIFACT_NOT_FILE') throw fail('USAGE', '恢复目标或实际写界的文件/目录类型不符：'+error.message, {issues:[{flag:'--path',rule:'restore-path'}]})
-      throw error
+      if(error.code==="AUTH_PATH_ALIAS"&&!confirm)writerBlocked=true
+      else if(error.code==='ARTIFACT_NOT_FILE')throw fail('USAGE','恢复目标或实际写界的文件/目录类型不符：'+error.message,{issues:[{flag:'--path',rule:'restore-path'}]})
+      else throw error
     }
     const conflict = await conflictOf(projectRoot, { reads: [], writes: [targetRef] }, pendingDecisionsOf(task).open)
-    if (conflict) throw fail("DECISION_PENDING", "恢复与待决资源卡 " + conflict + " 的候选写入冲突；先答复或取消该卡。")
+    if(confirm&&conflict)throw fail("DECISION_PENDING","恢复与待决资源卡 "+conflict+" 的候选写入冲突。")
+    const current=task.artifacts.items.find(i=>i.path===target),baselineMismatch=Boolean(current&&current.digest!==selected.digest)
+    if(!confirm){
+      const authority=describeAuthority(task,operation),status=targetState.status==="missing"?"missing":targetState.digest===selected.digest?"same":"different"
+      return {ok:false,task:name,code:"RESTORE_CONFIRM_REQUIRED",path:target,source:claim.source,stage:selected.stage,package:selected.package,digest:selected.digest,size:bytes.length,current:!historical,baselineMismatch,target:{...targetState,status},authority,writerSafety:{required:Boolean(writerBlocked),conflicts:writerSafetyOf(task,registry,range).conflicts,inflightKeys:writers.filter(d=>!Array.isArray(d.writable)||d.writable.some(w=>writablePathsOverlap(w.path,target))).map(d=>d.key)},
+        blockers:[...(writerBlocked?[{code:"WRITER_SAFETY_UNKNOWN",requirement:"核实重叠旧写者停写"}]:[]),...(conflict?[{code:"DECISION_PENDING",decisionId:conflict}]:[]),...(authority.missing?.length?[{code:"AUTH_KEY_REQUIRED",missingKeys:authority.missing}]:[])],
+        message:status==="same"?"现盘已是所选原字节，无恢复需要。":status==="missing"?"预览：将重建缺失文件。":"预览：将覆盖现盘 "+targetState.digest+" → 快照 "+selected.digest+"。",note:"仅读取预览；未覆盖、未消耗钥匙。若确需覆盖，须明确确认实际影响、权限和停写。"}
+    }
     // 已成功恢复且相同版本、字节未变时重放回执，不追加第二条事实。
     const previous = task.journal.findLast(e => e.type === "artifact-restored" && e.detail.path === target)
     if (previous && sameValue(previous.detail.claim, claim)) {
-      try { if (digestBytes(await readStableArtifactBytes(projectRoot, target)) === selected.digest) return } catch { /* 缺失或再次偏离时实际恢复 */ }
+      try { if (digestBytes(await readStableArtifactBytes(projectRoot, target)) === selected.digest) return {idempotent:true} } catch { /* 缺失或再次偏离时实际恢复 */ }
     }
     // 已登记材料/快照只提供字节来源，不产生授权；实际 Human 在 intent 中授予恢复钥匙。
     const authorization=requireAuthorized(task,operation)
@@ -3584,7 +3428,11 @@ async function restoreExecute({ projectRoot, task, name, target, source, candida
     }
     const finalSt = await lstat(candidate).catch(error => { if (error.code === "ENOENT") return null; throw error })
     if (finalSt?.isSymbolicLink() || finalSt?.isDirectory()) throw fail("USAGE", "恢复目标 " + target + " 是符号链接或目录，拒绝覆盖。", { issues: [{ flag: "--path", rule: "restore-path" }] })
+    const actual=await restoreTargetState(projectRoot,target)
+    if(!sameValue(actual,targetState))throw fail("STATE_CORRUPT","预写核对时盘上目标已变，未覆盖；须重新预览其真实状态。")
+    observeWriteAttempt()
     await atomicWrite(candidate, bytes)
+    observeWriteApplied()
     if (digestBytes(await readStableArtifactBytes(projectRoot, target)) !== selected.digest) throw fail("STATE_CORRUPT", "恢复后的字节未能核验，保留原快照。")
     // 外部文件与任务日志不是跨文件事务；只有成功写回并读回核验的恢复事实进入原子批次。
     await appendEventsUnlocked(task, [{ type: "artifact-restored", detail: { path: target, claim, sourceRef: selected.evidence, source:{kind:"permission",keyUses:authorization.keyUses}, authorizedEffects: authorization.requested, operationRef } }, ...keyUseEvents(authorization,operationRef)])
@@ -3602,10 +3450,11 @@ async function restoreExecute({ projectRoot, task, name, target, source, candida
       }
       throw fail("RESTORE_SOURCE_INVALID", "所选源不可恢复：" + error.message + "；可选版本：" + (available.join("、") || "无"), { issues: [{ flag: "--source", rule: "restore-source" }] })
     }
-    await safeWrite(bytes, match)
+    const effect=await safeWrite(bytes, match)
+    if(!confirm)return effect
     const current = task.artifacts.items.find((i) => i.path === target)
     const matchesCurrent = current ? (current.digestAlgorithm === "sha256-bytes-v1" ? current.digest === digestBytes(bytes) : current.digest === match.digest) : null
-    return { ok: true, task: name, restored: target, source: match.reportId + "@" + match.ver, digest: match.digest, ...(matchesCurrent === false ? { baselineMismatch: true } : {}), note: matchesCurrent === false ? "已按所选历史版本恢复文件内容（历史内容，当前有效基线未变）：如需成为当前基线，请成员按完整清单重新交付或由 Lead 在用户确认后刷新待审基线" : "已按所选版本恢复" }
+    return { ok: true, task: name, restored: target, source: match.reportId + "@" + match.ver, digest: match.digest,...effect, ...(matchesCurrent === false ? { baselineMismatch: true } : {}), note: matchesCurrent === false ? "已按所选历史版本恢复文件内容（历史内容，当前有效基线未变）：如需成为当前基线，请成员按完整清单重新交付或由 Lead 在用户确认后刷新待审基线" : "已按所选版本恢复" }
   }
   // 默认恢复：当前有效基线所属版本（B6：不再取历史报告列表队首）
   const latest = currentBaselineOwner && candidates.find((c) => c.reportId === currentBaselineOwner.reportId && c.ver === currentBaselineOwner.ver)
@@ -3616,8 +3465,9 @@ async function restoreExecute({ projectRoot, task, name, target, source, candida
   } catch (error) {
     throw fail("RESTORE_BASELINE_UNAVAILABLE", "当前登记版本不可恢复：" + error.message, { issues: [{ flag: "--path", rule: "restore-baseline" }] })
   }
-  await safeWrite(bytes, latest)
-  return { ok: true, task: name, restored: target, fromReport: latest.reportId + "@" + latest.ver, digest: latest.digest, versions: candidates.length, note: "已从当前有效基线恢复原始字节，登记材料版本不变；用 gate 重验实际依据，必要时 --list 查看其他历史版本。" }
+  const effect=await safeWrite(bytes, latest)
+  if(!confirm)return effect
+  return { ok: true, task: name, restored: target, fromReport: latest.reportId + "@" + latest.ver, digest: latest.digest,...effect, versions: candidates.length, note: "已从当前有效基线恢复原始字节，登记材料版本不变；用 gate 重验实际依据，必要时 --list 查看其他历史版本。" }
 }
 
 // —— §6.2.1 用户授权的 Lead 受控刷新（准备卡）——
@@ -3638,32 +3488,62 @@ async function assertRetakeNeeded(projectRoot,task,pkg,previous,gate){
   }
   if(!unavailable)throw fail('USAGE','原材料仍可由有效快照恢复或有可读取候选，请走 restore 或普通刷新；不能无故退役原门。')
 }
-function retakeOperation(task,pkg,refresh){return {kind:'retakeMaterial',actor:lead(task),target:stageResource(task,'gate',['retake',refresh.replaces]),scope:{package:pkg,baseline:{reportId:refresh.previousReportId,ver:refresh.previousVer},range:refresh.range,reason:refresh.reason}}}
-async function prepareRetake({projectRoot,task,name,pkg,previous,range,reason,retake,pathsJson}){
+function retakeOperation(task,pkg,refresh){return {kind:'retakeMaterial',actor:lead(task),target:stageResource(task,'gate',['retake',refresh.replaces]),scope:{package:pkg,baseline:{reportId:refresh.previousReportId,ver:refresh.previousVer},range:refresh.range,reason:refresh.reason,...(refresh.purpose?{purpose:refresh.purpose,expertRef:refresh.expertRef,evidence:refresh.evidence,effect:refresh.effect}:{})}}}
+async function expertRetakeSpec({projectRoot,task,pkg,previous,range,retake,evidence}){
+  const original=pendingDecisionsOf(task).open.find(c=>c.detail.decisionId===retake)?.detail
+  const technical=original&&technicalCardState(task,original)
+  if(!technical?.fresh||technical.source.technical!=="need-more-evidence"||!previous||!technical.source.reviewBaseline.some(b=>(b.package??null)===pkg&&b.reportId===previous.reportId&&b.ver===previous.ver))throw fail("DECISION_STALE","定向补证只能绑定当前新鲜 Expert 缺证结论及实际被审包。")
+  const validList=list=>Array.isArray(list)&&list.every(x=>typeof x==="string"&&x.trim())&&new Set(list).size===list.length
+  if(!recordObject(evidence)||Object.keys(evidence).length!==2||!validList(evidence.paths)||!validList(evidence.checks)||!(evidence.paths.length||evidence.checks.length))throw fail("USAGE","--evidence 需要唯一字面路径与检查名的 {paths,checks} 两数组，至少一项。")
+  const paths=evidence.paths.map(p=>normalizeProjectPath(p))
+  if(paths.includes(null)||new Set(paths).size!==paths.length)throw fail("USAGE","补证路径须为精确合法文件；不能给目录或别名。")
+  const narrow=paths.map(p=>{const kinds=[...new Set(range.filter(w=>writableMatch([w],p)).map(w=>w.artifactKind))];if(kinds.length!==1)throw fail("AUTH_KEY_REQUIRED","补证路径无唯一已批准类型："+p);return {path:p,artifactKind:kinds[0]}})
+  await verifyWritablePaths(projectRoot,encodeRange(narrow))
+  if(!task.packages?.length){const s=ownerScopeState(task);if(s.outstanding&&(s.stale||!writableIncludes(parseWritableScope(s.outstanding.range),narrow)))throw fail("AUTH_KEY_REQUIRED","取证不能扩大尚未完成的材料回应范围。")}
+  const verified=await verifyStageArtifacts(projectRoot,task,currentStageOf(task.journal,task.scope)),view={...task,artifactVerification:verified},p=stageProjection(view),failure=planFailureActions(view,p)
+  let effect="publishMaterial",recheck
+  if(evidence.checks.some(name=>p.failures.some(f=>f.package===pkg&&f.name===name))){
+    recheck=failure.rechecks.get(pkg)
+    if(paths.length||!recheck||!sameValue([...evidence.checks].sort(),recheck.checks.map(ref=>ref.check).sort()))throw fail("USAGE","已有失败的指定复验须等待真实修复及同版依据，且只选择本包实际完整复验清单，不混用材料发布。")
+    effect="recordRecheck"
+  }
+  return {purpose:"expert-evidence",expertWait:technical.source,expertRef:reportEvidence(task,technical.report,"review"),contractRefs:contractRequirements(task,[pkg]),evidence:{paths,checks:evidence.checks},range:narrow,effect,...(recheck?{recheck}:{})}
+}
+async function prepareRetake({projectRoot,task,name,pkg,previous,range,reason,retake,pathsJson,evidence}){
   if(pathsJson!==null)throw fail('USAGE','重新取证没有候选清单；有候选时走普通刷新。')
-  await assertRetakeNeeded(projectRoot,task,pkg,previous,retake)
-  const stage=currentStageOf(task.journal,task.scope),refresh={stage,retake:true,replaces:retake,previousReportId:previous.reportId,previousVer:previous.ver,previousFiles:previous.files,files:[],range,reason}
-  const binding=withReplacement(task,withEvidenceReads(task,refreshBinding(task,pkg,[],previous,stageProjection(task),bindingInputs(task,pkg))),retake),open=pendingDecisionsOf(task).open
+  const directed=evidence!==undefined?await expertRetakeSpec({projectRoot,task,pkg,previous,range,retake,evidence}):null
+  if(!directed)await assertRetakeNeeded(projectRoot,task,pkg,previous,retake)
+  const stage=currentStageOf(task.journal,task.scope),refresh={stage,retake:true,replaces:retake,previousReportId:previous.reportId,previousVer:previous.ver,previousFiles:previous.files,files:[],range,reason,...(directed??{})}
+  const binding=withReplacement(task,withEvidenceReads(task,refreshBinding(task,pkg,directed?.range??[],previous,stageProjection(task),[...bindingInputs(task,pkg),...(directed?[directed.expertRef,...directed.contractRefs]:[])])),retake),open=pendingDecisionsOf(task).open
   const same=open.find(c=>c.kind==='artifact-refresh'&&sameValue(c.detail.refresh,refresh)&&sameValue(c.detail.resourceBinding,binding));if(same)return confirmationReceipt(projectRoot,task,same.detail)
   const conflict=await conflictOf(projectRoot,binding,open);if(conflict)throw fail('DECISION_PENDING','原验收请求或实际包资源已由待决卡 '+conflict+' 占用。')
-  const authority=describeAuthority(task,retakeOperation(task,pkg,refresh)),detail={protocol:PROTOCOL,kind:'artifact-refresh',authority,decisionId:'rt-'+randomBytes(5).toString('hex'),stage,package:pkg,gateId:null,refresh,resourceBinding:binding,choices:[{n:1,label:'确认原范围重新取证',grant:'confirm-retake',desc:'结束原不可恢复验收请求；原材料及历史保留，按真实权限和剩余额度派原包重新取证'},{n:2,label:'取消',grant:'cancel-refresh',desc:'不改变原门或材料'}]}
-  freezeConfirmationFacts(detail,{title:'原验收请求不可恢复：重新取证',stage,target:pkg??'单 Owner',resourceBinding:binding,effect:refresh,authority})
+  const authority=describeAuthority(task,retakeOperation(task,pkg,refresh)),detail={protocol:PROTOCOL,kind:'artifact-refresh',authority,decisionId:'rt-'+randomBytes(5).toString('hex'),stage,package:pkg,gateId:null,refresh,resourceBinding:binding,choices:[{n:1,label:directed?'确认定向补证':'确认原范围重新取证',grant:'confirm-retake',desc:directed?'替代本张专家待决卡，原材料及其他卡保持；按具体证据任务、真实权限与余量执行':'结束原不可恢复验收请求；原材料及历史保留，按真实权限和剩余额度派原包重新取证'},{n:2,label:'取消',grant:'cancel-refresh',desc:'不改变原门或材料'}]}
+  freezeConfirmationFacts(detail,{title:directed?'Expert 缺证：定向补证':'原验收请求不可恢复：重新取证',stage,target:pkg??'单 Owner',resourceBinding:binding,effect:refresh,authority})
   await appendEventsUnlocked(task,[{type:'decision-issued',detail}]);return confirmationReceipt(projectRoot,task,detail)
 }
 async function decideRetake({projectRoot,task,name,pending,picked,submitter}){
   const pkg=pending.package??null,refresh=pending.refresh,projection=stageProjection(task),previous=projection.material.get(pkg)?.report
   if(picked.grant!=='confirm-retake'||!bindingCurrent(task,pending.resourceBinding,pkg,projection))throw fail('DECISION_STALE','原取证资源已变化，重新核对。')
-  await assertBindingConflictFree(projectRoot,task,pending);await assertRetakeNeeded(projectRoot,task,pkg,previous,refresh.replaces)
-  const snapshot=currentConfirmedIntake(task)?.snapshot;if(!snapshot||!sameValue(approvedRange(task,snapshot,pkg),refresh.range))throw fail('DECISION_STALE','原包写界已变化。')
+  await assertBindingConflictFree(projectRoot,task,pending)
+  const snapshot=currentConfirmedIntake(task)?.snapshot
+  if(!snapshot)throw fail("DECISION_STALE","实际阶段合同尚不可核验。")
+  let directed=null
+  if(refresh.purpose==="expert-evidence"){
+    directed=await expertRetakeSpec({projectRoot,task,pkg,previous,range:approvedRange(task,snapshot,pkg),retake:refresh.replaces,evidence:refresh.evidence})
+    if(Object.entries(directed).some(([k,v])=>!sameValue(v,refresh[k])))throw fail("DECISION_STALE","补证的实际依据、内容或范围已变化。")
+  }else{
+    await assertRetakeNeeded(projectRoot,task,pkg,previous,refresh.replaces)
+    if(!sameValue(approvedRange(task,snapshot,pkg),refresh.range))throw fail("DECISION_STALE","原包写界已变化。")
+    requireAuthorized(task,{kind:'dispatch',actor:lead(task),target:stageResource(task,'package',[pkg??'(solo)'],pkg)})
+  }
   await assertCardWriters(task,pkg,refresh.range)
-  requireAuthorized(task,{kind:'dispatch',actor:lead(task),target:stageResource(task,'package',[pkg??'(solo)'],pkg)})
   const source={kind:'humanChoice',choiceRef:pending.decisionId,choice:picked.label,submittedBy:submitter},auth=requireAuthorized(task,{...retakeOperation(task,pkg,refresh),actor:human(task),humanChoice:source})
   if(!sameValue(auth.requested,pending.authority.requested))throw fail('DECISION_STALE','实际取证授权与所呈卡不一致。')
-  const request={requestId:pending.decisionId,package:pkg,packageLife:previous.packageLife,stageEntrySeq:projection.stageEntrySeq,baseline:reportEvidence(task,previous),replaces:refresh.replaces,range:refresh.range,source,authorizedEffects:auth.requested}
+  const request={requestId:pending.decisionId,package:pkg,packageLife:previous.packageLife,stageEntrySeq:projection.stageEntrySeq,baseline:reportEvidence(task,previous),replaces:refresh.replaces,range:refresh.range,source,authorizedEffects:auth.requested,...(directed??{})}
   await appendEventsUnlocked(task,[{type:'decided',detail:{decisionId:pending.decisionId,choice:picked.label,grant:picked.grant,submittedBy:submitter}},{type:'decided',detail:{decisionId:refresh.replaces,choice:'superseded',reason:'Human 确认原范围重新取证'}},{type:'artifact-retake-requested',detail:request}])
   return {ok:true,task:name,decisionId:pending.decisionId,choice:picked.label,request,next:'run'}
 }
-async function cmdRefreshArtifacts({projectRoot,name,pkg=null,pathsJson=null,reason=null,retake=null}){
+async function cmdRefreshArtifacts({projectRoot,name,pkg=null,pathsJson=null,reason=null,retake=null,evidence}){
   if(typeof reason!=='string'||!reason.trim())throw fail('USAGE','刷新需真实用户方向及非空原因。')
   const {workflow,policy}=await loadDefinitions(projectRoot),initial=await loadTask(projectRoot,name,{workflow,policy})
   return withOwnerLock(path.join(initial.root,'locks','task.lock'),async()=>{
@@ -3672,7 +3552,8 @@ async function cmdRefreshArtifacts({projectRoot,name,pkg=null,pathsJson=null,rea
     if(task.journal.some(e=>e.type==='task-completed'))throw fail('TASK_COMPLETED','已完成任务不可刷新。')
     if(task.packages?.length?!task.packages.some(p=>p.id===pkg):pkg!==null)throw fail('USAGE','刷新必须准确点名当前包（单 Owner 不传 package）。')
     const previous=stageProjection(task).material.get(pkg)?.report??null,range=approvedRange(task,snapshot,pkg)
-    if(retake!==null)return prepareRetake({projectRoot,task,name,pkg,previous,range,reason,retake,pathsJson})
+    if(retake!==null)return prepareRetake({projectRoot,task,name,pkg,previous,range,reason,retake,pathsJson,evidence})
+    if(evidence!==undefined)throw fail("USAGE","--evidence 仅用于 Expert 缺证的定向补证。")
     let paths=pathsJson===null?previous?.files?.map(f=>f.path):parseJsonArg(pathsJson,'--paths-json')
     const pathsError=(message,rule='refresh-paths')=>fail('USAGE',message,{issues:[{flag:'--paths-json',rule}]})
     if(pathsJson!==null&&(!Array.isArray(paths)||paths.some(p=>typeof p!=='string'||!p.trim())))throw pathsError('刷新候选须为完整路径字符串数组。','json-shape')
@@ -3689,7 +3570,7 @@ async function cmdRefreshArtifacts({projectRoot,name,pkg=null,pathsJson=null,rea
       }
       files.push({path:rel,kind:matched.artifactKind,digest:digestBytes(bytes),digestAlgorithm:BYTES_DIGEST_ALGORITHM})
     }
-    const open=pendingDecisionsOf(task).open,gate=open.find(c=>c.kind==='human-gate')?.detail.decisionId??null
+    const open=pendingDecisionsOf(task).open,gate=open.find(c=>c.kind==='human-gate')?.detail.decisionId??open.find(c=>technicalCardState(task,c.detail)?.fresh&&technicalCardState(task,c.detail).source.reviewBaseline.some(b=>(b.package??null)===pkg))?.detail.decisionId??null
     const refresh={stage,previousReportId:previous?.reportId??null,previousVer:previous?.ver??null,previousFiles:previous?.files??[],files,reason,replaces:gate}
     const authority=describeAuthority(task,{kind:'refresh',actor:lead(task),...materialReplacement(task,pkg,files,previous)})
     const binding=withAuthorityBinding(task,withReplacement(task,withEvidenceReads(task,refreshBinding(task,pkg,files,previous,stageProjection(task),bindingInputs(task,pkg))),gate),authority)
@@ -3872,11 +3753,8 @@ function normalizeNewGaps(gaps, existing, flag) {
   })
 }
 
-function reviseIntent(original, { objective, risk, rawRequirement, replace, addConstraint = [], addExclusion = [], acceptance = [], scopeNotes = [], gaps = [], answerGap = null, answer = null }) {
-  if (newSemantics(original)) {
-    if ([addConstraint, addExclusion, acceptance, scopeNotes].some((list) => list.length)) throw fail("USAGE", "新语义的列表只用 --replace 完整覆盖；不接受历史追加参数。", { issues: [{ rule: "replace-version" }] })
-    if (replace !== undefined) validateReplace(replace)
-  } else if (replace !== undefined) throw fail("USAGE", "旧任务沿用原列表追加参数，不支持 --replace 或新语义字段；如需过渡，先核对原要求并取得用户授权。", { issues: [{ rule: "replace-version" }] })
+function reviseIntent(original, { objective, risk, rawRequirement, replace, gaps = [], answerGap = null, answer = null }) {
+  if (replace !== undefined) validateReplace(replace)
   const intent = structuredClone(original)
   const change = {}
   if (risk) {
@@ -3891,24 +3769,7 @@ function reviseIntent(original, { objective, risk, rawRequirement, replace, addC
     else intent[key] = value
   }
   if (replace && Object.keys(replace).length) change.replace = replace
-  if (!Array.isArray(intent.constraints)) intent.constraints = []
-  for (const c of addConstraint) if (!intent.constraints.includes(c)) intent.constraints.push(c)
-  if (addConstraint.length) change.addConstraints = addConstraint
-  if (!Array.isArray(intent.exclusions)) intent.exclusions = []
-  for (const x of addExclusion) if (!intent.exclusions.includes(x)) intent.exclusions.push(x)
-  if (addExclusion.length) change.addExclusions = addExclusion
-  if (acceptance.length) {
-    if (!Array.isArray(intent.acceptance)) intent.acceptance = []
-    for (const a of acceptance) if (!intent.acceptance.includes(a)) intent.acceptance.push(a)
-    change.acceptance = acceptance
-  }
-  if (scopeNotes.length) {
-    const scope = intent.scope && typeof intent.scope === "object" && !Array.isArray(intent.scope) ? intent.scope : {}
-    const notes = Array.isArray(scope.notes) ? scope.notes : []
-    for (const noteText of scopeNotes) if (!notes.includes(noteText)) notes.push(noteText)
-    intent.scope = { ...scope, notes }
-    change.scope = { notes: scopeNotes }
-  }
+
   if (gaps.length) {
     if (!Array.isArray(intent.gaps)) intent.gaps = []
     intent.gaps.push(...normalizeNewGaps(gaps, intent.gaps, "--add-gap"))
@@ -3918,9 +3779,9 @@ function reviseIntent(original, { objective, risk, rawRequirement, replace, addC
     if (typeof answerGap !== "string" || !answerGap.trim() || typeof answer !== "string" || !answer.trim()) throw fail("USAGE", "--answer-gap 与 --answer 必须成对且非空", { issues: [{ flag: "--answer-gap", rule: "gap-answer-pair" }] })
     if (!Array.isArray(intent.gaps)) intent.gaps = []
     const matches = intent.gaps.filter((gap) => gap.id === answerGap)
-    if (!matches.length) throw fail("USAGE", "未知 gap id：" + shortLiteral(answerGap) + "（可用 tw run / 确认卡核对现有问题）", { issues: [{ flag: "--answer-gap", rule: "gap-answer-unknown" }] })
+    if (!matches.length) throw fail("USAGE", "未知 gap id：" + shortLiteral(answerGap) + "（可用 tw status / 已签发确认卡核对现有问题）", { issues: [{ flag: "--answer-gap", rule: "gap-answer-unknown" }] })
     if (matches.length > 1) throw fail("GAP_ID_DUPLICATE", "现有 gap ID " + shortLiteral(answerGap) + " 对应多个问题：" + matches.map((g) => shortLiteral(g.question)).join("、") + "；不能猜测答复对象。", { issues: [{ flag: "--answer-gap", rule: "gap-answer-ambiguous" }] })
-    matches[0].answer = newSemantics(original) ? answer : answer.trim()
+    matches[0].answer = answer
     change.answeredGaps = [answerGap]
   }
   if (sameValue(intent, original)) return null
@@ -3932,7 +3793,7 @@ function reviseIntent(original, { objective, risk, rawRequirement, replace, addC
 async function intentAmendment(task, before, params, direction) {
   const changesExpert = params.expertReview !== undefined || params.expertStages?.length
   if (changesExpert) {
-    if (task.scope?.intakeVersion !== 2 && !latestConfirmedIntake(task)?.snapshot) throw fail("USAGE", "本任务没有可核验的意图确认保护；旧任务仅按策略执行，不能修改技术裁决设置。", { issues: [{ rule: "expert-unprotected" }] })
+    if (task.scope?.intakeVersion !== 2 && !latestConfirmedIntake(task)?.snapshot) throw fail("USAGE", "本任务没有可核验的意图确认保护；历史资料只读，不能修改技术裁决设置。", { issues: [{ rule: "expert-unprotected" }] })
     if (inflightBatch(task)?.open.some((d) => d.role === "expert")) throw fail("USAGE", "技术裁决波仍在途，请先等其安全完成或按规则作废后再修改裁决设置。", { issues: [{ rule: "expert-inflight" }] })
   }
   let intent = reviseIntent(task.intent, params)
@@ -3971,7 +3832,7 @@ async function intentAmendment(task, before, params, direction) {
     after=intakeSnapshot({task:{...task,intent},roles:before.roles,packages:task.packages})
   }
   await guardExecutionChange(task, before, after)
-  const fields = { objective: "intent.objective", risk: "intent.risk", rawRequirement: "intent.rawRequirement", addConstraint: "intent.constraints", addExclusion: "intent.exclusions", acceptance: "intent.acceptance", scopeNotes: "intent.scope.notes", gaps: "intent.gaps", answerGap: "intent.gaps", answer: "intent.gaps", access:"intent.access",routeRequests:"intent.routeRequests" }
+  const fields = { objective: "intent.objective", risk: "intent.risk", rawRequirement: "intent.rawRequirement", gaps: "intent.gaps", answerGap: "intent.gaps", answer: "intent.gaps", access:"intent.access",routeRequests:"intent.routeRequests" }
   const touched = new Set(Object.keys(params).filter((key) => params[key] != null && (!Array.isArray(params[key]) || params[key].length)).map((key) => fields[key]))
   if(params.checkScopeChanges!==undefined)touched.add("intent.checkScopeChanges")
   if(params.routeRequests!==undefined)touched.add("intent.routeRequests")
@@ -3987,9 +3848,8 @@ async function intentAmendment(task, before, params, direction) {
 
 function parseIntentAmendment(amend, intent) {
   if (Object.hasOwn(amend, "replace")) validateReplace(amend.replace)
-  if (newSemantics(intent) && ["addConstraint", "addExclusion", "acceptance", "scopeNotes"].some((key) => Object.hasOwn(amend, key))) throw fail("USAGE", "新语义人工门返工用 amend.replace，不混用旧列表追加键。", { issues: [{ rule: "replace-version" }] })
   const scalar = ["objective", "risk", "rawRequirement", "answerGap", "answer", "expertReview"]
-  const list = ["addConstraint", "addExclusion", "acceptance", "scopeNotes", "gaps", "expertStages", "checkScopeChanges", "routeRequests"]
+  const list = ["gaps", "expertStages", "checkScopeChanges", "routeRequests"]
   if (!recordObject(amend) || !Object.keys(amend).length || Object.entries(amend).some(([key, value]) =>
     key === "replace"||key==="access"&&recordObject(value) ? false : scalar.includes(key) ? typeof value !== "string" || !value.trim() : !list.includes(key) || !Array.isArray(value) ||
       (!["gaps","checkScopeChanges","routeRequests"].includes(key) && value.some((item) => typeof item !== "string" || !item.trim())))) {
@@ -4037,28 +3897,19 @@ async function cmdIntent({ projectRoot, name, direction, ...params }) {
   })
 }
 
-async function cmdGate({ projectRoot, name }) {
-  const { workflow, policy } = await loadDefinitions(projectRoot)
-  const task = await loadTask(projectRoot, name, { workflow, policy })
-  // §6.2 只读实时核验（gate 零写）：磁盘字节与各包有效清单摘要不一致 → blocker 呈现
-  const artifactVerification = await verifyStageArtifacts(projectRoot, task, currentStageOf(task.journal, task.scope))
-  const state = deriveTask({ ...task, artifactVerification })
-  // 只读提示（§6 批 B）：意图确认状态与当前稳定投影是否一致（不签发、不写盘）。
-  const intakeIssued = task.journal.some((event) => event.type === "decision-issued" && event.detail?.gateId === INTAKE_GATE && effectiveIntakeIssued(task, event.detail))
-  const stateInfo = await intakeState(task)
-  const accepted = currentConfirmedIntake(task)
-  const intake = {
-    issued: intakeIssued,
-    confirmed: accepted?.fingerprint === stateInfo.fingerprint,
-    ...(intakeIssued || accepted?.direct ? { fingerprint: stateInfo.fingerprint } : {}),
-    ...(accepted?.direct ? { authorizationSeq: accepted.seq } : {}),
-  }
-  const execution = executionContractOf(task)
-  if (newSemantics(task.intent) && !intake.confirmed) execution.contractReady = false
-  if (state.gate && (!newSemantics(task.intent) || execution.contractReady)) return { ok: true, task: name, stage: state.stage, passed: state.gate.passed, preHumanReady:state.gate.preHumanReady,seal:state.gate.seal,failures:state.gate.failures,transition:state.gate.transition,blockers:state.gate.blockers,intake,actionPlan:state.next }
-  const gate = gateCheck({ workflow, policy, stageId: state.stage, scope: task.scope, intent: authorizedEffectiveIntent(task), artifacts: task.artifacts, reports: task.reports.filter((r) => r.stage === state.stage), decisions: task.decisions, journal: task.journal, packages: Array.isArray(task.packages) && task.packages.length ? task.packages : null, artifactVerification, executionFloor: execution.executionFloor, contractReady: execution.contractReady,allReports:task.reports })
-  return {ok:true,task:name,stage:state.stage,passed:gate.passed,preHumanReady:gate.preHumanReady,seal:gate.seal,failures:gate.failures,transition:gate.transition,blockers:gate.blockers,wave:state.wave,intake,actionPlan:state.next}
+async function cmdGate({projectRoot,name}){
+  if(!await taskExists(projectRoot,name)){const archived=await archivedCard(projectRoot,name);if(archived){delete archived.next;archived.note="已归档，仅历史资料。";return archived}}
+  const {workflow,policy}=await loadDefinitions(projectRoot),task=await loadTask(projectRoot,name,{workflow,policy})
+  const artifactVerification=await verifyStageArtifacts(projectRoot,task,currentStageOf(task.journal,task.scope)),state=deriveTask({...task,artifactVerification})
+  const observed=await readStatusFacts(projectRoot,task,state,artifactVerification)
+  const execution=executionContractOf(task)
+  if(!observed.intake.confirmed)execution.contractReady=false
+  const gate=state.gate&&execution.contractReady?state.gate:gateCheck({...task,stageId:state.stage,intent:authorizedEffectiveIntent(task),artifactVerification,executionFloor:execution.executionFloor,contractReady:execution.contractReady,allReports:task.reports})
+  return {...observed,passed:gate.passed,preHumanReady:gate.preHumanReady,seal:gate.seal,failures:gate.failures,transition:gate.transition,
+    blockers:[...observed.blockers,...gate.blockers.map(readBlocker)].filter((b,i,all)=>all.findIndex(x=>sameValue(x,b))===i)}
 }
+// gate 的恢复文字就是条件；仅投影阻碍与原证据，不解释中文消息或合成写指令。
+function readBlocker(blocker){return {...blocker}}
 
 function archiveRelativePath(value) {
   if (typeof value !== "string" || value.trim() !== value) return null
@@ -4177,7 +4028,7 @@ async function cmdArchive({ projectRoot, name, confirm = false }) {
         throw error
       }
       if (await taskExists(projectRoot, name)) throw fail("ARCHIVE_INCOMPLETE", "归档与活动任务同时存在，可能是先前清理中断；两边均保留，请先核对并备份归档，人工移走旧归档后再重试，不能猜测删除任务。")
-      return { ok: true, task: name, archivedTo: path.relative(projectRoot, dest), form: manifest.form, note: "任务已归档（幂等返回）" }
+      return { ok: true, task: name, archivedTo: path.relative(projectRoot, dest), form: manifest.form, idempotent:true,note: "任务已归档（幂等返回）" }
     } catch (error) { if (error.code !== "ENOENT") throw error }
   }
   const { workflow, policy } = await loadDefinitions(projectRoot)
@@ -4246,12 +4097,16 @@ async function cmdArchive({ projectRoot, name, confirm = false }) {
       await atomicJson(path.join(realStage, "decisions.json"), { items: task.decisions })
       await atomicWrite(path.join(realStage, "journal-summary.jsonl"), task.journal.filter((e) => ["task-opened", "stage-advanced", "decision-issued", "decided", "task-completed", "archive-authorized", "seal-issued", "seal-revoked", "grant-issued", "grant-derived", "key-used", "key-revoked"].includes(e.type)).map((e) => JSON.stringify(e)).join("\n") + "\n")
       await atomicJson(path.join(realStage, "manifest.json"), { task: name, protocol: PROTOCOL, taskInstance: taskInstanceOf(task), archiveAuthorization: source, objective: authorizedEffectiveIntent(task).objective, constraints: authorizedEffectiveIntent(task).constraints, ...(newSemantics(task.intent) ? { semanticsVersion: 1, waivers: authorizedEffectiveIntent(task).waivers, acceptance: authorizedEffectiveIntent(task).acceptance, exclusions: authorizedEffectiveIntent(task).exclusions } : {}), entry: task.scope.entry, completion: task.scope.completion, form, stagesPassed: stagePassed, reviews, createdAt: task.scope.createdAt, archivedAt: new Date().toISOString() })
+      observeWriteAttempt()
       await fsPromises.rename(realStage, path.join(realParent, name))
       published = true
+      observeWriteApplied()
       await syncDirectory(realParent)
       await markTreeReadOnly(dest)
       if (path.resolve(task.root) !== path.resolve(taskRoot(projectRoot, name))) throw fail("ARCHIVE_PATH_ESCAPE", "任务目录身份不一致，未清理。")
+      observeWriteAttempt()
       await rm(task.root, { recursive: true, force: true })
+      observeWriteApplied()
       return { ok: true, task: name, archivedTo: path.relative(projectRoot, dest), form, kept: ["manifest.json", "artifacts/", "reviews(在 manifest)", "decisions.json", "journal-summary.jsonl"], cleaned: ["reports/", "snapshots/", "runtime 状态"] }
     } finally {
       if (!published) await rm(realStage, { recursive: true, force: true })
@@ -4377,8 +4232,21 @@ async function validatePlanItems({ task, workflow, policy, packagesJson }) {
 }
 
 // 候选计划尚未生效：复用意图卡确认其完整快照，同时绑定旧计划与恢复卡。
-async function cmdPlan({projectRoot,name,direction,packagesJson,resolveBlocked=null,blockedRef=null,checkScopeChanges}){
+async function cmdPlan({projectRoot,name,direction,packagesJson,resolveBlocked=null,blockedRef=null,checkScopeChanges,paths=[],writable=[],noFiles=false}){
   const {workflow,policy}=await loadDefinitions(projectRoot)
+  const anonymous=paths.length||writable.length||noFiles
+  if(anonymous){
+    if(packagesJson!==undefined||resolveBlocked!==null||blockedRef!==null||checkScopeChanges!==undefined||noFiles&&(paths.length||writable.length))throw fail("USAGE","单 Owner 路径模式、分包及恢复模式互斥；--no-files 不与路径共用。",{issues:[{rule:"plan-shape"}]})
+    const initial=await loadTask(projectRoot,name,{workflow,policy})
+    return withOwnerLock(path.join(initial.root,"locks","task.lock"),async()=>{
+      const task=await loadTask(projectRoot,name,{workflow,policy}),stage=currentStageOf(task.journal,task.scope),outputs=workflow.stages.find(s=>s.id===stage)?.outputs??[]
+      if(paths.length&&outputs.length!==1)throw fail("DISPATCH_INPUT_REQUIRED","本阶段不能唯一推导产物类型；实际 outputs："+(outputs.join("、")||"无")+"；请用 plan --writable <路径>:<kind>。")
+      if(paths.some(p=>typeof p!=="string"||normalizeProjectPath(p,{allowDirectory:true})===null))throw fail("DISPATCH_INPUT_REQUIRED","--path 需为项目内字面相对路径。")
+      if(writable.some(w=>!validWritableSpec(w)))throw fail("DISPATCH_INPUT_REQUIRED","--writable 需要路径:kind，空写界使用 --no-files。")
+      return prepareOwnerPlan({projectRoot,task,requested:noFiles?["none"]:[...paths.map(p=>p+":"+outputs[0]),...writable],direction})
+    })
+  }
+  if(packagesJson===undefined&&resolveBlocked===null)throw fail("USAGE","plan 须明确 --path/--writable、--no-files、--packages 或 --resolve-blocked。",{issues:[{rule:"plan-shape"}]})
   if(resolveBlocked!==null){
     const rec=parseJsonArg(resolveBlocked,'--resolve-blocked')
     if(!recordObject(rec)||!['retry','remove'].includes(rec.action)||typeof rec.reason!=='string'||!rec.reason.trim()||typeof blockedRef!=='string')throw fail('USAGE','恢复需要 action、reason 及实际 blocked-ref。')
@@ -4754,51 +4622,60 @@ function parseWritableScope(declared) {
 async function verifyWritablePaths(projectRoot,declarations){
   // 已批准的字面范围也须适用于当前宿主；先核声明语法再核物理对象，保留首派的纠正入口。
   if((declarations??[]).some(w=>w!=='none'&&!validWritableSpec(w)))throw fail('DISPATCH_INPUT_REQUIRED','已登记写界不符合当前宿主的项目相对路径语义；重新确认真实范围。')
-  for(const w of parseWritableScope(declarations))await inspectWritableIdentity(projectRoot,w.path)
+  const entries=parseWritableScope(declarations)
+  for(let i=0;i<entries.length;i++)for(let j=i+1;j<entries.length;j++)if(writablePathsOverlap(entries[i].path,entries[j].path))throw fail("PLAN_REJECTED","写界路径重复或祖先冲突："+entries[i].path+" / "+entries[j].path)
+  await assertDistinctResources(projectRoot,entries.map((w,owner)=>({owner,path:w.path})))
 }
 
-async function prepareOwnerWritable(task, stage, requested, direction, projectRoot) {
-  if (!(Array.isArray(requested) && (!requested.length || requested.length === 1 && requested[0] === "none" || requested.every(validWritableSpec)))) {
-    throw fail("DISPATCH_INPUT_REQUIRED", "可写声明须为项目内相对路径:产物类型，或单独使用 none。")
+async function prepareOwnerPlan({projectRoot,task,requested,direction}) {
+  const stage=currentStageOf(task.journal,task.scope),entry=task.scope.entry
+  if(task.packages?.length)throw fail("PLAN_REJECTED","当前是多包计划；单 Owner 路径模式不适用。",{issues:[{rule:"plan-shape"}]})
+  if(task.journal.some(e=>e.type==="task-completed"))throw fail("TASK_COMPLETED","已完成任务不可重备范围。")
+  if(!validRange(requested))throw fail("DISPATCH_INPUT_REQUIRED","plan 需要合法项目相对路径及类型，或 --no-files。")
+  requested=encodeRange(parseWritableScope(requested))
+  await verifyWritablePaths(projectRoot,requested)
+  const state=prepareOwnerScope(task,requested,direction),field=stage===entry?"firstWritable":"writableByStage."+stage
+  // 独立待决卡保持静止；首次意图或真实合同修订仍沿原确认通路。
+  const open=pendingDecisionsOf(task).open
+  const before=(await intakeState(task)).snapshot
+  const scope=stage===entry?{...task.scope,firstWritable:state.candidate}:{...task.scope,writableByStage:{...task.scope.writableByStage,[stage]:state.candidate}}
+  const after=intakeSnapshot({task:{...task,scope},roles:before.roles,packages:task.packages})
+  const changed=!sameValue(scope,task.scope)
+  const fields=direction&&Object.fromEntries(Object.entries(direction.fields).filter(([key])=>key!=="ownerSelection"))
+  const contractDirection=direction&&(Object.keys(fields).length||!Object.hasOwn(direction.fields,"ownerSelection"))?{...direction,fields}:null
+  const preparation=intentPreparation(task,before,after,contractDirection,key=>key===field,field)
+  if(!changed&&!state.needsSelection&&(!preparation||open.some(c=>!(c.kind==="intent"&&!c.detail.recoveryAuthorization))))return {ok:true,task:task.name,stage,changed:false,candidate:state.candidate,approved:state.upper??null,selection:requested}
+  if(open.some(c=>!(c.kind==="intent"&&!c.detail.recoveryAuthorization)))throw fail("PLAN_REJECTED","存在独立待决卡，不能替换本轮实际范围。",{issues:[{rule:"plan-pending"}]})
+  if(changed||state.needsSelection){
+    if(inflightBatch(task))throw fail("PLAN_REJECTED","在途真实派单的写界不得替换。",{issues:[{rule:"plan-inflight"}]})
+    const reg=await readRegistry(task)
+    if(reg.corrupt||writerSafetyOf(task,reg,[...state.candidate,...(state.outstanding?.range??[])].filter(w=>w!=="none")).required)throw fail("WRITER_SAFETY_UNKNOWN","旧写者停写或登记尚不可核验；保留原范围。")
   }
-  const entry = task.scope.entry
-  const field = stage === entry ? "firstWritable" : "writableByStage." + stage
-  const before = (await intakeState(task)).snapshot
-  const accepted = currentConfirmedIntake(task) ?? latestConfirmedIntake(task)
-  const approved = stageWritable(accepted?.snapshot, entry, stage)
-  const prepared = stageWritable(before, entry, stage)
-  const selected = requested.length ? requested : prepared ?? approved ?? []
-  if (!selected.length) return selected
-  await verifyWritablePaths(projectRoot, selected)
-  const allowed = approved && writableIncludes(parseWritableScope(approved), parseWritableScope(selected))
-  // 待决首选范围尚未获批，改下一个候选即替换；后续新增则保留已有适用上界。
-  const first = !task.journal.some((event) => event.type === "dispatched")
-  const candidate = allowed ? approved : approved && !first
-    ? [...new Set([...approved.filter((item) => item !== "none"), ...selected.filter((item) => item !== "none")])]
-    : selected
-  const scope = stage === entry ? { ...task.scope, firstWritable: candidate }
-    : { ...task.scope, writableByStage: { ...task.scope.writableByStage, [stage]: candidate } }
-  const after = intakeSnapshot({ task: { ...task, scope }, roles: before.roles, packages: task.packages })
-  const preparation = intentPreparation(task, before, after, requested.length ? direction : null, (key) => key === field, field)
-  await guardExecutionChange(task, before, after)
-  const changed = !sameValue(task.scope, scope)
-  if (changed && newSemantics(task.intent)) {
-    // 完整范围随准备事件先提交；视图写入失败可从既有日志恢复。
-    preparation.detail.scope = scope
-    await appendEventsUnlocked(task, [preparation])
-    await atomicJson(path.join(task.root, "scope.json"), scope)
-    task.scope = scope
-  } else {
-    if (changed) {
-      await atomicJson(path.join(task.root, "scope.json"), scope)
-      task.scope = scope
+  await guardExecutionChange(task,before,after)
+  let event=preparation
+  if(state.needsSelection){
+    event??={type:"intent-prepared",detail:{beforeFingerprint:digestValue(before),fingerprint:digestValue(after),changes:[]}}
+    const seq=task.journal.length+1,stageEntrySeq=stageEntrySeqOf(task.journal)
+    const approved=state.approved,already=approved?.snapshot&&sameValue(approved.snapshot,after)
+    event.detail.ownerSelection={stageEntrySeq,packageLife:packageLives(task.journal,stageEntrySeq).get(null)?.life,
+      contractRef:{seq:already?approved.seq:seq,fingerprint:digestValue(after)},baseVersion:state.baseVersion,range:requested,...(state.source?{source:state.source}:{})}
+  }
+  if(event){if(changed)event.detail.scope=scope;await appendEventsUnlocked(task,[event]);if(changed){await atomicJson(path.join(task.root,"scope.json"),scope);task.scope=scope}}
+  let authorization=await reconcilePreparedIntake(task)
+  const info=ownerScopeState(task)
+  // 若先前已签过整合同且候选有实质变更，按原入口重签。首派前仍只是准备回执。
+  if(!authorization&&latestConfirmedIntake(task)&&!currentConfirmedIntake(task)){
+    const details=await intakeState(task)
+    if(readyToSignIntake(task,details.roles)){
+      const card=await signIntakeApproval({task,workflow:task.workflow,roles:details.roles,details:roleDetailsForCard(task,details.roles,details.invalid)})
+      authorization=await confirmationReceipt(projectRoot,task,issuedDetail(task,card.decisionId))
     }
-    if (preparation) await appendEventsUnlocked(task, [preparation])
   }
-  return selected
+  return {ok:true,task:task.name,stage,changed:Boolean(event),candidate:state.candidate,approved:info.upper??null,selection:requested,
+    ...authorization,note:"本次仅准备实际范围，不创建成员、不改变任何 blocked 或轮额。"}
 }
 
-async function cmdDispatchPlan({ projectRoot, name, direction, writable = [], json = false, managedBy = null }) {
+async function cmdDispatchPlan({ projectRoot, name, json = false, managedBy = null }) {
   const { workflow, policy } = await loadDefinitions(projectRoot)
   if (!await taskExists(projectRoot, name)) {
     const archived = await archivedCard(projectRoot, name)
@@ -4807,7 +4684,7 @@ async function cmdDispatchPlan({ projectRoot, name, direction, writable = [], js
   const early = await loadTask(projectRoot, name, { workflow, policy })
   const earlyState = deriveTask(early)
   if (earlyState.status === "completed") {
-    const card = { ok: true, task: name, stage: earlyState.stage, status: "completed", next: "archive", note: "任务完成。先 tw archive --task 查看归档影响，用户明确同意后追加 --confirm。" }
+    const card = { ok: true, task: name, stage: earlyState.stage, status:"completed",note:"任务完成；本次停止。" }
     return { ok: true, task: name, stage: earlyState.stage, stop: "completed", waves: [], card }
   }
   return withOwnerLock(path.join(early.root, "locks", "task.lock"), async () => {
@@ -4857,20 +4734,20 @@ async function cmdDispatchPlan({ projectRoot, name, direction, writable = [], js
       }
       // §6.2 真正推进/完成前的锁内核验：磁盘原始字节与各包有效清单摘要比对，结果经 derive → gateCheck
       const artifactVerification = await verifyStageArtifacts(projectRoot, task, currentStageOf(task.journal, task.scope))
-      if (!artifactVerification.ok) warnings.push(...artifactVerification.mismatches.map((m) => "磁盘内容与登记摘要不一致：" + (m.path ?? "?") + "（" + m.reason + "）——阶段推进将被阻止；恢复：tw restore 或授权刷新"))
+      if (!artifactVerification.ok) warnings.push(...artifactVerification.mismatches.map((m) => "磁盘内容与登记摘要不一致：" + (m.path ?? "?") + "（" + m.reason + "）——阶段推进将被阻止；恢复条件：可信快照与覆盖确认，或实际授权刷新"))
       let state = deriveTask({ ...task, artifactVerification })
       const firstDispatch = !task.journal.some((event) => event.type === "dispatched")
-      let effectiveWritable = writable
       const pending = pendingDecisionDetail(task.journal)
       const standardIntake = pendingDecisionsOf(task).open.some((c) => c.kind === "intent" && !c.detail.recoveryAuthorization)
-      const single = !task.packages?.length
-      const ownerReady = state.next.kind === "dispatch" && state.wave?.role === "owner"
-      if (single && (ownerReady || standardIntake && writable.length) && (!pending || standardIntake)) {
-        effectiveWritable = await prepareOwnerWritable(task, state.stage, writable, direction, projectRoot)
-      }
       // 静止、在途补发不重冻派单；未决意图卡可由本次精确用户方向作废并重新推导。
       // 直接登记可能切换裁决拓扑；在任何真正推进前核验并重算，不能消费旧波次。
       let preparedRoles = null
+      // 真实进入了无准备的新阶段时，不签空合同；保留角色核验及已激活后继/E2E 范围。
+      if(!pending&&!task.packages?.length&&state.next.kind!=="wait-inflight"&&state.wave?.role==="owner"&&!stageWritable(task.scope,task.scope.entry,state.stage)){
+        const resolved=await ensureRolesInitialized({task,workflow,policy})
+        if(resolved.unresolved?.length)return planStop("blocked",modelResolutionCard({task,state,error:{code:"INTAKE_ROLES_UNRESOLVED",missingRoles:resolved.unresolved,message:"当前实际角色缺模型。"}}),{},task)
+        return {...planMissingCard(task,state),stop:"blocked",waves:[]}
+      }
       if (standardIntake || !pending && ((task.scope?.intakeVersion === 2 && firstDispatch) || state.next.kind === "dispatch" && state.next.wave)) {
         const prepared = await prepareDispatch({ task, workflow, policy, state, projectRoot })
         if (prepared.card) return planStop(prepared.card.transition === "await-decision" ? "awaiting-user" : "blocked", prepared.card, {}, task)
@@ -4887,8 +4764,9 @@ async function cmdDispatchPlan({ projectRoot, name, direction, writable = [], js
         await appendEventsUnlocked(task, obsolete.map(({ detail }) => ({ type: "decided", detail: { decisionId: detail.decisionId, choice: "superseded", reason: "实质执行合同已变化，按当前合同重审后重签。" } })))
         state = deriveTask({ ...task, artifactVerification })
       }
+      if(state.next.kind==="prepare-plan")return {...planMissingCard(task,state),stop:"blocked",waves:[]}
       if (newSemantics(task.intent) && state.next.kind !== "wait-inflight" && !state.next.pending && !state.next.pendingDecisions?.length && !executionContractOf(task).contractReady) throw fail("INTAKE_UNCONFIRMED", "意图授权与实际计划/范围不一致；保留旧制品，经原确认入口核对后再推进。")
-      const card = await runTransition({ projectRoot, name, writable: effectiveWritable, workflow, policy, task, state, preparedRoles, managedBy })
+      const card = await runTransition({ projectRoot, name, workflow, policy, task, state, preparedRoles, managedBy })
       if (card.transition === 'dispatch') {
         const list = card.dispatches ?? (card.dispatch ? [card.dispatch] : [])
         const resolved = await resolveTiers()
@@ -5320,11 +5198,11 @@ async function twInner(parsed, { projectRoot = process.cwd(), userRulesRoot, pac
       const header=await inspectTaskProtocol(projectRoot,args.task)
       if(header?.mode===PROTOCOL&&invocation()?.caller){
         const actor=boundActor({journal:header.journal})
-        const readOnly=["run","gate"].includes(cmd)||cmd==="roles"&&!args.set?.length&&!args.clear?.length&&!flags.resolve||cmd==="restore"&&flags.list
+        const readOnly=["status","gate"].includes(cmd)||cmd==="roles"&&!args.set?.length&&!args.clear?.length&&!flags.resolve||cmd==="restore"&&!flags.confirm
         if(!readOnly&&!(["deliver","review"].includes(cmd)&&actor&&actor.role!=="Lead")&&!(cmd==="decide"&&flags.delegated&&actor)&&actor?.role!=="Lead")throw fail("AUTH_ACTOR_INVALID","当前宿主会话不能与本任务获派角色或原 Lead 对账；使用原绑定会话。纯终端开立的任务可在原终端继续由 Human 实际确认；无法证明原绑定时先核实停写，另名开任务重新授权，不代签。")
       }
       if(header?.mode==="history-only"){
-        if(cmd==="run"||cmd==="gate")return readTaskHistory(projectRoot,args.task,header)
+        if(cmd==="status"||cmd==="gate")return readTaskHistory(projectRoot,args.task,header)
         throw fail("TASK_HISTORY_ONLY","旧任务只能查阅历史资料；先核实旧写者停写，再另开不同名称的新任务重新授权。")
       }
     }
@@ -5343,50 +5221,42 @@ async function twInner(parsed, { projectRoot = process.cwd(), userRulesRoot, pac
       case "open": return await cmdOpen({
         ...common, direction, ...expertParams, routeRequests:parseJsonArg(args["route-requests"],"--route-requests"),access:parseJsonArg(args.access,"--access"),replace, name: args.name, objective: args.objective, entry: args.entry, risk: args.risk,
         rawRequirement: args["raw-requirement"],
-        constraints: repeated("constraint"),
-        exclusions: repeated("exclusion"),
-        scopeNotes: repeated("scope-note"),
-        acceptance: repeated("acceptance"),
         gaps: repeated("gap").map((value) => parseJsonArg(value, "--gap")),
       })
       case "roles": return await cmdRoles({ ...common, direction, name: args.task, sets: repeated("set"), clears: repeated("clear"), resolve: flags.resolve === true })
-      case "run": return await cmdRun({ ...common, name: args.task, writable: [] })
+      case "status": return await cmdRun({ ...common, name: args.task })
       case "decide": return await cmdDecide({ ...common, direction, name: args.task, choice: Number(args.choice), note: args.note, decisionId: args["decision-id"],delegated:flags.delegated===true })
       case "intent": return await cmdIntent({
         ...common, direction, ...expertParams, routeRequests:parseJsonArg(args["route-requests"],"--route-requests"),access:parseJsonArg(args.access,"--access"),replace, name: args.task, objective: args.objective, risk: args.risk,
         rawRequirement: args["raw-requirement"],
-        addConstraint: repeated("add-constraint"),
-        addExclusion: repeated("add-exclusion"),
-        acceptance: repeated("acceptance"),
-        scopeNotes: repeated("scope-note"),
         gaps: repeated("add-gap").map((value) => parseJsonArg(value, "--add-gap")),
         answerGap: args["answer-gap"] ?? null,
         answer: args.answer ?? null,checkScopeChanges:parseJsonArg(args["check-scope-changes"],"--check-scope-changes"),
       })
       case "route": return await cmdRoute({ ...common, name: args.task, route: args.route, decision: args.decision, basis: args.basis,direction })
-      case "restore": return await cmdRestore({ ...common, name: args.task, target: args.path, source: args.source, list: flags.list === true })
-      case "refresh-artifacts": return await cmdRefreshArtifacts({ ...common, name: args.task, pkg: args.package ?? null, pathsJson: args["paths-json"] ?? null, reason: args.reason ?? null, retake:args.retake??null })
+      case "restore": return await cmdRestore({ ...common, name: args.task, target: args.path, source: args.source, list: flags.list === true,confirm:flags.confirm===true })
+      case "refresh-artifacts": return await cmdRefreshArtifacts({ ...common, name: args.task, pkg: args.package ?? null, pathsJson: args["paths-json"] ?? null, reason: args.reason ?? null, retake:args.retake??null,evidence:parseJsonArg(args.evidence,"--evidence") })
       case "retire": return await cmdRetire({ ...common, name: args.task, wave: args.wave, reason: args.reason, direction })
       case "migrate": return await cmdMigrate({ ...common, name: args.task })
       case "gate": return await cmdGate({ ...common, name: args.task })
       case "archive": return await cmdArchive({ ...common, name: args.task, confirm: flags.confirm === true })
-      case "plan": return await cmdPlan({ ...common, direction, name: args.task, packagesJson: args.packages, resolveBlocked: args["resolve-blocked"] ?? null, blockedRef: args["blocked-ref"] ?? null,checkScopeChanges:parseJsonArg(args["check-scope-changes"],"--check-scope-changes") })
+      case "plan": return await cmdPlan({ ...common, direction, name: args.task, paths:repeated("path"),writable:repeated("writable"),noFiles:flags["no-files"]===true,packagesJson: args.packages, resolveBlocked: args["resolve-blocked"] ?? null, blockedRef: args["blocked-ref"] ?? null,checkScopeChanges:parseJsonArg(args["check-scope-changes"],"--check-scope-changes") })
       case "agent-map": return await cmdAgentMap({ ...common, name: args.task, key: args.key, agent: args.agent, modelHint: args["model-hint"] })
       case "dispatch-abort": return await cmdDispatchAbort({ ...common, name: args.task, key: args.key, code: args.code ?? null, reason: args.reason ?? null })
       case "release-writer": return await cmdReleaseWriter({ ...common, name: args.task, key: args.key, reason: args.reason ?? null, method: args.method ?? null, quote: args.quote ?? null, revoke: flags.revoke === true })
-      case "dispatch-plan": return await cmdDispatchPlan({ ...common, direction, name: args.task, writable: repeated("writable"), json: flags.json === true, managedBy: args["managed-by"] ?? null })
+      case "dispatch-plan": return await cmdDispatchPlan({ ...common, name: args.task, json: flags.json === true, managedBy: args["managed-by"] ?? null })
       case "models": return await cmdModels(common)
       case "init": return await cmdInit({ ...common, force: flags.force === true, userRulesRoot })
       case "deliver": return await cmdDeliver({ ...common, name: args.task, key: args.key, payload: {
         outcome: args.outcome, summary: args.summary,
-        paths: args["paths-json"] ?? repeated("paths").flatMap((v) => String(v).split(",")).map((v) => v.trim()).filter(Boolean),
-        checks: parseJsonArg(args.checks, "--checks") ?? [],checkScopeEvidence:parseJsonArg(args["check-scope-evidence"],"--check-scope-evidence"),
+        paths: args.path ?? args["paths-json"] ?? repeated("paths").flatMap((v) => String(v).split(",")).map((v) => v.trim()).filter(Boolean),
+        checks: flags["no-checks"]?[]:parseJsonArg(args.checks,"--checks")??[["pass",repeated("pass-check")],["fail",repeated("fail-check")],["not-run",repeated("not-run-check")]].flatMap(([result,names])=>names.map(name=>({name,result}))),checkScopeEvidence:parseJsonArg(args["check-scope-evidence"],"--check-scope-evidence"),
         unresolved: parseJsonArg(args.unresolved, "--unresolved") ?? [],
       } })
       case "review": return await cmdReview({ ...common, name: args.task, key: args.key, payload: {
-        summary: args.summary, recommendation: args.recommendation,
+        summary: args.summary ?? (args.technical?"技术结论："+args.technical+"；形态："+(args.form??(args.technical==="accept"?"ready":"未指定"))+"；依据："+(args.because??"")+"；建议："+(args.next??""):undefined), recommendation: args.technical?FORM_RECOMMENDATION[args.form??(args.technical==="accept"?"ready":"")]:args.recommendation,
         findings: parseJsonArg(args.findings, "--findings") ?? [],checkScopeEvidence:parseJsonArg(args["check-scope-evidence"],"--check-scope-evidence"),
-        verdict: parseJsonArg(args.verdict, "--verdict"),
+        verdict: args.technical!==undefined?{outcome:args.technical,rationale:args.because,confidence:args.confidence,recommendedAction:args.next,...(args.risk?{risks:args.risk}:{})}:parseJsonArg(args.verdict, "--verdict"),
       } })
       default:
         throw fail("USAGE", "用法：tw help 查看全部命令（Lead：open/roles/plan/dispatch-plan/run 查状态/decide/intent/route/gate/models/init/restore/retire/migrate/archive；成员：deliver/review）")
@@ -5419,8 +5289,30 @@ export async function tw(argv, opts = {}) {
 
 // 终端已按真实选项位解析全局根，执行同一规范结果。
 export async function executeParsedCommand(parsed, opts = {}) {
-  const result = await twInner(parsed, opts)
-  if (parsed.kind !== "command" || !recordObject(result) || result.ok === false) return result
+  return observeOperation(()=>executeObserved(parsed,opts))
+}
+async function executeObserved(parsed,opts){
+  let result=await twInner(parsed,opts)
+  if(parsed.kind!=='command'||!recordObject(result))return result
+  const command=parsed.command,op=invocation().operation
+  const rejected=result.ok===false||result.card?.ok===false
+  const readOnly=['status','gate','models','migrate'].includes(command)||command==='restore'&&!parsed.flags.confirm||command==='roles'&&!parsed.values.set?.length&&!parsed.values.clear?.length&&!parsed.flags.resolve||command==='archive'&&!parsed.flags.confirm
+  let effect
+  if(op.uncertain)effect=op.committed?'partial':'unknown'
+  else if(op.committed)effect=rejected&&!result.issues?.some(i=>['dispatch-retired','dispatch-aborted'].includes(i.rule))?'partial':'committed'
+  else if(result.idempotent||result.replay)effect='replayed'
+  else if(readOnly&&!rejected||result.code==='RESTORE_CONFIRM_REQUIRED'||result.code==='ARCHIVE_CONFIRM_REQUIRED')effect='observed'
+  else if(rejected)effect=result.receipt?.effect==='unknown'||!result.receipt?'unknown':'not-applied'
+  else if(command==='init'){
+    const targets=['skill','writingSkill','reviewSkill','outputStandard'].map(k=>result[k]?.action)
+    const changed=targets.some(a=>a==='installed'||a==='overwritten')||Boolean(result.rules?.summary?.installed||result.rules?.summary?.updated)
+    const unavailable=targets.includes('unavailable')||result.rules?.action==='unavailable'
+    effect=unavailable?(changed?'partial':'unknown'):changed?'committed':'observed'
+  }
+  else effect='observed'
+  result=attachReceipt(result,{command,effect})
+  if(result.ok===false)return result
+  if(["status","gate"].includes(parsed.command))return result
   const card = result.card ?? result
   try {
     const cards = visibleDecisionCards(result)

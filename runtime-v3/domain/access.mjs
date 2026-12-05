@@ -6,6 +6,7 @@ import { parseWritableEntry } from "../help/contract.mjs"
 import { comparableWritablePath, normalizeProjectPath, writableIncludes, writableMatch } from "./writable.mjs"
 import { routeDefinitionProblem } from "./transition.mjs"
 import { contractRequirements } from "./evidence.mjs"
+import { materialScope, materialBaseline, ownerScopeForDispatch } from "./owner-scope.mjs"
 import { normalizeModelRef } from "../dsh-map.mjs"
 
 const fail=(code,message)=>Object.assign(new Error(message),{code})
@@ -212,6 +213,26 @@ function dispatchOperations(view,detail){
     {op:{kind:'submitBlocked',actor:slotHolder(view,roleName,pkg),report:reportSlot(view,role,pkg)},item:{holder:roleName,verb:'submit',...(owner?{package:pkg}:{role})}},
   ]
 }
+// 定向补证的已知登记前置：保留项核精确旧摘要，点名变更只核实际已知的 add/replace 前值。
+// 未来内容未知，不预扣次数、不猜 toDigest；只绑定该未来摘要的父项在此不能证明可用。
+function evidencePublishOperation(view,detail){
+  if(!detail.retakeFor||!detail.evidence||detail.effect!=="publishMaterial")return null
+  const pkg=detail.package??null,prior=materialBaseline(view,pkg),selection=ownerScopeForDispatch(view,detail)
+  if(selection.problem)return null
+  const changed=detail.evidence.paths.map(path=>({path,kind:selection.writeNow.find(w=>w.path===path)?.artifactKind}))
+  if(changed.some(f=>!f.kind))return null
+  const files=[...(prior?.files??[]).filter(f=>!changed.some(c=>c.path===f.path)),...changed]
+  const replacement=materialReplacement(view,pkg,files,prior)
+  for(const f of changed){const scope=replacement.scopes[itemScopeKey('register',fileResource(view,pkg,f.path,f.kind))];delete scope.toDigest;scope.effect=(prior?.files??[]).some(old=>old.path===f.path&&old.kind===f.kind)?'replace':'add'}
+  return {kind:'publishMaterial',actor:slotHolder(view,'Owner',pkg),report:reportSlot(view,'owner',pkg),...replacement}
+}
+function evidenceGrantSuggestions(pkg,missing){return missing.map(row=>{
+  const item={holder:'Owner',verb:row.verb,package:pkg},scope=row.scope??{}
+  if(['register','unlist'].includes(row.verb)){item.path=row.resource.address[0];item.kind=row.resource.address[1]}
+  if(scope.effect)item.effects=[scope.effect]
+  for(const k of ['fromDigest','toDigest','baselineVersion'])if(Object.hasOwn(scope,k))item[k]=scope[k]
+  return item
+})}
 // ActionPlan 仅在真实业务动作就绪时核同一权限规则；检查门本身不依赖推进钥匙。
 export function actionAuthorization(view,next,gate){
   let operations=[]
@@ -219,20 +240,21 @@ export function actionAuthorization(view,next,gate){
     operations=[{op:advanceOperation(view,gate.transition,true),item:{holder:'Lead',verb:'advance',outcome:gate.transition.outcome}}]
   }else if(next.kind==='dispatch'&&['produce','respond','review','verdict'].includes(next.wave?.kind)){
     const wave=next.wave,details=wave.role==='owner'?(wave.owners??[{package:null}]).map(o=>({...o,role:'owner'})):[{role:wave.role}]
-    operations=details.flatMap(d=>dispatchOperations(view,d))
+    operations=details.flatMap(d=>{const ops=dispatchOperations(view,d),publish=evidencePublishOperation(view,d);return publish?[...ops,{op:publish,evidencePackage:d.package??null}]:ops})
   }else return null
   const checks=[],missingKeys=[],suggestedItems=[]
   let simulated=view,blocked=null
-  for(const {op,item} of operations){
+  for(const {op,item,evidencePackage} of operations){
     const result=authorize(authorityView(simulated),op)
     checks.push({kind:op.kind,actor:op.actor,status:result.status,requested:result.requested??[],keyUses:result.keyUses??[]})
     if(result.status==='blocked'){blocked??=result;continue}
     if(result.status!=='allow'){
       missingKeys.push(...(result.missing??[]).map(k=>({...k,holder:op.actor.role})))
-      if(!suggestedItems.some(x=>same(x,item)))suggestedItems.push(item)
+      const suggested=item?[item]:evidenceGrantSuggestions(evidencePackage,result.missing??[])
+      for(const draft of suggested)if(!suggestedItems.some(x=>same(x,draft)))suggestedItems.push(draft)
     }
     // 预览同批 Lead 的实际消费；报告父项到真实收单时才消费，不在准备时预扣。
-    if(result.status==='allow'&&op.kind!=='submitBlocked')simulated={...simulated,journal:[...simulated.journal,...keyUseEvents(result,'action-preview').map((e,i)=>({...e,seq:simulated.journal.length+i+1}))]}
+    if(result.status==='allow'&&!['submitBlocked','publishMaterial'].includes(op.kind))simulated={...simulated,journal:[...simulated.journal,...keyUseEvents(result,'action-preview').map((e,i)=>({...e,seq:simulated.journal.length+i+1}))]}
   }
   if(blocked)return {status:'blocked',code:blocked.code,reason:blocked.reason,checks,missingKeys,suggestedItems}
   return {status:missingKeys.length?'needs-confirmation':'allow',...(missingKeys.length?{code:'AUTH_KEY_REQUIRED',reason:'当前实际动作缺有效钥匙；请 Human 明确补授对应资源。'}:{}),checks,missingKeys,suggestedItems}
@@ -241,6 +263,8 @@ export function authorizeDispatch(view,detail){
   const pkg=detail.package??null,role=detail.role,[operation,reportPermission]=dispatchOperations(view,detail)
   const permitted=requireAuthorized(view,operation.op)
   requireAuthorized(view,reportPermission.op)
+  const evidenceOperation=evidencePublishOperation(view,detail)
+  if(evidenceOperation)requireAuthorized(view,evidenceOperation)
   const keys=projectKeys(authorityView(view)),sourceHolder=slotHolder(view,memberRole(role),pkg)
   const childHolder=actorRef(taskInstanceOf(view),memberRole(role),detail.key)
   const rows=[]
@@ -256,6 +280,24 @@ export function authorizeDispatch(view,detail){
       const narrowed=resourceContains(parent.item.resource,row.parentResource??row.resource)?row.resource:!row.parentResource&&resourceContains(row.resource,parent.item.resource)?parent.item.resource:null
       if(!narrowed||rows.some(r=>r.parentKeyRef===parent.keyId&&sameResource(r.item.resource,narrowed)))continue
       rows.push({keyId:randomUUID(),holder:childHolder,item:{...parent.item,resource:narrowed},parentKeyRef:parent.keyId})
+    }
+  }
+  if(role==='owner'&&detail.effect!=='recordRecheck'){
+    const {baseVersion,keepCandidates}=materialScope(view,detail)
+    for(const f of keepCandidates){
+      const resource=fileResource(view,pkg,f.path,f.kind)
+      const equalBound=(scope,field,value)=>!Object.hasOwn(scope,field)||same(scope[field],value)
+      for(const parent of keys.filter(k=>!k.parentKeyRef&&k.state==='active'&&same(k.holder,sourceHolder))){
+        const {verb,scope}=parent.item
+        if(verb==='register'&&resourceContains(parent.item.resource,resource)&&(!scope.effect||scope.effect==='keep'||Array.isArray(scope.effect)&&scope.effect.includes('keep'))&&equalBound(scope,'fromDigest',f.digest)&&equalBound(scope,'toDigest',f.digest)&&equalBound(scope,'baselineVersion',baseVersion)){
+          const effect=scope.effect==='keep'?'keep':['keep']
+          rows.push({keyId:randomUUID(),holder:childHolder,item:{...parent.item,resource,scope:{...scope,effect,fromDigest:f.digest,toDigest:f.digest}},parentKeyRef:parent.keyId})
+        }
+        // W 外移出必须是针对此旧文件、实际 B 及摘要的独立精确父项，宽目录/默认 unlist 不扩散。
+        if(verb==='unlist'&&sameResource(parent.item.resource,resource)&&same(scope.baselineVersion,baseVersion)&&scope.fromDigest===f.digest){
+          rows.push({keyId:randomUUID(),holder:childHolder,item:{...parent.item,resource},parentKeyRef:parent.keyId})
+        }
+      }
     }
   }
   if(!rows.some(k=>k.item.verb==='submit'))throw fail('AUTH_KEY_REQUIRED','实际派单没有有效的成员报告权限，先由 Human 补权。')

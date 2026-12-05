@@ -69,7 +69,7 @@ test("新任务整槽覆盖：缺省保留、空数组清空、精确字面和�
   assert.equal((await f.state()).journal.length, before.journal.length)
   const waiver = "仅本次新增配置不要求额外实现热更"
   await f.change({ acceptance: ["核对索引"], waivers: [waiver] })
-  const card = await f.first("--writable", "R.md:code-review")
+  const card = await f.first("--fixture-plan", "R.md:code-review")
   assert.deepEqual(card.facts.contract.waivers, [waiver])
   assert.deepEqual(card.facts.contract.acceptance, ["核对索引"])
   assert.deepEqual(card.facts.contract.exclusions, ["不得改写入模块"], "豁免不生成反向禁令")
@@ -84,7 +84,7 @@ test("移槽、清空、改回及实际值认领：未覆盖的删除不会由�
   const f = await fixture(t, "move-contract")
   const target = "本轮不得新建导出组件"
   await f.open({ exclusions: [target], constraints: ["保持现有记录"] })
-  await f.first("--writable", "R.md:code-review")
+  await f.first("--fixture-plan", "R.md:code-review")
   const originalFloor = await f.floor()
   const waiver = "本轮不要求新建导出组件"
   const pending = await f.change({ exclusions: [], waivers: [waiver] }, direction("只明确本轮可以省略新增导出", { "intent.waivers": [waiver] }))
@@ -220,7 +220,7 @@ test("实际人工门 rework.amend 改槽，F5 先回应；同字节僵局后仍
   await f.open({ acceptance: [old] }, ["--gap", JSON.stringify({ question: "检查空结果吗", answer: "  检查空结果\n原答复  " })])
   // 原话订正与未完全覆盖的补充保留实际字面，不从说明推授权。
   await f.call("intent", "--raw-requirement", raw, "--user-direction", JSON.stringify(direction("更正初次漏录的用户原话", { "intent.rawRequirement": raw })))
-  await f.first("--writable", "R.md:code-review")
+  await f.first("--fixture-plan", "R.md:code-review")
   const owner = (await f.advance()).waves[0]
   assert.ok(owner.prompt.includes(raw)); assert.match(owner.prompt, /实际答复/)
   await f.deliver(owner, "R.md")
@@ -288,7 +288,7 @@ test("B/C/D 合成 7/17/96 轮：完整覆盖现行标准、保留不相关槽�
       await f.change({ acceptance: [current] })
       assert.equal((await f.state()).journal.length, j)
     }
-    const card = await f.first("--writable", "R.md:code-review")
+    const card = await f.first("--fixture-plan", "R.md:code-review")
     assert.deepEqual(card.facts.contract.acceptance, ["当前标准 " + (count - 1)])
     const wave = (await f.advance()).waves[0]
     const business = wave.prompt.split("## 工作流职责")[0]
@@ -339,7 +339,7 @@ test("直接普通 plan、全局改回及旧人门：候选未生效不推序，
 
 test("当前合同提交和在途派发竞争：锁内只有完整获准合同可获得新 key", async (t) => {
   const f = await fixture(t, "race-contract", { core: false })
-  await f.open(); await f.first("--writable", "R.md:code-review")
+  await f.open(); await f.first("--fixture-plan", "R.md:code-review")
   const [change, dispatch] = await Promise.all([f.change({ waivers: ["本次不要求长报告"] }), f.advance()])
   if (dispatch.waves.length) {
     assert.equal(change.ok, false, "派发先获锁则实质变更被拒绝")
@@ -425,7 +425,7 @@ test("D2 原话证据随保留条目持续：首派准备、无变更补录及�
   const countBefore = (await f.state()).journal.length
   await f.call("intent", "--user-direction", JSON.stringify(direction(scoped, { "intent.acceptance": [name] })))
   assert.equal((await f.state()).journal.length, countBefore, "同一来源不重复准备")
-  const first = (await f.advance("--writable", "R.md:code-review")).card
+  const first = (await f.advance("--fixture-plan", "R.md:code-review")).card
   assert.equal(first.factsVersion, 2)
   includesBoth(first.facts.contract.userNotes ?? [])
   assert.ok(first.facts.missing.some((row) => row.label.includes("验收") && row.value === name), "证据关联不是直接认领")
@@ -557,7 +557,7 @@ test("A1 重复 JSON 槽名同步拒绝：open、intent 与真实 rework.amend �
     await unchanged()
   }
   assert.equal((await f.change({})).ok, true); await unchanged()
-  await f.first("--writable", "R.md:code-review")
+  await f.first("--fixture-plan", "R.md:code-review")
   await f.deliver((await f.advance()).waves[0], "R.md")
   await f.accept((await f.advance()).waves[0])
   await f.call("route", "--route", "e2e", "--decision", "skip", "--basis", "无联调")
@@ -586,8 +586,8 @@ test("E1 历史合同只读；新协议只重放权威初始合同，不把缓�
   assert.equal((await f.call("run")).status, "history-only")
   assert.equal((await f.gate()).status, "history-only")
   assert.equal((await f.change({ waivers: [] })).code, "TASK_HISTORY_ONLY")
-  assert.equal((await f.call("intent", "--add-exclusion", "旧文本：无需新增报告")).code, "TASK_HISTORY_ONLY")
-  assert.equal((await f.advance("--writable", "R.md:code-review")).code, "TASK_HISTORY_ONLY")
+  assert.equal((await f.call("intent", "--add-exclusion", "旧文本：无需新增报告")).code, "USAGE")
+  assert.equal((await f.advance("--fixture-plan", "R.md:code-review")).code, "TASK_HISTORY_ONLY")
   assert.equal((await f.choose({ decisionId: "old-card" })).code, "TASK_HISTORY_ONLY")
   assert.deepEqual(await snapshot(), before, "读取和拒写均保持历史原件")
   const modern = await fixture(t, "fresh-contract")

@@ -19,8 +19,8 @@ const fallback = {
   CHECK_SCOPE_INVALID:"核对实际失败及本次确切义务调整、派单项号和具体证据；未关闭的失败不可改写成 pass。",
   ROUTE_REQUIRED:"只处理本次显式指定的分叉；依法登记匹配的实际选择或撤回对应义务，不走默认边。",
   WORKFLOW_EDGE_INVALID:"核对图上的唯一 pass 或明确的 defaultOutcome/onExplicit，不按边顺序猜测。",
-  TASK_EXISTS: "先用 tw run --task <实际名> 核状态；新工作用另一个合法任务名，不覆盖原任务。",
-  TASK_NOT_FOUND: "核对当前项目及实际派单的任务名；只有 Lead 确认新工作后才用 tw open。",
+  TASK_EXISTS: "先用 tw status <实际名> 核状态；新工作用另一个合法任务名，不覆盖原任务。",
+  TASK_NOT_FOUND: "核对当前项目及实际任务名；未读取到任务。",
   TASK_NAME_INVALID: "任务名用小写字母或数字开头，其后小写字母、数字或连字符，共 1–64 字符。",
   OPEN_INPUT_REQUIRED: "tw open --name <任务名> --objective <目标>，可选 --entry <阶段>。",
   ENTRY_UNKNOWN: "检查当前 workflow 声明的阶段后修正 --entry。",
@@ -31,6 +31,7 @@ const fallback = {
   AGENTS_STATE_CORRUPT: "保留账本与会话 ID，从可信备份或经核验的原映射恢复；不能用 roles --resolve 猜造映射。",
   RESTORE_BASELINE_UNAVAILABLE: "先 tw restore --task <任务> --path <文件> --list；核 versions[].authority 并由 Human 明确授予所选恢复权限；无快照又无候选且原验收请求不可恢复，按实际 H 用 refresh-artifacts --retake 准备原范围取证。不能猜恢复源。",
   RESTORE_SOURCE_INVALID: "用 tw restore --task <任务> --path <文件> --list，从 versions 选有效 reportId@ver；坏版不可选。",
+  RESTORE_CONFIRM_REQUIRED:"完整呈现实际所选版本、现盘差异与覆盖风险；确认权限和停写齐备后才接受真实确认，现盘一致则停止。",
   ARCHIVE_CONFIRM_REQUIRED: "完整呈现归档影响，经真实用户同意后用 tw archive --task <任务> --confirm（无值）；取消则不调用。",
   PLAN_REJECTED: '按原因修正 --packages 数组，例如 [{"id":"alpha","writable":["docs/a.md:design"],"done":["完成方案"],"model":{"provider":"sample-provider","modelName":"sample-model"},"dependsOn":[]}]。相同/祖先路径不能重复授权，model/tier 二选一；未决或在途先走原恢复出口。',
   MODEL_REF_INVALID: '使用 {"provider":"sample-provider","modelName":"sample-model"}，effort/family 可选非空；effort 不设时省略，禁止 none。',
@@ -55,14 +56,51 @@ const fallback = {
   INTAKE_ROLES_UNRESOLVED: "tw models 核缺档；登记簿可信方按用户方向 roles --resolve 或 roles --set，补实际所需角色。",
   INTAKE_UNCONFIRMED: "用原推进通道核当前完整确认卡，按真实用户答复与 ID 登记后再派发。",
   INTAKE_FINGERPRINT_STALE: "核当前合同与完整确认卡，原推进通道重签并请用户实际确认。",
-  DISPATCH_INPUT_REQUIRED: "单 Owner 声明 --writable <path>:<kind> 或独立 --writable none；DSH 用 writables 数组或字面 none。",
+  DISPATCH_INPUT_REQUIRED: "单 Owner 先在 tw plan 声明 --path <路径> 或 --writable <路径>:<kind>，明确空写界用 --no-files。",
   ATTEMPT_WRITER_SAFETY_UNKNOWN: "暂停重叠范围，依法作废且真实核实停写后才用 tw release-writer。",
   STATE_CORRUPT: "保留原任务和记录，从可信事实或备份核对恢复，证据不足不猜测重建。",
-  TW_DISPATCH_WRITABLES_INVALID: 'writables 用 [{"path":"docs/a.md","kind":"design"}] 或字面 "none"；两字段 trim 后非空，kind 不含冒号；省略/[] 沿用。',
   TW_DSH_CONFIG_UNRESOLVED: '核当前配置快照；严格只读帮助如 {"args":["help","plan"]} 可降级，业务不猜配置。',
   TW_CWD_UNRESOLVED: "先确认正确项目的 DSH 会话工作目录。",
   TW_DISPATCH_CWD_UNRESOLVED: "先确认正确项目的 DSH 会话工作目录。",
   TW_DISPATCH_TASK_REQUIRED: "task 填 tw open 创建的实际任务名。",
+}
+
+// 三段式回执只消费处理器已知的结构化结果，不用 ok/stop 或中文说明推断提交。
+export function attachReceipt(result,{command,surface='cli',effect:observedEffect}={}){
+  if(!result||typeof result!=='object')return result
+  const card=result.card??result,items=surface==='tw-dispatch'?(result.dispatched??result.inflight??[]):[]
+  const blockers=[...(result.reasons??[]),...(result.issues??[]),...(result.blockers??[]),...(card!==result?card.blockers??[]:[]),...(result.missingKeys??card.missingKeys??[]),...items.filter(i=>i.ok===false).map(i=>({key:i.key,code:i.code,message:i.message})),...(result.checks??[]).filter(c=>c.result!=='pass'),...(result.findings??[]).filter(f=>f.disposition==='must-fix'),...(result.unresolved??[]),...(result.blockedPackages??card.blockedPackages??[])]
+  for(const pending of [...(result.pendingDecisions??card.pendingDecisions??[]),...(result.staleDecisions??card.staleDecisions??[])])if(pending.blockers?.length)blockers.push(...pending.blockers.map(b=>({decisionId:pending.decisionId,...b})))
+  const rejected=result.ok===false||card.ok===false
+  if(rejected&&!blockers.length&&!['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(result.code))blockers.push({code:result.code??card.code,message:result.message??card.message})
+  const query=['status','gate'].includes(command),preview=['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(result.code)
+  const known=result.code==='USAGE'||result.code?.startsWith('AUTH_')||result.code?.startsWith('INTAKE_')||result.code?.startsWith('PLAN_')||result.code?.startsWith('DECISION_')||result.code?.startsWith('TASK_')||result.code?.startsWith('RESTORE_')||['WRITER_SAFETY_UNKNOWN','DISPATCH_INPUT_REQUIRED','TW_DISPATCH_TASK_REQUIRED','TW_DISPATCH_CWD_UNRESOLVED','TW_CWD_UNRESOLVED','TW_DSH_CONFIG_UNRESOLVED','TW_SPAWN_FAILED'].includes(result.code)
+  const activity=result.issues?.some(i=>['dispatch-retired','dispatch-aborted'].includes(i.rule))
+  let effect=observedEffect??result.receipt?.effect??(preview||query&&!rejected?'observed':result.idempotent||result.replay?'replayed':result.accepted?'committed':rejected&&known?'not-applied':'unknown')
+  let kind='STOP',message='本次操作结束，不附带后续写入或推进授权。'
+  if(query){message=rejected?'未取得可核验查询结果；本次停止。':'查询完成，无任务变更；本次停止'}
+  else if(preview){
+    if(result.target?.status==='same')message='现盘已是所选原字节，无恢复需要；本次停止。'
+    else if(blockers.some(b=>b.code==='WRITER_SAFETY_UNKNOWN'||b.code==='DECISION_PENDING')){kind='RECOVER';message='先核实重叠写者停写及当前资源卡冲突；本次不执行覆盖。'}
+    else if(blockers.some(b=>b.code==='AUTH_KEY_REQUIRED')){kind='WAIT_USER';message='向 Human 完整呈现所选源、差异及所缺具体恢复权限，尚未获权不执行。'}
+    else {kind='WAIT_USER';message='完整呈现实际所选源及风险，等待用户确认实际覆盖；尚未执行。'}
+  }else if(items.length){
+    if(result.nextAction==='recover'){kind='RECOVER';message='核对实际逐项回执；保留已确认结果，不重投未知项。'}
+    else {kind='WAIT_MEMBER';message=result.nextAction==='wait-prior-turn'?'只等待已核实的旧轮活动及通知；部分条目本轮未送。':'已核收单，等待正式成员通知；收单不等于完成。'}
+  }else if(effect==='unknown'||effect==='partial'){
+    kind='RECOVER';message=safeUnknown
+  }else if(rejected){
+    if(activity&&effect==='committed')blockers.push({code:'WRITER_ACTIVITY_RECORDED',message:'迟到活动已记录；没有接受新报告。'})
+    kind='CORRECT';message=result.fix??card.fix??'纠正本次实际拒绝条件；保留原事实。'
+  }else if(result.stop==='awaiting-user'||card.status==='awaiting-user'){
+    kind='WAIT_USER';message='保持静止，仅等待实际卡片答复或明确的必要用户输入。'
+  }else if(result.stop==='wait-inflight'){
+    kind='WAIT_MEMBER';message='原波在途；等待实际成员报告或合法边界内的对账。'
+  }else if(result.stop==='blocked'){
+    kind='RECOVER';message=blockers.find(b=>typeof b==='object'&&b.recovery)?.recovery??'保留原事实，先核当前实际阻碍。'
+  }else if(result.accepted){message=effect==='replayed'?'原报告已登记，本次为重放，成员停止。':'报告已登记，成员本次结束；登记不等于验收通过。'}
+  else if(effect==='replayed')message='原结果重放；未换版或重复耗权。'
+  return {...result,receipt:{effect,blockers,exit:{kind,message}}}
 }
 
 export function renderFailure({ command, code = "RUNTIME_ERROR", message, reasons, issues, operation, surface = "cli", ...fields }, options) {
@@ -83,7 +121,8 @@ export function renderFailure({ command, code = "RUNTIME_ERROR", message, reason
   const fixes = [...new Set(picked.map((entry) => entry.fix))]
   let fix = fields.fix ?? (fixes.length ? fixes.join("\n") : (code === "RELEASE_EVIDENCE_INCOMPLETE" && operation === "revoke" ? "撤销用 --revoke 与非空 --reason；禁止 --quote/--method。" : fallback[code]))
   if (!fix) fix = code === "USAGE" && group ? commandUsage(command) + "；查 tw " + command + " --help。" : code === "USAGE" ? "查 tw help 的已登记命令和主题。" : safeUnknown + (group ? " 查 tw " + command + " --help。" : "")
-  const selectedExample = picked.find((entry) => entry.example)
+  if(["status","gate"].includes(command)&&["TASK_NOT_FOUND","RUNTIME_ERROR"].includes(code))fix="核对任务名称及项目根；未读取到可信状态，查询结束。"
+  const selectedExample = ["status","gate"].includes(command)?null:picked.find((entry) => entry.example)
   const example = typeof selectedExample?.example === "string" ? Object.values(selectedExample.data.commands ?? {}).flatMap((d) => d.examples).find((e) => e.id === selectedExample.example) : selectedExample?.example
-  return { ...fields, ok: false, code, message: String(message ?? "本次操作未能确认成功"), ...(reasons !== undefined ? { reasons } : {}), ...(normalizedIssues?.length ? { issues: normalizedIssues } : {}), ...(operation ? { operation } : {}), fix, ...(example ? { example } : {}) }
+  return attachReceipt({ ...fields, ok: false, code, message: String(message ?? "本次操作未能确认成功"), ...(reasons !== undefined ? { reasons } : {}), ...(normalizedIssues?.length ? { issues: normalizedIssues } : {}), ...(operation ? { operation } : {}), fix, ...(example ? { example } : {}) },{command,surface})
 }

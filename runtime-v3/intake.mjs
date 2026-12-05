@@ -31,7 +31,8 @@ import { actorRef, taskInstanceOf, packageLives } from "./domain/keyseal.mjs"
 import { assertDistinctResources } from "./persistence/file-artifact-repository.mjs"
 import { normalizeProjectPath, writableMatch } from "./domain/writable.mjs"
 import { shortLiteral } from "./help/errors.mjs"
-import { parseWritableEntry } from "./help/contract.mjs"
+import { parseWritableEntry, expertCombinationError, EXPERT_FORMS } from "./help/contract.mjs"
+import { materialScope, materialSelectionProblem } from "./domain/owner-scope.mjs"
 
 function reject(reasons, issues = []) {
   const error = new Error(Array.isArray(reasons) ? reasons.join("\n") : reasons)
@@ -42,8 +43,7 @@ function reject(reasons, issues = []) {
 }
 
 function normalizeRelative(value) {
-  const text = String(value ?? "").trim().replace(/^\.\//, "")
-  return normalizeProjectPath(text)
+  return typeof value==='string'&&value.trim()?normalizeProjectPath(value):null
 }
 
 // —— §5 形状校验原语：未知字段（含嵌套）一次聚合拒绝 ——
@@ -236,7 +236,7 @@ export async function registerDelivery({ projectRoot, task, dispatchKey, payload
 }
 
 // §5 deliver payload 校验（一次聚合全部错误，不写任何事实）
-function validateDeliveryPayload({ payload, writable, dispatch }) {
+function validateDeliveryPayload({ payload, writable, keepCandidates, dispatch }) {
   const reasons = [], issues = []
   const add = (rule, path, message) => { reasons.push(message); issues.push({ rule, path }) }
   const source = payload ?? {}
@@ -273,9 +273,9 @@ function validateDeliveryPayload({ payload, writable, dispatch }) {
     if (rel === null) { add("delivery-scope", "paths[" + index + "]", `路径不合法：${shortLiteral(p)}（必须是项目内相对路径）`); continue }
     if (seen.has(rel)) { add("delivery-paths", "paths[" + index + "]", `路径重复：${rel}（完整清单内每条路径只出现一次）`); continue }
     seen.add(rel)
-    if (!writableMatch(writable, rel)) {
+    if (!writableMatch(writable, rel) && !keepCandidates.some(f=>f.path===rel)) {
       // 恢复边双层（无死门）：目录条目语义提示（写法纠正）+ blocked 升级通道（任务确需范围外路径时）
-      add("delivery-scope", "paths[" + index + "]", `路径 ${rel} 不在本派单可写范围（${writable.map((w) => w?.path ?? String(w)).join("、") || "无"}；目录条目以 / 结尾才授权其下路径，如 docs/。本派单：${dispatch.detail.role} 轮次 ${dispatch.detail.round}${dispatch.detail.package ? " 包 " + dispatch.detail.package : ""}）。若完成目标确需范围外修改，或必要性/修法授权仍有实质争议：不要改派单外文件或先造新方案——以 --outcome blocked 交付（paths 留空），在 summary/unresolved 写明基线、证据和待确认方向，保留原有效制品。Lead 先请用户明确方向与授权，再按原恢复通道处理，不自行扩权。其余发现写进已有交付物或 unresolved。`)
+      add("delivery-scope", "paths[" + index + "]", `路径 ${rel} 不在本派单可写范围或冻结保留清单（${writable.map((w) => w?.path ?? String(w)).join("、") || "无"}；目录条目以 / 结尾才授权其下路径，如 docs/。本派单：${dispatch.detail.role} 轮次 ${dispatch.detail.round}${dispatch.detail.package ? " 包 " + dispatch.detail.package : ""}）。若完成目标确需范围外修改，或必要性/修法授权仍有实质争议：不要改派单外文件或先造新方案——以 --outcome blocked 交付（paths 留空），在 summary/unresolved 写明基线、证据和待确认方向，保留原有效制品。Lead 先请用户明确方向与授权，再按原恢复通道处理，不自行扩权。其余发现写进已有交付物或 unresolved。`)
     }
     normalized.push(rel)
   }
@@ -283,7 +283,7 @@ function validateDeliveryPayload({ payload, writable, dispatch }) {
     add("delivery-paths", "paths", "blocked 交付的 paths 必须为空（blocked 不登记制品、不覆盖此前有效清单；说明写 summary/unresolved）")
   }
   if (outcome === "delivered" && normalized.length === 0 && writable.length > 0) {
-    add("delivery-paths", "paths", "本轮声明 delivered 但没有登记任何路径；--paths 或 --paths-json 是本包完整交付清单：要保留此前交付的文件必须全部重新列入，空清单就表示此前文件不再属于本包有效制品。纯反驳/说明请确认派单是否允许无产出交付。")
+    add("delivery-paths", "paths", "本轮声明 delivered 但没有登记任何路径；--path 是本包完整交付清单：要保留此前交付的文件必须全部重新列入，空清单就表示此前文件不再属于本包有效制品。纯反驳/说明请确认派单是否允许无产出交付。")
   }
   normalized.sort()
   // 形状错误时返回安全空集合（调用方在 reasons 非空时已拒绝；防御后续构造读到非法形状）
@@ -310,7 +310,8 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   const author=reportAuthor(fresh,dispatch)
   const writable = dispatch.detail.writable ?? []
   const recheck=dispatch.detail.effect==="recordRecheck"
-  const validated = validateDeliveryPayload({ payload, writable, dispatch })
+  const {keepCandidates}=materialScope(fresh,dispatch.detail)
+  const validated = validateDeliveryPayload({ payload, writable, keepCandidates, dispatch })
   const reasons = [...validated.reasons]
   const issues = [...validated.issues]
   // §6.1 包间互斥：相同路径不能被两个活动包同时认领（可写集互斥由 plan 保证，这里防迟到重交跨包覆盖）
@@ -343,8 +344,16 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   const kindOf = (rel) => writableMatch(writable, rel)?.artifactKind ?? "misc"
   const files = []
   for (const rel of validated.paths) {
-    const bytes = await readStableBytes(projectRoot, rel)
-    files.push({ path: rel, digestAlgorithm: BYTES_DIGEST_ALGORITHM, digest: digestBytes(bytes), kind: kindOf(rel), bytes })
+    const keep=!writableMatch(writable,rel)&&keepCandidates.find(f=>f.path===rel)
+    if(keep){
+      if(keep.digestAlgorithm!==BYTES_DIGEST_ALGORITHM||keep.snapshotRef!=="snapshots/"+keep.digest+".json")throw reject("只读保留项缺可核验原 bytes-v1 快照："+rel,[{rule:"delivery-scope",path:rel}])
+      const verified=await verifyArtifactBytes({projectRoot,files:[keep],taskRoot:task.root})
+      if(!verified.ok)throw reject(verified.mismatches.map(m=>"只读保留项 "+rel+" 不可核验（"+m.reason+"）；请 Lead 预览可信快照，经确认/授权恢复，或以 blocked 保留原版。"),[{rule:"delivery-scope",path:rel}])
+      files.push({...keep,kept:true})
+    }else{
+      const bytes = await readStableBytes(projectRoot, rel)
+      files.push({ path: rel, digestAlgorithm: BYTES_DIGEST_ALGORITHM, digest: digestBytes(bytes), kind: kindOf(rel), bytes })
+    }
   }
 
   // F7/§6.1 幂等：key + 规范化 payload + 全部路径内容字节均相同才幂等返回；
@@ -361,21 +370,35 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
     && prior.files.every((f, i) => f.path === files[i].path && f.digest === files[i].digest && f.digestAlgorithm === files[i].digestAlgorithm)
   if (prior && priorDigest === payloadDigest && bytesUnchanged) {
     const registered = files.map(({ path: p, digest }) => ({ path: p, digest }))
-    return { reportId: `deliver-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, registered, manifest: payloadNow.paths, hint: "此前已接受同一交付（相同清单与文件字节，幂等返回）；无需重复操作。" }
+    return { reportId: `deliver-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, registered, manifest: payloadNow.paths, effect: prior.effect, checks:payloadNow.checks, outcome:prior.payload.outcome, hint: "此前已接受同一交付（相同清单与文件字节，幂等返回）；无需重复操作。" }
   }
 
   const projection=stageProjection(fresh)
   const retake=projection.retakes.get(pkg)
   if(retake&&validated.outcome==='delivered'&&dispatch.detail.retakeFor!==retake.requestId)throw reject('当前包已明确请求重新取证，必须使用绑定本次请求的新派单，不能以旧报告替代。')
   const previous=projection.material.get(pkg)?.report??null
+  if(validated.outcome==='delivered'&&dispatch.detail.evidence){
+    const evidence=dispatch.detail.evidence
+    const causal=projection.retakeFacts.get(pkg)
+    if(!retake||retake.purpose!=="expert-evidence"||retake.requestId!==dispatch.detail.retakeFor||retake.effect!==dispatch.detail.effect||digestValue(evidence)!==digestValue(retake.evidence)||!causal||causal.last?.detail.key!==dispatchKey||dispatch.seq<=causal.retrySeq)throw reject("定向补证实际请求、报告效果或重试绑定已变化；须使用实际新派单，不能消费旧请求。")
+    if(evidence.checks.some(name=>!validated.checks.some(c=>c.name===name&&["pass","fail"].includes(c.result))))throw reject("须逐项登记本次点名检查的 pass 或 fail；缺项/not-run 不能兑现定向补证，可如实 blocked。")
+    if(evidence.paths.some(p=>!files.some(f=>f.path===p&&!f.kept&&!(previous?.files??[]).some(old=>old.path===p&&old.digest===f.digest))))throw reject("定向补证要求点名证据文件真实新增或字节更新，不能只换摘要。")
+  }
   const prevBaselineFiles=(previous?.files??[]).map(f=>f.path)
   if(validated.outcome==='delivered'&&!recheck){
+    const problem=materialSelectionProblem(fresh,dispatch)
+    if(problem)throw reject(problem,[{rule:"delivery-scope",path:"paths"}])
+    for(const f of files.filter(f=>f.kept))if(!previous?.files?.some(old=>old.path===f.path&&old.kind===f.kind&&old.digest===f.digest&&old.snapshotRef===f.snapshotRef))throw reject("只读保留项已不属于当前基线："+f.path,[{rule:"delivery-scope",path:f.path}])
     const expected=dispatch.detail.baseVersion??null,current=previous?{reportId:previous.reportId,ver:previous.ver??1}:null
     if(digestValue(expected)!==digestValue(current)&&previous?.dispatchKey!==dispatchKey)throw reject("旧派单的基线版本已变化；请取当前完整清单及新的合法派单，不覆盖已有有效制品。")
   }
-  const allPaths=[...files.map(f=>({owner:pkg,path:f.path})),...projection.material.values()].flatMap(x=>x.report?(x.report.package??null)===pkg?[]:(x.report.files??[]).map(f=>({owner:x.report.package??null,path:f.path})):[x])
-  // 写界准备时还不存在的路径，收单时可能已有实际对象；与所有仍活跃的包写界一并重验。
+  // 完整候选 C 替换本包 B；旁包只取当前有效材料，不把本包已合法移出项或历史版本当作活动归属。
+  // 同一物理文件不得以任何两个登记路径存在，包括同包及跨包；另保留原跨包写界核验。
   if(validated.outcome==='delivered'&&!recheck){
+    const activeMaterials=files.map(f=>({owner:pkg,path:f.path}))
+    for(const [other,base] of projection.material)if(other!==pkg)for(const f of base.report.files??[])activeMaterials.push({owner:other,path:f.path})
+    await assertDistinctResources(projectRoot,activeMaterials.map((f,index)=>({owner:index,path:f.path})))
+    const allPaths=[...activeMaterials]
     for(const p of fresh.packages??[])for(const spec of p.writable??[])allPaths.push({owner:p.id,path:parseWritableEntry(spec).path})
     await assertDistinctResources(projectRoot,allPaths)
   }
@@ -400,7 +423,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   // F7：报告身份 = key+ver，落盘带 ver 与 payloadDigest；旧报告无 ver 视为 ver 1。
   // F2：waveId 仅展示字段（投影判定一律经 dispatchKey join journal，不读此字段）。
   const ver = prior ? (prior.ver ?? 1) + 1 : 1
-  const filesPublic = files.map(({ bytes: _bytes, ...f }) => ({ ...f, snapshotRef: `snapshots/${f.digest}.json` }))
+  const filesPublic = files.map(({ bytes: _bytes, kept: _kept, ...f }) => ({ ...f, snapshotRef: f.snapshotRef??`snapshots/${f.digest}.json` }))
   const committedDetail = {
     reportId, dispatchKey, kind: "deliver", role: "owner", package: pkg, stage,
     outcome: payloadNow.outcome, ver, origin: "owner",effect:dispatch.detail.effect,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:dispatch.detail.packageLife,requires,checkRequires,
@@ -413,7 +436,8 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
     ...(dispatch.detail.round !== undefined ? { round: dispatch.detail.round } : {}),
     ...(filesPublic.length ? { kinds: Object.fromEntries(filesPublic.map((f) => [f.path, f.kind])) } : {}),
   }
-  for (const { path: rel, digest, bytes } of files) {
+  for (const { path: rel, digest, bytes, kept } of files) {
+    if(kept)continue // 只读保留项复用已核验的原快照，不重写其字节或来源。
     // 同 digest 共享同一快照文件（文件名即字节摘要）——不同路径交付相同内容时 paths 标签不互相覆盖。
     const snapFile = path.join(task.root, "snapshots", `${digest}.json`)
     let priorSnap = null
@@ -443,7 +467,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   }
   await atomicJson(path.join(task.root, "reports", `${reportId}.json`), report)
 
-  if(recheck)return {reportId,accepted:true,ver,effect:"recordRecheck",registered:[],manifest:[],recheck:dispatch.detail.recheck,hint:"复验结果已登记，材料清单及版本不变。"}
+  if(recheck)return {reportId,accepted:true,ver,outcome:validated.outcome,checks:payloadNow.checks,effect:"recordRecheck",registered:[],manifest:[],recheck:dispatch.detail.recheck,hint:"复验结果已登记，材料清单及版本不变。"}
   // 3) 视图：items 重算（完整清单）——本阶段本包基线整体替换；其他包与其他阶段条目保留。
   // 依据提交后事实（journal2 + allReports）重选各包最新有效清单，旧 key 迟到重交自然改变基线。
   const journal2 = [...fresh.journal, { seq: fresh.journal.length + 1, at, type: "report-committed", detail: committedDetail }]
@@ -480,13 +504,13 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload }) {
   const added = validated.outcome === "delivered" ? payloadNow.paths.filter((p) => !prevBaselineFiles.includes(p)) : []
   const removed = validated.outcome === "delivered" ? prevBaselineFiles.filter((p) => !payloadNow.paths.includes(p)) : []
   return {
-    reportId, accepted: true, ver,
+    reportId, accepted: true, ver, outcome:validated.outcome,effect:validated.outcome==='blocked'?'blocked':'publishMaterial',checks:payloadNow.checks,kept:files.filter(f=>f.kept).map(f=>f.path),
     registered: filesPublic.map(({ path: p, digest }) => ({ path: p, digest })),
-    manifest: payloadNow.paths,
+    manifest: payloadNow.paths,...(validated.outcome==='blocked'?{baselineUnchanged:true,baseline:previous?{reportId:previous.reportId,ver:previous.ver}:null,unresolved:payloadNow.unresolved}:{}),
     ...(added.length ? { added } : {}), ...(removed.length ? { removed } : {}),
     hint: validated.outcome === "blocked"
       ? "已登记阻塞；此前有效清单和制品予以保留，原因将供后续恢复处理。"
-      : "已登记（--paths 是完整清单：本次未列入的此前文件已移出本包有效制品，磁盘文件保留待审计）。你的交付将交非作者评审；无需其他操作。",
+      : "已登记完整清单；实际移出不删除磁盘文件。本版尚未独立评审。",
   }
 }
 
@@ -536,18 +560,6 @@ function validateScope(scope, label, { reviewableIds, singleOwner }) {
 // §5 双结论一致性矩阵（Expert 的 recommendation × verdict）：
 //   accept×accept 合法；accept×rework 合法（按 verdict 返工）；rework×accept 拒绝（互相矛盾）；
 //   escalate×accept/escalate×rework 拒绝；待决 verdict 与三种 recommendation 的组合合法（不当 accept）。
-function verdictCombinationError({ recommendation, verdictOutcome }) {
-  if (recommendation === "rework" && verdictOutcome === "accept") {
-    return "Expert 双结论矛盾：recommendation=rework 不能搭配 verdict=accept（rework 表示这版交付必须重做）。要么两者都 rework 并给出带 scope 的 must-fix，要么用待决类 verdict（choose-option/need-more-evidence/escalate-to-user）表达升级。"
-  }
-  if (recommendation === "escalate" && verdictOutcome === "accept") {
-    return "Expert 双结论矛盾：recommendation=escalate 不能搭配 verdict=accept（escalate 表示升级用户，accept 表示接受交付）。"
-  }
-  if (recommendation === "escalate" && verdictOutcome === "rework") {
-    return "Expert 双结论矛盾：recommendation=escalate 不能搭配 verdict=rework（升级与要求返工是不同结论）。需要返工就两者都用 rework；需要用户决定用待决类 verdict。"
-  }
-  return null
-}
 
 async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
   const fresh = await freshState(task)
@@ -637,7 +649,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
       add("review-verdict", "verdict", "Expert 裁决必填 verdict 对象：{outcome, rationale, confidence, recommendedAction, risks?}")
     } else {
       for (const reason of unknownFields(verdict, VERDICT_FIELDS, "verdict")) add("review-verdict", "verdict", reason)
-      if (!["accept", "rework", "choose-option", "need-more-evidence", "escalate-to-user"].includes(verdict.outcome)) {
+      if (!Object.hasOwn(EXPERT_FORMS,verdict.outcome)) {
         add("review-verdict", "verdict.outcome", "verdict.outcome 只能是 accept|rework|choose-option|need-more-evidence|escalate-to-user")
       }
       if (typeof verdict.rationale !== "string" || verdict.rationale.trim() === "") add("review-verdict", "verdict.rationale", "verdict.rationale 必填（非空）")
@@ -649,7 +661,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
         add("review-verdict", "verdict.risks", "verdict.risks 必须是非空字符串数组")
       }
       if (verdict.outcome && recommendation) {
-        const combo = verdictCombinationError({ recommendation, verdictOutcome: verdict.outcome })
+        const combo = expertCombinationError(verdict.outcome,recommendation)
         if (combo) add("review-combination", "verdict.outcome", combo)
       }
       if (verdict.outcome === "rework" && !(mustFixCount > 0 && hasScopedMustFix)) {
@@ -712,7 +724,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
   const prior = fresh.reports.filter((r) => r?.reportId === "review-" + dispatchKey).sort((a, b) => (b.ver ?? 1) - (a.ver ?? 1))[0] ?? null
   const priorDigest = prior ? (prior.payloadDigest ?? digestValue(prior.payload ?? {})) : null
   if (prior && priorDigest === payloadDigest) {
-    return { reportId: `review-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, reviewedDigest: prior.taskSha, hint: "此前已接受同一评审（幂等返回）；无需重复操作。" }
+    return { reportId: `review-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, reviewedDigest: prior.taskSha,recommendation:prior.payload.recommendation,verdict:prior.payload.verdict,findings:prior.payload.findings,hint: "此前已接受同一评审（幂等返回）；无需重复操作。" }
   }
 
   const auth=requireAuthorized(fresh,reportOperation(fresh,dispatch,[],[],"delivered"))
@@ -753,5 +765,5 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload }) {
   await mkdir(path.join(task.root, "reports"), { recursive: true })
   const report = { reportId, dispatchKey, role: dispatch.detail.role, kind: "review", round: dispatch.detail.round, stage, taskSha, reviewedPackages, ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}), ver, payloadDigest, payload: payloadNow, at }
   await atomicJson(path.join(task.root, "reports", `${reportId}.json`), report)
-  return { reportId, accepted: true, ver, reviewedDigest: taskSha, hint: "意见已登记，将驱动下一波次或门禁。" }
+  return { reportId, accepted: true, ver, reviewedDigest:taskSha,recommendation:payloadNow.recommendation,verdict:payloadNow.verdict,findings:payloadNow.findings,hint:"评审意见已登记；成员本次工作结束，不等于阶段验收。" }
 }

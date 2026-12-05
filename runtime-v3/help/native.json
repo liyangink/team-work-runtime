@@ -13,13 +13,7 @@
     "description": "正式派发或恢复，一次调用对账本轮；以返回 stop、nextAction 和逐项回执为准。wait-children 只证本轮已收单；wait-prior-turn 至少一项本轮未送、等旧轮；recover 先核对，不盲目重投。awaiting-user 停止。参数与恢复见 tw help tw-dispatch。",
     "parameterDescriptions": {
       "task": "tw open 创建的任务名；非空字符串。",
-      "note": "侧栏标签简述；建议不超过四个中文词，不写 #；省略或空白自动生成。",
-      "writables": "单 Owner 可写范围：[{path,kind}]，目录尾 /。省略或 [] 沿用已准备/批准范围；字面字符串 \"none\" 明确本次无产物授权，不与路径混用，不撤销已有授权上界。多包用 tw plan。",
-      "writables[].path": "非空项目内相对路径，目录尾 /；两端 trim 后传递，允许平台合法的路径内冒号。",
-      "writables[].kind": "非空、不得含 :，按阶段实际产物（含自定义 kind）；两端 trim 后传递。查 tw help dispatch-plan。",
-      "userDirection": "{quote,fields}：真实用户原话及明确覆盖值。仅本次单 Owner 范围准备认领 writable；其他意图、选模、分包分别走对应命令。",
-      "userDirection.quote": "非空真实用户原文。",
-      "userDirection.fields": "对象，键是实际合同字段，值为原话明确指定值/条目；见 tw help dispatch-plan。"
+      "note": "侧栏标签简述；建议不超过四个中文词，不写 #；省略或空白自动生成。"
     },
     "outputDescriptions": {
       "ok": "仅本次调用状态；ok:true 仍可能有失败或待答，不是任务验收。",
@@ -53,7 +47,8 @@
       "inflight[].receiptVerified": "已比对本轮冻结正文的收单证据。",
       "inflight[].priorActivityConfirmed": "已证旧轮仍活跃。",
       "inflight[].notificationConfirmed": "已证旧轮通知可达。",
-      "inflight[].aborted": "受控首派已安全结清；修配置后可重新推进。"
+      "inflight[].aborted": "受控首派已安全结清；修配置后可重新推进。",
+      "receipt": "本次效果、全部已知阻碍和唯一合法出口；不替代原回执。"
     }
   },
   "fixes": {
@@ -61,24 +56,6 @@
       {
         "when": {},
         "fix": "task 填 tw open 创建的实际非空任务名，不是 key 或标签。"
-      }
-    ],
-    "TW_DISPATCH_WRITABLES_INVALID": [
-      {
-        "when": {
-          "rule": "writables-shape"
-        },
-        "fix": "writables 整体必须是 [{\"path\":\"docs/a.md\",\"kind\":\"design\"}] 数组或单独字面 \"none\"，不是 null/对象；省略/[] 沿用，不撤权。path 为合法项目内相对路径，两字段 trim 后非空且 kind 不含 :。不得混填其他形状。"
-      },
-      {
-        "when": {
-          "rule": "writables-field"
-        },
-        "fix": "按回执指出的数组项 path/kind 修正：如 [{\"path\":\"docs/a.md\",\"kind\":\"design\"}]，两字段 trim 后非空，kind 不含 :，path 为合法项目内相对路径；不能把 kind 的冒号段挪入 path 或改变授权。无产物授权才用独立字面 \"none\"，省略/[] 沿用。"
-      },
-      {
-        "when": {},
-        "fix": "writables 用 [{\"path\":\"docs/a.md\",\"kind\":\"design\"}] 或单独字面 \"none\"；省略/[] 沿用，非撤权。path 为合法项目内相对路径，两字段 trim 后非空且 kind 不含 :；按回执指出的数组项/字段修正，不把 kind 的冒号段挪进 path 或擅改授权。"
       }
     ],
     "USAGE": [
@@ -90,9 +67,10 @@
       },
       {
         "when": {
-          "surface": "tw-dispatch"
+          "surface": "tw-dispatch",
+          "rule": "unknown-flag"
         },
-        "fix": "原生 tw-dispatch 的 userDirection 必须是 {\"quote\":\"实际用户原话\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}} 对象；仅在原话明确覆盖这条单 Owner 范围时认领，quote 非空，fields 为对象，不附 amend。具体命令错误按 CLI 原 fix；完整原生参数查 tw help tw-dispatch。"
+        "fix": "原生 tw-dispatch 仅 task 及可选 note；实际范围由 tw plan --path、--writable 或 --no-files 事先准备。"
       }
     ],
     "TW_CWD_UNRESOLVED": [
@@ -116,43 +94,43 @@
     "TW_TIMEOUT": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw run --task <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
       }
     ],
     "TW_DISPATCH_TIMEOUT": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw run --task <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
       }
     ],
     "TW_OUTPUT_UNPARSEABLE": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw run --task <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
       }
     ],
     "TW_SPAWN_FAILED": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw run --task <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
       }
     ],
     "TW_DISPATCH_KEY_MISSING": [
       {
         "when": {},
-        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw run --task <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
+        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw status <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
       }
     ],
     "TW_DISPATCH_STATE_UNKNOWN": [
       {
         "when": {},
-        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw run --task <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
+        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw status <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
       }
     ],
     "TW_DISPATCH_STATE_CHANGED": [
       {
         "when": {},
-        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw run --task <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
+        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw status <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
       }
     ],
     "TW_DISPATCH_REGISTERED_UNKNOWN": [

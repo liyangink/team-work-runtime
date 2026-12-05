@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
+import { createHash } from "node:crypto"
 import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -106,7 +107,10 @@ test("精简主 Skill 将编排细节下沉到真实帮助，旧参考原件留�
   assert.equal(topic.complete, true)
   assert.equal(topic.packageReference, undefined, "不携旧正文")
   assert.match(JSON.stringify(topic.sections), /dispatch-plan/)
-  await assert.doesNotReject(access(path.join(projectRoot, "skills/team-work-v3/references/dsh-orchestration.md")), "旧参考待盲测后再决定")
+  const historical = await readFile(path.join(projectRoot, "skills/team-work-v3/references/dsh-orchestration.md"))
+  assert.equal(historical.length, 28_909, "旧参考待盲测后再决定，保持原字节")
+  assert.equal(createHash("sha256").update(historical).digest("hex"), "b0498ab6b265d571cc4cb194a169c4b9346b5851d3f19d3198ab352a87187875")
+  assert.doesNotMatch(JSON.stringify(topic), /dsh-orchestration\.md/, "编排专题不引回旧参考")
 })
 
 test("team-work 主技能引导单任务分包、组合挑战与按实际波次推进", async () => {
@@ -145,7 +149,7 @@ test("首卡、卡片标识与答复绑定由主 Skill 导航到真实命令与�
   assert.match(decision.navigation.K2, /每包 model\/writable\/done\/dependsOn/)
   assert.match(decision.navigation.K2, /分阶段\/首派单 Owner 可写或无授权/)
   assert.match(skill, /tw help lead decision/)
-  assert.match(skill, /实际展示且被答复的卡 ID\/原序号交 `tw decide`/)
+  assert.match(skill, /实际展示、被答复的卡 ID\/原序号交 `tw decide`/)
   assert.match(skill, /不拿最新 ID 代旧答/)
   const decisionId = decide.parameters.find(item => item.flag === "--decision-id").description
   assert.match(decisionId, /多卡或 intent、artifact-refresh、package-recovery、package-edit、round-limit、route-choice（即使单张）均必填/)
@@ -260,8 +264,15 @@ test("确认卡紧凑呈现约束及标准产物类型由真实专题与参数�
   assert.match(skill, /无 ID 且 next=re-scope 是受阻提示，先请用户给方向/)
   assert.match(skill, /单张恢复卡，确认同批提交点名资源、补权及仅解目标，取消不改资源、不解阻、不动旁卡/)
   assert.match(skill, /旧任务 history-only 只读，核实停写后另名开单并重新授权，不答旧卡、不复制旧授权\/评审/)
-  const dispatch = await help("dispatch-plan")
-  const kindNotes = dispatch.parameters.find(p => p.flag === "--writable").description
+  const [plan, dispatch] = await Promise.all([help("plan"), help("dispatch-plan")])
+  assert.equal(plan.complete, true)
+  assert.equal(dispatch.complete, true)
+  assert.ok(!dispatch.parameters.some(p => ["--writable", "--user-direction", "--path", "--no-files"].includes(p.flag)), "推进不再接收计划范围或范围准备方向")
+  const paths = plan.parameters.find(p => p.flag === "--path")
+  assert.equal(paths.repeatable, true)
+  assert.match(paths.description, /字面路径.*唯一 outputs kind/, "计划在唯一产物类型阶段免填 kind，不猜类型")
+  assert.match(plan.parameters.find(p => p.flag === "--no-files").description, /空写界，不免除产物或完整保留清单/)
+  const kindNotes = plan.parameters.find(p => p.flag === "--writable").description
   const workflow = JSON.parse(await read("workflow/definitions/engineering.json"))
   for (const { id, outputs } of workflow.stages) assert.ok(kindNotes.includes(id + "→" + outputs.join("/")), "帮助声明标准产物：" + id)
   assert.match(kindNotes, /辅助类型.*实际 workflow outputs.*门禁核所需实际类型.*中文显示括注才是实际登记 kind/)

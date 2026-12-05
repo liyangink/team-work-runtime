@@ -1,4 +1,4 @@
-import { COMMAND_SPECS, GLOBAL_SPECS, HELP_TOPICS, KNOWN_COMMANDS } from "./contract.mjs"
+import { COMMAND_SPECS, GLOBAL_SPECS, HELP_TOPICS, KNOWN_COMMANDS, canonicalCommand } from "./contract.mjs"
 
 const helpFlag = (token) => token === "-h" || token === "--help"
 const known = (object, key) => Object.hasOwn(object, key)
@@ -7,8 +7,8 @@ const known = (object, key) => Object.hasOwn(object, key)
 export function isStrictReadOnlyHelpArgs(argv) {
   if (!Array.isArray(argv) || !argv.length || argv.some((item) => typeof item !== "string")) return false
   if (argv.length === 1) return argv[0] === "help" || helpFlag(argv[0])
-  if (argv.length === 2 && KNOWN_COMMANDS.has(argv[0]) && helpFlag(argv[1])) return true
-  return argv[0] === "help" && (argv.length === 2 && KNOWN_COMMANDS.has(argv[1]) || known(HELP_TOPICS, argv.slice(1).join(" ")) && argv.slice(1).every((word) => !word.includes(" ")))
+  if (argv.length === 2 && KNOWN_COMMANDS.has(canonicalCommand(argv[0])) && helpFlag(argv[1])) return true
+  return argv[0] === "help" && (argv.length === 2 && KNOWN_COMMANDS.has(canonicalCommand(argv[1])) || known(HELP_TOPICS, argv.slice(1).join(" ")) && argv.slice(1).every((word) => !word.includes(" ")))
 }
 
 // 同一次 token 消费识别全局选项、业务值、帮助选项；全局根不能吞文本值。
@@ -34,7 +34,7 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
       i += 2
       continue
     }
-    if (!command) { command = token; i++; continue }
+    if (!command) { command = canonicalCommand(token); i++; continue }
     if (command === "help" || helpFlag(command)) { helpWords.push(token); i++; continue }
     if (!KNOWN_COMMANDS.has(command)) { i++; continue }
     const spec = COMMAND_SPECS[command]
@@ -42,6 +42,7 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
       if (helpInOption) issue("duplicate-flag", "帮助选项只能出现一次", { flag: token })
       helpInOption = true; i++; continue
     }
+    if (typeof token === "string" && !token.startsWith("-") && spec.positionals?.length){if(known(values,"task"))issue("duplicate-flag","任务位置槽与 --task 二选一",{flag:"--task"});else values.task=token;i++;continue}
     if (typeof token !== "string" || !token.startsWith("--") || token === "--") {
       issue("positional-token", "第 " + (i + 1) + " 个参数为游离值；每个值须有对应旗标", { path: "argv[" + i + "]" }); i++; continue
     }
@@ -75,7 +76,7 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
   if (command === "help" || helpFlag(command)) {
     let query
     if (!helpWords.length || command === "help" && helpWords.length === 1 && helpFlag(helpWords[0])) query = { kind: "root" }
-    else if (command === "help" && helpWords.length === 1 && KNOWN_COMMANDS.has(helpWords[0])) query = { kind: "command", command: helpWords[0] }
+    else if (command === "help" && helpWords.length === 1 && KNOWN_COMMANDS.has(canonicalCommand(helpWords[0]))) query = { kind: "command", command: canonicalCommand(helpWords[0]) }
     else if (command === "help" && helpWords.every((word) => typeof word === "string" && !word.includes(" ")) && known(HELP_TOPICS, helpWords.join(" "))) query = HELP_TOPICS[helpWords.join(" ")]
     else issue("unknown-help", "未知或不完整的帮助主题；查看 tw help、tw help <命令>、tw help tw-dispatch、tw help lead [decision|dispatch|progress]、tw help clarity public|review")
     return issues.length ? error() : { kind: "help", query, global }
@@ -86,7 +87,9 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
       issue("help-slot", "选项位存在歧义；请独立运行 tw " + command + " --help")
       return error()
     }
-    if (helpInOption) return { kind: "help", query: { kind: "command", command }, global }
+    if (helpInOption) {
+      return { kind: "help", query: { kind: "command", command }, global }
+    }
   }
   if (classifyOnly) return { kind: "command", command, values, flags, global }
   if (issues.length) return error()
@@ -94,12 +97,13 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
   const has = (name) => known(values, name) || known(flags, name)
   for (const [name, spec] of Object.entries(COMMAND_SPECS[command].flags)) {
     if (!has(name)) continue
-    if (spec.pairedWith && !has(spec.pairedWith)) issue(command === "intent" ? "gap-answer-pair" : "plan-recovery-mode", "--" + name + " 必须与 --" + spec.pairedWith + " 成对使用", { flag: "--" + spec.pairedWith })
+    if (spec.pairedWith && !has(spec.pairedWith)) issue(command === "intent" ? "gap-answer-pair" : command==="review"?"review-verdict":"plan-recovery-mode", "--" + name + " 必须与 --" + spec.pairedWith + " 成对使用", { flag: "--" + spec.pairedWith })
     if (!spec.businessCondition) for (const other of spec.forbiddenWith ?? []) if (has(other)) {
-      issue(command === "roles" ? "roles-mode" : "paths-mode", "--" + name + " 不能与 --" + other + " 同时使用", { flag: "--" + name })
+      issue(command === "roles" ? "roles-mode" : command==="review"?"review-verdict":command==="plan"?"plan-shape":"paths-mode", "--" + name + " 不能与 --" + other + " 同时使用", { flag: "--" + name })
     }
   }
   // 缺整项的领域必填条件仍由原业务错误与报告聚合处理。
+  if (COMMAND_SPECS[command].positionals&&(!has("task")||typeof values.task!=="string"||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.task))){issue("missing-value","请提供实际合法任务名（位置槽或 --task，二选一）",{flag:"--task"})}
   if (command === "decide" && (!has("choice") || values.choice === "")) issue("missing-value", "decide 必须提供 --choice <实际选项序号>", { flag: "--choice" })
   for (const [name, spec] of Object.entries(COMMAND_SPECS[command].flags)) {
     if (spec.nonBlankWhen && Object.entries(spec.nonBlankWhen).every(([flag, value]) => values[flag] === value) && (typeof values[name] !== "string" || !values[name].trim())) issue("route-basis", "skip 必须给出非空白 --" + name + " <跳过依据>", { flag: "--" + name })

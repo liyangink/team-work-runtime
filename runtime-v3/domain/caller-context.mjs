@@ -4,6 +4,10 @@ import { actorRef, taskInstanceOf } from "./keyseal.mjs"
 const calls=new AsyncLocalStorage()
 export const invocation=()=>calls.getStore()??null
 export const withHostInvocation=(caller,config,fn)=>calls.run({caller,config},fn)
+// 同一次公共调用的短暂观测信息，只描述真实成功/未证写入，不参与授权或持久化。
+export function observeOperation(fn){return calls.run({...invocation(),operation:{committed:0,uncertain:0}},fn)}
+export function observeWriteAttempt(){const op=invocation()?.operation;if(op)op.uncertain++}
+export function observeWriteApplied(){const op=invocation()?.operation;if(op){op.committed++;op.uncertain=Math.max(0,op.uncertain-1)}}
 export function hostCaller(exec){
   const agent=exec?.agent,header=agent?.session?.header
   if(typeof agent?.id!=="string"||!agent.id||header?.id!==agent.id||typeof header.cwd!=="string"||!header.cwd)return null

@@ -5,7 +5,7 @@ import {mkdtemp, writeFile, readFile, utimes} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import { tw } from "../runtime-v3/cli.mjs"
+import { fixtureTw as tw } from "./support/v3-fixtures.mjs"
 import { initTask, loadTask, taskRoot } from "../runtime-v3/store.mjs"
 import { registerDelivery } from "../runtime-v3/intake.mjs"
 import { autoCaller, caller, makeProject, seedDispatch, asLegacySemantics, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
@@ -39,8 +39,8 @@ test("并发 dispatch-plan：同波次只派发一次（一个 dispatch key）",
   const call = autoCaller(projectRoot)
   await call(["open", "--name", "conc-run", "--objective", "o", "--entry", "code-review"])
   const [c1, c2] = await Promise.all([
-    call(["dispatch-plan", "--task", "conc-run", "--writable", "R.md:code-review"]),
-    call(["dispatch-plan", "--task", "conc-run", "--writable", "R.md:code-review"]),
+    call(["dispatch-plan", "--task", "conc-run", "--fixture-plan", "R.md:code-review"]),
+    call(["dispatch-plan", "--task", "conc-run", "--fixture-plan", "R.md:code-review"]),
   ])
   const dispatches = [c1, c2].filter((c) => c.stop === null && c.waves.length > 0)
   assert.equal(dispatches.length, 1, "并发推进只有一方拿到派单（复核缺陷 4：曾双重派发），另一方应为 wait-inflight 状态卡")
@@ -96,7 +96,7 @@ test("并发复用明确指令只登记一次授权和一条派单", async () =>
   const fields = (values) => ["--user-direction", JSON.stringify({ quote, fields: values })]
   await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对报告", "--raw-requirement", quote, "--access", JSON.stringify(access), ...fields({ "scope.entry": "code-review", "intent.objective": "核对报告", "intent.access": access })])
   await call(["roles", "--task", name, "--set", "owner=示例/甲", "--set", "challenger=示例/乙", "--set", "expert=示例/丙", ...fields({ "roles.owner": "示例/甲", "roles.challenger": "示例/乙", "roles.expert": "示例/丙" })])
-  const dispatch = () => call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", ...fields({ writable: ["R.md:code-review"] }), "--json"])
+  const dispatch = () => call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", ...fields({ writable: ["R.md:code-review"] }), "--json"])
   const results = await Promise.all([dispatch(), dispatch(), dispatch()])
   assert.equal(results.filter((r) => r.stop === null).length, 1)
   assert.equal(results.filter((r) => r.stop === "wait-inflight").length, 2)
@@ -110,7 +110,7 @@ test("新版并发首卡：相同准备只签一次且不派发", async () => {
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-first-card-"))
   const call = (args) => tw(args, { projectRoot })
   await call(["open", "--name", "concurrent-card", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "完整原文"])
-  const args = ["dispatch-plan", "--task", "concurrent-card", "--writable", "R.md:code-review"]
+  const args = ["dispatch-plan", "--task", "concurrent-card", "--fixture-plan", "R.md:code-review"]
   const [a, b] = await Promise.all([call(args), call(args)])
   assert.equal(a.stop, "awaiting-user")
   assert.equal(b.stop, "awaiting-user")
@@ -124,11 +124,11 @@ test("并发屏障：B 先签发后迟到 A 答复，不能消费 B 或写派单
   const projectRoot = await makeProject()
   const call = caller(projectRoot)
   await call(["open", "--name", "late-answer", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
-  const a = (await call(["dispatch-plan", "--task", "late-answer", "--writable", "A.md:k"])).card
+  const a = (await call(["dispatch-plan", "--task", "late-answer", "--fixture-plan", "A.md:k"])).card
   let release
   const barrier = new Promise((resolve) => { release = resolve })
   const delayed = barrier.then(() => call(["decide", "--task", "late-answer", "--choice", "1", "--decision-id", a.decisionId]))
-  const b = (await call(["dispatch-plan", "--task", "late-answer", "--writable", "B.md:k"])).card
+  const b = (await call(["dispatch-plan", "--task", "late-answer", "--fixture-plan", "B.md:k"])).card
   const before = await loadTask(projectRoot, "late-answer", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   release()
   assert.equal((await delayed).code, "DECISION_STALE")

@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { createRequire } from "node:module"
 import { promisify } from "node:util"
 import { tw, KNOWN_COMMANDS } from "../runtime-v3/cli.mjs"
-import { COMMAND_SPECS, GLOBAL_SPECS, HELP_TOPICS, REASON_TAGS, NATIVE_PARAMETER_KEYS, SHARED_KEYS, DISPATCH_NOTICE_KEYS, parseWritableEntry, encodeWritableSpec } from "../runtime-v3/help/contract.mjs"
+import { COMMAND_SPECS, GLOBAL_SPECS, HELP_TOPICS, REASON_TAGS, NATIVE_PARAMETER_KEYS, SHARED_KEYS, DISPATCH_NOTICE_KEYS , parseWritableEntry } from "../runtime-v3/help/contract.mjs"
 import { parseCommand, classifyHelpQuery, isStrictReadOnlyHelpArgs } from "../runtime-v3/help/parse.mjs"
 import { getHelp } from "../runtime-v3/help/index.mjs"
 import { HELP_GROUPS, COMMAND_GROUPS, loadHelpGroup } from "../runtime-v3/help/content.mjs"
@@ -114,8 +114,8 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
   assert.equal(commands.length, 21)
   assert.deepEqual([...KNOWN_COMMANDS].sort(), commands.slice().sort())
   assert.deepEqual(cases.map(m => m[1]).sort(), commands.slice().sort())
-  assert.deepEqual(keys(top.commands), commands.slice().sort())
-  assert.deepEqual(COMMAND_GROUPS.map(g => Object.keys(data[g].commands).length), [8, 2, 11])
+  assert.deepEqual([...keys(top.commands),...top.operations.commands].sort(),commands.slice().sort())
+  assert.deepEqual(COMMAND_GROUPS.map(g => Object.keys(data[g].commands).length), [9, 2, 10])
   assert.deepEqual(keys(data.topics.topics), keys(HELP_TOPICS))
   assert.equal(keys(HELP_TOPICS).length, 7)
   assert.deepEqual(keys(data.topics.shared), [...SHARED_KEYS].sort())
@@ -127,7 +127,7 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
     const help = good(await f.call(["help", cmd]))
     assert.equal(help.complete, true, cmd)
     assert.deepEqual(help.diagnostics, [])
-    assert.equal(help.summary, top.commands[cmd], cmd + " 摘要")
+    if(top.commands[cmd])assert.equal(help.summary,top.commands[cmd],cmd+" 摘要");else assert.ok(top.operations.commands.includes(cmd))
     assert.deepEqual(help.examples, detail.examples, cmd + " 例库")
     // 用真实执行入口的读取项反向核对，捕获只在 parser 登记却从未被 handler 消费的字段。
     const reads = new Set([...action.matchAll(/(?:\bargs|\bflags)(?:\.([\w-]+)|\["([\w-]+)"\])|\brepeated\("([\w-]+)"\)/g)].map(m => m[1] ?? m[2] ?? m[3]))
@@ -148,7 +148,7 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
     for (const [flag, info] of Object.entries(spec.flags)) if (info.legacyRejected) rejected.push(cmd + " --" + flag)
     for (const link of help.seeAlso) assert.equal(parseCommand(link.split(" ").slice(1)).kind, "help", link)
   }
-  assert.deepEqual(rejected.sort(), ["agent-map --model-hint", "open --acceptance", "open --constraint", "open --exclusion", "open --scope-note", "run --writable"])
+  assert.deepEqual(rejected.sort(),["agent-map --model-hint"])
   assert.deepEqual(keys(COMMAND_SPECS.route.flags), ["basis", "decision", "route", "task", "user-direction"], "keyseal/1 的明确选路来源；不恢复其他已撤回参数")
   assert.deepEqual(keys(COMMAND_SPECS.archive.flags), ["confirm", "task"])
   assert.equal(COMMAND_SPECS.archive.flags.confirm.arity, 0)
@@ -243,7 +243,24 @@ test("G3：54 个仍适用批准例原样对账、1 个退役例按新协议替�
   const obsolete=["intent","--task","demo-task","--add-constraint","保留原例子"]
   assert.equal(library.filter(v=>payload(v)===payload(obsolete)).length,1)
   assert.ok(published.has("E-intent-access"))
-  assert.deepEqual([...published].filter(([id]) => id!=="E-intent-access"&&!supplement.some(([other]) => other === id)).map(([,v]) => payload(v)).sort(),library.filter(v=>payload(v)!==payload(obsolete)).map(payload).sort(),"仍适用的批准例不能遗漏或静默改形状")
+  // 本轮批准的语法迁移只改变这些确定的参数位，业务语义以及无关例仍按原文核。
+  const migrateExample=value=>{
+    if(!Array.isArray(value)){if(value.task){const {writables:_retired,userDirection:_direction,...rest}=value;return rest}return value}
+    const args=[...value],command=args[0]
+    if(["run","gate"].includes(command))return [command==="run"?"status":"gate",args[2]]
+    if(command==="dispatch-plan"&&args.includes("--writable")){const i=args.indexOf("--writable"),range=args[i+1];if(range==="none")return ["plan","--task",args[2],"--no-files"];args[0]="plan";args.splice(i,2,"--path",range.slice(0,range.lastIndexOf(":")));return args}
+    if(command==="restore"&&args.includes("--source"))return [...args,"--confirm"]
+    if(command==="deliver"){
+      const next=[];for(let i=0;i<args.length;i++){const token=args[i];if(token==="--paths")next.push(...args[++i].split(",").flatMap(path=>["--path",path]));else if(token==="--paths-json")next.push(...JSON.parse(args[++i]).flatMap(path=>["--path",path]));else if(token==="--checks")next.push(...JSON.parse(args[++i]).flatMap(check=>["--"+check.result+"-check",check.name]));else next.push(token)}
+      if(args.includes("blocked"))next.push("--no-checks");return next
+    }
+    if(command==="review"&&args.includes("--verdict")){
+      const i=args.indexOf("--verdict"),v=JSON.parse(args[i+1]),rec=args[args.indexOf("--recommendation")+1];args.splice(i,2,"--technical",v.outcome,"--form",({accept:"ready",rework:"revise",escalate:"refer"})[rec],"--because",v.rationale,"--confidence",v.confidence,"--next",v.recommendedAction,...(v.risks??[]).flatMap(r=>["--risk",r]));args.splice(args.indexOf("--recommendation"),2)
+    }
+    return args
+  }
+  const newlyApproved=new Set(["E-intent-access","E-plan-typed","E-restore-confirm","E-refresh-evidence",...supplement.map(([id])=>id)])
+  assert.deepEqual([...published].filter(([id])=>!newlyApproved.has(id)).map(([,v])=>payload(v)).sort(),library.filter(v=>payload(v)!==payload(obsolete)).map(migrateExample).map(payload).sort(),"旧例仅按本次批准的明确槽迁移，无关例保持")
   for (const [id, argv] of published) if (Array.isArray(argv)) {
     assert.ok(argv.every(item => typeof item === "string"), id)
     const parsed = parseCommand(argv); assert.notEqual(parsed.kind, "error", id + " " + json(parsed))
@@ -274,13 +291,13 @@ test("G4：P0 真缺陷、历史任务只读与冻结正文回归", async t => {
     }
     for (const argv of errors) { const result = refused(await f.call(argv), "USAGE"); assert.ok(result.issues?.length, json(argv)); assert.deepEqual(await tree(f.root), initial, json(argv)) }
   }
-  const repeated = parseCommand(["dispatch-plan", "--task", name, "--writable", "docs/a.md:design", "--writable", "docs/b.md:design"])
+  const repeated = parseCommand(["plan", "--task", name, "--writable", "docs/a.md:design", "--writable", "docs/b.md:design"])
   assert.deepEqual(repeated.values.writable, ["docs/a.md:design", "docs/b.md:design"])
   for (const [outcome, hasWritable] of [["delivered", true], ["delivered", false], ["blocked", true]]) {
     const hints = renderMemberActionHint({ task: name, key: "d1-fixture", role: "owner", outcome, hasWritable })
-    assert.match(hints.actionHint, /--paths-json.*--paths/)
-    assert.match(hints.actionHint, /tw help deliver/)
-    assert.equal(hints.dispatchExample.split("（", 1)[0].includes("--paths-json"), outcome === "delivered" && hasWritable)
+    assert.match(hints.actionHint, /--path/)
+    assert.match(hints.actionHint,/真实|实际/)
+    assert.equal(hints.dispatchExample.split("（", 1)[0].includes("--path "), outcome === "delivered" && hasWritable)
   }
   // 隔离的历史资料夹具：旧任务即使有唯一 gap 也不再写答复、签卡或收尾。
   // 新任务的重复 gap 校验仍由下方实际 CLI 回归验证。
@@ -301,7 +318,7 @@ test("G4：P0 真缺陷、历史任务只读与冻结正文回归", async t => {
     ["roles", "--resolve"],
     ["intent", "--answer-gap", "same", "--answer", "不得猜题"],
     ["intent", "--answer-gap", "unique", "--answer", "唯一的实际答复"],
-    ["dispatch-plan", "--writable", "docs/a.md:design", "--json"],
+    ["plan", "--writable", "docs/a.md:design"],
   ]) refused(await legacy.task(command, ...argv), "TASK_HISTORY_ONLY")
   assert.deepEqual(await tree(legacy.root), before, "历史查询及拒绝不得修改任何原字节或创建卡片")
   // 角色状态改由权威日志重放：不再验证直接编辑 agents.json 就能修改有效角色。
@@ -312,11 +329,10 @@ test("G4：P0 真缺陷、历史任务只读与冻结正文回归", async t => {
 
 test("G5：原生与终端范围无损、三 nextAction 和五种 stop 真实对账", async t => {
   const def = twDispatchDefinition({}, {})
-  assert.deepEqual(def.parameters.properties.writables.oneOf[1].enum, ["none"])
-  assert.equal(def.parameters.properties.userDirection.properties.fields.type, "object")
+  assert.deepEqual(Object.keys(def.parameters.properties),["task","note"])
   assert.deepEqual(def.output.schema.properties.nextAction.enum, ["wait-children", "wait-prior-turn", "recover"])
   assert.deepEqual(def.output.schema.properties.stop.oneOf, [{type:"string",enum:["awaiting-user","wait-inflight","completed","blocked","archived"]},{type:"null"}])
-  for (const [item, expected] of [[{ path: " docs/a.md ", kind: " custom " }, { path: "docs/a.md", artifactKind: "custom" }], [{path:"docs/",kind:"design"},{path:"docs/",artifactKind:"design"}], [{path:"docs/a:b.md",kind:"source"},{path:"docs/a:b.md",artifactKind:"source"}]]) assert.deepEqual(parseWritableEntry(encodeWritableSpec(item)), expected)
+  for(const [value,expected] of [["docs/a.md:custom",{path:"docs/a.md",artifactKind:"custom"}],["docs/a:b.md:source",{path:"docs/a:b.md",artifactKind:"source"}]])assert.deepEqual(parseWritableEntry(value),expected)
   for (const array of ["dispatched", "inflight"]) for (const key of ["key", "ok", "action", "receiptVerified", "sessionId", "messageId", "registered", "accepted", "fix"]) assert.ok(def.output.schema.properties[array].items.properties[key], array + "." + key)
   await regression(t, ["dsh-dispatch.test.mjs"], "治理 P1-9|透传：awaiting-user|健康批 N=1/2/8|混合在途项|活会话未收本轮且显式|首次登记只创建一次|多包波：|真实 CoreRuntime CLI 与绑定接缝|创建失败：模型验证", ["治理 P1-9", "透传：awaiting-user", "健康批 N=1/2/8", "混合在途项", "真实 CoreRuntime CLI 与绑定接缝"])
 })
@@ -343,26 +359,8 @@ test("G5 隔离真实宿主：literal union 校验与生产原生工具 schema/�
   t.diagnostic("真实宿主 " + pkg.version + " / @deepseek-ai/dsh-tools：assertObjectJsonSchema + validateJsonSchemaValue（Node " + process.version + "）")
   const valid = (schema, value, label) => assert.deepEqual(validateJsonSchemaValue(schema, value), [], label)
   const invalid = (schema, value, label) => assert.ok(validateJsonSchemaValue(schema, value).length > 0, label)
-  const cases = [
-    { label: "字面 none", params: {task:name,writables:"none"}, writableArgs:["--writable","none"] },
-    { label: "普通数组", params:{task:name,writables:[{path:"docs/a.md",kind:"design"},{path:"docs/",kind:"custom"}]}, writableArgs:["--writable","docs/a.md:design","--writable","docs/:custom"] },
-    { label: "数组中的 none 是文件", params:{task:name,writables:[{path:"none",kind:"source"}]}, writableArgs:["--writable","none:source"] },
-    { label: "空数组沿用", params:{task:name,writables:[]}, writableArgs:[] },
-    { label: "缺省沿用", params:{task:name}, writableArgs:[] },
-  ]
-  const rejected = ["unexpected", null, {path:"docs/a.md",kind:"design"}, [{path:"docs/a.md"}], [{path:"docs/a.md",kind:7}], [{path:"docs/a.md",kind:"design"},"none"]]
-  // 独立的最小宿主能力对照：用于区分 union 本身不支持与当前生产 schema 的其他关键字不支持。
-  // 不移除或改写生产 schema；即使此对照通过，下面实际定义不被宿主接受仍须失败。
-  await t.test("真实宿主最小 oneOf/enum 对照（非生产 schema）", () => {
-    const schema = {type:"object",properties:{task:{type:"string"},writables:{oneOf:[
-      {type:"array",items:{type:"object",properties:{path:{type:"string"},kind:{type:"string"}},required:["path","kind"]}},
-      {type:"string",enum:["none"]},
-    ]}},required:["task"]}
-    assert.doesNotThrow(() => assertObjectJsonSchema(schema))
-    for (const {label,params} of cases) valid(schema,params,label)
-    for (const value of rejected) invalid(schema,{task:name,writables:value},json(value))
-    t.diagnostic("最小联合类型：5 个合法值、6 个非法形状均按预期校验；此项不代表生产工具 schema 已可装配")
-  })
+  const cases=[{label:"仅任务名",params:{task:name}},{label:"标签",params:{task:name,note:"示例"}}]
+  const rejected=[{task:name,writables:[]},{task:name,writables:"none"},{task:name,userDirection:{}},{task:name,note:3}]
   const f = await fixture(t)
   const context = {agent:{session:{header:{cwd:f.projectRoot}}}}
   const twCalls = [], dispatchCalls = []
@@ -397,27 +395,18 @@ test("G5 隔离真实宿主：literal union 校验与生产原生工具 schema/�
       throw error
     }
     const base = ["dispatch-plan","--task",name,"--json","--managed-by","dsh-dispatch"]
-    for (const {label,params,writableArgs} of cases) {
+    for(const {label,params} of cases){
       const original = structuredClone(params)
       valid(dispatchDef.parameters,params,label)
       const result = await dispatchDef.execute(params,context)
       assert.equal(result.stop,"awaiting-user",label)
       valid(dispatchDef.output.schema,result,label + " 回执")
-      assert.deepEqual(dispatchCalls.at(-1),[...base,...writableArgs],label + " CLI 语义不变")
+      assert.deepEqual(dispatchCalls.at(-1),base,label + " CLI 语义不变")
       assert.deepEqual(params,original,label + " 输入未被改写")
     }
     assert.equal(dispatchCalls.length,cases.length)
-    for (const value of rejected) invalid(dispatchDef.parameters,{task:name,writables:value},json(value))
-    // 宿主基本 string 类型不代替绑定的业务编码校验；此两类有精确的原生运行时拒绝。
-    for (const item of [{path:"docs/a.md",kind:"bad:kind"},{path:" ",kind:"design"}]) {
-      const params={task:name,writables:[item]}
-      // 若宿主能拒坏值则不会调用 binding；若只验字符串，实际绑定也必须拒且不调 CLI。
-      if (!validateJsonSchemaValue(dispatchDef.parameters,params).length) {
-        const result=await dispatchDef.execute(params,context)
-        assert.equal(result.code,"TW_DISPATCH_WRITABLES_INVALID",json(result))
-      }
-    }
-    assert.equal(dispatchCalls.length,cases.length,"非法输入不推进 CLI")
+    for(const params of rejected){if(!validateJsonSchemaValue(dispatchDef.parameters,params).length){const r=await dispatchDef.execute(params,context);assert.equal(r.code,"USAGE")}}
+    assert.equal(dispatchCalls.length,cases.length,"原生旧字段不会抵达 CLI")
     sub.diagnostic("生产 schema 通过；none、普通数组、数组中的 none、[]、缺省实际传参及拒绝分支均符合合同")
   })
 })
@@ -493,7 +482,10 @@ test("G6：所有实际固定错误码和结构化标签均有唯一匹配与具
   const design = await read("docs/tool-help-governance-design.md")
   const l4Rows = design.slice(design.indexOf("### 7.2"), design.indexOf("## 8. 旧文档")).split("\n").filter(line=>line.startsWith("| ")).map(line=>line.split("|")[1])
   const designCodes = new Set(l4Rows.flatMap(row=>[...row.matchAll(/\b(?:[A-Z][A-Z0-9]*_)+[A-Z0-9]+\b|\bUSAGE\b|\bEIO\b|\bEACCES\b|\bEPERM\b|\bENOENT\b|\bENOTDIR\b/g)].map(m=>m[0])))
-  for (const code of designCodes) assert.ok(codes.has(code), "批准 L4 码缺修法：" + code)
+  // 任务 2 已批准彻底移除原生范围输入及其专用拒绝码；冻结旧触发表不改。
+  const retired=new Set(["TW_DISPATCH_WRITABLES_INVALID"])
+  for(const code of retired){assert.ok(designCodes.has(code));assert.ok(!actualCodes.has(code)&&!codes.has(code),"退役码不得发射或留在活动帮助："+code)}
+  for(const code of designCodes)if(!retired.has(code))assert.ok(codes.has(code),"批准 L4 码缺修法："+code)
   t.diagnostic("定稿 L4 " + designCodes.size + " 个固定码均在目录")
   const canary = "合成诊断原文不应回显".repeat(200)
   const bad = refused(await f.call(["open", "--name", name, "--objective", "合成", "--user-direction", '{"quote":"' + canary]), "USAGE")
@@ -523,7 +515,7 @@ test("G7：审查、现行授权与确认新鲜度保留，未指定走默认边
     await initTask({ projectRoot: p.projectRoot, name, objective: "合成路线回归", entry, completion: {mode:"workflow"}, workflowDigest: workflow.version, stages: workflow.stages.map(s => s.id), intent: {rawRequirement:latest === null ? "未指定 E2E" : "按有据的最新实际选择执行或跳过 E2E", scope:{entry,outputs:relevant.outputs}, routeRequests, access} })
     good(await p.task("roles", "--resolve"))
     const advance = (...args) => p.task("dispatch-plan", ...args, "--json")
-    const first = good(await advance("--writable", "docs/a.md:" + relevant.outputs[0]))
+    good(await p.task("plan","--writable","docs/a.md:"+relevant.outputs[0]));const first=good(await advance())
     assert.equal(first.stop, "awaiting-user"); const card = first.card
     const accept = card.choices.find(c => c.grant === "accept-intake"); assert.ok(accept)
     good(await p.task("decide", "--decision-id", card.decisionId, "--choice", String(accept.n)))

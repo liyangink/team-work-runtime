@@ -15,45 +15,54 @@ const expert = value("enum", { enum: ["policy", "require", "skip"], shared: ["P-
 const expertStage = repeat("stage=setting", { shared: ["P-expert"] })
 const access = value("JSON object", { description: "有限权限预设及精确单项；确认卡展示实际展开明细" })
 const routeRequests = value("JSON array", { description: "按实际分叉指定允许的 run/skip 集合；[] 为撤回指定" })
-const legacyOpen = { legacyRejected: true, rejection: "新任务的列表只用 --replace JSON 完整初始化；不接受旧 --constraint/--exclusion/--acceptance/--scope-note。" }
-const legacyIntent = { historicalOnly: true }
 const def = (group, flags, extra = {}) => ({ group, flags, ...extra })
 const lifecycle = (flags, extra) => def("lifecycle", flags, extra)
 const member = (flags, extra) => def("member-review", flags, extra)
 const ops = (flags, extra) => def("recovery-ops", flags, extra)
 
+// 技术结论与交付形态的唯一判别表；兼容结构化报告也按此表核验。
+export const FORM_RECOMMENDATION = Object.freeze({ready:"accept",revise:"rework",refer:"escalate"})
+export const EXPERT_FORMS = Object.freeze({accept:["ready"],rework:["ready","revise"],"choose-option":["ready","revise","refer"],"need-more-evidence":["ready","revise","refer"],"escalate-to-user":["ready","revise","refer"]})
+export function expertCombinationError(technical,recommendation){
+  const form=Object.keys(FORM_RECOMMENDATION).find(f=>FORM_RECOMMENDATION[f]===recommendation)
+  return EXPERT_FORMS[technical]?.includes(form)?null:"Expert 双结论矛盾：technical="+technical+" 时形态 form 只能为 "+(EXPERT_FORMS[technical]?.join("|")??"合法结论")+"。"
+}
+
 export const COMMAND_SPECS = Object.freeze({
   open: lifecycle({ name: required(), objective: text({ required: true }), entry: value("stage", { default: "research", defaultMode: "workflow" }), risk: { ...risk, default: "normal" },
     "raw-requirement": text({ default: "" }), replace: { ...replace, default: {} }, gap: repeat("JSON object", { default: [], shared: ["P-gap"] }),
     "user-direction": direction, "expert-review": expert, "expert-stage": expertStage, "route-requests": routeRequests, access,
-    constraint: repeatedText(legacyOpen), exclusion: repeatedText(legacyOpen), acceptance: repeatedText(legacyOpen), "scope-note": repeatedText(legacyOpen),
   }, { paired: true }),
   intent: lifecycle({ task, objective: text(), risk, "raw-requirement": text(), replace, "add-gap": repeat("JSON object", { shared: ["P-gap"] }),
     "answer-gap": text({ requiredWhen: "--answer", pairedWith: "answer", shared: ["P-answer"] }),
     answer: text({ requiredWhen: "--answer-gap", pairedWith: "answer-gap", shared: ["P-answer"] }),
     "user-direction": direction, "expert-review": expert, "expert-stage": expertStage, "route-requests": routeRequests, access,
     "check-scope-changes":value("JSON array"),
-    "add-constraint": repeatedText(legacyIntent), "add-exclusion": repeatedText(legacyIntent), acceptance: repeatedText(legacyIntent), "scope-note": repeatedText(legacyIntent),
   }, { paired: true }),
   roles: lifecycle({ task, set: repeat("role=model", { shared: ["P-model"] }), clear: repeat("role", { enum: ["owner", "challenger", "expert"] }),
     resolve: bool({ forbiddenWith: ["set", "clear"] }), "user-direction": direction }),
-  plan: lifecycle({ task, packages: value("JSON array", { requiredWhen: "不使用 --resolve-blocked", shared: ["P-model", "P-writable", "P-kind"] }),
+  plan: lifecycle({ task, path: repeatedText({type:"path",forbiddenWith:["packages","no-files","resolve-blocked"]}), writable: repeat("path:kind",{forbiddenWith:["packages","no-files","resolve-blocked"],shared:["P-writable","P-kind"]}), "no-files":bool({forbiddenWith:["packages","resolve-blocked"]}), packages: value("JSON array", { shared: ["P-model", "P-writable", "P-kind"] }),
     "resolve-blocked": value("JSON object", { pairedWith: "blocked-ref" }), "blocked-ref": value("string", { pairedWith: "resolve-blocked", requiredWhen: "--resolve-blocked" }), "check-scope-changes":value("JSON array"), "user-direction": direction }),
-  "dispatch-plan": lifecycle({ task, writable: repeat("path:kind | none", { requiredWhen: "单 Owner 首派未准备或批准范围", shared: ["P-writable", "P-kind"] }),
-    json: bool(), "user-direction": direction, "managed-by": value("string", { internal: true }) }),
-  run: lifecycle({ task, writable: repeat("path:kind", { legacyRejected: true, rejection: "run 已只读，不接受 --writable；推进请用 tw-dispatch 或 tw dispatch-plan。" }) }),
+  "dispatch-plan": lifecycle({ task, json: bool(), "managed-by": value("string", { internal: true }) }),
+  status: lifecycle({ task },{positionals:["task"]}),
   decide: lifecycle({ task, choice: required("number"), "decision-id": value("string", { requiredWhen: "多卡或 intent/artifact-refresh/package-recovery/round-limit" }), note: text(), delegated: bool({description:"实际受托者单独签发；终端无可核身份时拒绝"}),
     "user-direction": { ...direction, allowedWhen: "仅实际人工门返工可附 amend（可省）" } }),
   route: lifecycle({ task, route: required("enum", { enum: ["spec", "e2e"] }), decision: required("enum", { enum: ["run", "skip"] }), basis: text({ requiredWhen: "--decision skip", nonBlankWhen: { decision: "skip" } }), "user-direction": direction }),
   deliver: member({ task, key, outcome: required("enum", { enum: ["delivered", "blocked"] }), summary: text({ required: true }),
-    paths: repeatedText({ type: "path (CSV)", default: [], requiredWhen: "delivered 且有可写范围时，paths 或 paths-json 择一" }),
-    "paths-json": value("JSON string[]", { forbiddenWith: ["paths"], requiredWhen: "delivered 含逗号文件名" }),
-    checks: value("JSON array", { default: [] }), "check-scope-evidence": value("JSON array"), unresolved: value("JSON array", { default: [] }) }),
-  review: member({ task, key, recommendation: required("enum", { enum: ["accept", "rework", "escalate"] }), summary: text({ required: true }),
-    findings: value("JSON array", { default: [] }), "check-scope-evidence": value("JSON array"), verdict: value("JSON object", { requiredWhen: "Expert 派单" }) }),
-  gate: ops({ task }), models: ops({}), init: ops({ force: bool() }),
-  restore: ops({ task, path: text({ required: true }), list: bool(), source: value("reportId@ver", { requiredWhen: "显式选择历史版本（list 优先）" }) }),
-  "refresh-artifacts": ops({ task, package: value("string", { requiredWhen: "多包任务（单 Owner 禁传）" }), "paths-json": value("JSON string[]", { requiredWhen: "无有效基线", default: "已有基线完整清单" }), retake: value("原验收卡 decisionId", { forbiddenWith: ["paths-json"] }), reason: text({ required: true }) }),
+    path: repeatedText({type:"path",forbiddenWith:["paths","paths-json"]}),
+    "pass-check": repeatedText({forbiddenWith:["checks","no-checks"]}), "fail-check": repeatedText({forbiddenWith:["checks","no-checks"]}), "not-run-check": repeatedText({forbiddenWith:["checks","no-checks"]}), "no-checks":bool({forbiddenWith:["checks"]}),
+    paths: repeatedText({ type: "path (CSV, compatibility)",compatibility:true }),
+    "paths-json": value("JSON string[]", { forbiddenWith: ["paths"],compatibility:true }),
+    checks: value("JSON array", {compatibility:true}), "check-scope-evidence": value("JSON array"), unresolved: value("JSON array", { default: [] }) }),
+  review: member({ task, key, recommendation: value("enum", { enum: ["accept", "rework", "escalate"],requiredWhen:"Challenger" }), summary: text({requiredWhen:"Challenger"}),
+    technical: value("enum",{enum:Object.keys(EXPERT_FORMS),requiredWhen:"Expert",forbiddenWith:["recommendation","verdict"]}),
+    form: value("enum",{enum:Object.keys(FORM_RECOMMENDATION),requiredWhen:"非 accept 技术结论",pairedWith:"technical"}),
+    because: text({requiredWhen:"Expert",pairedWith:"technical"}),confidence:value("enum",{enum:["low","medium","high"],requiredWhen:"Expert",pairedWith:"technical"}),
+    next: text({requiredWhen:"Expert",pairedWith:"technical"}),risk:repeatedText({pairedWith:"technical"}),
+    findings: value("JSON array", { default: [] }), "check-scope-evidence": value("JSON array"), verdict: value("JSON object", {compatibility:true}) }),
+  gate: lifecycle({ task },{positionals:["task"]}), models: ops({}), init: ops({ force: bool() }),
+  restore: ops({ task, path: text({ required: true }), list: bool({forbiddenWith:["confirm"]}), confirm:bool(), source: value("reportId@ver", { requiredWhen: "显式选择历史版本（list 优先）" }) }),
+  "refresh-artifacts": ops({ task, package: value("string", { requiredWhen: "多包任务（单 Owner 禁传）" }), "paths-json": value("JSON string[]", { requiredWhen: "无有效基线", default: "已有基线完整清单" }), retake: value("原验收或Expert待决卡 decisionId", { forbiddenWith: ["paths-json"] }), evidence:value("JSON object",{pairedWith:"retake",forbiddenWith:["paths-json"]}), reason: text({ required: true }) }),
   retire: ops({ task, wave: required("waveId"), reason: text({ required: true }), "user-direction": direction }),
   "release-writer": ops({ task, key, reason: text({ required: true }), quote: text({ requiredWhen: "未传 --revoke" }), method: text({ default: "人工核实停写" }), revoke: bool({ forbiddenWith: ["quote", "method"], businessCondition: true }) }),
   "dispatch-abort": ops({ task, key, code: value(), reason: text({ default: "创建前预检失败未启动" }) }),
@@ -62,6 +71,8 @@ export const COMMAND_SPECS = Object.freeze({
 })
 
 export const GLOBAL_SPECS = Object.freeze({ "project-root": value("directory", { default: "TW_PROJECT_ROOT > cwd", shared: ["P-root"] }) })
+export const COMMAND_ALIASES=Object.freeze({run:"status"})
+export const canonicalCommand=command=>Object.hasOwn(COMMAND_ALIASES,command)?COMMAND_ALIASES[command]:command
 export const KNOWN_COMMANDS = Object.freeze(new Set(Object.keys(COMMAND_SPECS)))
 export const HELP_TOPICS = Object.freeze({
   "tw-dispatch": { kind: "topic", topic: "tw-dispatch" },
@@ -84,25 +95,15 @@ export function parseWritableEntry(entry) {
   const sep = entry.lastIndexOf(":")
   return { path: entry.slice(0, sep), artifactKind: entry.slice(sep + 1) }
 }
-export function encodeWritableSpec(item) {
-  const invalid = (field, expected) => { throw Object.assign(new Error("可写声明 " + field + " 需要" + expected), { field, expected }) }
-  if (!item || typeof item !== "object" || typeof item.path !== "string" || !item.path.trim()) invalid("path", "非空字符串")
-  if (typeof item.kind !== "string" || !new RegExp(WRITABLE_KIND_PATTERN).test(item.kind)) invalid("kind", "非空且不含冒号的字符串")
-  const path = item.path.trim(), kind = item.kind.trim()
-  const token = path + ":" + kind
-  const decoded = parseWritableEntry(token)
-  if (decoded.path !== path || decoded.artifactKind !== kind) invalid("kind", "可无损编码的产物类型")
-  return token
-}
 
 // 原生纯 JSON 的描述键；schema 仍在绑定层生成，文案组不定义类型。
-export const NATIVE_PARAMETER_KEYS = Object.freeze({ system: [], tw: ["args"], "tw-dispatch": ["task", "note", "writables", "writables[].path", "writables[].kind", "userDirection", "userDirection.quote", "userDirection.fields"] })
+export const NATIVE_PARAMETER_KEYS = Object.freeze({ system: [], tw: ["args"], "tw-dispatch": ["task", "note"] })
 export function publicParameters(command) {
   const spec = COMMAND_SPECS[command]
   return Object.entries(spec.flags).filter(([, info]) => !info.legacyRejected && !info.internal).map(([name, { literalHelp, shared, pairedWith, nonBlankWhen, businessCondition, ...info }]) => ({ flag: "--" + name, required: false, ...info }))
 }
 export function commandUsage(command) {
-  return "tw " + command + publicParameters(command).map((info) => {
+  return "tw " + command + (COMMAND_SPECS[command].positionals?.length?" <任务名>（或 --task <任务名>）":"") + publicParameters(command).filter(info=>!(COMMAND_SPECS[command].positionals&&info.flag==="--task")).map((info) => {
     const item = info.flag + (info.arity ? " <" + (info.enum?.join("|") ?? info.type) + ">" : "") + (info.repeatable ? "..." : "")
     return " " + (info.required ? item : "[" + item + "]")
   }).join("")
@@ -141,7 +142,6 @@ export const REASON_TAGS = Object.freeze([
   "dispatch-aborted",
   "dispatch-key",
   "dispatch-retired",
-  "dispatch-writable",
   "duplicate-flag",
   "expert-inflight",
   "expert-review",
@@ -196,7 +196,6 @@ export const REASON_TAGS = Object.freeze([
   "release-reason",
   "replace-duplicate",
   "replace-shape",
-  "replace-version",
   "restore-baseline",
   "restore-path",
   "restore-source",
@@ -218,7 +217,5 @@ export const REASON_TAGS = Object.freeze([
   "route-value",
   "unknown-command",
   "unknown-flag",
-  "unknown-help",
-  "writables-field",
-  "writables-shape"
+  "unknown-help"
 ])

@@ -489,7 +489,7 @@ const WORKFLOW_CONTRACT_ROLES = {
   },
   expert: {
     who: "Expert 成员（技术裁决者）",
-    dispute: "必要性或修法授权争议不能由现成证据消解时，以 review 的 verdict.outcome=escalate-to-user 报告 Lead 并保留技术与证据；不借裁决新增需求或批准新设施。",
+    dispute: "必要性或修法授权争议不能由现成证据消解时，以 review 的 --technical escalate-to-user 报告 Lead 并保留技术与证据；不借裁决新增需求或批准新设施。",
     tool: "裁决只对当前最新制品状态成立：制品变化后旧裁决自动失效，需基于当前制品重新裁决；裁决必须通过 review 的 verdict 字段提交（outcome/rationale/confidence/recommendedAction），只在文字里表达不算裁决。",
   },
 }

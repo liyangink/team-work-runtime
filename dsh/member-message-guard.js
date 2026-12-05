@@ -4,6 +4,7 @@ import { inspectTaskProtocol, projectReportsFromJournal } from "../runtime-v3/st
 import { supersededKeys } from "../runtime-v3/waves.mjs"
 import { dispatchKeyFromPrompt } from "./subagent-session.js"
 import { resolveChildCwd } from "./tw-tool.js"
+import { parseCommand } from "../runtime-v3/help/parse.mjs"
 
 const NON_DELIVERY = "TWR_MEMBER_MESSAGE_DEFERRED"
 const GUIDE = "这条消息还没发。如果只是开工告知、过程进度、测试计数或交卷摘要，请继续工作，结束时用 tw deliver/review 登记，不另发摘要。如果是在答 Lead 的问询，或确有范围争议、阻塞需要 Lead 立即处理，可在后续 Step 再发一次。"
@@ -85,13 +86,9 @@ export function createMemberMessageGuard({ resolveRecipient, reportStatus = read
       const member = bySession.get(exec?.agent?.id)
       if (!member?.admitted || exec.agent.session?.header?.parentSession !== member.leadId || cwd !== member.cwd
         || args[0] !== member.kind || result?.accepted !== true || result.reportId !== member.kind + "-" + member.key) return
-      // deliver/review 的单值参数重复会被 CLI 拒绝；这里只识别成功回执对应任务与 key，不复做校验。
-      let task, key
-      for (let i = 1; i < args.length; i += 2) {
-        if (args[i] === "--task") task = args[i + 1]
-        if (args[i] === "--key") key = args[i + 1]
-      }
-      if (task !== member.task || key !== member.key) return
+      // 与实际 CLI 同一选项位解析；无值开关不能移动 task/key 的识别位置。
+      const parsed=parseCommand(args,{allowGlobal:false})
+      if(parsed.kind!=="command"||parsed.command!==member.kind||parsed.values.task!==member.task||parsed.values.key!==member.key)return
       member.reported = true
       member.hint = member.released = null
     } catch { onError() }

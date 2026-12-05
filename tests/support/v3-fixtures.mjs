@@ -56,8 +56,28 @@ export async function makeProject({ workflow = FIX_WORKFLOW, policy = FIX_POLICY
   return projectRoot
 }
 
+// 既有业务链夹具的「先准备范围，再推进」简写仅在测试中展开成两次真实调用。
+// --fixture-plan 是夹具标记，绝不进入产品 parser；故旧公开参数仍可直接做反例。
+export async function fixtureTw(argv,options={}){
+  if(argv[0]!=="dispatch-plan"||!argv.includes("--fixture-plan"))return tw(argv,options)
+  const task=argv[argv.indexOf("--task")+1],ranges=[],advance=[],direction=[]
+  for(let i=0;i<argv.length;i++){
+    if(argv[i]==="--fixture-plan")ranges.push(argv[++i])
+    else if(argv[i]==="--user-direction")direction.push("--user-direction",argv[++i])
+    else advance.push(argv[i])
+  }
+  // 完整工作流必须先真实跨边，不能在上阶段预写下阶段范围。
+  const gate=await tw(["gate","--task",task],options)
+  if(gate.passed&&gate.transition?.kind==="advance"){
+    const moved=await tw(advance,options)
+    if(moved.stage===gate.stage||moved.code!=="DISPATCH_INPUT_REQUIRED")return moved
+  }
+  const prepared=await tw(["plan","--task",task,...(ranges.length===1&&ranges[0]==="none"?["--no-files"]:ranges.flatMap(w=>["--writable",w])),...direction],options)
+  if(prepared.ok===false)return prepared
+  return tw(advance,options)
+}
 export function caller(projectRoot) {
-  return (argv) => tw(argv, { projectRoot })
+  return (argv) => fixtureTw(argv, { projectRoot })
 }
 
 // 既有业务流程用例显式模拟用户看到意图卡后按卡号确认；确认门专项仍使用 caller 原始接口。
@@ -105,7 +125,7 @@ export async function openTask(projectRoot, name, options = {}) {
 // 某些状态测试需要确认首卡但不实际派发：以原始接口模拟一次明确的用户确认。
 export async function prepareIntake(projectRoot, name, writable = []) {
   const call = caller(projectRoot)
-  const result = await call(["dispatch-plan", "--task", name, ...writable.flatMap((item) => ["--writable", item])])
+  const result = await call(["dispatch-plan", "--task", name, ...writable.flatMap((item) => ["--fixture-plan", item])])
   if (result.stop !== "awaiting-user" || !result.card?.intakeFingerprint) throw new Error("未得到意图确认卡：" + JSON.stringify(result))
   const choice = result.card.choices.find((item) => item.grant === "accept-intake")
   const confirmed = await call(["decide", "--task", name, "--choice", String(choice.n), "--decision-id", result.card.decisionId])
@@ -157,7 +177,7 @@ export async function seedDispatch(projectRoot,name,detail){
     task=await load()
   }
   if(!task.journal.some(e=>e.type==="grant-issued")){
-    const r=await raw(["dispatch-plan",...args,...(!task.packages?.length?(writable.length?writable:["none"]).flatMap(w=>["--writable",w]):[])])
+    const r=await raw(["dispatch-plan",...args,...(!task.packages?.length?(writable.length?writable:["none"]).flatMap(w=>["--fixture-plan",w]):[])])
     if(!r.card?.choices?.some(c=>c.grant==="accept-intake"))throw Error("收单种子缺合法确认卡："+JSON.stringify(r))
     const option=r.card.choices.find(c=>c.grant==="accept-intake");const d=await raw(["decide",...args,"--decision-id",r.card.decisionId,"--choice",String(option.n)]);if(!d.ok)throw Error(JSON.stringify(d))
     task=await load()
@@ -190,7 +210,7 @@ export async function seedConvergedStage(projectRoot, name) {
   await openTask(projectRoot,name)
   const expect=result=>{if(result.ok===false||result.accepted===false)throw Error("收敛夹具失败："+JSON.stringify(result));return result}
   const dispatch=async(extra=[])=>{const p=expect(await call(["dispatch-plan",...args,...extra]));if(!p.waves?.length)throw Error("收敛夹具未得到派单："+JSON.stringify(p));return p.waves[0]}
-  const owner=await dispatch(["--writable","R.md:code-review"])
+  const owner=await dispatch(["--fixture-plan","R.md:code-review"])
   await writeFile(path.join(projectRoot,"R.md"),"报告","utf8")
   expect(await call(["deliver",...args,"--key",owner.dispatchKey,"--outcome","delivered","--summary","s","--paths","R.md"]))
   const challenger=await dispatch()

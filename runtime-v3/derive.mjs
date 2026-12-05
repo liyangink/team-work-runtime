@@ -4,11 +4,12 @@
 // v3.4 重排（F3/F5）：先算波（含人工门 rework 的 respond 覆盖波，结构因果绑定）→ converge-user →
 // gate 判定（不再内含派发）→ 所有派发路径统一经过 waveId 批次守卫（在途语义见 waves.mjs inflightBatch）。
 
-import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent } from "./waves.mjs"
-import { gateCheck, artifactFingerprints } from "./gate.mjs"
+import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent, currentReviewEvidence, expertWaitSource, deliverBaselines } from "./waves.mjs"
+import { gateCheck, artifactFingerprints, reviewChainFingerprint } from "./gate.mjs"
 import { forwardStages } from "./domain/transition.mjs"
 import { applyPackageChanges } from "./domain/resource-edits.mjs"
-import { stageProjection, planFailureActions } from "./domain/evidence.mjs"
+import { stageProjection, planFailureActions, reportEvidence } from "./domain/evidence.mjs"
+import { ownerScopeForDispatch } from "./domain/owner-scope.mjs"
 import { actionAuthorization } from "./domain/access.mjs"
 import { validName } from "./store.mjs"
 import { digestValue } from "./domain/digests.mjs"
@@ -220,9 +221,38 @@ export function executionContractOf(task, history = null) {
 }
 
 // 绑定过期的技术/人工门卡在静止优先判定前分流；其余卡仍按各自的绑定。
+export function technicalCardState(task,detail){
+  if(detail.kind!=="technical-review")return null
+  const issued=task.journal.find(e=>e.type==="decision-issued"&&e.detail.decisionId===detail.decisionId)
+  const currentEntry=stageEntrySeqOf(task.journal),currentStage=currentStageOf(task.journal,task.scope)
+  let source=detail.expertWait
+  if(!source&&issued){
+    // 历史卡从签发时实际评审指纹核对来源；不能靠卡题或选项猜是 Expert。
+    const history={reports:task.reports.filter(r=>r.commitSeq<issued.seq&&r.stage===detail.stage),journal:task.journal.filter(e=>e.seq<issued.seq),stage:detail.stage,stageEntrySeq:detail.stageEntrySeq,executionFloor:detail.fingerprints?.executionFloor}
+    const evidence=currentReviewEvidence(history)
+    const matches=detail.fingerprints?.reviewFingerprint===reviewChainFingerprint({...history,core:detail.fingerprints?.expertRequired??true})
+    if(matches){
+      if(evidence.challenger?.payload.recommendation==="accept")source=expertWaitSource(evidence.expert,history.journal)
+      if(!source)return null // 已核定不是待决 Expert 的真实原卡，保留原 Challenger/检查处置。
+    }
+  }
+  // 缺无法核实的原评审版本时，不猜某种技术结论，也不允许泛化额度解除该卡。
+  if(!source)return {unknown:true,fresh:false}
+  const p=stageProjection({...task,artifactVerification:null}),r=p.reports.find(r=>r.reportId===source.reportId&&r.ver===source.ver&&r.commitSeq===source.commitSeq)
+  const current=currentReviewEvidence({reports:p.reports,journal:task.journal,stage:currentStage,stageEntrySeq:currentEntry,executionFloor:executionContractOf(task).executionFloor})
+  const fresh=currentEntry===source.stageEntrySeq&&r&&sameValue(expertWaitSource(r,task.journal),source)&&current.expert===r&&p.evidence.valid(reportEvidence(task,r,"review"))&&p.material.size===source.reviewBaseline?.length&&[...p.material].every(([id,base])=>current.covers(r,base,id))
+  return {source,fresh:Boolean(fresh),report:r}
+}
 export function staleExecutionCards(task, execution = executionContractOf(task)) {
   if (execution.executionFloor === undefined || execution.executionFloor === null) return []
-  return pendingDecisionsOf(task).open.filter(({ detail, kind }) => ["human-gate", "round-limit", "technical-review", "converge", "stalemate", "rework-blocked"].includes(kind) && (kind !== "converge" || detail.fingerprints) && detail.fingerprints?.executionFloor !== execution.executionFloor)
+  return pendingDecisionsOf(task).open.filter(({ detail, kind }) => {
+    if(kind==="technical-review"){
+      const technical=technicalCardState(task,detail)
+      if(technical&&!technical.unknown)return !technical.fresh
+      if(technical?.unknown&&detail.fingerprints?.executionFloor==null)return false
+    }
+    return ["human-gate", "round-limit", "technical-review", "converge", "stalemate", "rework-blocked"].includes(kind) && (kind !== "converge" || detail.fingerprints) && detail.fingerprints?.executionFloor !== execution.executionFloor
+  })
 }
 
 // 有效配置只从核验后的已授权完整快照读取；历史未受保护任务也不读磁盘上的拟议覆盖。
@@ -443,6 +473,7 @@ export const cardOf = (c) => (hasConfirmationFacts(c.detail) || isConfirmationKi
   ...(c.detail.package != null ? { package: c.detail.package } : {}),
   ...(c.detail.recovery ? { blockedRef: (c.detail.recovery.dispatchKey ?? "") + "#v" + (c.detail.recovery.reportVersion ?? 1), recovery: c.detail.recovery } : {}),
   ...(c.detail.roundLimit ? { roundLimit: c.detail.roundLimit } : {}),
+  ...(c.detail.expertWait?{expertWait:c.detail.expertWait}:{}),
   ...(c.detail.sealClaims?{sealClaims:c.detail.sealClaims,defaultSigner:c.detail.defaultSigner,signers:c.detail.signers}:{}),
   ...(c.detail.routeSelection?{routeSelection:c.detail.routeSelection,replaces:c.detail.replaces}:{}),
   ...(c.detail.refresh ? { refresh: c.detail.refresh, proposed: { files: c.detail.refresh.files ?? [], ...(c.detail.refresh.added ? { added: c.detail.refresh.added } : {}), ...(c.detail.refresh.removed ? { removed: c.detail.refresh.removed } : {}) } } : {}),
@@ -503,6 +534,10 @@ export function deriveTask(task){
   // 没有首次阶段权限事实时先准备实际阶段合同（含 E2E 模板），不是一个已授空权限集。
   // 已确认的空集有 access-set；此时才按实际动作报告缺权。
   if(!task.journal.some(e=>e.type==='access-set'&&e.detail.stageEntrySeq===stageEntrySeqOf(task.journal)))return state
+  if(state.next.kind==="dispatch"&&state.next.wave?.role==="owner"){
+    const problem=(state.next.wave.owners??[{}]).map(o=>ownerScopeForDispatch(task,o)).find(s=>s.problem)
+    if(problem)return {...state,status:"blocked",next:{kind:"prepare-plan",reason:problem.problem}}
+  }
   const authorization=actionAuthorization(task,state.next,state.gate)
   if(!authorization)return state
   if(authorization.status==='allow')return {...state,next:{...state.next,authorization}}
@@ -540,7 +575,7 @@ function deriveStageState(task) {
   if (duplicateIssued.length > 0) {
     return {
       stage: stageId, status: "blocked", wave: null, gate: null,
-      next: { kind: "blocked", reason: "决定卡账本损坏：decisionId " + duplicateIssued.join("、") + " 存在多条不同正文（重复签发）。请人工核对 journal 的 decision-issued 事件，修复或作废重复卡后重新推进；不能靠签发顺序猜测答复。" },
+      next: { kind: "blocked", reason: "决定卡账本损坏：decisionId " + duplicateIssued.join("、") + " 存在多条不同正文（重复签发）；实际卡片身份不可核验，不能靠签发顺序猜测答复。" },
     }
   }
   const pendingMigrate = openCards.find((c) => c.detail?.migrate)
@@ -579,9 +614,13 @@ function deriveStageState(task) {
     return { stage: stageId, status: "working", wave, gate: null, next: { kind: "dispatch", wave, contractUnconfirmed: true } }
   }
   const binding = reworkBinding({ journal, decisions, stageEntrySeq, stage: stageId })
-  const earlyRework = execution.executionFloor != null && binding && execution.executionFloor > binding.decisionSeq(binding.decision.decisionId) && !wave.packageRecoveryRequired
+  const directedPending=[...(projection?.retakes.values()??[])].some(r=>r.purpose==='expert-evidence')
+  const earlyRework = !directedPending&&execution.executionFloor != null && binding && execution.executionFloor > binding.decisionSeq(binding.decision.decisionId) && !wave.packageRecoveryRequired
   // 统一有效 blocked 投影（seq 因果，与 nextWave 同源）：F5 消费规则 2 与 produceBlocked 让位检查共用
   const blockedSet = effectiveBlockedSet({ journal, reports: stageReports, packages: state2Packages(packages) })
+
+  // 定向取证的真实在途优先，不因另一个已核检查/依赖变化重签等待或发新的评审。
+  if(directedPending){const inflight=inflightBatch({journal,reports});if(inflight)return {stage:stageId,status:'working',wave,gate:null,next:{kind:'wait-inflight',dispatchKey:inflight.open[0].key,waveId:inflight.waveId,wave}}}
 
   // converge-user（波次机仲裁，静止）；produceBlocked 标记 = blocked 静止卡（非 decision 卡，
   // 恢复通道是扩权重派而非 decide，CLI 据此免签发 decision-issued 并放行 plan 重拆）。
@@ -618,7 +657,7 @@ function deriveStageState(task) {
       const owners = ownerIds.map((id) => ({ package: id, round: (rounds.get(id) ?? 0) + 1, continuation: true }))
       return { kind: "respond", role: "owner", round: Math.max(...owners.map((o) => o.round)), owners, causeDecisionId, reworkAuthorizationId }
     }
-    if (binding) {
+    if (binding&&!directedPending) {
       const boundReports = binding.boundEntries.map((e) => stageReports.filter((r) => r.dispatchKey === e.detail.key).at(-1) ?? null)
       const laterThan = (stance, anchorSeq, anchorAt) => {
         const seq = binding.decisionSeq(stance.decisionId)

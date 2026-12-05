@@ -6,7 +6,7 @@ import fsPromises from "node:fs/promises"
 import {syncBuiltinESMExports} from "node:module"
 import path from "node:path"
 import {makeProject,autoCaller,caller,FIX_POLICY} from "./support/v3-fixtures.mjs"
-import {tw} from "../runtime-v3/cli.mjs"
+import {fixtureTw as tw} from "./support/v3-fixtures.mjs"
 import {loadTask,taskRoot} from "../runtime-v3/store.mjs"
 import {projectKeys,authorize,actorRef,permissionItem,resourceRef,grantBatch,PROTOCOL} from "../runtime-v3/domain/keyseal.mjs"
 import {authorityView} from "../runtime-v3/domain/access.mjs"
@@ -31,7 +31,7 @@ async function push(f,name,extra=[]){return ok(await f.call(["dispatch-plan",...
 async function review(f,name,key,extra=[]){return ok(await f.raw(["review",...args(name),"--key",key,"--summary","独立核对","--recommendation","accept",...extra]))}
 async function submit(f,name,wave,paths=[],checks=[],extra=[]){return await f.raw(["deliver",...args(name),"--key",wave.dispatchKey,"--outcome","delivered","--summary","合成交付",...(paths.length?["--paths-json",js(paths)]:[]),"--checks",js(checks),...extra])}
 async function answer(f,name,card,n=1){return ok(await f.raw(["decide",...args(name),"--choice",String(n),"--decision-id",card.decisionId]))}
-async function soloConverged(f,name,extra=[]){await open(f,name,extra);const p=await push(f,name,["--writable","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"one");ok(await submit(f,name,p.waves[0],["a.md"]));const q=await push(f,name);await review(f,name,q.waves[0].dispatchKey);return {owner:p.waves[0],reviewer:q.waves[0],card:(await push(f,name)).card}}
+async function soloConverged(f,name,extra=[]){await open(f,name,extra);const p=await push(f,name,["--fixture-plan","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"one");ok(await submit(f,name,p.waves[0],["a.md"]));const q=await push(f,name);await review(f,name,q.waves[0].dispatchKey);return {owner:p.waves[0],reviewer:q.waves[0],card:(await push(f,name)).card}}
 
 test("新实例须明确确认；历史首记录只读，全部旧写入口不改变任务或产品字节",async t=>{
   const f=await fixture(t),name="old-task",root=taskRoot(f.root,name);await mkdir(root,{recursive:true});
@@ -44,7 +44,7 @@ test("新实例须明确确认；历史首记录只读，全部旧写入口不�
   }
   assert.deepEqual(await Promise.all(files.map(x=>readFile(path.join(root,x),"utf8"))),before);assert.equal(await readFile(path.join(f.root,"old.md"),"utf8"),"原文件")
   await open(f,"fresh-a");await open(f,"fresh-b");const a=await f.load("fresh-a"),b=await f.load("fresh-b");assert.equal(a.protocol,PROTOCOL);assert.notEqual(a.taskInstance,b.taskInstance);assert.equal(projectKeys(authorityView(a)).length,0)
-  const p=await f.raw(["dispatch-plan",...args("fresh-a"),"--writable","a.md:code-review"]);assert.equal(p.stop,"awaiting-user");assert.equal(p.waves.length,0);assert.ok(p.card.facts.permissions.length)
+  const p=await f.raw(["dispatch-plan",...args("fresh-a"),"--fixture-plan","a.md:code-review"]);assert.equal(p.stop,"awaiting-user");assert.equal(p.waves.length,0);assert.ok(p.card.facts.permissions.length)
 })
 
 test("新协议的缺失或矛盾头部不是历史任务；所有写入口停在识别层",async t=>{
@@ -59,7 +59,7 @@ test("新协议的缺失或矛盾头部不是历史任务；所有写入口停�
 
 test("显式移出权不能由登记/换版权推出，原清单与日志不部分提交",async t=>{
   const f=await fixture(t),name="manifest";const spec={presets:[{name:"stage-work"},{name:"stage-progress"}],exclude:[{holder:"Owner",verb:"unlist",package:null,path:"a.md",kind:"code-review"}]};
-  await open(f,name,["--access",js(spec)]);const p=await push(f,name,["--writable","a.md:code-review","--writable","b.md:code-review"]),w=p.waves[0];
+  await open(f,name,["--access",js(spec)]);const p=await push(f,name,["--fixture-plan","a.md:code-review","--fixture-plan","b.md:code-review"]),w=p.waves[0];
   for(const p of ["a.md","b.md"])await writeFile(path.join(f.root,p),p);
   ok(await submit(f,name,w,["a.md","b.md"]));const before=await f.load(name);
   const rejected=await submit(f,name,w,["b.md"]);assert.equal(rejected.ok,false,js(rejected));assert.match(js(rejected),/AUTH_KEY_REQUIRED|权限/);
@@ -77,7 +77,7 @@ test("可信调用上下文的明确非作者委派保存真实签发者与人�
   const f=await fixture(t),name="delegated-sign",config=JSON.parse(process.env.TW_DSH_CONFIG),leadId="fixture-lead",reviewer="fixture-reviewer",owner="fixture-owner";
   const invoke=(sessionId,parentSession,argv)=>withHostInvocation({sessionId,parentSession,cwd:f.root},config,()=>tw(argv,{projectRoot:f.root}));const lead=argv=>invoke(leadId,null,argv),member=(id,argv)=>invoke(id,leadId,argv);
   const access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Challenger",verb:"signSeal",gate:"scoped-final-code-review",bindingRef:reviewer,uses:1}]};
-  ok(await lead(["open","--name",name,"--objective","o","--entry","code-review","--expert-review","skip","--raw-requirement","合成原话","--access",js(access)]));let p=ok(await lead(["dispatch-plan",...args(name),"--writable","a.md:code-review"]));ok(await lead(["decide",...args(name),"--choice","1","--decision-id",p.card.decisionId]));p=ok(await lead(["dispatch-plan",...args(name)]));let key=p.waves[0].dispatchKey;ok(await lead(["agent-map",...args(name),"--key",key,"--agent",owner]));await writeFile(path.join(f.root,"a.md"),"material");ok(await member(owner,["deliver",...args(name),"--key",key,"--outcome","delivered","--summary","s","--paths","a.md"]));
+  ok(await lead(["open","--name",name,"--objective","o","--entry","code-review","--expert-review","skip","--raw-requirement","合成原话","--access",js(access)]));let p=ok(await lead(["dispatch-plan",...args(name),"--fixture-plan","a.md:code-review"]));ok(await lead(["decide",...args(name),"--choice","1","--decision-id",p.card.decisionId]));p=ok(await lead(["dispatch-plan",...args(name)]));let key=p.waves[0].dispatchKey;ok(await lead(["agent-map",...args(name),"--key",key,"--agent",owner]));await writeFile(path.join(f.root,"a.md"),"material");ok(await member(owner,["deliver",...args(name),"--key",key,"--outcome","delivered","--summary","s","--paths","a.md"]));
   p=ok(await lead(["dispatch-plan",...args(name)]));key=p.waves[0].dispatchKey;ok(await lead(["agent-map",...args(name),"--key",key,"--agent",reviewer]));ok(await member(reviewer,["review",...args(name),"--key",key,"--summary","s","--recommendation","accept"]));const card=(await lead(["dispatch-plan",...args(name)])).card;assert.equal(card.signers[0].bindingRef,reviewer);
   // 用实际 DSH 工具及其会话服务桩送原卡，既不创造新的评审波，也不自动签发。
   const session={header:{id:reviewer,parentSession:leadId,cwd:f.root}},events=[],sends=[]
@@ -138,8 +138,8 @@ test("已存在硬链接不可分配给不同包；合法未创建路径可准�
 
 test("X41 首派所需 Expert 缺档明确为 INTAKE_ROLES_UNRESOLVED；免裁决不误报",async t=>{
   const f=await fixture(t);const full=process.env.TW_DSH_CONFIG;const conf=JSON.parse(full);delete conf.tiers.expert;process.env.TW_DSH_CONFIG=js(conf);try{
-    ok(await f.raw(["open","--name","need-expert","--objective","o","--entry","code-review","--raw-requirement","r"]));const r=await f.raw(["dispatch-plan",...args("need-expert"),"--writable","a.md:code-review"]);assert.equal(r.card?.code??r.code,"INTAKE_ROLES_UNRESOLVED",js(r));assert.equal(r.waves?.length??0,0);assert.equal(r.card?.choices?.some(c=>c.grant==="accept-intake")??false,false);
-    await open(f,"no-expert");const p=await push(f,"no-expert",["--writable","b.md:code-review"]);assert.equal(p.waves.length,1)
+    ok(await f.raw(["open","--name","need-expert","--objective","o","--entry","code-review","--raw-requirement","r"]));const r=await f.raw(["dispatch-plan",...args("need-expert"),"--fixture-plan","a.md:code-review"]);assert.equal(r.card?.code??r.code,"INTAKE_ROLES_UNRESOLVED",js(r));assert.equal(r.waves?.length??0,0);assert.equal(r.card?.choices?.some(c=>c.grant==="accept-intake")??false,false);
+    await open(f,"no-expert");const p=await push(f,"no-expert",["--fixture-plan","b.md:code-review"]);assert.equal(p.waves.length,1)
   }finally{process.env.TW_DSH_CONFIG=full}
 })
 
@@ -158,7 +158,7 @@ test("日志批次断批拒绝、已提交相同操作冷重放一次",async t=>
 
 test("逐项义务调整只处理 X；Owner 的 not-run 和独立证据齐备才结清",async t=>{
   const f=await fixture(t),name="scope-adjust";
-  await open(f,name,["--replace",js({acceptance:["X","Y"]})]);let p=await push(f,name,["--writable","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"],[{name:"X",result:"fail"},{name:"Y",result:"fail"}]));
+  await open(f,name,["--replace",js({acceptance:["X","Y"]})]);let p=await push(f,name,["--fixture-plan","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"],[{name:"X",result:"fail"},{name:"Y",result:"fail"}]));
   const g=ok(await f.raw(["gate",...args(name)])),x=g.failures.find(f=>f.name==="X");
   const change={failureRef:x.failureRef,field:"intent.acceptance",obligation:"X",before:["X","Y"],after:["Y"],reason:"实际用户撤回 X"};
   const i=ok(await f.raw(["intent",...args(name),"--replace",js({acceptance:["Y"]}),"--check-scope-changes",js([change])]));await answer(f,name,i);assert.deepEqual((await f.raw(["gate",...args(name)])).failures.map(x=>x.name).sort(),["X","Y"]);
@@ -171,7 +171,7 @@ test("两次后继条件项随真实边同批激活，设计正文进入独立�
   const ids=["research","design","design-review"],workflow={stages:ids.map(id=>({id,label:id,outputs:[id],teamScene:id})),edges:[{from:"research",to:"design",outcome:"pass"},{from:"design",to:"design-review",outcome:"pass"}],terminalStages:["design-review"],gates:[{stage:"design-review",gateId:"design-approval",requirement:"required",artifactKind:"design"}]};
   const f=await fixture(t,{workflow,policy:{...FIX_POLICY,scenes:Object.fromEntries(ids.map(id=>[id,{core:false}]))}}),name="forward";
   const access={presets:[{name:"stage-work"},{name:"stage-progress"}],successors:[{from:"research",to:"design",outcome:"pass",writable:["design.md:design"]},{from:"design",to:"design-review",outcome:"pass",writable:["design-review.md:design-review"]}]};
-  ok(await f.raw(["open","--name",name,"--objective","全流程","--raw-requirement","合成需求","--expert-review","skip","--access",js(access)]));let p=await push(f,name,["--writable","research.md:research"]);
+  ok(await f.raw(["open","--name",name,"--objective","全流程","--raw-requirement","合成需求","--expert-review","skip","--access",js(access)]));let p=await push(f,name,["--fixture-plan","research.md:research"]);
   for(const stage of ids){assert.equal(p.stage,stage);assert.equal(p.stop,null);assert.equal(p.waves[0].role,"owner");await writeFile(path.join(f.root,stage+".md"),stage);ok(await submit(f,name,p.waves[0],[stage+".md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);p=await push(f,name)}
   assert.equal(p.card.kind,"human-gate");assert.ok(p.card.sealClaims.material.some(m=>m.path==="design.md"&&m.kind==="design"));const v=await f.load(name);for(const e of v.journal.filter(e=>e.type==="stage-advanced")){assert.ok(e.detail.activation);assert.ok(v.journal.some(x=>x.commit?.id===e.commit.id&&x.type==="grant-issued"))}
   // 下层材料字节暂偏离，不得在原上层字节和评审未变的情况下签封；恢复可信同版后原卡可用。
@@ -207,14 +207,14 @@ test("真实逐项直授与人答首卡签发同类权限记录，不索要 Runt
   const access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[],exclude:[],revoke:[],revokeSeals:[],successors:[]};
   const direction=fields=>["--user-direction",js({quote,fields})];
   ok(await f.raw(["open","--name",name,"--entry","code-review","--objective","核对报告","--raw-requirement",quote,"--access",js(access),...direction({"intent.objective":"核对报告","scope.entry":"code-review","intent.access":access,"roles.owner":"fx-junior/fx-junior","roles.challenger":"fx-senior/fx-senior","roles.expert":"fx-expert/fx-expert"})]));
-  const p=ok(await f.raw(["dispatch-plan",...args(name),"--writable","a.md:code-review",...direction({writable:["a.md:code-review"]})]));assert.equal(p.stop,null,js({stop:p.stop,missing:p.card?.facts?.missing}));assert.equal(p.waves.length,1);
+  const p=ok(await f.raw(["dispatch-plan",...args(name),"--fixture-plan","a.md:code-review",...direction({writable:["a.md:code-review"]})]));assert.equal(p.stop,null,js({stop:p.stop,missing:p.card?.facts?.missing}));assert.equal(p.waves.length,1);
   const task=await f.load(name),grant=task.journal.find(e=>e.type==='grant-issued');assert.equal(grant.detail.issuer.role,"Human");assert.equal(grant.detail.issuerProof.kind,"caller-reported");assert.ok(grant.detail.items.length>1);
   assert.equal(task.journal.some(e=>e.type==='decision-issued'&&e.detail.gateId==='intake-approval'),false)
 })
 
 // 在真实原子写的文件替换边界注入一次 I/O 中断，再从日志冷读。不是物理掉电测试；不新增生产旁路。
 for(const fault of ["snapshot-before","journal-before","journal-after","report-view-before"])test("收单中断后冷读只见零生效或整批一次："+fault,async t=>{
-  const f=await fixture(t),name="cut";await open(f,name);const w=(await push(f,name,["--writable","a.md:code-review"])).waves[0];await writeFile(path.join(f.root,"a.md"),"已核字节");
+  const f=await fixture(t),name="cut";await open(f,name);const w=(await push(f,name,["--fixture-plan","a.md:code-review"])).waves[0];await writeFile(path.join(f.root,"a.md"),"已核字节");
   const baseline=await f.load(name),original=fsPromises.rename;let injected=false;
   fsPromises.rename=async(from,to)=>{
     const rel=path.relative(baseline.root,to),target=fault.startsWith("snapshot")?rel.startsWith("snapshots/"):fault.startsWith("journal")?rel==="journal.jsonl":rel.startsWith("reports/");
@@ -223,6 +223,7 @@ for(const fault of ["snapshot-before","journal-before","journal-after","report-v
   };syncBuiltinESMExports();
   let result;try{result=await submit(f,name,w,["a.md"])}finally{fsPromises.rename=original;syncBuiltinESMExports()}
   assert.equal(injected,true,"必须命中实际指定的替换边界");assert.equal(result.ok,false,js(result));
+  assert.equal(result.receipt.effect,fault==="report-view-before"?"partial":"unknown");assert.equal(result.receipt.exit.kind,"RECOVER");
   const cold=await f.load(name),applied=fault==="journal-after"||fault==="report-view-before";
   assert.equal(cold.reports.length,applied?1:0);assert.equal(cold.artifacts.items.length,applied?1:0);
   const retry=ok(await submit(f,name,w,["a.md"]));assert.equal(Boolean(retry.idempotent),applied);
@@ -234,13 +235,13 @@ for(const fault of ["snapshot-before","journal-before","journal-after","report-v
 // 低频写动作仍使用原有 CLI 入口，但其权限效果、来源和字节恢复必须有独立记录。
 test("恢复只写原始字节、不换材料；只读清单和相同恢复重放零写",async t=>{
   const f=await fixture(t),name="restore-gate",{card}=await soloConverged(f,name),base=await f.load(name)
-  const journal=()=>readFile(path.join(base.root,"journal.jsonl"),"utf8"),before=await journal(),restore=["restore",...args(name),"--path","a.md"]
-  const listed=ok(await f.raw([...restore,"--list"]));assert.equal(listed.versions.length,1);assert.ok(listed.versions[0].authority.missing.length);assert.equal(await journal(),before)
+  const journal=()=>readFile(path.join(base.root,"journal.jsonl"),"utf8"),before=await journal(),restore=["restore","--confirm",...args(name),"--path","a.md"]
+  const listed=ok(await f.raw([...restore.filter(x=>x!=="--confirm"),"--list"]));assert.equal(listed.versions.length,1);assert.ok(listed.versions[0].authority.missing.length);assert.equal(await journal(),before)
   await writeFile(path.join(f.root,"a.md"),"暂时偏离");assert.equal((await f.raw(["gate",...args(name)])).preHumanReady,false)
   assert.equal((await f.raw(restore)).code,"AUTH_KEY_REQUIRED");assert.equal(await journal(),before)
   const access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"restore",path:"a.md",kind:"code-review",mode:"current",uses:1}]}
   const grantCard=ok(await f.raw(["intent",...args(name),"--access",js(access)]));await answer(f,name,grantCard)
-  const authorized=ok(await f.raw([...restore,"--list"]));assert.equal(authorized.versions[0].authority.missing.length,0)
+  const authorized=ok(await f.raw([...restore.filter(x=>x!=="--confirm"),"--list"]));assert.equal(authorized.versions[0].authority.missing.length,0)
   ok(await f.raw(restore));const restored=await f.load(name),event=restored.journal.find(e=>e.type==="artifact-restored")
   assert.equal(await readFile(path.join(f.root,"a.md"),"utf8"),"one");assert.equal(event.detail.authorizedEffects[0].verb,"restore");assert.equal(event.detail.sourceRef.reportId,base.artifacts.items[0].reportRef)
   assert.deepEqual(restored.artifacts.items,base.artifacts.items);const key=projectKeys(authorityView(restored)).find(k=>k.item.verb==="restore");assert.equal(key.state,"spent");assert.equal(event.detail.source.keyUses[0].keyId,key.keyId)
@@ -252,7 +253,7 @@ test("恢复只写原始字节、不换材料；只读清单和相同恢复重�
 test("退役缺钥匙不得执行；仅真实用户精确认领该波，可单次退役且不证明停写",async t=>{
   const f=await fixture(t),name="retire-auth",reason="实际用户要求结束这轮"
   const access={presets:[{name:"stage-work"},{name:"stage-progress"}],exclude:[{holder:"Lead",verb:"retire",package:null,role:"owner"}]}
-  await open(f,name,["--access",js(access)]);const wave=(await push(f,name,["--writable","a.md:code-review"])).waves[0]
+  await open(f,name,["--access",js(access)]);const wave=(await push(f,name,["--fixture-plan","a.md:code-review"])).waves[0]
   ok(await f.raw(["agent-map",...args(name),"--key",wave.dispatchKey,"--agent","fixture-wave-owner"]))
   const before=await f.load(name),retire=["retire",...args(name),"--wave",wave.waveId,"--reason",reason]
   assert.equal((await f.raw(retire)).code,"AUTH_KEY_REQUIRED");assert.equal((await f.load(name)).journal.length,before.journal.length)
@@ -296,7 +297,7 @@ test("撤下层封条会沿实际走边和报告依据失效；上层原字节�
   const f=await fixture(t,{workflow,policy:{...FIX_POLICY,scenes:{research:{core:false},design:{core:false}}}}),name="lower-seal"
   const access={presets:[{name:"stage-work"},{name:"stage-progress"}],successors:[{from:"research",to:"design",outcome:"pass",writable:["design.md:design"]}]}
   ok(await f.raw(["open","--name",name,"--objective","两阶段明确工作","--raw-requirement","合成需求","--expert-review","skip","--access",js(access)]))
-  let p=await push(f,name,["--writable","research.md:research"]);await writeFile(path.join(f.root,"research.md"),"research");ok(await submit(f,name,p.waves[0],["research.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);const lowerCard=(await push(f,name)).card
+  let p=await push(f,name,["--fixture-plan","research.md:research"]);await writeFile(path.join(f.root,"research.md"),"research");ok(await submit(f,name,p.waves[0],["research.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);const lowerCard=(await push(f,name)).card
   const lower=await answer(f,name,lowerCard);const upper=await push(f,name);assert.equal(upper.stage,"design");await writeFile(path.join(f.root,"design.md"),"design");ok(await submit(f,name,upper.waves[0],["design.md"],[{name:"X",result:"pass"}]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);const upperCard=(await push(f,name)).card
   const before=await f.load(name),initial=stageProjection(before);assert.ok(initial.checks.some(r=>r.check==="X"));assert.ok(upperCard.sealClaims.requires.some(r=>r.type==="transition"))
   const revoke=ok(await f.raw(["intent",...args(name),"--access",js({...access,revokeSeals:[lower.sealId]})]));await answer(f,name,revoke)
@@ -330,10 +331,10 @@ test("包级换模回滚只登记该包资源，冷读生效并可按原模型�
 })
 
 test("已登记文件的恢复不能与在途写者并行，归档不会把未验收标为成功",async t=>{
-  const f=await fixture(t),name="restore-live";await open(f,name);let p=await push(f,name,["--writable","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"]));p=await push(f,name)
+  const f=await fixture(t),name="restore-live";await open(f,name);let p=await push(f,name,["--fixture-plan","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"]));p=await push(f,name)
   ok(await f.raw(["review",...args(name),"--key",p.waves[0].dispatchKey,"--summary","需修订","--recommendation","rework","--findings",js([{severity:"risk",statement:"需修订",disposition:"must-fix",scope:{kind:"all-covered"}}])]))
   p=await push(f,name);assert.equal(p.waves[0].role,"owner");await writeFile(path.join(f.root,"a.md"),"成员实际新字节");const base=await f.load(name)
-  assert.equal((await f.raw(["restore",...args(name),"--path","a.md"])).code,"WRITER_SAFETY_UNKNOWN");assert.equal(await readFile(path.join(f.root,"a.md"),"utf8"),"成员实际新字节");assert.equal((await f.load(name)).journal.length,base.journal.length)
+  assert.equal((await f.raw(["restore","--confirm",...args(name),"--path","a.md"])).code,"WRITER_SAFETY_UNKNOWN");assert.equal(await readFile(path.join(f.root,"a.md"),"utf8"),"成员实际新字节");assert.equal((await f.load(name)).journal.length,base.journal.length)
   const preview=await f.raw(["archive",...args(name)]);assert.equal(preview.form,"partial");assert.equal((await f.raw(["archive",...args(name),"--confirm"])).code,"WRITER_SAFETY_UNKNOWN")
 })
 
@@ -380,7 +381,7 @@ test("无快照也无候选时可指名原验收请求原范围重新取证，�
 })
 
 test("匿名阶段评审只认权威包投影，滞后或损坏计划视图不改变收单范围",async t=>{
-  const f=await fixture(t),name="stale-plan-view";await open(f,name);const p=await push(f,name,["--writable","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"material");ok(await submit(f,name,p.waves[0],["a.md"]));const q=await push(f,name),state=await f.load(name)
+  const f=await fixture(t),name="stale-plan-view";await open(f,name);const p=await push(f,name,["--fixture-plan","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"material");ok(await submit(f,name,p.waves[0],["a.md"]));const q=await push(f,name),state=await f.load(name)
   await writeFile(path.join(state.root,"packages.json"),js({items:packages("old")}));ok(await f.raw(["review",...args(name),"--key",q.waves[0].dispatchKey,"--summary","真实匿名评审","--recommendation","rework","--findings",js([{severity:"risk",statement:"需修订",disposition:"must-fix",scope:{kind:"all-covered"}}])]))
   assert.equal((await f.load(name)).packages,null);const next=await push(f,name);assert.equal(next.waves[0].role,"owner")
 })
@@ -391,7 +392,7 @@ test("后继首次权限随后按 Human 重新确认的阶段项增删，保持�
   const f=await fixture(t,{workflow,policy:{...FIX_POLICY,scenes:{research:{core:false},design:{core:false}}}}),name="successor-permissions"
   const successor={from:"research",to:"design",outcome:"pass",writable:["design.md:design"],access:{presets:[{name:"stage-work"}],items:[]}}
   const spec={presets:[{name:"stage-work"},{name:"stage-progress"}],successors:[successor]}
-  ok(await f.raw(["open","--name",name,"--objective","两阶段任务","--raw-requirement","真实合成需求","--expert-review","skip","--access",js(spec)]));let p=await push(f,name,["--writable","research.md:research"]);await writeFile(path.join(f.root,"research.md"),"research");ok(await submit(f,name,p.waves[0],["research.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);p=await push(f,name);assert.equal(p.stage,"design");await writeFile(path.join(f.root,"design.md"),"design");ok(await submit(f,name,p.waves[0],["design.md"]))
+  ok(await f.raw(["open","--name",name,"--objective","两阶段任务","--raw-requirement","真实合成需求","--expert-review","skip","--access",js(spec)]));let p=await push(f,name,["--fixture-plan","research.md:research"]);await writeFile(path.join(f.root,"research.md"),"research");ok(await submit(f,name,p.waves[0],["research.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);p=await push(f,name);assert.equal(p.stage,"design");await writeFile(path.join(f.root,"design.md"),"design");ok(await submit(f,name,p.waves[0],["design.md"]))
   const initial=await f.load(name),keys0=projectKeys(authorityView(initial)),entry=initial.journal.findLast(e=>e.type==="stage-advanced").seq,keep=keys0.find(k=>k.state==="active"&&k.item.verb==="retire"&&k.item.resource.life.startsWith(String(entry))),remove=keys0.find(k=>k.state==="active"&&k.item.verb==="dispatch")
   assert.ok(keep&&remove);assert.ok(!keys0.some(k=>k.state==="active"&&k.item.verb==="advance"))
   const update={...spec,exclude:[{holder:"Lead",verb:"dispatch",package:null}],items:[{holder:"Lead",verb:"restore",path:"design.md",kind:"design",uses:1}]}
@@ -415,7 +416,7 @@ test("签封委派不随新增包自动扩大；实际 Human 仍可签新组合"
 
 
 test("精确撤回条款原文与检查名可以不同；实际关联及独立证据缺一不可",async t=>{
-  const f=await fixture(t),name="scope-meaning",obligation="必须核对兼容性报告中的全部字段",other="保留错误报告";await open(f,name,["--replace",js({acceptance:[obligation,other]})]);const p=await push(f,name,["--writable","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"],[{name:"format-check",result:"fail"}]));const failed=(await f.raw(["gate",...args(name)])).failures[0].failureRef
+  const f=await fixture(t),name="scope-meaning",obligation="必须核对兼容性报告中的全部字段",other="保留错误报告";await open(f,name,["--replace",js({acceptance:[obligation,other]})]);const p=await push(f,name,["--fixture-plan","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"],[{name:"format-check",result:"fail"}]));const failed=(await f.raw(["gate",...args(name)])).failures[0].failureRef
   const change={failureRef:failed,field:"intent.acceptance",obligation,before:[obligation,other],after:[other],reason:"明确撤回此条款所要求的 format-check，不撤其他义务"}
   const proposal=["intent",...args(name),"--replace",js({acceptance:[other]})];assert.equal((await f.raw([...proposal,"--check-scope-changes",js([{...change,obligation:"不存在的条款"}])])).code,"CHECK_SCOPE_INVALID")
   const i=ok(await f.raw([...proposal,"--check-scope-changes",js([change])]));assert.equal((await f.raw(["gate",...args(name)])).failures.length,1);await answer(f,name,i)
@@ -429,7 +430,7 @@ test("精确撤回条款原文与检查名可以不同；实际关联及独立�
 for(const routeFirst of [false,true])test("路线改判与刷新都指名原门时不能同时承诺："+(routeFirst?"路线先":"刷新先"),async t=>{
   const workflow={stages:[{id:"research",label:"研究",outputs:["research"],teamScene:"research",route:{feature:"spec",defaultOutcome:"no-spec",onExplicit:{run:"spec",skip:"no-spec"}}},{id:"design",label:"设计",outputs:["design"],teamScene:"design"},{id:"spec",label:"规范",outputs:["spec"],teamScene:"spec"}],edges:[{from:"research",to:"design",outcome:"no-spec"},{from:"research",to:"spec",outcome:"spec"}],terminalStages:["design","spec"],gates:[{stage:"research",gateId:"research-approval",requirement:"required",artifactKind:"research"}]}
   const f=await fixture(t,{workflow,policy:{...FIX_POLICY,scenes:{research:{core:false},design:{core:false},spec:{core:false}}}}),name="route-conflict"
-  ok(await f.raw(["open","--name",name,"--objective","全流程","--raw-requirement","合成需求","--expert-review","skip"]));let p=await push(f,name,["--writable","a.md:research"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);p=await push(f,name);assert.equal(p.card.kind,"human-gate")
+  ok(await f.raw(["open","--name",name,"--objective","全流程","--raw-requirement","合成需求","--expert-review","skip"]));let p=await push(f,name,["--fixture-plan","a.md:research"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);p=await push(f,name);assert.equal(p.card.kind,"human-gate")
   const route=["route",...args(name),"--route","spec","--decision","run"],refresh=["refresh-artifacts",...args(name),"--reason","按用户方向刷新"]
   const first=ok(await f.raw(routeFirst?route:refresh)),other=await f.raw(routeFirst?refresh:route);assert.equal(other.code,"DECISION_PENDING",js(other));await answer(f,name,first,2)
   const second=ok(await f.raw(routeFirst?refresh:route));assert.notEqual(second.decisionId,first.decisionId);await answer(f,name,second,2);assert.ok((await f.raw(["run",...args(name)])).decisionId===p.card.decisionId)
@@ -438,7 +439,7 @@ for(const routeFirst of [false,true])test("路线改判与刷新都指名原门�
 
 test("明确实授刷新项及材料效果可直行，有限项只消费一次且不造答卡事实",async t=>{
   const f=await fixture(t),name="refresh-keys",access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"refresh",uses:1},{holder:"Lead",verb:"publishVersion",uses:1},{holder:"Lead",verb:"register",path:"a.md",kind:"code-review",effects:["replace"],uses:1}]}
-  await open(f,name,["--access",js(access)]);const p=await push(f,name,["--writable","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"]));await writeFile(path.join(f.root,"a.md"),"v2")
+  await open(f,name,["--access",js(access)]);const p=await push(f,name,["--fixture-plan","a.md:code-review"]);await writeFile(path.join(f.root,"a.md"),"v1");ok(await submit(f,name,p.waves[0],["a.md"]));await writeFile(path.join(f.root,"a.md"),"v2")
   const before=await f.load(name),cmd=["refresh-artifacts",...args(name),"--reason","获授本次材料替换"],result=ok(await f.raw(cmd));assert.ok(result.reportId||result.refresh?.reportId,js(result));const after=await f.load(name),ev=after.journal.findLast(e=>e.type==="report-committed")
   assert.equal(ev.detail.source.kind,"permission");assert.equal(ev.detail.authorizedEffects.length,3);assert.equal(after.journal.filter(x=>x.type==="decided").length,before.journal.filter(x=>x.type==="decided").length)
   const used=after.journal.filter(x=>x.type==="key-used"&&x.commit.id===ev.commit.id);assert.equal(used.length,3);assert.ok(used.every(u=>projectKeys(authorityView(after)).find(k=>k.keyId===u.detail.keys[0]).state==="spent"))
@@ -467,8 +468,8 @@ test("合同钥匙的完整有序数组必须逐值相等，精确匹配按实�
 
 for(const verb of ["dispatch","submit"])test("派波欠权的 run/gate/dispatch 计划一致且不造派单："+verb,async t=>{
   const f=await fixture(t),name="wave-authority",spec={presets:[{name:"stage-work"},{name:"stage-progress"}],exclude:[{holder:verb==="dispatch"?"Lead":"Owner",verb,package:null}]}
-  await open(f,name,["--access",js(spec)]);const denied=await push(f,name,["--writable","a.md:code-review"]);assert.equal(denied.stop,"awaiting-user");assert.equal(denied.code,"AUTH_KEY_REQUIRED");assert.equal(denied.waves.length,0);assert.equal(denied.actionPlan.action,"dispatch")
-  const before=await f.load(name),run=await f.raw(["run",...args(name)]),gate=await f.raw(["gate",...args(name)]);assert.deepEqual(run.actionPlan,denied.actionPlan);assert.deepEqual(gate.actionPlan,denied.actionPlan);assert.ok(run.missingKeys.some(k=>k.verb===verb));assert.equal(before.journal.filter(e=>e.type==="dispatched").length,0)
+  await open(f,name,["--access",js(spec)]);const denied=await push(f,name,["--fixture-plan","a.md:code-review"]);assert.equal(denied.stop,"awaiting-user");assert.equal(denied.code,"AUTH_KEY_REQUIRED");assert.equal(denied.waves.length,0);assert.equal(denied.actionPlan.action,"dispatch")
+  const before=await f.load(name),run=await f.raw(["run",...args(name)]),gate=await f.raw(["gate",...args(name)]);assert.equal(run.actionPlan,undefined);assert.equal(gate.actionPlan,undefined);assert.deepEqual(run.missingKeys,denied.missingKeys);assert.deepEqual(gate.missingKeys,denied.missingKeys);assert.ok(run.missingKeys.some(k=>k.verb===verb));assert.equal(before.journal.filter(e=>e.type==="dispatched").length,0)
   assert.equal((await f.load(name)).journal.length,before.journal.length);const nextSpec={...spec,exclude:[],items:[]},card=ok(await f.raw(["intent",...args(name),"--access",js(nextSpec)]));await answer(f,name,card);const resumed=await push(f,name);assert.equal(resumed.waves.length,1);assert.equal(resumed.stop,null)
 })
 
@@ -476,11 +477,11 @@ for(const terminal of [false,true])test("签封已就绪但缺推进钥匙时不
   const workflow=terminal?undefined:{stages:[{id:"research",label:"研究",outputs:["research"],teamScene:"research"},{id:"design",label:"设计",outputs:["design"],teamScene:"design"}],edges:[{from:"research",to:"design",outcome:"pass"}],terminalStages:["design"],gates:[{stage:"research",gateId:"research-approval",requirement:"required",artifactKind:"research"}]}
   const f=await fixture(t,workflow?{workflow,policy:{...FIX_POLICY,scenes:{research:{core:false},design:{core:false}}}}:{}),name="edge-authority",spec={presets:[{name:"stage-work"}],...(terminal?{}:{successors:[{from:"research",to:"design",outcome:"pass",writable:["design.md:design"]}]})}
   let card;if(terminal){card=(await soloConverged(f,name,["--access",js(spec)])).card}else{
-    ok(await f.raw(["open","--name",name,"--objective","两阶段","--raw-requirement","合成原话","--expert-review","skip","--access",js(spec)]));let p=await push(f,name,["--writable","a.md:research"]);await writeFile(path.join(f.root,"a.md"),"a");ok(await submit(f,name,p.waves[0],["a.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);card=(await push(f,name)).card
+    ok(await f.raw(["open","--name",name,"--objective","两阶段","--raw-requirement","合成原话","--expert-review","skip","--access",js(spec)]));let p=await push(f,name,["--fixture-plan","a.md:research"]);await writeFile(path.join(f.root,"a.md"),"a");ok(await submit(f,name,p.waves[0],["a.md"]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey);card=(await push(f,name)).card
   }
   const signed=await answer(f,name,card),before=await f.load(name),gate=ok(await f.raw(["gate",...args(name)])),run=ok(await f.raw(["run",...args(name)])),dispatch=await push(f,name)
-  assert.equal(gate.passed,true);assert.equal(gate.preHumanReady,true);assert.equal(gate.seal.sealId,signed.sealId);assert.equal(run.next,"authorize");assert.equal(dispatch.stop,"awaiting-user");assert.deepEqual(gate.actionPlan,run.actionPlan);assert.deepEqual(dispatch.actionPlan,run.actionPlan);assert.equal(dispatch.actionPlan.action,terminal?"complete":"advance");assert.equal(dispatch.missingKeys[0].verb,"advance");assert.equal((await f.load(name)).journal.length,before.journal.length)
-  const grant={...spec,items:[{holder:"Lead",verb:"advance",outcome:terminal?"complete":"pass",uses:1}]},i=ok(await f.raw(["intent",...args(name),"--access",js(grant)]));await answer(f,name,i);const allowed=await f.raw(["gate",...args(name)]);assert.equal(allowed.passed,true);assert.equal(allowed.seal.sealId,signed.sealId);assert.equal(allowed.actionPlan.authorization.status,"allow")
+  assert.equal(gate.passed,true);assert.equal(gate.preHumanReady,true);assert.equal(gate.seal.sealId,signed.sealId);assert.equal(run.next,undefined);assert.equal(run.receipt.exit.kind,"STOP");assert.equal(dispatch.stop,"awaiting-user");assert.equal(gate.actionPlan,undefined);assert.deepEqual(gate.missingKeys,run.missingKeys);assert.deepEqual(dispatch.missingKeys,run.missingKeys);assert.equal(dispatch.actionPlan.action,terminal?"complete":"advance");assert.equal(dispatch.missingKeys[0].verb,"advance");assert.equal((await f.load(name)).journal.length,before.journal.length)
+  const grant={...spec,items:[{holder:"Lead",verb:"advance",outcome:terminal?"complete":"pass",uses:1}]},i=ok(await f.raw(["intent",...args(name),"--access",js(grant)]));await answer(f,name,i);const allowed=await f.raw(["gate",...args(name)]);assert.equal(allowed.passed,true);assert.equal(allowed.seal.sealId,signed.sealId);assert.equal(allowed.authorization.status,"allow")
   const resumed=await push(f,name);if(terminal)assert.equal(resumed.stop,"completed");else assert.equal(resumed.stage,"design");const after=await f.load(name),transition=after.journal.find(e=>e.type===(terminal?"task-completed":"stage-advanced"));assert.ok(transition);assert.ok(after.journal.some(e=>e.type==="key-used"&&e.detail.verb==="advance"&&e.commit.id===transition.commit.id));assert.equal(after.journal.filter(e=>e.type==="seal-issued").length,1)
 })
 
@@ -530,12 +531,12 @@ test("直接人授包含新增权限的完整实际效果才免卡；不能只�
 
 
 test("同一文件的不同恢复值界分别授予和消费，同值界冲突拒绝",async t=>{
-  const f=await fixture(t),name="version-keys",file="a.md";await open(f,name);const wave=(await push(f,name,["--writable",file+":code-review"])).waves[0],sources=[]
+  const f=await fixture(t),name="version-keys",file="a.md";await open(f,name);const wave=(await push(f,name,["--fixture-plan",file+":code-review"])).waves[0],sources=[]
   for(const value of ["第一版","第二版","第三版"]){await writeFile(path.join(f.root,file),value);const r=ok(await submit(f,name,wave,[file]));sources.push(r.reportId+"@"+r.ver)}
   const base={holder:"Lead",verb:"restore",path:file,kind:"code-review",uses:1},current={...base,mode:"current"},history={...base,mode:"history",source:sources[0]},access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[current,history]},intent=spec=>f.raw(["intent",...args(name),"--access",js(spec)]),journal=()=>f.load(name).then(v=>v.journal)
   const before=await journal(),conflict=await intent({...access,items:[...access.items,{...history,uses:2}]});assert.equal(conflict.code,"AUTH_ITEM_INVALID");assert.ok((await journal()).slice(before.length).every(e=>e.type==="intent-prepared"),"非法候选不授予或消费任何钥匙")
   const card=ok(await intent({...access,items:[...access.items,history]}));await answer(f,name,card);const keys=()=>f.load(name).then(v=>projectKeys(authorityView(v)).filter(k=>k.item.verb==="restore")),initial=await keys();assert.equal(initial.length,2);assert.equal(new Set(initial.map(k=>k.keyId)).size,2)
-  const restore=["restore",...args(name),"--path",file];await writeFile(path.join(f.root,file),"待恢复");const original=await journal(),denied=await f.raw([...restore,"--source",sources[1]]);assert.equal(denied.code,"AUTH_KEY_REQUIRED");assert.deepEqual(await journal(),original);assert.equal(await readFile(path.join(f.root,file),"utf8"),"待恢复")
+  const restore=["restore","--confirm",...args(name),"--path",file];await writeFile(path.join(f.root,file),"待恢复");const original=await journal(),denied=await f.raw([...restore,"--source",sources[1]]);assert.equal(denied.code,"AUTH_KEY_REQUIRED");assert.deepEqual(await journal(),original);assert.equal(await readFile(path.join(f.root,file),"utf8"),"待恢复")
   ok(await f.raw([...restore,"--source",sources[0]]));assert.equal(await readFile(path.join(f.root,file),"utf8"),"第一版");assert.equal((await keys()).find(k=>k.item.scope.mode==="history").state,"spent");assert.equal((await keys()).find(k=>k.item.scope.mode==="current").state,"active")
   ok(await f.raw(restore));assert.equal(await readFile(path.join(f.root,file),"utf8"),"第三版");assert.ok((await keys()).every(k=>k.state==="spent"));const after=await f.load(name);assert.equal(after.journal.filter(e=>e.type==="artifact-restored").length,2);const baseline=stageProjection(after).material.get(null).report;assert.equal(baseline.reportId+"@"+baseline.ver,sources[2]);assert.equal((await f.raw([...restore,"--source",sources[0]])).code,"AUTH_KEY_REQUIRED")
 })
@@ -547,7 +548,7 @@ test("原生文件名从准备、授权到收单和当前恢复始终使用同�
   ok(await f.raw(["plan",...args(name),"--packages",js(plan)]));const prepared=ok(await f.raw(["dispatch-plan",...args(name)]));assert.equal(prepared.stop,"awaiting-user");await answer(f,name,prepared.card);const {waves}=await push(f,name);assert.equal(waves.length,3);await mkdir(path.join(f.root,"docs"),{recursive:true})
   for(const [i,id] of ["a","b","c"].entries()){const file=files[i];await writeFile(path.join(f.root,file),id);ok(await submit(f,name,waves.find(w=>w.package===id),[file]))}
   const loaded=await f.load(name);assert.deepEqual(loaded.artifacts.items.map(x=>x.path).sort(),[...files].sort());const rows=projectKeys(authorityView(loaded)).filter(k=>k.item.verb==="register"&&k.item.resource.address[2]==="b");assert.ok(rows.some(k=>k.item.resource.address[0]===files[1]));
-  const spec={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"restore",path:files[1],kind:"code-review",mode:"current",uses:1}]};const card=ok(await f.raw(["intent",...args(name),"--access",js(spec)]));await answer(f,name,card);await writeFile(path.join(f.root,files[1]),"偏离");ok(await f.raw(["restore",...args(name),"--path",files[1]]));assert.equal(await readFile(path.join(f.root,files[0]),"utf8"),"a");assert.equal(await readFile(path.join(f.root,files[1]),"utf8"),"b");assert.equal(await readFile(path.join(f.root,files[2]),"utf8"),"c")
+  const spec={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"restore",path:files[1],kind:"code-review",mode:"current",uses:1}]};const card=ok(await f.raw(["intent",...args(name),"--access",js(spec)]));await answer(f,name,card);await writeFile(path.join(f.root,files[1]),"偏离");ok(await f.raw(["restore","--confirm",...args(name),"--path",files[1]]));assert.equal(await readFile(path.join(f.root,files[0]),"utf8"),"a");assert.equal(await readFile(path.join(f.root,files[1]),"utf8"),"b");assert.equal(await readFile(path.join(f.root,files[2]),"utf8"),"c")
 })
 
 test("缺省 dependsOn 与空数组同值，单卡恢复取消及独立刷新后可重签和冷重放",async t=>{
@@ -558,10 +559,10 @@ test("缺省 dependsOn 与空数组同值，单卡恢复取消及独立刷新后
 
 
 test("已修复并复评的检查随原材料暂时失效；恢复同版不造发布或新轮次",async t=>{
-  const f=await fixture(t),name="repaired-material",file="a.md",access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"restore",path:file,kind:"code-review",mode:"current",uses:1}]};await open(f,name,["--access",js(access)]);let p=await push(f,name,["--writable",file+":code-review"]);await writeFile(path.join(f.root,file),"v1");ok(await submit(f,name,p.waves[0],[file],[{name:"lint",result:"fail"}]));p=await push(f,name);assert.equal(p.waves[0].kind,"respond");await writeFile(path.join(f.root,file),"v2");ok(await submit(f,name,p.waves[0],[file],[{name:"lint",result:"pass"}]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey)
+  const f=await fixture(t),name="repaired-material",file="a.md",access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"restore",path:file,kind:"code-review",mode:"current",uses:1}]};await open(f,name,["--access",js(access)]);let p=await push(f,name,["--fixture-plan",file+":code-review"]);await writeFile(path.join(f.root,file),"v1");ok(await submit(f,name,p.waves[0],[file],[{name:"lint",result:"fail"}]));p=await push(f,name);assert.equal(p.waves[0].kind,"respond");await writeFile(path.join(f.root,file),"v2");ok(await submit(f,name,p.waves[0],[file],[{name:"lint",result:"pass"}]));p=await push(f,name);await review(f,name,p.waves[0].dispatchKey)
   const base=await f.load(name),checkpoint=await readFile(path.join(base.root,"journal.jsonl"),"utf8"),before=stageProjection(base);assert.equal(before.failures.length,0);assert.equal((await f.raw(["gate",...args(name)])).preHumanReady,true)
   await writeFile(path.join(f.root,file),"暂偏离");const gated=ok(await f.raw(["gate",...args(name)]));assert.equal(gated.passed,false);assert.equal(gated.failures.length,1);assert.ok(gated.blockers.some(b=>/复验直接依据不可用/.test(b.requirement)));const run=ok(await f.raw(["run",...args(name)]));assert.equal(run.status,"blocked");for(let i=0;i<2;i++){const stop=await push(f,name);assert.equal(stop.stop,"blocked");assert.deepEqual(stop.waves,[])}assert.equal(await readFile(path.join(base.root,"journal.jsonl"),"utf8"),checkpoint)
-  ok(await f.raw(["restore",...args(name),"--path",file]));const after=await f.load(name);assert.deepEqual(after.artifacts.items,base.artifacts.items);assert.equal(after.reports.length,base.reports.length);assert.equal(after.journal.filter(e=>e.type==="dispatched").length,base.journal.filter(e=>e.type==="dispatched").length);assert.equal((await f.raw(["gate",...args(name)])).failures.length,0);assert.equal((await f.raw(["gate",...args(name)])).preHumanReady,true);const next=await push(f,name);assert.equal(next.stop,"awaiting-user");assert.equal(next.card.kind,"human-gate");assert.equal(next.waves.length,0)
+  ok(await f.raw(["restore","--confirm",...args(name),"--path",file]));const after=await f.load(name);assert.deepEqual(after.artifacts.items,base.artifacts.items);assert.equal(after.reports.length,base.reports.length);assert.equal(after.journal.filter(e=>e.type==="dispatched").length,base.journal.filter(e=>e.type==="dispatched").length);assert.equal((await f.raw(["gate",...args(name)])).failures.length,0);assert.equal((await f.raw(["gate",...args(name)])).preHumanReady,true);const next=await push(f,name);assert.equal(next.stop,"awaiting-user");assert.equal(next.card.kind,"human-gate");assert.equal(next.waves.length,0)
 })
 
 test("一包纯复验依赖暂不可核验不阻止旁包的独立复验",async t=>{
@@ -572,7 +573,7 @@ test("一包纯复验依赖暂不可核验不阻止旁包的独立复验",async 
 })
 
 test("刷新候选非法入参零写；在途限制从准备、查询到原卡确认同源且可恢复",async t=>{
-  const f=await fixture(t),name="refresh-inflight",file="a.md",prep=["refresh-artifacts",...args(name),"--reason","实际候选"],scope="docs/";await open(f,name);const wave=(await push(f,name,["--writable",file+":code-review","--writable",scope+":code-review"])).waves[0];await writeFile(path.join(f.root,file),"v1");ok(await submit(f,name,wave,[file]));const p=await push(f,name),reviewer=p.waves[0];assert.equal(reviewer.role,"challenger");const before=await f.load(name),journal=()=>readFile(path.join(before.root,"journal.jsonl"),"utf8"),checkpoint=await journal()
+  const f=await fixture(t),name="refresh-inflight",file="a.md",prep=["refresh-artifacts",...args(name),"--reason","实际候选"],scope="docs/";await open(f,name);const wave=(await push(f,name,["--fixture-plan",file+":code-review","--fixture-plan",scope+":code-review"])).waves[0];await writeFile(path.join(f.root,file),"v1");ok(await submit(f,name,wave,[file]));const p=await push(f,name),reviewer=p.waves[0];assert.equal(reviewer.role,"challenger");const before=await f.load(name),journal=()=>readFile(path.join(before.root,"journal.jsonl"),"utf8"),checkpoint=await journal()
   for(const [value,rule] of [["{","json-syntax"],["null","json-shape"],["[1]","json-shape"],[js([file,file]),"refresh-paths"],[js(["docs/missing.md"]),"refresh-file"]]){const denied=await f.raw([...prep,"--paths-json",value]);assert.equal(denied.code,"USAGE",js(denied));assert.ok(denied.issues.some(i=>i.flag==="--paths-json"&&i.rule===rule),js(denied));assert.ok(denied.fix);assert.equal(await journal(),checkpoint)}
   const card=ok(await f.raw(prep)),blocker=card.blockers.find(b=>b.code==="REVIEW_INFLIGHT");assert.ok(blocker);assert.deepEqual(blocker.dispatchKeys,[reviewer.dispatchKey]);assert.equal(card.readiness,"暂不能确认");const issued=await journal();assert.equal((await f.raw(prep)).decisionId,card.decisionId);const state=ok(await f.raw(["run",...args(name)])),found=state.pendingDecisions.find(c=>c.decisionId===card.decisionId);assert.deepEqual(found.blockers.find(b=>b.code==="REVIEW_INFLIGHT"),blocker);const refused=await f.raw(["decide",...args(name),"--decision-id",card.decisionId,"--choice","1"]);assert.equal(refused.code,"USAGE");assert.ok(refused.issues.some(i=>i.rule==="refresh-inflight"));assert.equal(await journal(),issued);assert.deepEqual((await f.load(name)).artifacts.items,before.artifacts.items)
   await review(f,name,reviewer.dispatchKey);const able=ok(await f.raw(["run",...args(name)])).pendingDecisions.find(c=>c.decisionId===card.decisionId);assert.equal(able.readiness,"确认时重验");assert.ok(!able.blockers.some(b=>b.code==="REVIEW_INFLIGHT"));const result=await answer(f,name,card),committed=await f.load(name);assert.equal(committed.artifacts.items[0].reportRef,result.refresh.reportId);assert.notEqual(result.refresh.reportId,before.artifacts.items[0].reportRef);const next=ok(await f.raw(prep));await writeFile(path.join(f.root,file),"更新又变化");const stale=await f.raw(["decide",...args(name),"--decision-id",next.decisionId,"--choice","1"]);assert.equal(stale.code,"DECISION_STALE");assert.deepEqual((await f.load(name)).artifacts.items,committed.artifacts.items);await answer(f,name,next,2)
@@ -583,14 +584,270 @@ test("活动帮助只导航单资源卡、旧任务只读及现行拒绝恢复",
   const f=await fixture(t),help=(...argv)=>tw(["help",...argv],{projectRoot:f.root,userRulesRoot:null});const [intent,decide,lead]=await Promise.all([help("intent"),help("decide"),help("lead","decision")]);for(const result of [intent,decide,lead]){assert.equal(result.ok,true);assert.equal(result.complete,true)}
   const {K1,K6,K9}=lead.navigation;assert.match(K1,/keyseal\/1：2=意图合同；1=刷新、包编辑、包恢复/);assert.match(K6,/单张资源卡.*delta\.changes.*before\/after.*grantChanges/);assert.match(K6,/确认一次原子同批提交.*仅解除绑定目标 blocked/);assert.match(K6,/取消不提交资源.*不消费钥匙.*不解阻/);assert.match(K9,/history-only 旧任务只读.*另名.*重新授权/);assert.match(lead.confirmationFactsHint,/history-only 旧任务只读，不答旧卡/)
   const actualHelp=js([intent.parameters,intent.branchNotes,decide.parameters,decide.branchNotes,lead.navigation,lead.confirmationFactsHint]);assert.doesNotMatch(actualHelp,/recoveryAuthorization|candidatePlan|候选意图确认|历史任务仅沿用|旧任务\s*trim|普通旧卡允许省略|历史语义还可用|template\.version:1/)
-  const {renderFailure}=await import("../runtime-v3/help/errors.mjs");for(const [code,command,rule] of [["USAGE","intent","replace-version"],["USAGE","intent","expert-unprotected"],["TASK_HISTORY_ONLY","decide",null]]){const fix=renderFailure({code,command,message:"合成拒绝",...(rule?{issues:[{rule}]}:{})}).fix;assert.match(fix,/只读|仅供查资料/);assert.match(fix,/重新授权/)}
+  const {renderFailure}=await import("../runtime-v3/help/errors.mjs");for(const [code,command,rule] of [["USAGE","intent","expert-unprotected"],["TASK_HISTORY_ONLY","decide",null]]){const fix=renderFailure({code,command,message:"合成拒绝",...(rule?{issues:[{rule}]}:{})}).fix;assert.match(fix,/只读|仅供查资料/);assert.match(fix,/重新授权/)}
   for(const code of ["USAGE","DECISION_STALE","CANDIDATE_UNCONFIRMED"]){const fix=renderFailure({code,command:"decide",message:"合成拒绝",...(code!=="CANDIDATE_UNCONFIRMED"?{issues:[{rule:"recovery-candidate"}]}:{})}).fix;assert.match(fix,/单张资源卡|一张恢复卡/);assert.doesNotMatch(fix,/候选意图卡|之后才答恢复卡/)}
 })
 
 
-for(const [rule,amend] of [["decide-amend",{objective:42}],["replace-version",{addConstraint:["合成旧追加键"]}]])test("人工门返工错误只指向现行修订和历史只读："+rule,async t=>{
+for(const [rule,amend] of [["decide-amend",{objective:42}],["decide-amend",{addConstraint:["合成旧追加键"]}]])test("人工门返工错误只指向现行修订和历史只读："+rule,async t=>{
   const f=await fixture(t),name="amend-recovery",{card}=await soloConverged(f,name),choice=card.choices.find(c=>c.label==="rework");assert.ok(choice,"须使用实际人工门返工选项")
   const task=await f.load(name),journal=()=>readFile(path.join(task.root,"journal.jsonl"),"utf8"),before=await journal(),command=["decide",...args(name),"--decision-id",card.decisionId,"--choice",String(choice.n)]
   const result=await f.raw([...command,"--user-direction",js({quote:"合成用户返工方向",fields:{},amend})]);assert.equal(result.code,"USAGE",js(result));assert.ok(result.issues.some(i=>i.rule===rule),js(result));assert.match(result.fix,/amend\.replace/);assert.match(result.fix,/history-only.*只读/);assert.match(result.fix,/另名.*重新授权/);assert.doesNotMatch(result.message+" "+result.fix,/旧任务仍用|旧语义用.*追加|或旧语义追加/);assert.equal(await journal(),before,"参数拒绝不登记决定")
+})
+
+
+// 任务 2 U3/U4：原真实宽单仍有钥匙，实际选窄与收单用同一权威锁。
+test("U3/U4：blocked 重试后选择替换先于旧宽单新发布；只读保留项原样重列",async t=>{
+  const f=await fixture(t),name="narrow-retain",files=["a.md","b,c.md"]
+  await open(f,name)
+  ok(await f.raw(["plan",...args(name),...files.flatMap(p=>["--path",p])]))
+  let p=await push(f,name),baseWave=p.waves[0]
+  for(const file of files)await writeFile(path.join(f.root,file),file)
+  ok(await submit(f,name,baseWave,files))
+  p=await push(f,name)
+  ok(await f.raw(["review",...args(name),"--key",p.waves[0].dispatchKey,"--recommendation","rework","--summary","核对结果","--findings",js([{severity:"blocker",statement:"a 需修订",disposition:"must-fix",scope:{kind:"all-covered"}}])]))
+  const wide=(await push(f,name)).waves[0],blocked=["deliver",...args(name),"--key",wide.dispatchKey,"--outcome","blocked","--summary","需要明确实际修复范围","--no-checks"]
+  ok(await f.raw(blocked))
+  const rec=ok(await f.raw(["plan",...args(name),"--resolve-blocked",js({action:"retry",reason:"用户明确继续"}),"--blocked-ref",wide.dispatchKey+"#v1"]))
+  await answer(f,name,rec)
+  const selected=ok(await f.raw(["plan",...args(name),"--path","a.md"]));assert.deepEqual(selected.approved,["a.md:code-review","b,c.md:code-review"])
+  const task=await f.load(name),before=task.journal.length,old=task.journal.find(e=>e.type==="dispatched"&&e.detail.key===wide.dispatchKey)
+  assert.ok(projectKeys(authorityView(task)).some(k=>k.holder.bindingRef===wide.dispatchKey&&k.state==="active"&&k.item.verb==="unlist"&&k.item.resource.address[0]==="b,c.md"))
+  const repeat=ok(await f.raw(blocked));assert.equal(repeat.idempotent,true)
+  const rejected=await submit(f,name,wide,["a.md"]);assert.equal(rejected.code,"INTAKE_REJECTED",js(rejected));assert.match(rejected.message,/选择已被替换/)
+  assert.equal((await f.load(name)).journal.length,before)
+  const narrow=(await push(f,name)).waves[0];assert.deepEqual(narrow.writable,[{path:"a.md",artifactKind:"code-review"}]);assert.match(narrow.prompt,/只读原样保留/)
+  const state=await f.load(name),d=state.journal.find(e=>e.type==="dispatched"&&e.detail.key===narrow.dispatchKey);assert.ok(d.detail.ownerSelectionRef);assert.equal(old.detail.ownerSelectionRef,undefined)
+  const bKeys=projectKeys(authorityView(state)).filter(k=>k.holder.bindingRef===narrow.dispatchKey&&k.item.resource.address[0]==="b,c.md")
+  assert.equal(bKeys.length,1);assert.equal(bKeys[0].item.verb,"register");assert.deepEqual(bKeys[0].item.scope.effect,["keep"])
+  await writeFile(path.join(f.root,"a.md"),"修复")
+  assert.equal((await submit(f,name,narrow,["a.md"])).code,"AUTH_KEY_REQUIRED")
+  const accepted=ok(await f.raw(["deliver",...args(name),"--key",narrow.dispatchKey,"--outcome","delivered","--summary","改 a 保留 b","--path","a.md","--path","b,c.md","--pass-check","结构核对"]));assert.deepEqual(accepted.manifest,files);assert.deepEqual(accepted.kept,["b,c.md"])
+  assert.equal((await submit(f,name,wide,files)).code,"INTAKE_REJECTED")
+})
+
+test("U8：Expert 缺证确认不授额、不换材料；空写界真实补证后复评",async t=>{
+  const f=await fixture(t),name="directed-evidence"
+  ok(await f.call(["open","--name",name,"--objective","合成目标","--entry","code-review","--expert-review","require"]))
+  ok(await f.raw(["plan",...args(name),"--path","a.md"]))
+  let p=await push(f,name);await writeFile(path.join(f.root,"a.md"),"材料");ok(await submit(f,name,p.waves[0],["a.md"]))
+  p=await push(f,name);await review(f,name,p.waves[0].dispatchKey)
+  p=await push(f,name);assert.equal(p.waves[0].role,"expert")
+  const expert=p.waves[0].dispatchKey
+  ok(await f.raw(["review",...args(name),"--key",expert,"--technical","need-more-evidence","--form","revise","--because","缺实际结构检查凭证","--confidence","high","--next","补跑结构核对"]))
+  p=await push(f,name);assert.equal(p.stop,"awaiting-user");assert.equal(p.card.expertWait.technical,"need-more-evidence");assert.deepEqual(p.card.choices.map(c=>c.label),["结束任务"])
+  const prep=["refresh-artifacts",...args(name),"--retake",p.card.decisionId,"--reason","用户要求补跑原结构核对","--evidence",js({paths:[],checks:["结构核对"]})],request=ok(await f.raw(prep))
+  assert.equal(request.facts.effect.effect,"publishMaterial");assert.deepEqual(request.facts.effect.range,[])
+  let s=await f.load(name);assert.equal(s.journal.filter(e=>e.type==="artifact-retake-requested").length,0)
+  await answer(f,name,request);p=await push(f,name);assert.equal(p.waves[0].role,"owner");assert.deepEqual(p.waves[0].writable,[])
+  const w=p.waves[0];assert.equal((await submit(f,name,w,["a.md"],[{name:"结构核对",result:"not-run"}])).code,"INTAKE_REJECTED")
+  ok(await submit(f,name,w,["a.md"],[{name:"结构核对",result:"pass"}]))
+  p=await push(f,name);assert.equal(p.waves[0].role,"challenger")
+})
+
+
+test("U1/U2/U5：只读地址槽、实际 plan、字面路径和简式交付同一收单",async t=>{
+  const f=await fixture(t),name="ux-literal",files=["none","space comma,colon:part.md","--help","-h"]
+  await open(f,name)
+  const task=await f.load(name),journal=()=>readFile(path.join(task.root,"journal.jsonl"),"utf8"),before=await journal()
+  const state=ok(await f.raw(["status",name]));assert.deepEqual(await f.raw(["run",name]),state);assert.deepEqual(await f.raw(["status",...args(name)]),state)
+  assert.equal(state.receipt.exit.kind,"STOP");assert.equal(state.next,undefined);assert.equal(state.actionPlan,undefined);assert.equal((await f.raw(["gate",name])).passed,false)
+  for(const argv of [["status"],["status",name,...args(name)],["gate",...args(name),name],["gate",name,"extra"],["status","Bad.Name"],["dispatch-plan",name],["dispatch-plan",...args(name),"--writable","a.md:code-review"],["dispatch-plan",...args(name),"--user-direction","{}"],["plan",...args(name)],["plan",...args(name),"--no-files","--path","none"]])assert.equal((await f.raw(argv)).code,"USAGE",js(argv))
+  assert.equal((await f.raw(["dispatch-plan",...args(name)])).code,"DISPATCH_INPUT_REQUIRED");assert.equal(await journal(),before)
+  const prepared=ok(await f.raw(["plan",...args(name),...files.flatMap(p=>["--path",p])]));assert.deepEqual(prepared.selection,files.map(p=>p+":code-review"));assert.equal((await f.load(name)).reports.length,0)
+  const wave=(await push(f,name)).waves[0];assert.deepEqual(wave.writable.map(w=>w.path),files)
+  for(const file of files)await writeFile(path.join(f.root,file),file)
+  const report=["deliver",...args(name),"--key",wave.dispatchKey,"--outcome","delivered","--summary","真实字面路径与检查"],paths=files.flatMap(p=>["--path",p]),checkpoint=await journal()
+  for(const extras of [[...paths,"--paths","none"],[...paths,"--paths-json","[]"],[...paths,"--no-checks","true"],[...paths,"--no-checks","--pass-check","A"],[...paths,"--pass-check","A","--fail-check","A"],[...paths,"--not-run-check","  "],[...paths,"--pass-check","A","--checks","[]"],[...paths,"--path","none"]]){const r=await f.raw([...report,...extras]);assert.equal(r.ok,false,js(extras));assert.equal(await journal(),checkpoint)}
+  const delivered=ok(await f.raw([...report,...paths,"--pass-check","A","--not-run-check","B"]));assert.deepEqual(delivered.manifest,[...files].sort());assert.equal(delivered.receipt.exit.kind,"STOP");assert.ok(delivered.receipt.blockers.some(b=>b.result==="not-run"))
+  const replay=ok(await f.raw([...report,"--paths-json",js([...files].reverse()),"--checks",js([{name:"B",result:"not-run"},{name:"A",result:"pass"}])]));assert.equal(replay.idempotent,true);assert.equal(replay.ver,delivered.ver);assert.equal(replay.receipt.effect,"replayed")
+})
+
+test("U6：恢复预览无写不耗权，精确 preimage 值界与原字节确认",async t=>{
+  const f=await fixture(t),name="restore-preview",bytes=Buffer.from([0xff,0,0x80,42]),dirty=Buffer.from([1,2,3])
+  const {digestBytes}=await import("../runtime-v3/domain/digests.mjs"),access={presets:[{name:"stage-work"},{name:"stage-progress"}],items:[{holder:"Lead",verb:"restore",path:"a.md",kind:"code-review",mode:"current",fromDigest:digestBytes(dirty),toDigest:digestBytes(bytes),uses:1}]}
+  await open(f,name,["--access",js(access)]);ok(await f.raw(["plan",...args(name),"--path","a.md"]));const w=(await push(f,name)).waves[0]
+  await writeFile(path.join(f.root,"a.md"),bytes);ok(await submit(f,name,w,["a.md"]));await writeFile(path.join(f.root,"a.md"),dirty)
+  const task=await f.load(name),journal=()=>readFile(path.join(task.root,"journal.jsonl"),"utf8"),checkpoint=await journal(),restore=["restore",...args(name),"--path","a.md"]
+  const p=await f.raw(restore);assert.equal(p.code,"RESTORE_CONFIRM_REQUIRED");assert.equal(p.receipt.effect,"observed");assert.equal(p.target.status,"different");assert.equal(p.target.digest,digestBytes(dirty));assert.equal(p.target.size,dirty.length);assert.equal(p.digest,digestBytes(bytes));assert.equal(p.size,bytes.length);assert.equal(p.authority.missing.length,0)
+  assert.equal(await journal(),checkpoint);assert.deepEqual(await readFile(path.join(f.root,"a.md")),dirty)
+  for(const extra of [["--list","--confirm"],["--confirm","false"],["--confirm","--confirm"]])assert.equal((await f.raw([...restore,...extra])).code,"USAGE")
+  await writeFile(path.join(f.root,"a.md"),"不同前像");assert.equal((await f.raw([...restore,"--source",p.source,"--confirm"])).code,"AUTH_KEY_REQUIRED");assert.equal(await journal(),checkpoint)
+  await writeFile(path.join(f.root,"a.md"),dirty);ok(await f.raw([...restore,"--source",p.source,"--confirm"]));assert.deepEqual(await readFile(path.join(f.root,"a.md")),bytes)
+  const done=await journal();assert.equal((await f.raw(restore)).target.status,"same");assert.equal((await f.raw([...restore,"--source",p.source,"--confirm"])).idempotent,true);assert.equal(await journal(),done)
+})
+
+test("U10：全部旧意图参数和 amend 旧键均按未知拒绝，无业务事实提交",async t=>{
+  const f=await fixture(t),name="retired-slots",{card}=await soloConverged(f,name),task=await f.load(name),journal=()=>readFile(path.join(task.root,"journal.jsonl"),"utf8"),before=await journal()
+  for(const flag of ["constraint","exclusion","acceptance","scope-note"]){const r=await f.raw(["open","--name","unused-task","--objective","合成需求","--"+flag,"旧值"]);assert.equal(r.code,"USAGE");assert.ok(r.issues.some(i=>i.rule==="unknown-flag"))}
+  for(const flag of ["add-constraint","add-exclusion","acceptance","scope-note"]){const r=await f.raw(["intent",...args(name),"--replace","{}","--"+flag,"旧值"]);assert.equal(r.code,"USAGE");assert.ok(r.issues.some(i=>i.rule==="unknown-flag"))}
+  const choice=card.choices.find(c=>c.label==="rework");assert.ok(choice)
+  for(const field of ["addConstraint","addExclusion","acceptance","scopeNotes","addConstraints","addExclusions"])for(const value of [[],["旧值"]]){const r=await f.raw(["decide",...args(name),"--decision-id",card.decisionId,"--choice",String(choice.n),"--user-direction",js({quote:"合成方向",fields:{},amend:{replace:{constraints:[]},[field]:value}})]);assert.equal(r.code,"USAGE",js(r));assert.ok(r.issues.some(i=>i.rule==="decide-amend"))}
+  assert.equal(await journal(),before)
+})
+
+
+// 同一个响应的实际 retry 与派单身份才决定何时解除窄写界；不以报告版号或展示轮推测。
+test('U3/U1/U9 返工：窄选择经真实 abort、retire 停写和 retry 更正仍不回落宽界',async t=>{
+  const f=await fixture(t),name='narrow-retry',call=a=>f.raw([...a]),narrow=[{path:'a.md',artifactKind:'code-review'}]
+  await open(f,name);ok(await call(['plan',...args(name),'--path','a.md','--path','b.md']))
+  const first=ok(await call(['dispatch-plan',...args(name),'--json']));assert.equal(first.stop,'awaiting-user');assert.equal(first.receipt.effect,'committed')
+  const before=await f.load(name),replayed=ok(await call(['dispatch-plan',...args(name),'--json']));assert.equal(replayed.card.decisionId,first.card.decisionId);assert.equal(replayed.receipt.effect,'observed');assert.equal((await f.load(name)).journal.length,before.journal.length)
+  await answer(f,name,first.card);ok(await call(['plan',...args(name),'--path','a.md']))
+  let wave=(await push(f,name,['--managed-by','dsh-dispatch'])).waves[0];assert.deepEqual(wave.writable,narrow)
+  const state=await f.load(name);const ref=state.journal.find(e=>e.type==='dispatched'&&e.detail.key===wave.dispatchKey).detail.ownerSelectionRef;assert.ok(ref)
+  ok(await call(['dispatch-abort',...args(name),'--key',wave.dispatchKey,'--code','TW_SUB_MODEL_INVALID','--reason','合成创建前预检失败']))
+  wave=(await push(f,name)).waves[0];assert.deepEqual(wave.writable,narrow)
+  ok(await call(['agent-map',...args(name),'--key',wave.dispatchKey,'--agent','fixture-owner']))
+  ok(await call(['retire',...args(name),'--wave',wave.waveId,'--reason','实际终止该次未完回应']))
+  const checkpoint=await f.load(name)
+  for(const cmd of ['status','gate']){const observed=ok(await call([cmd,name]));assert.equal(observed.receipt.effect,'observed');assert.equal(observed.receipt.exit.kind,'STOP');assert.ok(observed.blockers.some(b=>b.code==='WRITER_SAFETY_UNKNOWN'&&b.evidence.some(x=>x.dispatchKey===wave.dispatchKey)));assert.doesNotMatch(JSON.stringify(observed),/tw release-writer|--quote|promptFull/)}
+  assert.equal((await f.load(name)).journal.length,checkpoint.journal.length)
+  const denied=await push(f,name);assert.equal(denied.stop,'blocked');assert.equal(denied.code,'WRITER_SAFETY_UNKNOWN');assert.equal(denied.receipt.effect,'observed')
+  ok(await call(['release-writer',...args(name),'--key',wave.dispatchKey,'--quote','已核实原会话停写','--reason','合成停写确认']))
+  wave=(await push(f,name)).waves[0];assert.deepEqual(wave.writable,narrow)
+  const blocked=['deliver',...args(name),'--key',wave.dispatchKey,'--outcome','blocked','--summary','需要确认原范围内重试','--no-checks'];ok(await call(blocked))
+  const rec=ok(await call(['plan',...args(name),'--resolve-blocked',js({action:'retry',reason:'实际确认继续原范围'}),'--blocked-ref',wave.dispatchKey+'#v1']));await answer(f,name,rec)
+  await writeFile(path.join(f.root,'a.md'),'已合法更正');ok(await submit(f,name,wave,['a.md'])) // 原选择内合法更正，不消费已确认 retry。
+  const next=(await push(f,name)).waves[0];assert.notEqual(next.dispatchKey,wave.dispatchKey);assert.deepEqual(next.writable,narrow)
+  const frozen=(await f.load(name)).journal.find(e=>e.type==='dispatched'&&e.detail.key===next.dispatchKey).detail;assert.equal(frozen.ownerSelectionRef,ref);assert.equal(frozen.baseVersion.reportId,'deliver-'+wave.dispatchKey);assert.equal(frozen.baseVersion.ver,2)
+  ok(await submit(f,name,next,['a.md']));assert.equal((await push(f,name)).waves[0].role,'challenger')
+})
+
+test('U4 返工：完整收单时才发生的跨包物理别名同步拒绝且原材料不变',async t=>{
+  const f=await fixture(t),name='receipt-cross-alias';await open(f,name);ok(await f.call(['plan',...args(name),'--packages',js(packages('a','b'))]))
+  const p=await push(f,name),a=p.waves.find(w=>w.package==='a'),b=p.waves.find(w=>w.package==='b')
+  await writeFile(path.join(f.root,'a.md'),'a');ok(await submit(f,name,a,['a.md']));await link(path.join(f.root,'a.md'),path.join(f.root,'b.md'))
+  const before=await f.load(name),bad=await submit(f,name,b,['b.md']);assert.equal(bad.code,'AUTH_PATH_ALIAS',js(bad));assert.equal((await f.load(name)).journal.length,before.journal.length)
+  await rm(path.join(f.root,'b.md'));await writeFile(path.join(f.root,'b.md'),'独立文件');ok(await submit(f,name,b,['b.md']));assert.equal((await push(f,name)).waves[0].role,'challenger')
+})
+
+async function directedFixture(t,name,{multi=false,access,policy=FIX_POLICY}={}){
+  const f=await fixture(t,{policy}),extra=access?['--access',js(access)]:[]
+  ok(await f.call(['open','--name',name,'--objective','合成实际补证','--entry','code-review','--expert-review','require',...extra]))
+  if(multi){ok(await f.call(['plan',...args(name),'--packages',js([{id:'a',writable:['a.md:code-review','evidence.md:code-review'],done:['材料及补证'],dependsOn:[]},...packages('b')])]))}
+  else ok(await f.raw(['plan',...args(name),'--path','a.md','--path','evidence.md']))
+  const waves=(await push(f,name)).waves
+  for(const w of waves){const file=(w.package??'a')+'.md';await writeFile(path.join(f.root,file),'原材料 '+file);ok(await submit(f,name,w,[file]))}
+  const chal=(await push(f,name)).waves[0];await review(f,name,chal.dispatchKey)
+  const expert=(await push(f,name)).waves[0];ok(await f.raw(['review',...args(name),'--key',expert.dispatchKey,'--technical','need-more-evidence','--form','ready','--because','尚缺实际核验','--confidence','high','--next','点名证据或核对项补齐']))
+  const p=await push(f,name);assert.equal(p.stop,'awaiting-user');assert.ok(p.card.expertWait);return {f,name,wait:p.card,waves,expert}
+}
+
+test('U8 返工：多包定向补证取消与真实 blocked/retry，新文件仅目标写界且不旁派',async t=>{
+  const {f,name,wait}=await directedFixture(t,'multi-evidence',{multi:true})
+  const prep=(pkg,evidence,id=wait.decisionId)=>['refresh-artifacts',...args(name),'--package',pkg,'--retake',id,'--reason','补齐真实核验','--evidence',js(evidence)]
+  const evidence={paths:['evidence.md'],checks:['结构核对']};const baseline=await f.load(name)
+  for(const a of [prep('unreviewed',evidence),prep('b',evidence),prep('a',evidence,'wrong-card'),prep('a',{paths:['evidence.md'],checks:['结构核对','结构核对']})])assert.equal((await f.raw(a)).ok,false)
+  assert.equal((await f.load(name)).journal.length,baseline.journal.length)
+  let req=ok(await f.raw(prep('a',evidence)));assert.equal(req.receipt.effect,'committed');const repeated=ok(await f.raw(prep('a',evidence)));assert.equal(repeated.decisionId,req.decisionId);assert.equal(repeated.receipt.effect,'observed')
+  await answer(f,name,req,2);assert.equal((await push(f,name)).card.decisionId,wait.decisionId)
+  req=ok(await f.raw(prep('a',evidence)));await answer(f,name,req)
+  let p=await push(f,name),w=p.waves[0];assert.equal(p.waves.length,1);assert.equal(w.package,'a');assert.deepEqual(w.writable,[{path:'evidence.md',artifactKind:'code-review'}])
+  const old=w;ok(await f.raw(['deliver',...args(name),'--key',w.dispatchKey,'--outcome','blocked','--summary','真实核验前置尚未齐','--no-checks']))
+  p=await push(f,name);assert.equal(p.stop,'awaiting-user');assert.deepEqual(p.waves,[]);assert.ok(p.card.blockedPackages.some(b=>b.package==='a'))
+  const stopped=await f.load(name);for(const cmd of ['status','gate']){const observed=ok(await f.raw([cmd,name]));assert.ok(observed.blockers.some(b=>JSON.stringify(b.evidence).includes(req.decisionId)));assert.equal(observed.receipt.exit.kind,'STOP');assert.equal(observed.next,undefined)}assert.equal((await f.load(name)).journal.length,stopped.journal.length)
+  const rec=ok(await f.raw(['plan',...args(name),'--resolve-blocked',js({package:'a',action:'retry',reason:'实际确认补齐前置'}),'--blocked-ref',old.dispatchKey+'#v1']));await answer(f,name,rec)
+  p=await push(f,name);w=p.waves[0];assert.equal(p.waves.length,1);assert.notEqual(w.dispatchKey,old.dispatchKey);assert.equal(w.package,'a');assert.deepEqual(w.writable,[{path:'evidence.md',artifactKind:'code-review'}])
+  await writeFile(path.join(f.root,'evidence.md'),'真实新证据');const before=await f.load(name)
+  assert.equal((await submit(f,name,old,['a.md','evidence.md'],[{name:'结构核对',result:'pass'}])).code,'INTAKE_REJECTED');assert.equal((await f.load(name)).journal.length,before.journal.length)
+  assert.equal((await submit(f,name,w,['a.md','evidence.md'],[{name:'结构核对',result:'not-run'}])).code,'INTAKE_REJECTED')
+  ok(await submit(f,name,w,['a.md','evidence.md'],[{name:'结构核对',result:'pass'}]));p=await push(f,name);assert.equal(p.waves[0].role,'challenger')
+})
+
+test('U8 返工：已真实修复的失败复验被 Expert 点名，仍用 recordRecheck 且重做独审',async t=>{
+  const f=await fixture(t),name='ready-evidence-recheck'
+  ok(await f.call(['open','--name',name,'--objective','合成复验','--entry','code-review','--expert-review','require']))
+  ok(await f.call(['plan',...args(name),'--packages',js(packages('a','b'))]))
+  let p=await push(f,name)
+  for(const w of p.waves){await writeFile(path.join(f.root,w.package+'.md'),'初始材料 '+w.package);ok(await submit(f,name,w,[w.package+'.md'],w.package==='a'?[{name:'X',result:'fail'}]:[]))}
+  p=await push(f,name);const finding=[{severity:'blocker',statement:'须由 b 修复 X 的实际问题',disposition:'must-fix',scope:{kind:'packages',ids:['b']},failure:1}]
+  ok(await f.raw(['review',...args(name),'--key',p.waves[0].dispatchKey,'--recommendation','rework','--summary','真实定点修复','--findings',js(finding)]))
+  p=await push(f,name);assert.deepEqual(p.waves.map(w=>w.package),['b']);await writeFile(path.join(f.root,'b.md'),'实际修复');ok(await submit(f,name,p.waves[0],['b.md']))
+  p=await push(f,name);const oldRecheck=p.waves[0];assert.equal(oldRecheck.package,'a');assert.deepEqual(oldRecheck.writable,[])
+  ok(await f.raw(['deliver',...args(name),'--key',oldRecheck.dispatchKey,'--outcome','blocked','--summary','本次复验环境真实受阻','--no-checks']))
+  p=await push(f,name);assert.equal(p.waves[0].role,'challenger');await review(f,name,p.waves[0].dispatchKey)
+  p=await push(f,name);assert.equal(p.waves[0].role,'expert');const oldExpert=p.waves[0]
+  ok(await f.raw(['review',...args(name),'--key',oldExpert.dispatchKey,'--technical','need-more-evidence','--form','ready','--because','已修复仍缺原观察者真实复验','--confidence','high','--next','完成 X 复验']))
+  p=await push(f,name);const wait=p.card;assert.equal(wait.expertWait.technical,'need-more-evidence')
+  const prep=['refresh-artifacts',...args(name),'--package','a','--retake',wait.decisionId,'--reason','完成 X 的实际复验','--evidence',js({paths:[],checks:['X']})]
+  assert.equal((await f.raw(prep)).ok,false,'受阻时还不具备真实复验前置')
+  const rec=ok(await f.raw(['plan',...args(name),'--resolve-blocked',js({package:'a',action:'retry',reason:'复验条件已具备'}),'--blocked-ref',oldRecheck.dispatchKey+'#v1']));await answer(f,name,rec)
+  const req=ok(await f.raw(prep));assert.equal(req.facts.effect.effect,'recordRecheck');await answer(f,name,req)
+  const before=stageProjection(await f.load(name));p=await push(f,name);const w=p.waves[0];assert.equal(w.package,'a');assert.deepEqual(w.writable,[])
+  assert.equal((await submit(f,name,w,['a.md'],[{name:'X',result:'pass'}])).code,'INTAKE_REJECTED');assert.equal((await submit(f,name,w,[],[{name:'X',result:'not-run'}])).code,'INTAKE_REJECTED')
+  const accepted=ok(await submit(f,name,w,[],[{name:'X',result:'pass'}]));assert.equal(accepted.effect,'recordRecheck')
+  const after=stageProjection(await f.load(name));assert.deepEqual([...after.material].map(([id,b])=>[id,b.report.reportId,b.report.ver]),[...before.material].map(([id,b])=>[id,b.report.reportId,b.report.ver]));assert.equal(after.failures.length,0)
+  p=await push(f,name);assert.equal(p.waves[0].role,'challenger');assert.notEqual(p.waves[0].dispatchKey,oldExpert.dispatchKey)
+})
+
+
+
+for(const limit of [false,true])test('U8 返工：定向补证遇到真实'+(limit?'轮限':'缺权')+'保留绑定，不因确认赠额或扩权',async t=>{
+  const access={presets:[{name:'stage-work'},{name:'stage-progress'}],exclude:limit?[]:[{holder:'Owner',verb:'register',package:'a',path:'evidence.md',kind:'code-review'}]}
+  const {f,name,wait}=await directedFixture(t,limit?'evidence-budget':'evidence-grant',{multi:true,access,policy:{...FIX_POLICY,maxAutonomousRounds:limit?1:3}})
+  const prep=ok(await f.raw(['refresh-artifacts',...args(name),'--package','a','--retake',wait.decisionId,'--reason','补齐点名新证据','--evidence',js({paths:['evidence.md'],checks:[]})]));await answer(f,name,prep)
+  const before=await f.load(name),p=await push(f,name);assert.equal(p.stop,'awaiting-user');assert.equal(p.waves.length,0)
+  if(limit){assert.equal(p.card.kind,'round-limit');assert.deepEqual(p.card.roundLimit.retakeRequests,[prep.decisionId]);assert.deepEqual(p.card.roundLimit.exhausted.map(r=>r.package),['a']);assert.equal(p.card.roundLimit.exhausted[0].limit,1);await answer(f,name,p.card,p.card.choices.find(c=>c.grant==='extra-round').n)}
+  else{assert.equal(p.code,'AUTH_KEY_REQUIRED');assert.ok(p.missingKeys.some(row=>row.verb==='register'));const i=ok(await f.raw(['intent',...args(name),'--access',js({...access,exclude:[]})]));await answer(f,name,i)}
+  const restored=await push(f,name);assert.equal(restored.waves.length,1);const w=restored.waves[0];assert.equal(w.package,'a');assert.deepEqual(w.writable,[{path:'evidence.md',artifactKind:'code-review'}]);const after=await f.load(name),d=after.journal.find(e=>e.type==='dispatched'&&e.detail.key===w.dispatchKey);assert.equal(d.detail.retakeFor,prep.decisionId);assert.equal(after.journal.filter(e=>e.type==='dispatched').length,before.journal.filter(e=>e.type==='dispatched').length+1)
+  await writeFile(path.join(f.root,'evidence.md'),'实际证据');ok(await submit(f,name,w,['a.md','evidence.md']));assert.equal((await push(f,name)).waves[0].role,'challenger')
+})
+
+for(const order of ['plan-first','report-first'])test('U3/U4 返工：完成原 B 与更换选择的两种锁内先后 '+order,async t=>{
+  const f=await fixture(t),name='order-'+order
+  await open(f,name);ok(await f.raw(['plan',...args(name),'--path','a.md','--path','b.md']));const first=(await push(f,name)).waves[0]
+  for(const file of ['a.md','b.md'])await writeFile(path.join(f.root,file),'v1 '+file);ok(await submit(f,name,first,['a.md','b.md']))
+  const rev=(await push(f,name)).waves[0];ok(await f.raw(['review',...args(name),'--key',rev.dispatchKey,'--recommendation','rework','--summary','需更新 a','--findings',js([{severity:'blocker',statement:'更新 a',disposition:'must-fix',scope:{kind:'all-covered'}}])]))
+  const wide=(await push(f,name)).waves[0];ok(await f.raw(['deliver',...args(name),'--key',wide.dispatchKey,'--outcome','blocked','--summary','待明确重试','--no-checks']))
+  const rec=ok(await f.raw(['plan',...args(name),'--resolve-blocked',js({action:'retry',reason:'确认重试'}),'--blocked-ref',wide.dispatchKey+'#v1']));await answer(f,name,rec)
+  const choose=()=>f.raw(['plan',...args(name),'--path','a.md']),correct=()=>submit(f,name,wide,['a.md','b.md'])
+  await writeFile(path.join(f.root,'a.md'),'合法更正')
+  if(order==='plan-first'){ok(await choose());assert.equal((await correct()).code,'INTAKE_REJECTED')}
+  else {ok(await correct());ok(await choose())}
+  const p=await push(f,name);assert.equal(p.waves[0].role,'owner');assert.deepEqual(p.waves[0].writable,[{path:'a.md',artifactKind:'code-review'}]);const w=p.waves[0],s=await f.load(name),base=stageProjection(s).material.get(null).report,b=base.files.find(x=>x.path==='b.md')
+  const file=path.join(f.root,'b.md'),snapshot=path.join(s.root,b.snapshotRef),original=await readFile(file),snapshotBytes=await readFile(snapshot),checkpoint=await readFile(path.join(s.root,'journal.jsonl'))
+  for(const corrupt of ['missing','dirty','snapshot']){
+    if(corrupt==='missing')await rm(file);if(corrupt==='dirty')await writeFile(file,'脏盘');if(corrupt==='snapshot')await writeFile(snapshot,'{}')
+    const reject=await submit(f,name,w,['a.md','b.md']);assert.equal(reject.accepted,undefined);assert.equal(reject.code,'INTAKE_REJECTED',js(reject));assert.deepEqual(await readFile(path.join(s.root,'journal.jsonl')),checkpoint)
+    await writeFile(file,original);await writeFile(snapshot,snapshotBytes)
+  }
+  assert.equal((await submit(f,name,w,['a.md'])).code,'AUTH_KEY_REQUIRED');assert.deepEqual(await readFile(path.join(s.root,'journal.jsonl')),checkpoint)
+  ok(await submit(f,name,w,['a.md','b.md']));assert.equal((await push(f,name)).waves[0].role,'challenger')
+})
+
+
+for(const exact of [false,true])test('U4 返工：独立移出许可只有精确前版和摘要才有效 '+(exact?'匹配':'失配'),async t=>{
+  const f=await fixture(t),name='unlist-scope';await open(f,name);ok(await f.raw(['plan',...args(name),'--path','a.md','--path','b.md']));const first=(await push(f,name)).waves[0]
+  for(const file of ['a.md','b.md'])await writeFile(path.join(f.root,file),'材料 '+file);ok(await submit(f,name,first,['a.md','b.md']))
+  const p=await push(f,name);ok(await f.raw(['review',...args(name),'--key',p.waves[0].dispatchKey,'--recommendation','rework','--summary','a 需更新','--findings',js([{severity:'blocker',statement:'核对 a',disposition:'must-fix',scope:{kind:'all-covered'}}])]))
+  ok(await f.raw(['plan',...args(name),'--path','a.md']));const state=await f.load(name),base=stageProjection(state).material.get(null).report,b=base.files.find(f=>f.path==='b.md')
+  const grant={presets:[{name:'stage-work'},{name:'stage-progress'}],items:[{holder:'Owner',verb:'unlist',path:'b.md',kind:b.kind,fromDigest:b.digest,baselineVersion:{reportId:base.reportId,ver:exact?base.ver:base.ver+1},uses:1}]}
+  const i=ok(await f.raw(['intent',...args(name),'--access',js(grant)]));await answer(f,name,i);const w=(await push(f,name)).waves[0]
+  assert.deepEqual(w.writable,[{path:'a.md',artifactKind:'code-review'}]);await writeFile(path.join(f.root,'a.md'),'新材料');const checkpoint=await f.load(name),result=await submit(f,name,w,['a.md'])
+  if(exact){ok(result);assert.deepEqual(result.removed,['b.md']);assert.deepEqual(result.manifest,['a.md']);assert.equal(await readFile(path.join(f.root,'b.md'),'utf8'),'材料 b.md')}
+  else {assert.equal(result.code,'AUTH_KEY_REQUIRED');assert.equal((await f.load(name)).journal.length,checkpoint.journal.length);ok(await submit(f,name,w,['a.md','b.md']))}
+})
+
+test('U6/U9 返工：预览缺权与实际重叠写者同现时先核停写，不诱导确认覆盖',async t=>{
+  const f=await fixture(t),name='restore-real-blockers';await open(f,name);const w=(await push(f,name,['--fixture-plan','a.md:code-review'])).waves[0];await writeFile(path.join(f.root,'a.md'),'原字节');ok(await submit(f,name,w,['a.md']))
+  const r=(await push(f,name)).waves[0];ok(await f.raw(['review',...args(name),'--key',r.dispatchKey,'--recommendation','rework','--summary','需实际修复','--findings',js([{severity:'blocker',statement:'修复 a',disposition:'must-fix',scope:{kind:'all-covered'}}])]))
+  const writer=(await push(f,name)).waves[0];await writeFile(path.join(f.root,'a.md'),'实际待修字节');const before=await f.load(name),cmd=['restore',...args(name),'--path','a.md'],preview=await f.raw(cmd)
+  assert.equal(preview.code,'RESTORE_CONFIRM_REQUIRED');assert.equal(preview.receipt.effect,'observed');assert.equal(preview.receipt.exit.kind,'RECOVER');assert.ok(preview.receipt.blockers.some(b=>b.code==='AUTH_KEY_REQUIRED'));assert.ok(preview.receipt.blockers.some(b=>b.code==='WRITER_SAFETY_UNKNOWN'));assert.deepEqual(preview.writerSafety.inflightKeys,[writer.dispatchKey]);assert.equal((await f.raw([...cmd,'--confirm'])).code,'WRITER_SAFETY_UNKNOWN')
+  assert.equal((await f.load(name)).journal.length,before.journal.length);assert.equal(await readFile(path.join(f.root,'a.md'),'utf8'),'实际待修字节')
+})
+
+
+// 已结单波的公共 retire 必须拒绝；历史事实回退仍须保留原未完成选择。
+test('U3 返工：已完成选择的报告被权威作废回退时，不把曾经交过当永久完成',async t=>{
+  const f=await fixture(t),name='selection-rollback';await open(f,name);ok(await f.raw(['plan',...args(name),'--path','a.md','--path','b.md']));const first=(await push(f,name)).waves[0]
+  for(const file of ['a.md','b.md'])await writeFile(path.join(f.root,file),'先前材料 '+file);ok(await submit(f,name,first,['a.md','b.md']))
+  const p=await push(f,name);ok(await f.raw(['review',...args(name),'--key',p.waves[0].dispatchKey,'--recommendation','rework','--summary','只改 a','--findings',js([{severity:'blocker',statement:'核对 a',disposition:'must-fix',scope:{kind:'all-covered'}}])]))
+  ok(await f.raw(['plan',...args(name),'--path','a.md']));const w=(await push(f,name)).waves[0];ok(await submit(f,name,w,['a.md','b.md']))
+  assert.equal((await f.raw(['retire',...args(name),'--wave',w.waveId,'--reason','不能作废已结波'])).code,'RETIRE_SETTLED_WAVE')
+  const {ownerScopeState,ownerScopeForDispatch}=await import('../runtime-v3/domain/owner-scope.mjs'),task=await f.load(name),completed=ownerScopeState(task);assert.ok(completed.selection.completed);assert.equal(completed.outstanding,null)
+  // 仅对已有事实做领域回放的替身测试，不在生产新增已结波作废入口。
+  const rolled={...task,journal:[...task.journal,{seq:task.journal.at(-1).seq+1,type:'dispatch-superseded',detail:{waveId:w.waveId,reason:'合成历史作废事实'}}]}
+  const after=ownerScopeState(rolled);assert.equal(after.selection.completed,null);assert.equal(after.stale,false);assert.deepEqual(after.baseVersion,{reportId:'deliver-'+first.dispatchKey,ver:1});assert.deepEqual(ownerScopeForDispatch(rolled).writeNow,[{path:'a.md',artifactKind:'code-review'}]);assert.equal(after.selection.ref,completed.selection.ref)
 })
 

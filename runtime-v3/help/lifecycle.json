@@ -14,7 +14,7 @@
         "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。"
       },
       "branchNotes": [
-        "新任务的五个列表统一用 --replace。拒绝旧 --constraint、--exclusion、--scope-note、--acceptance，不将旧追加语法解释为新列表。",
+        "合同五个列表统一用 --replace 完整初始化。",
         "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。",
         "keyseal/1 新协议：权限钥匙与材料确认封条分开，初始配置仅拟议；历史任务只读，不切换旧写协议。"
       ],
@@ -80,16 +80,12 @@
         "--answer": "该 id 的实际用户答复，不猜测。",
         "--expert-stage": "每次一个阶段=设置。",
         "--user-direction": "仅报告本次真实原话明确修改或仍相关的实际字段；不借补充改变其他包或权限。",
-        "--add-constraint": "已退役的历史追加参数，仅供识别旧记录，不用于任务写入；新任务用 --replace 的 constraints。",
-        "--add-exclusion": "已退役的历史追加参数，仅供识别旧记录；新任务用 --replace 的 exclusions。",
-        "--acceptance": "已退役的历史追加参数，仅供识别旧记录；新任务用 --replace 的 acceptance。",
-        "--scope-note": "已退役的历史追加参数，仅供识别旧记录；新任务用 --replace 的 scopeNotes。",
         "--access": "可选 JSON 对象 {presets,items,exclude,revoke,revokeSeals,successors}。presets 按当前具体阶段/包展开：[{name:\"stage-work\"},{name:\"stage-progress\"}] 是初始拟议集合，必须真实授权才生效；可加 package/uses 限定。items/exclude 每项 {holder,verb,package?,role?,path?,kind?,outcome?,gate?,bindingRef?,uses?,until?}。允许动作见首卡实际明细；[] 空集不授。revoke/revokeSeals 点名已登记 ID，不等同于撤回内容封条/工作权限。显式委派 signSeal 须指定实际 gate、绑定会话和期限/次数，可用 subjects 限定 [{package,path,kind}]；省略 subjects 只冻结本次实际合同标的，新增包或写界不自动扩大委派。低频可明授 Lead 的 recover（实际 blockedRef、package、action）、refresh/publishVersion（包基线，必要时 baselineVersion）、register/unlist（路径、kind 及实际值界）、restore（path、kind、mode；history 还须 source=实际 reportId@ver），默认工作预设不含这些项。successors 逐条用 {from,to,outcome,writable:[\"路径:kind\"] 或 packages:[完整包定义],access?} 冻结首次后继范围及权限。未指明后继不推定授权。changeContract 项 field 指向具体业务槽，before/after 为完整值（数组保序精确匹配）；effect/choice 为允许值集合。",
         "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。",
         "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。"
       },
       "branchNotes": [
-        "keyseal/1 用 --replace 整槽替换，旧追加参数已退役。history-only 旧任务只读查资料，任何合同修改或决定均不写入；核实旧写者停写后另名开任务并重新授权，不原地迁移。",
+        "keyseal/1 用 --replace 整槽替换。history-only 只能查资料；核实旧写者停写后另名开任务并重新授权。",
         "实质合同变更先无在途，核实旧写者实际停写、当前有效制品仍有合法归属；已完成任务若有新目标需另开。新协议技术裁决设置只按实际授权修改，不得中断在途 Expert；历史任务不继续派发或修改设置。",
         "按实际回执区分准备、直接授权登记、界面仍待确认或重签。意图卡须按实际展示且被答复的 ID 决定；新合同生效后重新组合评审、必要重裁和重批，即使制品字节不变。",
         "keyseal/1 新协议：权限钥匙与材料确认封条分开，初始配置仅拟议；历史任务只读，不切换旧写协议。"
@@ -125,7 +121,7 @@
             "{\"presets\":[{\"name\":\"stage-work\"}],\"items\":[],\"exclude\":[]}"
           ],
           "preconditions": [
-            "新协议任务在当前阶段合同内已确认范围；本次明确保留日常工作权限、撤回阶段推进权限，未答卡不生效。旧任务只能 run/gate 查阅资料，不能改 intent。"
+            "新协议任务在当前阶段合同内已确认范围；本次明确保留日常工作权限、撤回阶段推进权限，未答卡不生效。旧任务只能 status/gate 查阅资料，不能改 intent。"
           ]
         },
         {
@@ -248,19 +244,23 @@
       ]
     },
     "plan": {
-      "summary": "登记互斥分包和模型，或准备受阻包恢复卡。",
+      "summary": "准备单 Owner 本轮范围或完整分包、按包恢复卡。",
       "parameterNotes": {
         "--packages": "非空 JSON 数组，每包只接受 {id,writable,done,dependsOn?,model?,tier?}。id 唯一，1–64，小写字母或数字开头、随后只可小写字母、数字或连字符（建议≤12 仅为标签）。writable 为非空路径声明数组；done 为非空数组且各项是非空白字符串；dependsOn 缺省 []，为当前计划中包 ID 的数组，不自依赖、不成环。model 为 ModelRef 对象，不能用 provider/modelName 字符串；tier 为 junior|senior|expert，两者互斥。均省时复制 roles.owner；tier 在本次调用物化，已物化包模型不随配置热变。",
         "--resolve-blocked": "恢复 JSON 对象 {package?,action,reason}：action=retry 保留目标包，remove 移出目标包；reason 是非空真实用户方向。多包必须指定当前实际受阻 package ID；单 Owner 省略 package（兼容 null）。其他键不作为有效参数。",
         "--blocked-ref": "与 --resolve-blocked 成对；从 run/实际停止卡的 blockedPackages 复制目标 ref（dispatchKey#v版本）。它约束目标和报告版本，不证明授权。",
         "--user-direction": "认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。实际恢复/包编辑只有精确覆盖完整资源新值、作用及权限增撤或已有全部所需钥匙且没有新增授予项时才可直行；部分认领不代替单卡确认。",
-        "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。"
+        "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。",
+        "--path": "可重复字面路径，当前阶段有唯一 outputs kind 才自动推导；目录授权尾 /。",
+        "--writable": "重复完整 路径:kind，按最后冒号分割；适用于多产物或辅助 kind，可与 --path 共用。",
+        "--no-files": "明确本轮空写界，不免除产物或完整保留清单；与路径、分包和恢复互斥。"
       },
       "branchNotes": [
         "登记：tw plan --task <任务> --packages <非空JSON数组> [--user-direction <JSON>]。不可孤立传 --blocked-ref。同包或跨包不得相同路径或祖先重叠，兄弟前缀不冲突；无在途且守原合同及旧写者保护。普通独立待决卡不允许借重拆推进；意图、额度、受阻与可对齐合同卡窗口按工具实际回执处理。",
         "恢复：tw plan --task <任务> --resolve-blocked <JSON> --blocked-ref <实际ref> [--packages <候选完整数组>] [--user-direction <JSON>]。retry 不给候选只恢复目标，给候选必须保留目标；remove 须移出目标，未给候选则扣除目标后重验，不可形成空计划或缺失依赖。单 Owner 通常 retry 或由用户合法结束任务。",
         "普通登记 changed:false 不产生 re-planned、不解除 blocked；同内容且无新授权证据才是零写。changed:true 仍可能返回待确认卡，不是全合同批准。",
-        "普通包编辑或恢复需要确认时只出一张资源卡：列变更资源完整 before/after、实际拓扑/义务调整及权限增撤；确认同批提交点名资源、补权和仅解除恢复目标 blockedRef，普通编辑不解阻。取消零业务效果，不动独立卡。按真实卡 ID 原序号答。"
+        "普通包编辑或恢复需要确认时只出一张资源卡：列变更资源完整 before/after、实际拓扑/义务调整及权限增撤；确认同批提交点名资源、补权和仅解除恢复目标 blockedRef，普通编辑不解阻。取消零业务效果，不动独立卡。按真实卡 ID 原序号答。",
+        "未完成材料回应的本轮选择在安全结清、退役和获准 blocked 重试后保持；只能按明确方向扩宽。选择替换后旧派单不能发布新版；同一操作幂等回执可重放。保留项按原 kind/字节/父钥匙原样登记，不自动移出。"
       ],
       "examples": [
         {
@@ -349,6 +349,48 @@
           "bind": {
             "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref"
           }
+        },
+        {
+          "id": "E-dispatch",
+          "args": [
+            "plan",
+            "--task",
+            "demo-task",
+            "--path",
+            "docs/a.md",
+            "--user-direction",
+            "{\"quote\":\"单主责任务仅可写 docs/a.md，作为方案。\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}}"
+          ],
+          "preconditions": [
+            "单 Owner 设计任务处于准备期，实际用户明确给示例范围，阶段只有 design 产物类型。"
+          ]
+        },
+        {
+          "id": "E-dispatch-none",
+          "args": [
+            "plan",
+            "--task",
+            "demo-task",
+            "--no-files"
+          ],
+          "preconditions": [
+            "单 Owner 确认本次无文件写入；不免除必需产物或保留清单。"
+          ]
+        },
+        {
+          "id": "E-plan-typed",
+          "args": [
+            "plan",
+            "--task",
+            "demo-task",
+            "--path",
+            "docs/a.md",
+            "--writable",
+            "docs/inventory.json:doc"
+          ],
+          "preconditions": [
+            "单 Owner 设计任务，主产物唯一，辅助文件类型明确。"
+          ]
         }
       ],
       "notes": [
@@ -366,46 +408,13 @@
     "dispatch-plan": {
       "summary": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
       "parameterNotes": {
-        "--writable": "单 Owner 首次未准备或批准范围时必须声明，可重复。无产物授权用单独的 --writable none，不能与路径混用；缺省沿用已准备/批准的适用范围。后续子集或 none 不自动撤销已批准范围上界。多包由 plan 决定，不以本参数覆盖包范围。",
-        "--json": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。",
-        "--user-direction": "此入口限单 Owner 本次实际准备的范围，认领首派 firstWritable 或当前阶段 writableByStage.<阶段>（可用 writable 别名）。不认领未实际修改的角色、计划或目标。"
+        "--json": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。"
       },
       "branchNotes": [
-        "推进会在锁内沿既有合法边至实际波或 stop；只生成/登记派单事实，不直接启动宿主成员。内部 --managed-by dsh-dispatch 仅供绑定层受控首派对账及自动结清资格使用，不是认证；外部终端不伪造该标记。DSH 直接用 tw-dispatch。",
-        "stop:null 才有新 waves；编排端按实际 key、waveId、modelRef、冻结 prompt/promptDigest、续派全量 promptFull/promptFullDigest（在场时）及实际会话事实逐项投递和登记，不自写正文、猜模型或另开波。",
-        "stop:awaiting-user：核实并完整呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。有 ID 按实际卡决定；无 ID next=re-scope 等真实方向后 plan 准备恢复；next=route 等实际方向后 route。",
-        "stop:wait-inflight：先按实际在途、原报告和宿主事实对账，已收单等通知，不重复开波或盲目投递。stop:blocked 看 card.blockers/recovery，重叠旧写者须实际核实停写。stop:completed/archived 终止推进。"
+        "仅明确推进时执行；先读取已准备或批准的 plan，按实际范围和权限锁内核验。",
+        "待决用户卡保持静止；已在途按真实绑定恢复，不重复派已送达成员。"
       ],
       "examples": [
-        {
-          "id": "E-dispatch",
-          "args": [
-            "dispatch-plan",
-            "--task",
-            "demo-task",
-            "--writable",
-            "docs/a.md:design",
-            "--user-direction",
-            "{\"quote\":\"单主责任务仅可写 docs/a.md，作为方案。\",\"fields\":{\"writable\":[\"docs/a.md:design\"]}}"
-          ],
-          "preconditions": [
-            "无插件终端，单 Owner 设计任务处于首派准备期，用户明确给示例范围；其他事实仍须核对。"
-          ]
-        },
-        {
-          "id": "E-dispatch-none",
-          "args": [
-            "dispatch-plan",
-            "--task",
-            "demo-task",
-            "--writable",
-            "none",
-            "--json"
-          ],
-          "preconditions": [
-            "单 Owner 合法无产物说明任务，首派尚无已批范围；无文件授权不意味着满足产出物门禁。"
-          ]
-        },
         {
           "id": "E-dispatch-next",
           "args": [
@@ -428,38 +437,6 @@
         "tw help plan",
         "tw help decide",
         "tw help agent-map"
-      ]
-    },
-    "run": {
-      "summary": "只读当前状态及下一步提示。",
-      "parameterNotes": {
-        "--task": "唯一业务参数；已归档任务返回只读归档摘要。"
-      },
-      "branchNotes": [
-        "只读当前状态卡（next、transition、journalSeq 及实际待决、失效、在途和阻碍等）；不签或重签卡、不作废、不写事实、不推进。拒绝历史 --writable；修改范围按单 Owner 推进入口或 plan 的合法准备/确认办理。",
-        "需要确认卡是否失效时以新的相关用户输入为前提核状态；重签、派发及阶段流转由推进通道负责。"
-      ],
-      "examples": [
-        {
-          "id": "E-run",
-          "args": [
-            "run",
-            "--task",
-            "demo-task"
-          ],
-          "preconditions": [
-            "已有任务，确需核对实际状态而非轮询。"
-          ]
-        }
-      ],
-      "notes": [
-        "用户待答时保持任务静止；只读不代表允许持续轮询，工具状态也不能代替实际宿主收单和成员报告。"
-      ],
-      "seeAlso": [
-        "tw help gate",
-        "tw help dispatch-plan",
-        "tw help tw-dispatch",
-        "tw help lead decision"
       ]
     },
     "decide": {
@@ -586,6 +563,66 @@
         "tw help gate",
         "tw help tw-dispatch"
       ]
+    },
+    "status": {
+      "summary": "只读当前阶段、波次、材料与实际阻碍。",
+      "parameterNotes": {
+        "--task": "唯一业务参数；已归档任务返回只读归档摘要。"
+      },
+      "branchNotes": [
+        "位置任务名与 --task 二选一。run 是同一只读查询别名。",
+        "不签卡、不派发、不输出可执行下一步或原派单正文；查询结束停止。"
+      ],
+      "examples": [
+        {
+          "id": "E-run",
+          "args": [
+            "status",
+            "demo-task"
+          ],
+          "preconditions": [
+            "已有任务，确需核对实际状态而非轮询。"
+          ]
+        }
+      ],
+      "notes": [
+        "原已签发卡片及有效性、真实阻碍、journalSeq 继续可核对。"
+      ],
+      "seeAlso": [
+        "tw help gate",
+        "tw help dispatch-plan",
+        "tw help tw-dispatch",
+        "tw help lead decision"
+      ]
+    },
+    "gate": {
+      "summary": "只读门禁结果、真实阻碍与满足条件。",
+      "parameterNotes": {},
+      "branchNotes": [
+        "唯一业务参数为 --task。按当前阶段、已登记制品和实际文件字节、独立评审、所需技术裁决、路由及人工门检查；历史阶段产物缺失不是本阶段阻碍。",
+        "新协议返回 preHumanReady（签封前条件是否齐备）、seal、failures（未结失败的精确引用）、transition；是否过门仍看 passed。旧任务 status:history-only，仅资料不推导可执行门。"
+      ],
+      "examples": [
+        {
+          "id": "E-gate",
+          "args": [
+            "gate",
+            "demo-task"
+          ],
+          "preconditions": [
+            "已有活动任务，核对阶段验收。"
+          ]
+        }
+      ],
+      "notes": [
+        "通过仅表示门禁计算结果，不等于已跨阶段或有推进权。"
+      ],
+      "seeAlso": [
+        "tw help run",
+        "tw help dispatch-plan",
+        "tw help route",
+        "tw help lead decision"
+      ]
     }
   },
   "fixes": {
@@ -648,34 +685,6 @@
       },
       {
         "when": {
-          "command": "open",
-          "rule": "replace-version"
-        },
-        "fix": "新任务统一 --replace，如 {\"waivers\":[\"不要求附表\"]}；移除旧 --constraint/--exclusion/--acceptance/--scope-note。"
-      },
-      {
-        "when": {
-          "command": "open",
-          "rule": "legacy-flag"
-        },
-        "fix": "新任务只用 --replace 初始化五槽，如 {\"acceptance\":[\"包含验证办法\"]}；移除旧 --constraint、--exclusion、--acceptance、--scope-note。"
-      },
-      {
-        "when": {
-          "command": "intent",
-          "rule": "replace-version"
-        },
-        "fix": "keyseal/1 用 --replace 整槽替换，移除已退役的旧追加参数；history-only 旧任务只读查资料，核实旧写者停写后另名新开并重新授权，不能继续修改。"
-      },
-      {
-        "when": {
-          "command": "run",
-          "rule": "legacy-flag"
-        },
-        "fix": "run 只读，移除 --writable。单 Owner 按授权用 dispatch-plan --writable path:kind 或原生 tw-dispatch 的 writables；多包用 plan。"
-      },
-      {
-        "when": {
           "command": "intent",
           "rule": "gap-answer-pair"
         },
@@ -692,7 +701,7 @@
         "when": {
           "rule": "gap-answer-unknown"
         },
-        "fix": "收到新相关用户输入后用 tw run 或已展示确认卡核实际唯一 gap ID；intent 用 --answer-gap 与 --answer，人工门返工则用 amend.answerGap/answer。未能核实先请用户澄清。"
+        "fix": "收到新相关用户输入后用 tw status 或已展示确认卡核实际唯一 gap ID；intent 用 --answer-gap 与 --answer，人工门返工则用 amend.answerGap/answer。未能核实先请用户澄清。"
       },
       {
         "when": {
@@ -828,12 +837,6 @@
       },
       {
         "when": {
-          "rule": "dispatch-writable"
-        },
-        "fix": "用项目内实际相对路径:kind，文件直接声明，目录尾 /；不能用符号链接、绝对/逃逸路径，文件与目录类型须相符。明确无文件授权单独 --writable none。先核既有批准范围，不借纠错扩大。"
-      },
-      {
-        "when": {
           "command": "route",
           "rule": "route-value"
         },
@@ -912,13 +915,6 @@
           "rule": "replace-duplicate"
         },
         "fix": "合并 --user-direction 中 amend/replace 重复键或整槽重复条目。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
-      },
-      {
-        "when": {
-          "command": "decide",
-          "rule": "replace-version"
-        },
-        "fix": "新语义人工门返工修订列表只用 amend.replace 整槽替换，移除退役追加键；普通决定不改意图。history-only 旧任务只读，核实旧写者停写后另名开任务并重新授权。"
       },
       {
         "when": {
@@ -1019,11 +1015,8 @@
     ],
     "DISPATCH_INPUT_REQUIRED": [
       {
-        "when": {
-          "command": "dispatch-plan"
-        },
-        "fix": "按实际阶段产出合同给 --writable <项目相对路径>:<kind>（可重复），无授权只给 --writable none；DSH 用 writables 数组或字面 \"none\"。先核真实授权；none 不满足有产出要求的门。",
-        "example": "E-dispatch"
+        "when": {},
+        "fix": "先按实际阶段 outputs 用 tw plan --path <路径> 或 --writable <路径>:<kind>，明确无文件用 --no-files；不能把准备范围当授权或推进。"
       }
     ],
     "INTAKE_ROLES_UNRESOLVED": [
@@ -1111,7 +1104,7 @@
       },
       {
         "when": {
-          "command": "run"
+          "command": "status"
         },
         "fix": "保留原登记簿及真实会话 ID；核对并从可信原映射/备份恢复，证据不足暂停，不通过 roles --resolve 重建身份或猜新会话。"
       }

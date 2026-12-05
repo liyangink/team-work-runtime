@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
 
-import { tw } from "../runtime-v3/cli.mjs"
+import { fixtureTw as tw } from "./support/v3-fixtures.mjs"
 import { loadTask } from "../runtime-v3/store.mjs"
 import { makeProject, autoCaller, caller, openTask, asLegacyTask, FIX_WORKFLOW, FIX_POLICY } from "./support/v3-fixtures.mjs"
 
@@ -99,7 +99,7 @@ test("produce blocked 静止卡与扩权重派（单 owner）：不再无限重�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "blk-t")
-  const d1 = await call(["dispatch-plan", "--task", "blk-t", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "blk-t", "--fixture-plan", "R.md:code-review"])
   await call(["deliver", "--task", "blk-t", "--key", d1.waves[0].dispatchKey, "--outcome", "blocked", "--summary", "必须修改 src/config.ts 才能完成，超出可写范围"])
   const card = await call(["dispatch-plan", "--task", "blk-t"])
   assert.equal(card.stop, "awaiting-user")
@@ -111,12 +111,12 @@ test("produce blocked 静止卡与扩权重派（单 owner）：不再无限重�
   const card2 = await call(["dispatch-plan", "--task", "blk-t"])
   assert.equal(card2.stop, "awaiting-user", "静止卡幂等：重复推进不重派同形状派单")
   // 新契约 §6.3：扩权恢复必须绑定用户方向（package-recovery 卡），单纯重跑 dispatch-plan 不解除 blocked
-  const noHeal = await call(["dispatch-plan", "--task", "blk-t", "--writable", "R.md:code-review", "--writable", "src/:code"])
-  assert.equal(noHeal.stop, "awaiting-user", "未确认恢复前扩权重跑不解除 blocked")
+  const noHeal = await call(["dispatch-plan", "--task", "blk-t", "--fixture-plan", "R.md:code-review", "--fixture-plan", "src/:code"])
+  assert.equal(noHeal.ok,false,"未确认本轮完整范围扩大，拒绝；blocked 原事实仍在");assert.ok((await call(["status","blk-t"])).blockedPackages.length)
   const rec = await call(["plan", "--task", "blk-t", "--resolve-blocked", JSON.stringify({ action: "retry", reason: "用户授权扩权重派" }), "--blocked-ref", blockedRef])
   assert.ok(rec.decisionId, "签发 package-recovery 卡")
   await call(["decide", "--task", "blk-t", "--choice", "1", "--decision-id", rec.decisionId])
-  const d2 = await call(["dispatch-plan", "--task", "blk-t", "--writable", "R.md:code-review", "--writable", "src/:code"])
+  const d2=await call(["dispatch-plan","--task","blk-t","--fixture-plan","R.md:code-review","--fixture-plan","src/:code","--user-direction",JSON.stringify({quote:"用户明确要求本轮增加 src/",fields:{ownerSelection:["R.md:code-review","src/:code"],writable:["R.md:code-review","src/:code"]}})])
   assert.equal(d2.stop, null)
   assert.ok(d2.waves.length > 0, "扩权重派产出新 produce 波")
   assert.match(d2.waves[0].prompt, /上一轮 blocked 原因/)
@@ -184,13 +184,13 @@ test("respond blocked（返工波）：owner 无法返工时出静止卡，不�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "rblk-t")
-  const d1 = await call(["dispatch-plan", "--task", "rblk-t", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "rblk-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "初版", "utf8")
   await call(["deliver", "--task", "rblk-t", "--key", d1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "初版", "--paths", "R.md"])
   const rv = await call(["dispatch-plan", "--task", "rblk-t"])
   assert.equal(rv.waves[0].role, "challenger")
   await call(["review", "--task", "rblk-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "要求补充", "--findings", '[{\"severity\":\"risk\",\"statement\":\"要求补充\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const d2 = await call(["dispatch-plan", "--task", "rblk-t", "--writable", "R.md:code-review"])
+  const d2 = await call(["dispatch-plan", "--task", "rblk-t", "--fixture-plan", "R.md:code-review"])
   assert.equal(d2.stop, null)
   assert.equal(d2.waves[0].kind, "respond")
   await call(["deliver", "--task", "rblk-t", "--key", d2.waves[0].dispatchKey, "--outcome", "blocked", "--summary", "返工需要改 T.md，超出可写范围"])
@@ -203,7 +203,7 @@ test("respond blocked（返工波）：owner 无法返工时出静止卡，不�
   const rec = await call(["plan", "--task", "rblk-t", "--resolve-blocked", JSON.stringify({ action: "retry", reason: "用户授权纳入 T.md" }), "--blocked-ref", rBlockedRef])
   assert.ok(rec.decisionId)
   await call(["decide", "--task", "rblk-t", "--choice", "1", "--decision-id", rec.decisionId])
-  const d3 = await call(["dispatch-plan", "--task", "rblk-t", "--writable", "R.md:code-review", "--writable", "T.md:code"])
+  const d3 = await call(["dispatch-plan", "--task", "rblk-t", "--fixture-plan", "R.md:code-review", "--fixture-plan", "T.md:code","--user-direction",JSON.stringify({quote:"确实需要增加本轮 T.md",fields:{ownerSelection:["R.md:code-review","T.md:code"],writable:["R.md:code-review","T.md:code"]}})])
   assert.equal(d3.stop, null)
   assert.match(d3.waves[0].prompt, /上一轮 blocked 原因/)
 })
@@ -565,11 +565,11 @@ test("SPEC/E2E 仅明示指定才启用：默认不问路，指定未落实不�
       assert.equal(next.waves[0].role, "challenger")
       assert.equal((await call(["review", ...args, "--key", next.waves[0].dispatchKey, "--summary", "独审通过", "--recommendation", "accept"])).accepted, true)
     }
-    const owner = await push("--writable", "none")
+    const owner = await push("--fixture-plan", "none")
     assert.equal(owner.stage, "research")
     assert.equal((await call(["deliver", ...args, "--key", owner.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研完成"])).accepted, true)
     await accept()
-    const reached = await push("--writable", "R.md:" + fork)
+    const reached = await push("--fixture-plan", "R.md:" + fork)
     assert.equal(reached.stage, fork, "普通 pass 边不受可选路线影响")
     await writeFile(path.join(root, "R.md"), "当前独立审查材料", "utf8")
     assert.equal((await call(["deliver", ...args, "--key", reached.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])).accepted, true)
@@ -588,7 +588,7 @@ test("SPEC/E2E 仅明示指定才启用：默认不问路，指定未落实不�
     }
     assert.equal(current.card.kind, "human-gate", "正常与显式边均须真实验收，不以 route 代签")
     assert.equal((await answer(current.card)).ok, true)
-    const next = await push("--writable", "none")
+    const next = await push("--fixture-plan", "none")
     const expected = mode === "run" ? feature : destination
     assert.equal(next.stage, expected)
     const task = await loadTask(root, name, { workflow: wf, policy })
@@ -621,7 +621,7 @@ test("D1：索引缺失从权威报告完整清单恢复 kind；无权威提交�
   assert.deepEqual(await readFile(oldFile), oldBytes)
 
   await openTask(root, name)
-  const d = await call(["dispatch-plan", ...args, "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", ...args, "--fixture-plan", "R.md:code-review"])
   assert.equal(d.stop, null)
   const opened = await load()
   assert.equal(opened.protocol, "keyseal/1")
@@ -656,7 +656,7 @@ test("D2：拒绝文案带派单身份（key 错配提示在途清单；路径�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "d2-t")
-  const d = await call(["dispatch-plan", "--task", "d2-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "d2-t", "--fixture-plan", "R.md:code-review"])
   // 场景②：不存在 key → 在途清单（提示别用别人 key）
   const rogue = await call(["deliver", "--task", "d2-t", "--key", "w99-nonexist", "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   assert.equal(rogue.ok, false)
@@ -677,7 +677,7 @@ test("D3/D4：verdict 波续派带 expectedAgentId；inflight 输出带 dispatch
   const call = autoCaller(root)
   await openTask(root, "d34-t", { objective: "核验示例技术约定" })
   await call(["intent", "--task", "d34-t", "--replace", JSON.stringify({ constraints: ["保持示例契约"], exclusions: ["不开发额外能力"] })])
-  const d = await call(["dispatch-plan", "--task", "d34-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "d34-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "x", "utf8")
   await call(["deliver", "--task", "d34-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const rv = await call(["dispatch-plan", "--task", "d34-t"])
@@ -686,7 +686,7 @@ test("D3/D4：verdict 波续派带 expectedAgentId；inflight 输出带 dispatch
   const ve = await call(["dispatch-plan", "--task", "d34-t"])
   await call(["agent-map", "--task", "d34-t", "--key", ve.waves[0].dispatchKey, "--agent", "agent-exp-1"])
   await call(["review", "--task", "d34-t", "--key", ve.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "v", "--findings", '[{"severity":"risk","statement":"需修订","disposition":"must-fix","scope":{"kind":"all-covered"}}]', "--verdict", JSON.stringify({ outcome: "rework", rationale: "r", confidence: "high", recommendedAction: "a" })])
-  const k2 = (await call(["dispatch-plan", "--task", "d34-t", "--json", "--writable", "R.md:code-review"])).waves[0]
+  const k2 = (await call(["dispatch-plan", "--task", "d34-t", "--json", "--fixture-plan", "R.md:code-review"])).waves[0]
   for (const prompt of [k2.prompt, k2.promptFull]) {
     assert.match(prompt, /需修订/, "无包 Owner 必须收到只写在 Expert finding 中的必修原文")
     assert.match(prompt.split("\n").find((line) => line.includes("需修订")), /all-covered|全部已评审包|所有已评审包/, "无包必修项仍须标明范围")
@@ -718,7 +718,7 @@ test("D3/D4：verdict 波续派带 expectedAgentId；inflight 输出带 dispatch
   const root2 = await makeProject()
   const call2 = autoCaller(root2)
   await openTask(root2, "d4-t")
-  await call2(["dispatch-plan", "--task", "d4-t", "--writable", "R.md:code-review"])
+  await call2(["dispatch-plan", "--task", "d4-t", "--fixture-plan", "R.md:code-review"])
   const w = await call2(["dispatch-plan", "--task", "d4-t"])
   assert.equal(w.stop, "wait-inflight")
   assert.ok(w.inflight[0].dispatchKey, "inflight 元素带 dispatchKey")
@@ -843,9 +843,9 @@ test("写边界声明：owner 派单内嵌越界后果（deliver 拒绝 + 快照
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "wb-t")
-  const d = await call(["dispatch-plan", "--task", "wb-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "wb-t", "--fixture-plan", "R.md:code-review"])
   assert.match(d.waves[0].prompt, /可写范围外的修改会被 deliver 拒绝/, "边界声明在场")
-  assert.match(d.waves[0].prompt, /快照恢复/, "恢复通道提示在场")
+  assert.match(d.waves[0].prompt, /预览可信快照/, "恢复前置提示在场")
 })
 
 test("后续 Owner 派单只接受已授权路径和类型，不接受别名", async () => {
@@ -856,7 +856,7 @@ test("后续 Owner 派单只接受已授权路径和类型，不接受别名", a
     await openTask(root, name)
     await mkdir(path.join(root, "docs"))
     await mkdir(path.join(root, "other"))
-    const plan = (writable) => call(["dispatch-plan", "--task", name, ...(writable ? ["--writable", writable] : []), "--json"])
+    const plan = (writable) => call(["dispatch-plan", "--task", name, ...(writable ? ["--fixture-plan", writable] : []), "--json"])
     const original = mode === "parent" ? "docs/R.md:code-review" : "docs/:code-review"
     const { card } = await plan(original)
     assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
@@ -885,7 +885,7 @@ test("单 owner 任务无 packages：行为与 v3.1 一致（--writable 派单�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "solo-t")
-  const d = await call(["dispatch-plan", "--task", "solo-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "solo-t", "--fixture-plan", "R.md:code-review"])
   assert.equal(d.waves[0].kind, "produce")
   assert.equal(d.waves[0].continuation, false)
   assert.equal(d.waves.length, 1)
@@ -897,7 +897,7 @@ test("risk 升档：critical → expert Owner（只升 owner 档，challenger �
   const call = autoCaller(root)
   await openTask(root, "risk-t")
   await call(["intent", "--task", "risk-t", "--risk", "critical"])
-  const d = await call(["dispatch-plan", "--task", "risk-t", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "risk-t", "--fixture-plan", "R.md:code-review"])
   assert.equal(d.waves[0].tier, "expert", "critical 任务 Owner 升 expert 档")
   // challenger 档不受 risk 影响（policy challengerTier=senior）
   await writeFile(path.join(root, "R.md"), "x", "utf8")

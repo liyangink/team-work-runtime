@@ -319,7 +319,7 @@ test("交付回执：用户确认的 Lead 刷新后旧派单不得重新发布�
   const projectRoot = await makeProject()
   const call = autoCaller(projectRoot)
   await openTask(projectRoot, "refresh-receipt")
-  const firstWave = await call(["dispatch-plan", "--task", "refresh-receipt", "--writable", "X.md:code-review", "--writable", "Y.md:code-review", "--writable", "Z.md:code-review"])
+  const firstWave = await call(["dispatch-plan", "--task", "refresh-receipt", "--fixture-plan", "X.md:code-review", "--fixture-plan", "Y.md:code-review", "--fixture-plan", "Z.md:code-review"])
   const key = firstWave.waves[0].dispatchKey
   for (const name of ["X.md", "Y.md", "Z.md"]) await writeFile(path.join(projectRoot, name), name, "utf8")
   const first = await call(["deliver", "--task", "refresh-receipt", "--key", key, "--outcome", "delivered", "--summary", "初稿", "--paths", "X.md,Y.md"])

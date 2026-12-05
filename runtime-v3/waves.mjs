@@ -435,42 +435,58 @@ export function effectiveBlockedSet({ journal = [], reports = [], packages = nul
   return out
 }
 
-// 按包 retry 已获确认，但只有该决定之后的新 Owner 派单及其已提交报告才能消费重试。
-// 旧评审、旧 key 迟到报告和作废波均不能代替这个回应；新报告为 blocked 时由 blocked 投影接管。
-// reports 由调用方限定当前阶段，恢复事件通过原 blocked 派单及同阶段报告定位，不另存状态。
-function pendingRecoveryRetries({ journal, reports, ids }) {
-  const active = new Set(ids)
-  const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
-  const dispatches = new Map()
-  const commits = new Map()
-  for (const event of journal) {
-    if (event.type === "dispatched" && event.detail?.key) dispatches.set(event.detail.key, event)
-    if ((event.type === "report-accepted" || event.type === "report-committed") && event.detail?.reportId) {
-      commits.set(event.detail.reportId + "\u0000" + (event.detail.ver ?? 1), event.seq ?? -1)
+// 真实 retry 与实际回应的共享因果。保留引起恢复的原 blocked 版本，不能用同 key 后来的更正代替新派单。
+// 返回实际当前阶段/包实例的派发（含作废，以免回落旧范围）、每单当前有效回应及精确恢复锚。
+export function ownerResponseFacts({journal,reports,ids,stage,stageEntrySeq}) {
+  const modern=journal[0]?.detail?.protocol==='keyseal/1'
+  const active=new Set(ids),excluded=new Set([...supersededKeys(journal),...abortedKeys(journal)])
+  const entry=stageEntrySeq??journal.findLast(e=>e.type==='stage-advanced'||e.type==='task-opened')?.seq
+  const lives=modern?packageLives(journal,entry):null,byPkg=new Map(ids.map(pkg=>[pkg,{dispatches:[],responses:new Map(),recoveries:[]}]))
+  const dispatches=new Map(),commits=new Map()
+  const ref=r=>r.reportId+'@'+(r.ver??1),pkgOf=d=>d.package??null
+  for(const e of journal){
+    if(e.type==='dispatched'&&e.detail?.role==='owner'){
+      const d=e.detail,pkg=pkgOf(d)
+      if(!active.has(pkg)||modern&&(d.stageEntrySeq!==entry||d.packageLife!==lives.get(pkg)?.life||stage!==undefined&&d.stage!==stage))continue
+      dispatches.set(d.key,e);byPkg.get(pkg).dispatches.push(e)
     }
+    if((e.type==='report-committed'||e.type==='report-accepted')&&e.detail?.reportId)commits.set(ref(e.detail),e.seq??-1)
   }
-  const ownerReports = reports.filter((r) => r.role === "owner" && r.kind === "deliver" && r.dispatchKey != null && !excluded.has(r.dispatchKey))
-  const completedDispatchSeq = new Map()
-  for (const report of ownerReports) {
-    const dispatch = dispatches.get(report.dispatchKey)
-    if (dispatch?.detail?.role !== "owner" || !["delivered", "blocked"].includes(report.payload?.outcome)) continue
-    const pkg = report.package ?? null
-    if ((dispatch.detail.package ?? null) !== pkg) continue
-    const dispatchSeq = dispatch.seq ?? -1
-    const commitSeq = commits.get(report.reportId + "\u0000" + (report.ver ?? 1)) ?? -1
-    if (commitSeq > dispatchSeq) completedDispatchSeq.set(pkg, Math.max(completedDispatchSeq.get(pkg) ?? -1, dispatchSeq))
+  const history=new Map()
+  for(const report of reports){
+    const d=dispatches.get(report.dispatchKey),pkg=pkgOf(report),seq=commits.get(ref(report))??-1
+    if(!d||pkgOf(d.detail)!==pkg||report.role!=='owner'||report.kind!=='deliver'||!['delivered','blocked'].includes(report.payload?.outcome)||seq<=(d.seq??-1)||modern&&(report.stageEntrySeq!==entry||report.packageLife!==d.detail.packageLife||report.stage!==d.detail.stage||report.commitSeq!==seq))continue
+    history.set(ref(report),{report,dispatch:d,seq})
+    if(excluded.has(report.dispatchKey))continue
+    const responses=byPkg.get(pkg).responses,last=responses.get(report.dispatchKey)
+    if(!last||last.seq<seq)responses.set(report.dispatchKey,{report,dispatch:d,seq})
   }
-  const recoveries = new Map()
-  for (const event of journal) {
-    if (event.type !== "blocked-resolved" || event.detail?.action !== "retry") continue
-    const pkg = event.detail.package ?? null
-    const key = event.detail.dispatchKey
-    // 原派单已作废或不属于本阶段报告时，其恢复事实不再对当前包生效。
-    if (!active.has(pkg) || !key || excluded.has(key) || !dispatches.has(key)) continue
-    if (!ownerReports.some((r) => r.dispatchKey === key && (r.package ?? null) === pkg)) continue
-    recoveries.set(pkg, Math.max(recoveries.get(pkg) ?? -1, event.seq ?? -1))
+  for(const e of journal){
+    if(e.type!=='blocked-resolved'||e.detail?.action!=='retry')continue
+    const pkg=pkgOf(e.detail),d=dispatches.get(e.detail.dispatchKey)
+    if(!d||pkgOf(d.detail)!==pkg||excluded.has(e.detail.dispatchKey))continue
+    const source=[...history.values()].find(r=>r.dispatch===d&&(r.report.ver??1)===(e.detail.reportVersion??1)&&r.seq<e.seq&&(!modern||r.report.payload.outcome==='blocked'))
+    if(!source)continue
+    byPkg.get(pkg).recoveries.push({seq:e.seq,dispatch:d,source:source.report})
   }
-  return new Set([...recoveries].filter(([pkg, seq]) => (completedDispatchSeq.get(pkg) ?? -1) <= seq).map(([pkg]) => pkg))
+  return byPkg
+}
+
+// 只看指定回应的真实派发；已有回应若作废、blocked 或仍未兑现 retry，不作为完成证明。
+// 即使此前同一选择已提交过，最新尚未完成的材料单也不能靠较早报告恢复较宽范围。
+export function ownerResponseCompletion(facts,matches,after=0){
+  const relevant=facts.dispatches.filter(d=>d.seq>after&&matches(d.detail)),last=relevant.at(-1)
+  const retrySeq=Math.max(after,...facts.recoveries.filter(r=>r.seq>after&&matches(r.dispatch.detail)).map(r=>r.seq))
+  const response=last&&facts.responses.get(last.detail.key)
+  return {last,response,retrySeq,completed:response&&last.seq>retrySeq&&response.report.payload.outcome==='delivered'&&response.report.effect===last.detail.effect?response:null}
+}
+
+function pendingRecoveryRetries({journal,reports,ids,stage,stageEntrySeq}) {
+  const facts=ownerResponseFacts({journal,reports,ids,stage,stageEntrySeq})
+  return new Set([...facts].filter(([,f])=>{
+    const retry=f.recoveries.at(-1)
+    return retry&&![...f.responses.values()].some(r=>r.dispatch.seq>retry.seq)
+  }).map(([pkg])=>pkg))
 }
 
 // —— F1/F3 在途批次（唯一实现；derive / cli 在途重建 / intake 提示 / plan 重拆四处共用）——
@@ -623,12 +639,15 @@ export function currentReviewEvidence({ reports = [], journal = [], stage = null
   const dispatchOf = (r) => dispatches.get(r?.dispatchKey)
   const committed = (r) => commits.get(r?.reportId + "\u0000" + (r?.ver ?? 1))
   const frozen = (text, digest) => typeof text === "string" && Boolean(text) && digestBytes(Buffer.from(text, "utf8")) === digest
+  const requests=journal.filter(e=>e.type==='artifact-retake-requested'&&e.detail.purpose==='expert-evidence'&&e.detail.effect==='recordRecheck'&&e.detail.stageEntrySeq===stageEntrySeq)
+  const facts=requests.length?ownerResponseFacts({journal,reports,ids:[...new Set(requests.map(e=>e.detail.package??null))],stage,stageEntrySeq}):new Map()
+  const evidenceFloor=Math.max(0,...requests.map(e=>ownerResponseCompletion(facts.get(e.detail.package??null),d=>d.retakeFor===e.detail.requestId&&d.effect==='recordRecheck'&&digestValue(d.evidence)===digestValue(e.detail.evidence),e.seq).completed?.seq??0))
   const current = reports.filter((r) => {
     if (r.kind !== "review" || !["challenger", "expert"].includes(r.role)) return false
     if (legacy) return true
     const e = dispatchOf(r), c = committed(r), d = e?.detail
     return executionFloor !== null && Number.isSafeInteger(executionFloor) && !excluded.has(r.dispatchKey) &&
-      e?.seq > Math.max(executionFloor, stageEntrySeq) && d.stage === stage && r.stage === stage && d.role === r.role &&
+      e?.seq > Math.max(executionFloor, stageEntrySeq,evidenceFloor) && d.stage === stage && r.stage === stage && d.role === r.role &&
       d.kind === (r.role === "challenger" ? "review" : "verdict") && c?.seq > e.seq && c.detail.dispatchKey === d.key && c.detail.role === r.role &&
       Array.isArray(d.reviewBaseline) && frozen(d.prompt, d.promptDigest) && (!d.continuation || frozen(d.promptFull, d.promptFullDigest))
   })
@@ -649,6 +668,19 @@ export function currentReviewEvidence({ reports = [], journal = [], stage = null
 //   {kind:"verdict", role:"expert", round, continuation}  // continuation = 已有 expert 报告（重裁续派，台账门槛 3）
 //   {kind:"gate"} | {kind:"converge-user", reason}
 // owners 的 package 为 null 表示单 owner 匿名包；continuation = 该包该角色已有报告（增量续派）。
+export function expertWaitSource(expert,journal){
+  const dispatch=expert&&journal.find(e=>e.type==="dispatched"&&e.detail.key===expert.dispatchKey)
+  const verdict=expert?.payload?.verdict
+  if(!dispatch||!["choose-option","need-more-evidence","escalate-to-user"].includes(verdict?.outcome))return null
+  return {reportId:expert.reportId,ver:expert.ver??1,commitSeq:expert.commitSeq,stageEntrySeq:dispatch.detail.stageEntrySeq,reviewBaseline:dispatch.detail.reviewBaseline,requires:expert.requires,technical:verdict.outcome,recommendation:expert.payload.recommendation,verdict}
+}
+
+// 已冻结复验仅在原检查及真实直接依据仍可核验时派发；不因 blocked 重新按宽材料修复。
+function sameRetakeRecheck(request,plan,projection,id){
+  const recheck=request.recheck,ready=plan?.rechecks.get(id)
+  return Boolean(recheck&&ready&&digestValue(ready)===digestValue(recheck)&&recheck.requires.every(ref=>projection.evidence.valid(ref)))
+}
+
 export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages = null, journal = [], decisions = [], stage = null, stageEntrySeq = 0, executionFloor, projection=null, failurePlan=null }) {
   const items = Array.isArray(packages) ? packages : null
   const ids = items ? items.map((p) => p.id) : [null]
@@ -684,7 +716,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   // 同包 owner 派发、无任意重拆；blocked 只对"当前范围承诺"有效。
   // 消费动机：blocked 不入投影轮（F2）→ roundOf 恒 0 → 轮次上限永不触发，历史上会无限重派同形状派单。
   const blockedP = effectiveBlockedSet({ journal, reports, packages: items })
-  const pendingRetries = pendingRecoveryRetries({ journal, reports, ids })
+  const pendingRetries = pendingRecoveryRetries({ journal, reports, ids,stage,stageEntrySeq })
 
   // 当轮包集合 = 活跃包中已交付、且交付时间晚于上一份 challenger 评审（同轮修订不再重评）
   // 简化口径：包的最新交付是否晚于其最近一次被评审时的交付。用事实近似：直接按下面每包状态机判定。
@@ -798,11 +830,14 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   }
   const active = ids.filter((id) => !doneP.has(id))
 
-  if (escalateP.length || (sp.core && expert && verdictFresh && !["accept", "rework"].includes(verdictOutcome))) {
+  const expertWait=sp.core&&verdictFresh?expertWaitSource(expert,journal):null
+  const directedRetakes=new Map([...(projection?.retakes??[])].filter(([,request])=>request.purpose==="expert-evidence"))
+  // 有效未兑现的定向请求优先于原裁决；一般升级/返工规则不能另派旁包或重新签旧等待卡。
+  if (!directedRetakes.size&&(escalateP.length || expertWait || (executionFloor===undefined&&sp.core&&expert&&verdictFresh&&!['accept','rework'].includes(verdictOutcome)&&!expertWait))) {
     const reason = escalateP.length
       ? (items ? "包 " + escalateP.map((id) => id ?? "（单 Owner）").join("、") + " 的挑战者建议升级用户裁决" : "challenger 建议升级用户裁决")
       : "expert 结论 " + (verdictOutcome ?? "unknown") + " 需要用户或 Lead 裁决"
-    return { kind: "converge-user", reason, technicalDecision: true }
+    return { kind: "converge-user", reason, technicalDecision: true,...(!escalateP.length&&expertWait?{expertWait}:{}) }
   }
 
   if(failurePlan){
@@ -816,12 +851,16 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   const unavailableReview=unavailableMaterial||Boolean(failurePlan?.waitingRechecks?.size)
   // 先补真实失效材料；旧材料保留审计，但不能发送必然失效的组合评审。
   // 先找真正可派的 respond；等待依赖或未解除 blocked 不构成额度耗尽。
-  const reworkTodo = [...reworkP].filter((id) => (active.includes(id)||staleTargets.has(id)||failurePlan?.repairs.has(id)||failurePlan?.rechecks.has(id)) && !blockedP.has(id) &&
+  const reworkTodo = [...reworkP].filter((id) => (!directedRetakes.size||directedRetakes.has(id)) && (active.includes(id)||staleTargets.has(id)||failurePlan?.repairs.has(id)||failurePlan?.rechecks.has(id)) && !blockedP.has(id) &&
     // 有直接修复/重新取证理由才可写材料；不能把因依据暂不可用移出的纯复验降级为普通宽写返工。
-    (!failurePlan?.waitingRechecks?.has(id)||staleTargets.has(id)||failurePlan.repairs.has(id)) &&
+    (directedRetakes.has(id)?(directedRetakes.get(id).effect!=='recordRecheck'||sameRetakeRecheck(directedRetakes.get(id),failurePlan,projection,id))&&projection.validMaterials.has(id):(!failurePlan?.waitingRechecks?.has(id)||staleTargets.has(id)||failurePlan.repairs.has(id))) &&
     depsSatisfied(id) && depsOf(id).every((dep) => !blockedP.has(dep) && !pendingRetries.has(dep)))
   if (reworkTodo.length) {
-    const owners = reworkTodo.map((id) => ({ package: id, round: roundOf(id) + 1, continuation: true,...(projection?.retakes.has(id)?{retakeFor:projection.retakes.get(id).requestId}:{}),...(staleTargets.has(id)?{}:failurePlan?.repairs.has(id)?{repairFor:failurePlan.repairs.get(id)}:failurePlan?.rechecks.has(id)?{effect:"recordRecheck",recheck:failurePlan.rechecks.get(id)}:{}) }))
+    const owners = reworkTodo.map((id) => {
+      const request=projection?.retakes.get(id)
+      return { package:id,round:roundOf(id)+1,continuation:true,...(request?{retakeFor:request.requestId}:{}),
+        ...(request?.purpose==="expert-evidence"?{effect:request.effect,evidence:request.evidence,...(request.recheck?{recheck:request.recheck}:{})}:staleTargets.has(id)?{}:failurePlan?.repairs.has(id)?{repairFor:failurePlan.repairs.get(id)}:failurePlan?.rechecks.has(id)?{effect:"recordRecheck",recheck:failurePlan.rechecks.get(id)}:{}) }
+    })
     const budgetOf = roundLimits({ journal, decisions, reports, packages: items, stage, stageEntrySeq, rounds, maxRounds: sp.maxRounds + extraRounds })
     const exhausted = reworkTodo.map(budgetOf).filter((b) => b.used >= b.limit)
     if (exhausted.length) {
@@ -832,7 +871,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
         return [id, base?.report.reportId ?? null, base?.report.ver ?? null, base?.seq ?? null]
       })
       return { kind: "round-limit", reason: "已达自主轮次上限且仍需返工：" + names + "。追加只给列出的耗尽包各一轮；也可结束任务。",
-        roundLimit: { stage, stageEntrySeq, exhausted, targets: reworkTodo, feedback, baselines: baselinesIdentity, planFingerprint: digestValue(items), ...(executionFloor !== undefined ? { executionFloor } : {}) }, owners }
+        roundLimit: { stage, stageEntrySeq, exhausted, targets: reworkTodo, feedback, baselines: baselinesIdentity, planFingerprint: digestValue(items),...(directedRetakes.size?{retakeRequests:[...directedRetakes.values()].map(r=>r.requestId)}:{}), ...(executionFloor !== undefined ? { executionFloor } : {}) }, owners }
     }
     return { kind: "respond", role: "owner", round: Math.max(...owners.map((o) => o.round)), owners }
   }
@@ -841,6 +880,11 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   // 新合同可能给已经交付的包新增尚无基线的依赖。触发评审与上面的收敛集合使用相同 depsOk，
   // 否则该包的每次 accept 都无法收敛，又永远先于依赖包 produce / blocked 恢复。依赖齐备后组合仍审全部有效交付。
   // 旧任务沿用原触发口径；有效 blocked 不进评审触发集合（B10/§6.1）。
+  if(directedRetakes.size){
+    const blocked=[...directedRetakes.keys()].filter(id=>blockedP.has(id))
+    if(blocked.length)return {kind:'converge-user',reason:'已确认的定向补证实际受阻，尚待该包的恢复方向与授权。',produceBlocked:blocked,packageRecoveryRequired:true}
+    return {kind:'gate',reason:'定向补证的实际依赖或依据未齐，保留已确认取证请求。',directedEvidencePending:true}
+  }
   const awaitingReview = active.filter((id) => byId.get(id).delivered && (executionFloor === undefined || byId.get(id).depsOk) &&
     !accepted.has(id) && !reworkP.has(id) && !blockedP.has(id))
   if (awaitingReview.length&&!unavailableReview) {
@@ -886,7 +930,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
     const packageRecoveryRequired = expertScope && !expertScope.all && expertScope.ids.size > 0 && blockedActive.some((id) => expertScope.ids.has(id))
     return { kind: "converge-user", reason, produceBlocked: blockedActive, ...(packageRecoveryRequired ? { packageRecoveryRequired: true } : {}) }
   }
-  if(unavailableReview)return {kind:"gate",reason:"当前材料或复验依据不可用；先按实际失效对象恢复或重新取证，未派必然失效的复验、评审。"}
+  if(unavailableReview)return {kind:"gate",reason:"当前材料或复验依据不可用；缺实际有效的同版恢复或重新取证依据。"}
   if(failurePlan?.scopeReview)return {kind:"review",role:"challenger",round:Math.max(1,...ids.map(roundOf)),scope:items?"consolidation":undefined,continuation:Boolean(historyChallenger)}
   if(failurePlan?.scopeExpert)return {kind:"verdict",role:"expert",round:Math.max(1,...ids.map(roundOf)),continuation:Boolean(historyExpert)}
   if(failurePlan?.unresolved.length){

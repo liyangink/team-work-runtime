@@ -2,7 +2,7 @@
   "overview": {
     "H1-1": "总览 tw help、tw -h、tw --help（CLI 也兼容 tw help -h/--help）；单命令 tw help <命令> 或 tw <命令> -h/--help。查参数、默认、状态前提、示例与回执；只查正在做的事。例：原生 {\"args\":[\"help\"]}；终端 tw help；下一步查 tw help plan。",
     "H1-2": "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。",
-    "H1-3": "DSH 用原生 tw {args:[...]} 和 tw-dispatch；无插件终端用 tw CLI。每个 JSON 值传一个参数（终端逐项传，JSON/多词文本用引号，不把整个 argv 数组当一项）。run/gate 查；dispatch-plan/tw-dispatch 推；decide 按实际卡作答。",
+    "H1-3": "DSH 用原生 tw 参数数组、tw-dispatch 推进；终端用 tw CLI。status/gate 只读查询完成即停止；明确推进才使用 dispatch-plan。",
     "H1-4": "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
     "H1-5": "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。keyseal/1 新任务：Human 为原始授予/签封角色，钥匙仅授权指定效果；旧任务 history-only 查资料后另开并重新授权。"
   },
@@ -19,7 +19,7 @@
     "P-direction-keys": "常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。 新协议低频另包括 intent.access、intent.routeRequests、intent.checkScopeChanges；恢复按实际 recoverBlocked 的完整明确值，routeSelection 按本次明确选择。",
     "P-direction-model": "fields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。",
     "P-model": "ModelRef：{provider,modelName,effort?,family?}，仅这四键；前两项非空字符串，effort/family 如出现均非空；不设 effort 时省略，不能写空串或 \"none\"，实际合法推理强度由宿主验证。字段 trim 后使用，固化模型的 family 不决定会话换模型。",
-    "P-writable": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。CLI 两段无首尾空白，原生先各自 trim 后无损传递；其他路径合法性由 CLI 校验。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。 控制目录不授权；已存在对象按原生设备号与 inode 核别名。",
+    "P-writable": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。终端 CLI 与原生 tw 均按字面参数传递，不做隐式 trim 或拆分；CLI 校验两段均无首尾空白及其他路径合法性。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。 控制目录不授权；已存在对象按原生设备号与 inode 核别名。",
     "P-kind": "默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。",
     "P-root": "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
     "P-exit": "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
@@ -32,7 +32,7 @@
         "合成示例须绑定实际任务、原话及范围。"
       ],
       "sections": {
-        "T-dispatch-1": "原生 writables 条目为 {path,kind}，与 userDirection.fields.writable 的 path:kind 字符串数组不同；quote/fields 仅认领本次实际准备的单 Owner 范围，其他合同改动走 open/intent/roles/plan。",
+        "T-dispatch-1": "新任务单 Owner 先 plan --path/--writable 或 --no-files；多包 plan --packages；tw-dispatch 只收 task/note 并按已登记事实推进。",
         "T-dispatch-2": "无插件终端用 tw dispatch-plan（--json 可选）；其波次计划需真实编排投递和登记，不会自己创建会话。DSH 不用 dispatch-plan 替代 tw-dispatch，否则已开波可能无人收到。",
         "T-dispatch-out": "task、stage 为任务及阶段（归档可 null）；ok 只证本次调用状态，failures 为实际失败数（非零时可见）。card 透传停止卡；pendingDecisions/staleDecisions/needsDecisionId/blockedPackages 来自核验事实。code/message/fix 指实际问题，presentation/note 为适用提示。逐项 key、waveId、label、sessionId、action、模型、回执按实际在场。",
         "T-dispatch-3": "新派批返回 dispatched，通常 stop:null，若 wait-prior-turn 则也可能 stop:wait-inflight。原在途入口返回 inflight 且 stop:wait-inflight。读实际在场数组、nextAction、逐项证据及 failures；ok:true 仍可能有失败，数组名或 stop 不证明本轮已收单。",
@@ -66,24 +66,10 @@
           "id": "E-native-dispatch",
           "params": {
             "task": "demo-task",
-            "writables": [
-              {
-                "path": "docs/a.md",
-                "kind": "design"
-              }
-            ],
-            "userDirection": {
-              "quote": "单主责任务仅可写 docs/a.md，作为方案。",
-              "fields": {
-                "writable": [
-                  "docs/a.md:design"
-                ]
-              }
-            },
             "note": "方案草稿"
           },
           "preconditions": [
-            "单 Owner 合成设计任务，首派准备期，已有这条真实夹具用户方向；其他合同可能仍待确认。"
+            "已按实际 plan 准备范围，明确推进且无未经确认的争议或独立待决卡。"
           ],
           "bind": {
             "demo-task": "实际合成任务名"
@@ -92,11 +78,10 @@
         {
           "id": "E-native-none",
           "params": {
-            "task": "demo-task",
-            "writables": "none"
+            "task": "demo-task"
           },
           "preconditions": [
-            "单 Owner 合法无产物，尚无批准范围上界；这不是满足阶段门的承诺。"
+            "已按实际 plan 准备范围，明确推进且无未经确认的争议或独立待决卡。"
           ],
           "bind": {
             "demo-task": "实际合成任务名"
@@ -108,7 +93,7 @@
             "task": "demo-task"
           },
           "preconditions": [
-            "多包计划或单 Owner 范围已准备/批准，收到实际新事件且无未决争议；非人工等待轮询。"
+            "已按实际 plan 准备范围，明确推进且无未经确认的争议或独立待决卡。"
           ],
           "bind": {
             "demo-task": "实际合成任务名"
@@ -267,7 +252,12 @@
     }
   },
   "fixes": {
-    "DECISION_PENDING": [{ "when": {}, "fix": "先处理实际相交的原待决卡，按其合法选项作答或取消；独立卡继续按各自 ID，不能另开互相冲突的承诺。" }],
+    "DECISION_PENDING": [
+      {
+        "when": {},
+        "fix": "先处理实际相交的原待决卡，按其合法选项作答或取消；独立卡继续按各自 ID，不能另开互相冲突的承诺。"
+      }
+    ],
     "USAGE": [
       {
         "when": {
@@ -399,7 +389,7 @@
     "TASK_EXISTS": [
       {
         "when": {},
-        "fix": "确属已有任务时，用 tw run --task <实际名> 核状态并走合法推进；新工作才按真实授权用不同合法 name 开单，不覆盖原任务。"
+        "fix": "确属已有任务时，用 tw status <实际名> 核状态并走合法推进；新工作才按真实授权用不同合法 name 开单，不覆盖原任务。"
       }
     ],
     "TASK_NOT_FOUND": [

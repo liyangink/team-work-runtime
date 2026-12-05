@@ -4,7 +4,7 @@ import { activeScopeChanges } from "./check-scope.mjs"
 import { reportLifeIsCurrent, taskInstanceOf, PROTOCOL, packageLives } from "./keyseal.mjs"
 import { applyPackageChanges } from "./resource-edits.mjs"
 import { routeProjection } from "./transition.mjs"
-import { deliverBaselines, supersededKeys, abortedKeys, projectRounds, effectiveBlockedSet, reportOrderComparator } from "../waves.mjs"
+import { deliverBaselines, supersededKeys, abortedKeys, projectRounds, effectiveBlockedSet, reportOrderComparator, ownerResponseFacts, ownerResponseCompletion } from "../waves.mjs"
 
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
 const seq=(r)=>r?.commitSeq??0
@@ -176,19 +176,32 @@ export function stageProjection(view){
   const material=deliverBaselines({journal:view.journal,reports})
   const blocked=effectiveBlockedSet({journal:view.journal,reports,packages:view.packages})
   const structural=view.artifactVerification?evidenceIndex({...view,artifactVerification:null}):evidence
-  const invalidMaterials=new Map(),validMaterials=new Set(),retakes=new Map()
+  const invalidMaterials=new Map(),validMaterials=new Set(),retakes=new Map(),retakeFacts=new Map()
   for(const [pkg,b] of material){
     const ref=reportEvidence(view,b.report),invalid=(b.report.requires??[]).filter(r=>!structural.valid(r))
     if(invalid.length)invalidMaterials.set(pkg,invalid)
     if(evidence.valid(ref))validMaterials.add(pkg)
   }
+  const lives=packageLives(view.journal,entry),responses=ownerResponseFacts({journal:view.journal,reports:view.reports,ids:[...lives.keys()],stage,stageEntrySeq:entry})
   for(const e of view.journal)if(e.type==='artifact-retake-requested'&&e.detail.stageEntrySeq===entry){
-    const pkg=e.detail.package??null,l=packageLives(view.journal,entry).get(pkg)
-    if(l?.life!==e.detail.packageLife)continue
-    const done=reports.some(r=>r.package===pkg&&materialReport(r)&&r.commitSeq>e.seq&&view.journal.some(d=>d.type==='dispatched'&&d.detail.key===r.dispatchKey&&d.detail.retakeFor===e.detail.requestId))
-    if(!done){retakes.set(pkg,e.detail);validMaterials.delete(pkg)}
+    const request=e.detail,pkg=request.package??null,l=lives.get(pkg)
+    if(!l||l.life!==request.packageLife)continue
+    const expert=request.purpose==='expert-evidence'
+    const matches=d=>d.retakeFor===request.requestId&&(expert?d.effect===request.effect&&same(d.evidence,request.evidence):d.effect==='publishMaterial')
+    const causal=ownerResponseCompletion(responses.get(pkg),matches,e.seq)
+    // 最后一个绑定真实回应必须是 retry 之后的非作废 delivered。已有有效完成是事实，不因自身换版再判失鲜。
+    if(causal.completed){retakes.delete(pkg);retakeFacts.delete(pkg);continue}
+    if(expert){
+      // 已确认请求自身的 blocked 检查记录不能把它所需的原专家结论判成无关失鲜。
+      // 只隔离本请求的实际报告，其他包/材料/义务换版仍由原 evidenceIndex 严格核验。
+      const ownKeys=new Set(responses.get(pkg).dispatches.filter(d=>matches(d.detail)).map(d=>d.detail.key))
+      const trigger=ownKeys.size?evidenceIndex({...view,artifactVerification:null,reports:view.reports.filter(r=>!ownKeys.has(r.dispatchKey))}):structural
+      const base=material.get(pkg)?.report
+      if(!base||!same(reportEvidence(view,base),request.baseline)||!trigger.valid(request.expertRef)||!(request.contractRefs??[]).every(ref=>trigger.valid(ref)))continue
+    }else validMaterials.delete(pkg)
+    retakes.set(pkg,request);retakeFacts.set(pkg,causal)
   }
-  return {stage,stageEntrySeq:entry,reports,invalidMaterials,validMaterials,retakes,budgetReports:view.reports.filter(r=>r.stage===stage&&r.stageEntrySeq===entry),material,blocked,checks:evidence.currentChecks,failures:evidence.failures,evidence,inputs:stageInputs(view,evidence)}
+  return {stage,stageEntrySeq:entry,reports,invalidMaterials,validMaterials,retakes,retakeFacts,budgetReports:view.reports.filter(r=>r.stage===stage&&r.stageEntrySeq===entry),material,blocked,checks:evidence.currentChecks,failures:evidence.failures,evidence,inputs:stageInputs(view,evidence)}
 }
 export function reviewRequirements(view,role,p=stageProjection(view)){
   const refs=[...p.material.values()].map(b=>reportEvidence(view,b.report)).concat(p.checks,p.inputs,p.evidence.scopeOwnerRefs,contractRequirements(view))

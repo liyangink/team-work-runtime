@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import { writeFile, readFile, mkdir, rm } from "node:fs/promises"
 import path from "node:path"
 
-import { tw } from "../runtime-v3/cli.mjs"
+import { fixtureTw as tw } from "./support/v3-fixtures.mjs"
 import { loadTask, projectReportsFromJournal } from "../runtime-v3/store.mjs"
 import { deriveTask } from "../runtime-v3/derive.mjs"
 import { stageProjection, reportEvidence } from "../runtime-v3/domain/evidence.mjs"
@@ -61,7 +61,7 @@ test("F1/F8：派发 key 为 d<序号>-<hex>、同批共享 waveId、waveId 全�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "wave-id")
-  const d1 = await call(["dispatch-plan", "--task", "wave-id", "--json", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "wave-id", "--json", "--fixture-plan", "R.md:code-review"])
   assert.match(d1.waves[0].dispatchKey, KEY_RE, "key 格式 d<序号>-<3字节hex>")
   assert.equal(d1.waves[0].waveId, "wv1")
   await deliverContent(call, root, "wave-id", d1.waves[0].dispatchKey, "R.md", "v1")
@@ -70,7 +70,7 @@ test("F1/F8：派发 key 为 d<序号>-<hex>、同批共享 waveId、waveId 全�
   assert.equal(rv.waves[0].waveId, "wv2", "下一波严格递增")
   assert.notEqual(rv.waves[0].dispatchKey, d1.waves[0].dispatchKey)
   await call(["review", "--task", "wave-id", "--key", rv.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const r2 = await call(["dispatch-plan", "--task", "wave-id", "--json", "--writable", "R.md:code-review"])
+  const r2 = await call(["dispatch-plan", "--task", "wave-id", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(r2.waves[0].kind, "respond")
   assert.equal(r2.waves[0].waveId, "wv3")
   const task = await loadTask(root, "wave-id", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -84,11 +84,11 @@ test("F1/F3：wait-inflight 卡与 dispatch-plan 输出补 waveId；run 只读�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "wave-out")
-  await call(["dispatch-plan", "--task", "wave-out", "--json", "--writable", "R.md:code-review"])
+  await call(["dispatch-plan", "--task", "wave-out", "--json", "--fixture-plan", "R.md:code-review"])
   const w = await call(["dispatch-plan", "--task", "wave-out", "--json"])
   assert.equal(w.stop, "wait-inflight")
   assert.equal(w.card.waveId, "wv1", "wait-inflight 卡补 waveId（P4）")
-  const plan = await call(["dispatch-plan", "--task", "wave-out", "--json", "--writable", "R.md:code-review"])
+  const plan = await call(["dispatch-plan", "--task", "wave-out", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(plan.stop, "wait-inflight")
   assert.equal(plan.dispatchKey, w.dispatchKey)
   const task = await loadTask(root, "wave-out", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
@@ -109,7 +109,7 @@ test("V3-E2E-01：人工门 rework 后 run×2 / dispatch-plan / 混用 / Promise
   const card = await call(["dispatch-plan", "--task", "inflight-t", "--json"])
   assert.equal(card.stop, "awaiting-user")
   await call(["decide", "--task", "inflight-t", "--choice", "2", "--note", "返工"])
-  const first = await call(["dispatch-plan", "--task", "inflight-t", "--json", "--writable", "R.md:code-review"])
+  const first = await call(["dispatch-plan", "--task", "inflight-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(first.stop, null)
   assert.equal(first.waves[0].kind, "respond")
   const key = first.waves[0].dispatchKey
@@ -118,15 +118,15 @@ test("V3-E2E-01：人工门 rework 后 run×2 / dispatch-plan / 混用 / Promise
   assert.equal(again.stop, "wait-inflight")
   assert.equal(again.dispatchKey, key)
   // dispatch-plan
-  const plan = await call(["dispatch-plan", "--task", "inflight-t", "--json", "--writable", "R.md:code-review"])
+  const plan = await call(["dispatch-plan", "--task", "inflight-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(plan.stop, "wait-inflight")
   assert.equal(plan.dispatchKey, key)
   // 混用 + 并发（任意顺序均幂等）
   const [a, b, c, d] = await Promise.all([
     call(["dispatch-plan", "--task", "inflight-t", "--json"]),
-    call(["dispatch-plan", "--task", "inflight-t", "--json", "--writable", "R.md:code-review"]),
+    call(["dispatch-plan", "--task", "inflight-t", "--json", "--fixture-plan", "R.md:code-review"]),
     call(["dispatch-plan", "--task", "inflight-t", "--json"]),
-    call(["dispatch-plan", "--task", "inflight-t", "--json", "--writable", "R.md:code-review"]),
+    call(["dispatch-plan", "--task", "inflight-t", "--json", "--fixture-plan", "R.md:code-review"]),
   ])
   assert.ok([a, b, c, d].every((r) => (r.transition ?? r.stop) === "wait-inflight"), "并发/混用全部 wait-inflight")
   assert.ok([a, b, c, d].every((r) => r.dispatchKey === key), "全部返回同一在途 key")
@@ -139,7 +139,7 @@ test("V3-E2E-01 重启：派发落盘后重新加载推导/重放原 key 不扩�
   const { call } = await seedConvergedStage(root, "restart-t")
   await call(["dispatch-plan", "--task", "restart-t", "--json"])
   await call(["decide", "--task", "restart-t", "--choice", "2", "--note", "返工"])
-  const first = await call(["dispatch-plan", "--task", "restart-t", "--json", "--writable", "R.md:code-review"])
+  const first = await call(["dispatch-plan", "--task", "restart-t", "--json", "--fixture-plan", "R.md:code-review"])
   // 模拟进程崩溃重启：重新从磁盘加载任务，纯函数重推导
   const fresh = await loadTask(root, "restart-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   const state = deriveTask(fresh)
@@ -187,12 +187,12 @@ test("V3-E2E-02：Owner 三轮连续派发 expectedAgentId 始终解析（倒序
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "chain-t")
-  const d1 = await call(["dispatch-plan", "--task", "chain-t", "--json", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "chain-t", "--json", "--fixture-plan", "R.md:code-review"])
   await call(["agent-map", "--task", "chain-t", "--key", d1.waves[0].dispatchKey, "--agent", "child-O"])
   await deliverContent(call, root, "chain-t", d1.waves[0].dispatchKey, "R.md", "v1")
   const rv1 = await call(["dispatch-plan", "--task", "chain-t", "--json"])
   await call(["review", "--task", "chain-t", "--key", rv1.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl1 = await call(["dispatch-plan", "--task", "chain-t", "--json", "--writable", "R.md:code-review"])
+  const pl1 = await call(["dispatch-plan", "--task", "chain-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = pl1.waves[0]
   assert.equal(k2.continuation, true)
   assert.equal(k2.expectedAgentId, "child-O", "第二次续派解析原 Owner（原实现只看紧邻 key 必断）")
@@ -200,7 +200,7 @@ test("V3-E2E-02：Owner 三轮连续派发 expectedAgentId 始终解析（倒序
   await deliverContent(call, root, "chain-t", k2.dispatchKey, "R.md", "v2")
   const rv2 = await call(["dispatch-plan", "--task", "chain-t", "--json"])
   await call(["review", "--task", "chain-t", "--key", rv2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "再修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"再修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl2 = await call(["dispatch-plan", "--task", "chain-t", "--json", "--writable", "R.md:code-review"])
+  const pl2 = await call(["dispatch-plan", "--task", "chain-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k3 = pl2.waves[0]
   assert.equal(k3.expectedAgentId, "child-O", "第三次续派（映射链中间隔无映射 key）仍解析原 Owner")
 })
@@ -209,19 +209,19 @@ test("F4：replace-owner 后解析新成员（最新映射自然胜出）", asyn
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "repl-t")
-  const d1 = await call(["dispatch-plan", "--task", "repl-t", "--json", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "repl-t", "--json", "--fixture-plan", "R.md:code-review"])
   await call(["agent-map", "--task", "repl-t", "--key", d1.waves[0].dispatchKey, "--agent", "child-A"])
   await deliverContent(call, root, "repl-t", d1.waves[0].dispatchKey, "R.md", "v1")
   const rv1 = await call(["dispatch-plan", "--task", "repl-t", "--json"])
   await call(["review", "--task", "repl-t", "--key", rv1.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl1 = await call(["dispatch-plan", "--task", "repl-t", "--json", "--writable", "R.md:code-review"])
+  const pl1 = await call(["dispatch-plan", "--task", "repl-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = pl1.waves[0]
   assert.equal(k2.expectedAgentId, "child-A")
   await call(["agent-map", "--task", "repl-t", "--key", k2.dispatchKey, "--agent", "child-B"])
   await deliverContent(call, root, "repl-t", k2.dispatchKey, "R.md", "v2")
   const rv2 = await call(["dispatch-plan", "--task", "repl-t", "--json"])
   await call(["review", "--task", "repl-t", "--key", rv2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "再修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"再修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl2 = await call(["dispatch-plan", "--task", "repl-t", "--json", "--writable", "R.md:code-review"])
+  const pl2 = await call(["dispatch-plan", "--task", "repl-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(pl2.waves[0].expectedAgentId, "child-B", "replace-owner 后新映射为最近合法映射")
 })
 
@@ -229,7 +229,7 @@ test("F4：Challenger 复审 expectedAgentId 可解析（无包波按同角色�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "chal-t")
-  const d1 = await call(["dispatch-plan", "--task", "chal-t", "--json", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "chal-t", "--json", "--fixture-plan", "R.md:code-review"])
   await deliverContent(call, root, "chal-t", d1.waves[0].dispatchKey, "R.md", "v1")
   const pl1 = await call(["dispatch-plan", "--task", "chal-t", "--json"])
   const c1 = pl1.waves[0]
@@ -237,7 +237,7 @@ test("F4：Challenger 复审 expectedAgentId 可解析（无包波按同角色�
   assert.equal(c1.continuation, false, "首次评审非续派")
   await call(["agent-map", "--task", "chal-t", "--key", c1.dispatchKey, "--agent", "child-C"])
   await call(["review", "--task", "chal-t", "--key", c1.dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl2 = await call(["dispatch-plan", "--task", "chal-t", "--json", "--writable", "R.md:code-review"])
+  const pl2 = await call(["dispatch-plan", "--task", "chal-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = pl2.waves[0]
   await deliverContent(call, root, "chal-t", k2.dispatchKey, "R.md", "v2")
   const pl3 = await call(["dispatch-plan", "--task", "chal-t", "--json"])
@@ -256,19 +256,19 @@ test("F4：同名角色/包不跨阶段串线（stage-advanced 边界停止回�
   const root = await makeProject({ workflow: wf, policy: pol })
   const call = autoCaller(root)
   await openTask(root, "xstage-t", { entry: null }) // workflow 模式从 research 起
-  const d0 = await call(["dispatch-plan", "--task", "xstage-t", "--json", "--writable", "none"])
+  const d0 = await call(["dispatch-plan", "--task", "xstage-t", "--json", "--fixture-plan", "none"])
   await call(["agent-map", "--task", "xstage-t", "--key", d0.waves[0].dispatchKey, "--agent", "child-R1"])
   await call(["deliver", "--task", "xstage-t", "--key", d0.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研完成"])
   const rv0 = await call(["dispatch-plan", "--task", "xstage-t", "--json"])
   await reviewAccept(call, "xstage-t", rv0.waves[0].dispatchKey)
   // run 只读化后 advance 中间卡消失：dispatch-plan 锁内 continue 直至下一阶段派发点
-  const d1 = await call(["dispatch-plan", "--task", "xstage-t", "--json", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "xstage-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(d1.stop, null)
   assert.equal(d1.stage, "code-review", "research 门禁通过后锁内推进至 code-review 派发点（advance 中间卡消失）")
   await deliverContent(call, root, "xstage-t", d1.waves[0].dispatchKey, "R.md", "v1")
   const rv1 = await call(["dispatch-plan", "--task", "xstage-t", "--json"])
   await call(["review", "--task", "xstage-t", "--key", rv1.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl = await call(["dispatch-plan", "--task", "xstage-t", "--json", "--writable", "R.md:code-review"])
+  const pl = await call(["dispatch-plan", "--task", "xstage-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(pl.waves[0].expectedAgentIdMissing, true, "跨阶段同名 owner 不得续到上一阶段成员（child-R1）")
   assert.match(pl.waves[0].resumeNote ?? "", /未找到可续会话/)
 })
@@ -277,13 +277,13 @@ test("F4/V3-E2E-02：Expert 重裁三次连续派发可解析——首裁 fresh�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "vdct-t")
-  const d1 = await call(["dispatch-plan", "--task", "vdct-t", "--json", "--writable", "R.md:code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "vdct-t", "--json", "--fixture-plan", "R.md:code-review"])
   await call(["agent-map", "--task", "vdct-t", "--key", d1.waves[0].dispatchKey, "--agent", "child-O"])
   await deliverContent(call, root, "vdct-t", d1.waves[0].dispatchKey, "R.md", "v1")
   const verdictJson = (outcome) => JSON.stringify({ outcome, rationale: "r", confidence: "high", recommendedAction: "a" })
   const mustFix = (statement) => '[{"severity":"risk","statement":"' + statement + '","disposition":"must-fix","scope":{"kind":"all-covered"}}]'
   const plan = () => call(["dispatch-plan", "--task", "vdct-t", "--json"])
-  const planOwner = () => call(["dispatch-plan", "--task", "vdct-t", "--json", "--writable", "R.md:code-review"])
+  const planOwner = () => call(["dispatch-plan", "--task", "vdct-t", "--json", "--fixture-plan", "R.md:code-review"])
   // 首裁：无既有 Expert 报告 → fresh（continuation=false、无 expectedAgentId 字段）
   const c1 = (await plan()).waves[0]
   await call(["review", "--task", "vdct-t", "--key", c1.dispatchKey, "--recommendation", "accept", "--summary", "s"])
@@ -379,7 +379,7 @@ test("V3-E2E-04/F5：决定前旧 key 同/异内容重交均不能完成返工�
   const { call, dispatchKey: k1 } = await seedConvergedStage(root, "imp-t")
   const card = await call(["dispatch-plan", "--task", "imp-t", "--json"])
   await call(["decide", "--task", "imp-t", "--choice", "2", "--note", "返工"])
-  const first = await call(["dispatch-plan", "--task", "imp-t", "--json", "--writable", "R.md:code-review"])
+  const first = await call(["dispatch-plan", "--task", "imp-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(first.waves[0].kind, "respond")
   const k2 = first.waves[0].dispatchKey
   // 旧 key 同字节重交 → 幂等，不消费返工（新协议幂等判据 = 磁盘原始字节 SHA 一致）
@@ -454,10 +454,10 @@ test("F5：blocked → converge-user 不无限重派；重派 respond 绑定同�
   const { call } = await seedConvergedStage(root, "blk-t")
   await call(["dispatch-plan", "--task", "blk-t", "--json"])
   await call(["decide", "--task", "blk-t", "--choice", "2", "--note", "返工"])
-  const first = await call(["dispatch-plan", "--task", "blk-t", "--json", "--writable", "R.md:code-review"])
+  const first = await call(["dispatch-plan", "--task", "blk-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = first.waves[0].dispatchKey
   await call(["deliver", "--task", "blk-t", "--key", k2, "--outcome", "blocked", "--summary", "无法完成返工"])
-  const card = await call(["dispatch-plan", "--task", "blk-t", "--json", "--writable", "R.md:code-review"])
+  const card = await call(["dispatch-plan", "--task", "blk-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(card.stop, "awaiting-user")
   assert.match(card.card.question, /无法完成本次返工/, "blocked → 人工仲裁（消费规则 2）")
   assert.deepEqual(card.card.choices.map((c) => c.label), ["重派 respond", "结束任务"], "blocked 卡专用两选项，不沿用「追加一轮」")
@@ -466,7 +466,7 @@ test("F5：blocked → converge-user 不无限重派；重派 respond 绑定同�
   const task = await loadTask(root, "blk-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 4, "首轮三角色 + 返工 respond 一条，blocked 后零新增派发")
   await call(["decide", "--task", "blk-t", "--choice", "1"])
-  const rerun = await call(["dispatch-plan", "--task", "blk-t", "--json", "--writable", "R.md:code-review"])
+  const rerun = await call(["dispatch-plan", "--task", "blk-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(rerun.waves[0].kind, "respond", "用户选择重派 → 新 respond 波")
   const k3 = rerun.waves[0].dispatchKey
   assert.notEqual(k3, k2)
@@ -474,7 +474,7 @@ test("F5：blocked → converge-user 不无限重派；重派 respond 绑定同�
   const causes = t2.journal.filter((e) => e.type === "dispatched" && e.detail.causeDecisionId).map((e) => e.detail.causeDecisionId)
   assert.equal(new Set(causes).size, 1, "两次 respond 绑定同一返工决定（causeDecisionId 一致）")
   await call(["deliver", "--task", "blk-t", "--key", k3, "--outcome", "blocked", "--summary", "仍无法完成"])
-  const card2 = await call(["dispatch-plan", "--task", "blk-t", "--json", "--writable", "R.md:code-review"])
+  const card2 = await call(["dispatch-plan", "--task", "blk-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(card2.stop, "awaiting-user")
   assert.match(card2.card.question, /无法完成本次返工/, "再次 blocked 仍回仲裁卡，不无限重派 respond")
 })
@@ -690,7 +690,7 @@ test("F5：僵局检测——delivered 但制品指纹未变 → 仲裁卡含未
   const { call } = await seedConvergedStage(root, "stale-t")
   await call(["dispatch-plan", "--task", "stale-t", "--json"])
   await call(["decide", "--task", "stale-t", "--choice", "2", "--note", "返工"])
-  const first = await call(["dispatch-plan", "--task", "stale-t", "--json", "--writable", "R.md:code-review"])
+  const first = await call(["dispatch-plan", "--task", "stale-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = first.waves[0].dispatchKey
   // 交付但内容未改（digest 与决定时一致）→ 走评审链后 gate 分支判僵局
   await deliverContent(call, root, "stale-t", k2, "R.md", "报告", "未改内容")
@@ -698,12 +698,12 @@ test("F5：僵局检测——delivered 但制品指纹未变 → 仲裁卡含未
   await reviewAccept(call, "stale-t", rv.waves[0].dispatchKey)
   const ve = await call(["dispatch-plan", "--task", "stale-t", "--json"])
   await reviewAccept(call, "stale-t", ve.waves[0].dispatchKey, VERDICT)
-  const card = await call(["dispatch-plan", "--task", "stale-t", "--json", "--writable", "R.md:code-review"])
+  const card = await call(["dispatch-plan", "--task", "stale-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(card.stop, "awaiting-user")
   assert.match(card.card.question, /返工僵局/, "消费规则 3：指纹未变 → 僵局仲裁")
   assert.deepEqual(card.card.choices.map((c) => c.label), ["接受现状", "仅重派未修包", "结束任务"], "僵局卡不沿用「追加一轮」（空转循环根除）")
   await call(["decide", "--task", "stale-t", "--choice", "2"])
-  const rerun = await call(["dispatch-plan", "--task", "stale-t", "--json", "--writable", "R.md:code-review"])
+  const rerun = await call(["dispatch-plan", "--task", "stale-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(rerun.waves[0].kind, "respond", "仅重派未修包 → 新 respond 波绑定同一返工决定")
   await deliverContent(call, root, "stale-t", rerun.waves[0].dispatchKey, "R.md", "真正修复的版本", "已修复")
   const rv2 = await call(["dispatch-plan", "--task", "stale-t", "--json"])
@@ -722,7 +722,7 @@ test("展示轮继续累加：两次有效人工返工不耗自主额度，耗�
   const name = "human-round-budget"
   const call = autoCaller(root)
   await openTask(root, name)
-  const advance = () => call(["dispatch-plan", "--task", name, "--writable", "R.md:code-review", "--json"])
+  const advance = () => call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])
   const decide = (card, choice) => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", String(choice)])
   // 首轮的交付和双评审均正式登记；即使时间戳相同，提交顺序仍能证明技术裁决更新。
   const initialOwner = (await advance()).waves[0]
@@ -807,7 +807,7 @@ test("F5：第二次 rework 不能被第一次绑定波报告消费", async () =
   const { call } = await seedConvergedStage(root, "r2-t")
   await call(["dispatch-plan", "--task", "r2-t", "--json"])
   await call(["decide", "--task", "r2-t", "--choice", "2", "--note", "第一次返工"])
-  const r1 = await call(["dispatch-plan", "--task", "r2-t", "--json", "--writable", "R.md:code-review"])
+  const r1 = await call(["dispatch-plan", "--task", "r2-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = r1.waves[0].dispatchKey
   await deliverContent(call, root, "r2-t", k2, "R.md", "第一轮修复", "修复一")
   const rv1 = await call(["dispatch-plan", "--task", "r2-t", "--json"])
@@ -817,7 +817,7 @@ test("F5：第二次 rework 不能被第一次绑定波报告消费", async () =
   const card2 = await call(["dispatch-plan", "--task", "r2-t", "--json"])
   assert.equal(card2.stop, "awaiting-user")
   await call(["decide", "--task", "r2-t", "--choice", "2", "--note", "第二次返工"])
-  const r2 = await call(["dispatch-plan", "--task", "r2-t", "--json", "--writable", "R.md:code-review"])
+  const r2 = await call(["dispatch-plan", "--task", "r2-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k3 = r2.waves[0].dispatchKey
   assert.notEqual(k3, k2)
   // 第一次绑定波 key 重交（异内容）→ 第二次返工仍等待 k3
@@ -939,7 +939,7 @@ test("F7：同 key 同 payload 幂等 ver 不变；变 payload ver+1；report-ac
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "ver-t")
-  const d = await call(["dispatch-plan", "--task", "ver-t", "--json", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "ver-t", "--json", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "v1", "utf8")
   const dl1 = await call(["deliver", "--task", "ver-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
   const dl2 = await call(["deliver", "--task", "ver-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
@@ -964,7 +964,7 @@ test("F7：同包新派单发布有效 pass 结清旧 fail，须完成新的独�
   const root = await makeProject(), call = autoCaller(root), name = "verpass-t"
   await openTask(root, name)
   const args = ["--task", name]
-  const first = (await call(["dispatch-plan", ...args, "--writable", "R.md:code-review"])).waves[0]
+  const first = (await call(["dispatch-plan", ...args, "--fixture-plan", "R.md:code-review"])).waves[0]
   await writeFile(path.join(root, "R.md"), "v1", "utf8")
   const submit = (wave, result) => call(["deliver", ...args, "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "报告", "--paths", "R.md", "--checks", JSON.stringify([{ name: "t", result }])])
   assert.equal((await submit(first, "fail")).accepted, true)
@@ -993,7 +993,7 @@ test("F7：同一真实派单的 fail/pass 修订按提交版本结账，历史�
   const load = () => loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   const gate = () => call(["gate", ...args])
   await openTask(root, name)
-  const owner = (await call(["dispatch-plan", ...args, "--writable", "R.md:code-review"])).waves[0]
+  const owner = (await call(["dispatch-plan", ...args, "--fixture-plan", "R.md:code-review"])).waves[0]
   await writeFile(path.join(root, "R.md"), "稳定材料", "utf8")
   const submit = result => call(["deliver", ...args, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "本次检查", "--paths", "R.md", "--checks", JSON.stringify([{ name: "t", result }])])
   const v1 = await submit("fail")
@@ -1098,7 +1098,7 @@ test("F8/F9/B8：历史派发与迁移卡只读，另名新任务不继承旧会
   assert.deepEqual(await Promise.all(files.map(f => readFile(f))), before)
   await openTask(root, fresh)
   const raw = argv => tw(argv, { projectRoot: root })
-  const card = await raw(["dispatch-plan", "--task", fresh, "--writable", "R.md:code-review"])
+  const card = await raw(["dispatch-plan", "--task", fresh, "--fixture-plan", "R.md:code-review"])
   assert.equal(card.stop, "awaiting-user")
   assert.equal(card.waves.length, 0)
   assert.equal((await raw(["decide", "--task", fresh, "--decision-id", card.card.decisionId, "--choice", "1"])).ok, true)
@@ -1114,7 +1114,7 @@ test("F3 retire 幂等矩阵：缺 reason/未知波/已结波拒绝附指引；�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "ret-t")
-  const d = await call(["dispatch-plan", "--task", "ret-t", "--json", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "ret-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k1 = d.waves[0].dispatchKey
   const noReason = await call(["retire", "--task", "ret-t", "--wave", "wv1"])
   assert.equal(noReason.ok, false)
@@ -1140,11 +1140,11 @@ test("F3 retire 幂等矩阵：缺 reason/未知波/已结波拒绝附指引；�
   assert.equal(oldDeliver.ok, false)
   assert.equal(oldDeliver.code, "INTAKE_REJECTED")
   assert.match(oldDeliver.message, /已作废/, "superseded key 迟到交付被拒附指引")
-  const blocked = await call(["dispatch-plan", "--task", "ret-t", "--json", "--writable", "R.md:code-review"])
+  const blocked = await call(["dispatch-plan", "--task", "ret-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(blocked.stop, "blocked", "未核实停写前禁止同范围开新波")
   assert.equal(blocked.code, "WRITER_SAFETY_UNKNOWN")
   assert.equal((await call(["release-writer", "--task", "ret-t", "--key", k1, "--method", "核实停写", "--quote", "已停", "--reason", "放行"])).ok, true)
-  const next = await call(["dispatch-plan", "--task", "ret-t", "--json", "--writable", "R.md:code-review"])
+  const next = await call(["dispatch-plan", "--task", "ret-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(next.stop, null, "核实解除后重新派发新波")
   assert.notEqual(next.waves[0].dispatchKey, k1)
   assert.equal(next.waves[0].waveId, "wv2")
@@ -1181,17 +1181,17 @@ test("F3 retire：部分交付后 retire——已交付报告保留审计、投�
   const root2 = await makeProject()
   const call2 = autoCaller(root2)
   await openTask(root2, "retb-t")
-  const o1 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--writable", "R.md:code-review"])
+  const o1 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--fixture-plan", "R.md:code-review"])
   await call2(["agent-map", "--task", "retb-t", "--key", o1.waves[0].dispatchKey, "--agent", "child-A"])
   await deliverContent(call2, root2, "retb-t", o1.waves[0].dispatchKey, "R.md", "v1")
   const rv1 = await call2(["dispatch-plan", "--task", "retb-t", "--json"])
   await call2(["review", "--task", "retb-t", "--key", rv1.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "需修", "--findings", '[{\"severity\":\"risk\",\"statement\":\"需修\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
-  const pl1 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--writable", "R.md:code-review"])
+  const pl1 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--fixture-plan", "R.md:code-review"])
   const k2 = pl1.waves[0]
   await call2(["agent-map", "--task", "retb-t", "--key", k2.dispatchKey, "--agent", "child-B"])
   await call2(["retire", "--task", "retb-t", "--wave", k2.waveId, "--reason", "替换成员"])
   assert.equal((await call2(["release-writer", "--task", "retb-t", "--key", k2.dispatchKey, "--method", "核实停写", "--quote", "已停", "--reason", "替换成员"])).ok, true)
-  const pl2 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--writable", "R.md:code-review"])
+  const pl2 = await call2(["dispatch-plan", "--task", "retb-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(pl2.waves[0].expectedAgentId, "child-A", "回溯跳过 superseded 波映射（不解析 child-B），回退到仍有效的最早映射")
 })
 
@@ -1205,7 +1205,7 @@ test("损坏输入与重复决定：损坏 journal 抛错不静默；重复 deci
   await openTask(root, "corrupt-t")
   const task = await loadTask(root, "corrupt-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   await writeFile(path.join(task.root, "journal.jsonl"), "{ 这不是 JSON\\n")
-  const corruptCard = await call(["dispatch-plan", "--task", "corrupt-t", "--json", "--writable", "R.md:code-review"])
+  const corruptCard = await call(["dispatch-plan", "--task", "corrupt-t", "--json", "--fixture-plan", "R.md:code-review"])
   assert.equal(corruptCard.ok, false, "损坏 journal 显式拒绝：" + JSON.stringify(corruptCard).slice(0, 160))
   assert.ok([corruptCard.code, corruptCard.message ?? ""].some((v) => typeof v === "string" && (/STATE_CORRUPT|journal|JSON/.test(v))), "错误可定位（不静默吞掉）")
   const root2 = await makeProject()
@@ -1289,15 +1289,15 @@ test("并发：retire×推进与重复交付 并发后状态一致（任务锁�
   const root = await makeProject()
   const call = autoCaller(root)
   await openTask(root, "cc1-t")
-  const d = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--writable", "R.md:code-review"])
+  const d = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--fixture-plan", "R.md:code-review"])
   await Promise.all([
     call(["retire", "--task", "cc1-t", "--wave", "wv1", "--reason", "并发作废"]),
-    call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--writable", "R.md:code-review"]),
+    call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--fixture-plan", "R.md:code-review"]),
   ])
   const t1 = await loadTask(root, "cc1-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(t1.journal.filter((e) => e.type === "dispatch-superseded").length, 1, "恰好一条作废事实（无论先 retire 还是先 run）")
   // 受控开单且从未登记映射时，retire 与推进并发均安全恢复，不指向旧 key。
-  const after = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--writable", "R.md:code-review"])
+  const after = await call(["dispatch-plan", "--task", "cc1-t", "--json", "--managed-by", "dsh-dispatch", "--fixture-plan", "R.md:code-review"])
   const resumed = after.stop === null ? after.waves[0].dispatchKey : after.dispatchKey
   assert.ok(resumed && resumed !== d.waves[0].dispatchKey, "作废后推进不再指向旧 key（新卡或新卡在途）")
   const oldDeliver = await call(["deliver", "--task", "cc1-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
@@ -1305,7 +1305,7 @@ test("并发：retire×推进与重复交付 并发后状态一致（任务锁�
   // 同一派单两次相同交付竞争只产生一个材料版本。
   const root2 = await makeProject(), call2 = autoCaller(root2)
   await openTask(root2, "cc2-t")
-  const p = await call2(["dispatch-plan", "--task", "cc2-t", "--writable", "R.md:code-review"])
+  const p = await call2(["dispatch-plan", "--task", "cc2-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root2, "R.md"), "v1", "utf8")
   const args = ["deliver", "--task", "cc2-t", "--key", p.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"]
   const submitted = await Promise.all([call2(args), call2(args)])

@@ -23,7 +23,7 @@ const example = (v) => record(v) && string(v.id) && Array.isArray(v.args) && v.a
 // 真实 task/key、基线清单和 argv 形状由生成器拼接，JSON 文案不能伪造凭证。
 // topics：shared[P-*]；overview[H1-1..5]；topics[七个 topic ID]={notes,seeAlso,sections?:{T-dispatch-* 或 K1..10:文字},examples?:CLI例数组,nativeExamples?:[{id,params,preconditions,bind?}] }；
 // native：system/tw/tw-dispatch 各 {description,parameterDescriptions,outputDescriptions}；
-// 参数名用点路径（如 userDirection.fields、writables[].kind）；output 用 schema 顶层键或 dispatched[].receiptVerified 等。
+// 参数名用点路径（如 task、note）；output 用 schema 顶层键或 dispatched[].receiptVerified 等。
 // topics/native 同样含 fixes；native 不定义类型或运行参数，只放文字。
 function groupProblem(group, data) {
   if (!record(data) || !record(data.fixes)) return "缺 fixes 对象"
@@ -75,7 +75,7 @@ export function loadHelpGroup(group, { packageRoot = DEFAULT_PACKAGE_ROOT, readS
 const nativeFallback = {
   system: { description: "Lead 开单、拆包、决定及正式推进；成员按派单工作并用 deliver/review 登记，不自行开正式团队。按已授权合同和实际卡行动，按 kind/factsVersion/facts 完整呈现并用实际被答卡 ID/原序号；缺漏或争议先停。awaiting-user 核实呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。裁决默认按策略，调整按用户明确方向；独立评审与人工门不变，作废不是旧写者停写证明。普通委派用原生 subagent，成员助手限 junior 只读且不再委托。查 tw help、tw help lead decision。" },
   tw: { description: "CLI 参数数组直传，返回 JSON；成员以 accepted 为登记成功。查 tw help，拒绝按 fix 修正。", parameterDescriptions: { args: "CLI 字符串参数数组，每个旗标和值各一项，JSON 作为一个字符串。" } },
-  "tw-dispatch": { description: "正式派发或恢复。wait-children 仅证本轮收单；wait-prior-turn 至少一项本轮未送、等旧轮；recover 先核对，不盲目重投。awaiting-user 停止新波；仅实际可核的受托会话接收原待签卡，不自动签发，无法核实由 Human 确认。查 tw help tw-dispatch。", parameterDescriptions: { task: "任务名", note: "可选标签简述", writables: "数组或字面 none；省略/[] 沿用。", "writables[].path": "非空项目内相对路径；目录尾 /。", "writables[].kind": "非空且不含冒号的产物类型。", userDirection: "真实原话与本次明确授权范围", "userDirection.quote": "用户实际原话", "userDirection.fields": "实际字段到值的对象；仅本次单 Owner 范围。" } },
+  "tw-dispatch": { description: "明确推进或恢复；范围先由 plan 准备。wait-children 仅证本轮收单；wait-prior-turn 至少一项本轮未送、等旧轮；recover 先核对，不盲目重投。awaiting-user 保持静止；不自动签发。查 tw help tw-dispatch。", parameterDescriptions: { task: "任务名", note: "可选标签简述" } },
 }
 export function nativeDescription(name, options) {
   if (!Object.hasOwn(nativeFallback, name)) throw new TypeError("未知原生说明名称")

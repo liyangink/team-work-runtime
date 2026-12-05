@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test, { before } from "node:test"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { mkdir } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -468,13 +468,27 @@ test("规则字段变化不改变业务正文收单与冷提醒；live 与 await
   assert.equal(h.followups.length, 1)
 })
 
-test("真实 CLI 接缝：成员只收单块冻结正文，Lead 只渲染一次派发短规则", async (t) => {
+test("真实 CLI 接缝：成员单块冻结正文与 Lead 派发短规则均按新项目树追加一次", async (t) => {
   const project = await mkdtemp(path.join(os.tmpdir(), "twr-clarity-dispatch-"))
   t.after(() => rm(project, { recursive: true, force: true }))
-  // CLI 子进程使用包内默认规则，不读取执行者的用户公共覆盖。
+  // CLI 子进程使用包内默认规则和隔离项目追加，不读取执行者的用户公共覆盖。
+  const projectDispatchRule = "项目派发追加短规则"
+  for (const [relative, text] of [
+    [".team-work/rules/lead/dispatch/index.md", projectDispatchRule],
+    [".team-work/rules/common/index.md", "## 规范\n\n- 项目成员追加规则"],
+    ["team-work/rules/lead/dispatch/index.md", "旧项目派发哨兵"],
+    ["team-work/rules/common/index.md", "## 规范\n\n- 旧项目成员哨兵"],
+  ]) {
+    const file = path.join(project, relative)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, text, "utf8")
+  }
   const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME"
   const oldHome = process.env[homeKey]
-  process.env[homeKey] = project
+  // 用户公共树与项目树必须独立，否则路径迁移后项目规则会按公共层整份采用。
+  const home = path.join(project, "isolated-home")
+  await mkdir(home)
+  process.env[homeKey] = home
   t.after(() => {
     if (oldHome === undefined) delete process.env[homeKey]
     else process.env[homeKey] = oldHome
@@ -512,12 +526,16 @@ test("真实 CLI 接缝：成员只收单块冻结正文，Lead 只渲染一次�
   assert.match(message[0].text, /任务：clarity-seam；阶段：code-review/)
   assert.equal(message[0].text.includes(publicRules), false, "成员正文不注入明晰公共段")
   assert.equal(message[0].text.includes(reviewRules), false, "成员正文不注入明晰审阅段")
+  assert.equal(message[0].text.split("项目成员追加规则").length - 1, 1)
+  assert.doesNotMatch(message[0].text, /旧项目成员哨兵/)
   const dispatchRules = (await readFile(new URL("../team-work/rules/lead/dispatch/index.md", import.meta.url), "utf8")).trim()
   const rendered = tool.output.render({}, result)[0].text
   const card = JSON.parse(rendered)
   const jsonText = (text) => JSON.stringify(text).slice(1, -1)
-  assert.equal(card.presentation, dispatchRules, "Lead 只透传包内派发短规则")
-  assert.equal(rendered.split(jsonText(dispatchRules)).length - 1, 1, "短规则在最终渲染中只出现一次")
+  assert.equal(card.presentation, dispatchRules + "\n\n" + projectDispatchRule, "Lead 只透传包内短规则与新项目追加")
+  assert.equal(rendered.split(jsonText(dispatchRules)).length - 1, 1, "包内短规则在最终渲染中只出现一次")
+  assert.equal(rendered.split(jsonText(projectDispatchRule)).length - 1, 1, "项目短规则在最终渲染中只出现一次")
+  assert.doesNotMatch(rendered, /旧项目派发哨兵/)
   assert.equal(rendered.includes(jsonText(publicRules)), false, "派发结果不带明晰公共段")
   assert.equal(rendered.includes(jsonText(reviewRules)), false, "派发结果不带明晰审阅段")
   assert.equal("waves" in card, false)

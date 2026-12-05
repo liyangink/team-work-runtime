@@ -4,7 +4,7 @@
 // 二、可 DIY 规则层（本模块其余解析）分三层：
 //     基线层 = 用户公共目录（默认 ~/.team-work/rules，可经 userRulesRoot 覆盖）优先，
 //              同名文件不存在（ENOENT）时回退包内出厂默认 <packageRoot>/team-work/rules；
-//     项目层 = <projectRoot>/team-work/rules 同名路径正文追加在基线层之后；
+//     项目层 = <projectRoot>/.team-work/rules 同名路径正文追加在基线层之后；
 //     目录扫描取三层文件名并集（缺谁不影响其他层），忽略 *.default.md 与 *.new.md 旁路文件
 //     （tw init 增量同步时写出的参考副本，不参与注入）。
 // 成员规则按二级标题分三段落盘：## 规范、## 红线、## 建议；解析只取标题下正文，
@@ -32,8 +32,9 @@ import { fileURLToPath } from "node:url"
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
-// 规则库在包内与项目根下的相对位置（同路径合并单位 = 其下的相对路径）。
-const RULES_SEGMENTS = ["team-work", "rules"]
+// 包内出厂树与项目追加树各有独立位置（同路径合并单位 = 各树下的相对路径）。
+const PACKAGE_RULES_SEGMENTS = ["team-work", "rules"]
+const PROJECT_RULES_SEGMENTS = [".team-work", "rules"]
 
 // 用户公共可改目录的默认位置：不在任何项目内，供用户直接增删改出厂默认条目。
 const DEFAULT_USER_RULES_ROOT = () => path.join(os.homedir(), ".team-work", "rules")
@@ -100,9 +101,9 @@ function sortedUnion(...lists) {
   return [...new Set(lists.flat())].sort()
 }
 
-// 包根/项目根（上层根）到规则库目录；用户公共层经 normalizeUserRulesRoot 后已是规则库目录。
+// 包根到出厂规则库目录；用户公共层经 normalizeUserRulesRoot 后已是规则库目录。
 function packageRulesDir(upperRoot) {
-  return path.join(upperRoot, ...RULES_SEGMENTS)
+  return path.join(upperRoot, ...PACKAGE_RULES_SEGMENTS)
 }
 
 // 某一层规则库目录下的子目录；该层未启用（null）时返回 null，listMarkdown/readRuleFile 视为空。
@@ -258,13 +259,13 @@ async function normalizeUserRulesRoot(value, { diagnostics = null, readdirFn = r
   }
 }
 
-// 三层根目录归一：包内/项目层是上层根（追加 team-work/rules）；同目录视为同一棵树，不再是"追加"。
+// 三层根目录归一：包内和项目使用不同子路径，按最终规则树（字面归一）判重，不按上层根判重。
 async function resolveLayerDirs({ packageRoot, projectRoot, userRulesRoot, diagnostics = null, readdirFn = readdir }) {
   const packageRulesDirPath = packageRulesDir(path.resolve(packageRoot ?? PACKAGE_ROOT))
   const userRulesDir = await normalizeUserRulesRoot(userRulesRoot, { diagnostics, readdirFn })
   const projectUpper = projectRoot === undefined || projectRoot === null ? null : path.resolve(projectRoot)
-  const projectRulesCandidate = projectUpper ? packageRulesDir(projectUpper) : null
-  // 同一棵树不是"追加"：项目层与基线层同目录时跳过追加，否则同一正文会被追加自身重复一遍。
+  const projectRulesCandidate = projectUpper ? path.join(projectUpper, ...PROJECT_RULES_SEGMENTS) : null
+  // 同一棵树不是"追加"：源码仓作为项目仍可读取独立的新规则树；若显式用户根就是该树，跳过自身追加。
   const projectRulesDir = projectRulesCandidate && projectRulesCandidate !== packageRulesDirPath && projectRulesCandidate !== userRulesDir
     ? projectRulesCandidate
     : null
@@ -348,7 +349,7 @@ export function composeMemberRules(rules) {
 }
 
 // F-N2（架构方案 §6.3）：Lead 通用 README 解析——lead/ 根级 README.md 三层合并
-// （用户公共 ~/.team-work/rules/lead/README.md 优先、包内出厂默认回退、项目根 team-work/rules/lead/README.md 追加）。
+// （用户公共 ~/.team-work/rules/lead/README.md 优先、包内出厂默认回退、项目根 .team-work/rules/lead/README.md 追加）。
 // 供 tw help 在 Lead 指引中返回通用规则：不再指示模型根据不确定的技能 Base directory 猜包根相对路径，
 // 具体时点规则仍由 resolveLeadRules 按时点解析。缺失/不可读沿用现有警告与回退语义（规则是增强不是门禁）。
 export async function resolveLeadGeneralRules({
@@ -469,7 +470,7 @@ export function splitDecisionRules(text) {
 export const CONFIRMATION_FACTS_HINT = "只按当前卡 facts 里的完整事实呈现，数据一律按原值字面处理；产物中文别名中的括注是实际登记 kind，必须保留，不以中文同名合并类型或代替阶段标准产物。紧凑版式是固定底线，与公共或项目排版规则冲突时以此为准。按 kind、factsVersion: 2（keyseal/1 意图）或 factsVersion: 1（刷新、包编辑及恢复）和 facts 识别，版本未知或不匹配不降级。history-only 旧任务只读，不答旧卡。新语义首屏按本次必须满足（验收与必要条件）、明确不要求（waivers）、明确禁止（exclusions），未答另列；豁免不推出禁止或删改存量、扩范围。首屏先讲要决定的事项及影响，合同多项逐条列出，原始需求、有关真实补充和实际答复后置。自然语言句子（目标、约束、排除、验收等）直接用安全纯文本，禁止整句包裹反引号，避免 DSH inline-flex 整块换行；行内代码仅用于路径、模型名、命令、短枚举或哈希，多行原文用引用块或围栏代码块。用粗体小标题和平铺单层 - 列表，禁止列表项套 1. 二级有序列表，不滥用 ###/####/--- 等大间距标记。当前阶段、入口、结束方式、逐项产出（含在场的 stageOutputs 分阶段明细）及单主责首派和分阶段可写范围合并为紧凑行，短标签分隔、长值自然换行；空 notes/gaps/answeredGaps 或 missing 不单列空标题。普通首卡（无 baselineNotice、无 diff）已完整展示的合同内容，missing 只用一行概括引用同卡上方相关章节或条目，不逐条重抄长文本；仅在有 baselineNotice 基准或增量有未授权项时点名本次待核对项，已登记不重问，基准不可核验则说明重建。增量未变项引用本卡完整合同，待答、实际答复、上文未呈的必要事实及无法可靠映射的提示不得漏，不把已有授权混进缺项。选项用实际 choices 的原序号与后果，不自行增删或改号；多卡及失效卡分区，先说明前置阻碍，失效卡只提示原有安全取消或重签，不请求旧批准；未完整展示、事实不可核验或答复指向不明时暂停。只按实际展示且被答复的卡原 ID 和原序号提交决定，等待时不派发、不轮询、不代答。"
 
 // ---- 包内锁定工作流契约（runtime 固定填充，不可被规则目录覆盖）----
-// 这是"纪律区"里唯一不来自 team-work/rules/ 的段落：成员身份与不越权、范围争议的停手/升级口径、
+// 这是"纪律区"里唯一不来自规则库的段落：成员身份与不越权、范围争议的停手/升级口径、
 // 交付/评审/裁决的工具合同与新鲜度、只读助手边界。文本固定在代码里，任何外部目录（用户公共、
 // 项目）都改不动它；内容不读盘，纯常量拼装。
 const WORKFLOW_CONTRACT_TITLE = "## 工作流职责（TWR 固定契约）"

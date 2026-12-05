@@ -1,6 +1,7 @@
 {
   "schemaVersion": "3.0",
   "newImplementation": [
+    ".gitignore",
     "AGENTS.md",
     "bin/tw.mjs",
     "CLAUDE.md",
@@ -1363,6 +1364,7 @@
     "docs/archive/gate-and-recovery-flow-design.md",
     "docs/archive/twr-post-blind-optimization-design.md",
     "docs/twr-core-auth-gate-design.md",
+    "docs/twr-closeout-design.md",
     "docs/twr-post-blind-three-task-roadmap.md",
     "docs/twr-ux-simplify-design.md"
   ],
@@ -1400,6 +1402,7 @@
     "The repository root must not contain legacy OMO, Claude Code, or OpenCode assets.",
     "Historical implementations (v1, v2, OpenCode plugin) remain available only through Git history.",
     "V3 Runtime must not re-introduce v2 state-machine, MemberReport contract, or state.json authority-model assets.",
+    "Keep the 27 factory rule files under team-work/rules/ in the published inventory; project-specific .team-work/rules/ is project data, and neither it nor .team-work runtime data belongs in the npm package.",
     "Update this inventory whenever a tracked implementation path is added, moved, removed, or reclassified."
   ]
 }

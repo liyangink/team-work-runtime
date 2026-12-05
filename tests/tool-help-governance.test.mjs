@@ -339,7 +339,7 @@ test("G5：原生与终端范围无损、三 nextAction 和五种 stop 真实对
 
 // §3.2 P1-9 明确要求实际宿主的 schema 校验；替身通过不能替代此门禁。
 // 仅使用调用者显式提供的隔离 DSH_TEST_HOST，不探查本机安装或用户 profile，不请求模型。
-test("G5 隔离真实宿主：literal union 校验与生产原生工具 schema/传参", async t => {
+test("G5 隔离真实宿主：生产原生工具 schema 与 task/note 实际传参", async t => {
   const host = process.env.DSH_TEST_HOST
   if (!host) { t.skip("未指定 DSH_TEST_HOST；P1-9 真实宿主 schema 验证未执行"); return }
   const pkg = JSON.parse(await readFile(path.join(host, "package.json"), "utf8"))
@@ -407,7 +407,7 @@ test("G5 隔离真实宿主：literal union 校验与生产原生工具 schema/�
     assert.equal(dispatchCalls.length,cases.length)
     for(const params of rejected){if(!validateJsonSchemaValue(dispatchDef.parameters,params).length){const r=await dispatchDef.execute(params,context);assert.equal(r.code,"USAGE")}}
     assert.equal(dispatchCalls.length,cases.length,"原生旧字段不会抵达 CLI")
-    sub.diagnostic("生产 schema 通过；none、普通数组、数组中的 none、[]、缺省实际传参及拒绝分支均符合合同")
+    sub.diagnostic("生产 schema 通过；仅 task 及 task/note 实际传参，退役字段与错误类型拒绝，均符合合同")
   })
 })
 
@@ -620,7 +620,8 @@ test("G9：打包列表、文件清单和所有固定资源相符，既有 IO/�
   const [pack]=JSON.parse(stdout), files=new Set(pack.files.map(f=>f.path))
   for (const file of [...modules,...declared.filter(file=>file.startsWith("team-work/rules/")&&!file.endsWith("/")),"skills/team-work-v3/SKILL.md","skills/team-work-v3/references/dsh-orchestration.md","skills/clarity-guidance/output-standard.md","skills/clarity-review/references/review-rules.md"]) assert.ok(files.has(file),"发布包缺 " + file)
   assert.ok([...files].every(file=>declared.includes(file)||declared.some(entry=>entry.endsWith("/")&&file.startsWith(entry))), "发布文件必须在库存中")
-  assert.ok(![...files].some(file=>file.startsWith("tests/")||file.startsWith("docs/design-parts/")||file.startsWith("evals/")))
+  assert.equal([...files].filter(file => file.startsWith("team-work/rules/")).length, 27, "出厂规则树的 27 份文件保留")
+  assert.ok(![...files].some(file=>/^(?:\.team-work|tests|docs|evals)\//.test(file)), "项目规则与其他运行数据不随包发布")
   t.diagnostic(pack.entryCount+" 个发布文件；其中 11 个新帮助文件齐备")
   await regression(t,["runtime-v3-dead-gate.test.mjs","runtime-v3-concurrency.test.mjs"],null,["迟到","并发"])
 })
@@ -629,6 +630,11 @@ test("G10：零模型实施验收，批准稿及历史原件保留，盲测另�
   const reference = await readFile(path.join(repo,"skills/team-work-v3/references/dsh-orchestration.md"))
   assert.equal(reference.length,28909)
   assert.equal(sha(reference),"b0498ab6b265d571cc4cb194a169c4b9346b5851d3f19d3198ab352a87187875")
+  for (const [file, digest] of [
+    ["twr-closeout-design.md", "fa5613ef44c7f1e1c5ad53d5fccb1ad12bbcc9c97785a3ba07033779158bc795"],
+    ["twr-core-auth-gate-design.md", "15a6df7b426c90899f105e8b8a0cc91fb275cc459e969925022ff4aa23a4db4c"],
+    ["twr-ux-simplify-design.md", "b18b839a3601566acfffad9858eb05f10be27d7479a9b64accfdf8b76be65cc2"],
+  ]) assert.equal(sha(await readFile(path.join(repo, "docs", file))), digest, "批准设计冻结：" + file)
   assert.equal(sha(await readFile(path.join(repo,"docs/prompt-injection-optimization-plan.md"))),"df11fb29999be006f7c2776093af9bad158d833c7a2a881c04de855cf738978f")
   assert.equal(sha(await readFile(path.join(repo,"docs/tool-help-governance-design.md"))),"a38a5d07f00c5a76e3514d6d9371dfa5f1c71b86e7497be08a1b188b5ba5c6ff")
   const skill = await read("skills/team-work-v3/SKILL.md")

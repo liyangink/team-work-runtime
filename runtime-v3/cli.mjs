@@ -413,7 +413,7 @@ function latestSessionResetSeq(journal, d) {
   return seq
 }
 
-// 成员规则解析（规则库 team-work/rules，见 rules.mjs）：按 role×teamScene 合成卡片三段文本。
+// 成员规则解析（包内/公共基线与项目 .team-work/rules 追加，见 rules.mjs）：按 role×teamScene 合成卡片三段文本。
 // 只在该波真正派发或在途重建时调用，同一批次的同角色只解析一次；三段全空返回空字符串（卡上整段省略）。
 // teamScenes 直接取自已加载的工作流定义（避免重复读盘，也避免集合缺失时的警告噪声）。
 // 规则是增强不是门禁：读取失败由 rules.mjs 按"该层没有条目"降级，不阻塞派发。
@@ -4972,6 +4972,7 @@ async function cmdModels({ projectRoot }) {
 
 // ---- tw init 的用户公共规则释放（方式 A 的同步半边，见方案第二节 4）----
 // 出厂模板 = 包内 team-work/rules/；目标 = 用户公共规则目录（默认 ~/.team-work/rules，测试可传 userRulesRoot）。
+// 项目 .team-work/rules/ 由维护者管理，不创建、迁移或同步项目规则。
 // 逐文件判定用户是否改过：
 //   目标缺失 → 直接写入新版默认；
 //   与出厂新版逐字相同 → 无变化（只刷新摘要记录）；
@@ -5177,7 +5178,7 @@ async function cmdInit({ projectRoot, force = false, userRulesRoot } = {}) {
   const rulesNote = result.rules.action === "synced"
     ? "用户公共规则已同步到 " + result.rules.root + "（新增 " + result.rules.summary.installed + "、更新 " + result.rules.summary.updated + "、保留用户修改 " + result.rules.summary.kept + "、未变 " + result.rules.summary.unchanged + "）"
     : "用户公共规则未释放（" + result.rules.action + "，见 rules 字段）"
-  result.note = result.note.replace(/。$/, "；") + rulesNote + "。"
+  result.note = result.note.replace(/。$/, "；") + rulesNote + "。项目追加仅从项目根 .team-work/rules/ 读取，init 不初始化或迁移项目规则。"
   return result
 }
 

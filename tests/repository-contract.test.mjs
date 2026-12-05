@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
@@ -11,7 +11,7 @@ import { promisify } from "node:util"
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const read = (relativePath) => readFile(path.join(projectRoot, relativePath), "utf8")
 
-test("repository inventory contains only the current implementation", async () => {
+test("仓库库存、实包及 Git 规则目录边界一致，任务和归档不随包发布", async () => {
   const inventory = JSON.parse(await read("docs/file-inventory.json"))
   const declared = [...inventory.newImplementation, ...inventory.sharedBuild]
   assert.equal(new Set(declared).size, declared.length, "库存路径不重复")
@@ -22,15 +22,63 @@ test("repository inventory contains only the current implementation", async () =
   // 目录条目用于导航，发布文件必须逐个登记；package.json 是 npm 自动打包的元数据。
   const expected = declared.filter(file => !file.endsWith("/") && (file === "package.json" ||
     pkg.files.some(entry => entry.endsWith("/") ? file.startsWith(entry) : file === entry))).sort()
-  const cache = await mkdtemp(path.join(tmpdir(), "twr-contract-npm-"))
-  try {
-    const { stdout } = await promisify(execFile)("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-      cwd: projectRoot, env: { ...process.env, npm_config_cache: cache }, timeout: 60_000, maxBuffer: 2 * 1024 * 1024,
+  const fixture = await mkdtemp(path.join(tmpdir(), "twr-contract-pack-"))
+  const isolated = path.join(fixture, "project")
+  const exec = promisify(execFile)
+  const pack = async (cwd) => {
+    const { stdout } = await exec("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      cwd, env: { ...process.env, npm_config_cache: path.join(fixture, "cache"), npm_config_offline: "true" }, timeout: 60_000, maxBuffer: 2 * 1024 * 1024,
     })
-    const [pack] = JSON.parse(stdout)
-    assert.deepEqual(pack.files.map(file => file.path).sort(), expected, "真实发布文件与库存的发布子集完全一致")
+    return JSON.parse(stdout)[0]
+  }
+  const assertPack = async (packList, cwd) => {
+    assert.deepEqual(packList.files.map(file => file.path).sort(), expected, "真实发布文件与库存的发布子集完全一致")
+    assert.equal(packList.files.filter(file => file.path.startsWith("team-work/rules/")).length, 27, "27 份出厂模板原位发布")
+    assert.ok(packList.files.every(file => !/^(?:\.team-work|tests|docs|evals)\//.test(file.path)), "项目规则及运行数据、测试、文档与评测不得入包")
+    for (const file of packList.files) assert.equal(file.size, (await stat(path.join(cwd, file.path))).size, "发布文件字节数与实际文件一致：" + file.path)
+    assert.equal(packList.files.find(file => file.path === "skills/team-work-v3/references/dsh-orchestration.md")?.size, 28909)
+    assert.equal(packList.version, pkg.version)
+  }
+  try {
+    const realPack = await pack(projectRoot)
+    await assertPack(realPack, projectRoot)
+
+    // 只在合成临时 Git 仓落规则/任务/归档哨兵。四行次序直接影响父目录的再次纳入。
+    const ignore = await read(".gitignore")
+    assert.match(ignore, /^\.team-work\/\r?\n!\/\.team-work\/\r?\n\/\.team-work\/\*\r?\n!\/\.team-work\/rules\/$/m)
+    const rules = [".team-work/rules/README.md", ".team-work/rules/owner/design/index.md"]
+    const ignored = [".team-work/tasks/example/journal.jsonl", ".team-work/archive/example/manifest.json", ".team-work/project.json", ".team-work/other/state.json", "nested/.team-work/tasks/example/journal.jsonl", "nested/.team-work/rules/README.md"]
+    await mkdir(isolated)
+    await writeFile(path.join(isolated, ".gitignore"), ignore)
+    for (const relative of [...rules, ...ignored]) {
+      const file = path.join(isolated, relative)
+      await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, "合成哨兵原字节")
+    }
+    const git = (...args) => exec("git", ["-c", "core.excludesFile=/dev/null", ...args], { cwd: isolated, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } })
+    await git("init", "-q")
+    for (const file of [...rules, ...ignored]) {
+      let stdout
+      try { ({ stdout } = await git("check-ignore", "-v", "--no-index", "--", file)) } catch (error) {
+        assert.equal(error.code, 1, error.stderr)
+        stdout = error.stdout
+      }
+      // -v 对否定匹配也可能打印行，必须识别 ! 模式，不能只看输出是否为空。
+      const pattern = stdout.trim().split("\t", 1)[0].split(":").at(-1)
+      assert.equal(Boolean(pattern && !pattern.startsWith("!")), ignored.includes(file), file + " 实际 Git 忽略判定")
+    }
+    const { stdout: status } = await git("status", "--short", "--untracked-files=all")
+    assert.deepEqual(status.trimEnd().split("\n").sort(), ["?? .gitignore", ...rules.map(file => "?? " + file)].sort(), "Git 只发现根项目规则而不发现合成运行数据")
+
+    // 复制刚核验的全部真实发布文件，不改真实工作树：隐私哨兵在场时再走实包，防止空树造成假通过。
+    for (const { path: relative } of realPack.files) {
+      const target = path.join(isolated, relative)
+      await mkdir(path.dirname(target), { recursive: true }); await copyFile(path.join(projectRoot, relative), target)
+    }
+    const populatedPack = await pack(isolated)
+    await assertPack(populatedPack, isolated)
+    for (const relative of [...rules, ...ignored]) assert.equal(await readFile(path.join(isolated, relative), "utf8"), "合成哨兵原字节")
   } finally {
-    await rm(cache, { recursive: true, force: true })
+    await rm(fixture, { recursive: true, force: true })
   }
   assert.equal("legacyArchive" in inventory, false)
   await assert.rejects(access(path.join(projectRoot, "archive")), (error) => error.code === "ENOENT")
@@ -60,7 +108,7 @@ test("package metadata is intact (install simulation once caught corruption)", a
   assert.equal(pkg.peerDependencies?.["@deepseek-ai/dsh-agent"], undefined, "模型注入安装器已下线")
   assert.equal(pkg.dependencies?.["@deepseek-ai/schemastery"], "~3.18.4", "直接使用的 schema 依赖在根制品声明")
   assert.ok(!pkg.files.some((entry) => entry.startsWith("packages/")), "唯一根制品不得收编旧 packages 子包")
-  for (const entry of ["bin/", "cordis.patch.yml", "dsh/", "runtime-v3/", "skills/team-work-v3/", "skills/clarity-writing/", "skills/clarity-review/", "skills/clarity-guidance/", "workflow/definitions/", "team-work/policies/"]) {
+  for (const entry of ["bin/", "cordis.patch.yml", "dsh/", "runtime-v3/", "skills/team-work-v3/", "skills/clarity-writing/", "skills/clarity-review/", "skills/clarity-guidance/", "workflow/definitions/", "team-work/policies/", "team-work/rules/"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`)
   }
 })
@@ -400,20 +448,36 @@ test("AGENTS.md preserves core collaboration invariants", async () => {
   assert.match(agents, /名字寻址/)
   assert.match(agents, /状态从事实源推导/)
   assert.match(agents, /工具调用是唯一检查点/)
+  assert.match(agents, /用户公共目录 `~\/\.team-work\/rules\/`.*包内出厂默认.*项目根 `\.team-work\/rules\/`/)
+  assert.doesNotMatch(agents, /项目根 `team-work\/rules\/`/)
 })
 
-test("charter documents have valid local links", async () => {
+test("charter documents have valid local links", async (t) => {
   const inventory = JSON.parse(await read("docs/file-inventory.json"))
   const markdownFiles = inventory.newImplementation.filter((file) => file.endsWith(".md"))
+  // 唯一既存历史运行态指针不是仓库库存。隔离仓不复制真实任务档案：精确核原指针，
+  // 不声称该历史实体已验证；其他任何链接（包括项目规则树）仍须访问实际文件。
+  const archivedResearch = {
+    document: "docs/twr-dead-gate-fix-plan.md",
+    target: "../.team-work/archive/twr-dead-gate-fix/artifacts/.team-work/tasks/twr-dead-gate-fix/artifacts/research/research-report.md",
+  }
+  let historicalPointers = 0
   for (const relativeFile of markdownFiles) {
     const content = await read(relativeFile)
     for (const match of content.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
       const target = match[1].replace(/^<|>$/g, "").split("#", 1)[0]
       if (!target || /^(?:https?:|mailto:|file:)/.test(target)) continue
       const resolved = path.resolve(projectRoot, path.dirname(relativeFile), decodeURIComponent(target))
+      if (relativeFile === archivedResearch.document && target === archivedResearch.target) {
+        assert.equal(resolved, path.join(projectRoot, archivedResearch.target.slice("../".length)), "保留原历史指针目标")
+        historicalPointers += 1
+        continue
+      }
       await assert.doesNotReject(access(resolved), `${relativeFile} links to missing ${target}`)
     }
   }
+  assert.equal(historicalPointers, 1, "唯一历史文档与目标对原样在场")
+  t.diagnostic("历史 .team-work/archive 唯一指针原文已核；其运行档案实体不属于隔离仓库验证范围，其余本地链接均实查。")
 })
 
 test("成本判据与升档审批已从用户可见文案与 kernel 清理（§9.3 反向断言）", async () => {

@@ -1,6 +1,6 @@
 # 规则库与派单纪律（rules）
 
-成员派单卡的纪律区来自 `team-work/rules/` 规则库；Lead 的呈现要求单独走库内 `lead/` 通道。规则是数据：改文件即改规则，下次派发生效，扩规则不需要改代码。
+成员派单卡的可 DIY 纪律来自三层规则库；包内出厂树为 `team-work/rules/`，用户公共树为 `~/.team-work/rules/`，项目追加树为项目根 `.team-work/rules/`。Lead 的呈现要求单独走各树内的 `lead/` 通道。规则是数据：改文件即改规则，下次派发生效，扩规则不需要改代码。
 
 规则只做增强：不改变派单授权、可写范围、验收基线与交付合同，与派单正文冲突时以派单正文为准；规则缺失或读取失败不形成新门禁，也不改变角色模型。
 
@@ -16,6 +16,8 @@
 成员卡段落顺序固定为：卡头 → 本轮验收基线 → 工作流职责（TWR 固定契约）→ 规范 / 红线 / 建议 → 行动与交付（新语义按 D2 尾附原话证据）。新语义固定段区分义务、豁免、禁止，实质合同变化也须重新独立评审，DIY 不得改变；旧任务原口径不变。卡头、验收基线与行动交付由任务事实生成；纪律两段按上表来源填。
 
 ## 规则库目录
+
+以下以包内出厂树为例，公共树与项目树使用同样的内部相对路径。
 
 ```
 team-work/rules/
@@ -42,7 +44,7 @@ team-work/rules/
 
 1. **用户公共层** `~/.team-work/rules/`：同名文件存在即整份采用。用户可改写、删减或清空出厂默认条目，机制上等同把整份文件换掉。
 2. **包内默认层** `team-work/rules/`（根包内）：用户公共目录没有该文件时自动回退读取，不需要先复制或初始化。
-3. **项目层** `<项目根>/team-work/rules/`：同名路径的正文追加在基线层之后，按同名二级标题合入同一段（详见下节）。项目只能补充，不能删除或关闭包内默认条目。
+3. **项目层** `<项目根>/.team-work/rules/`：同名路径的正文追加在基线层之后，成员按同名二级标题合入同一段（详见下节）。项目只能补充，不能删除或关闭基线条目。旧项目 `team-work/rules/` 不再读取，维护者需手工迁移自己的旧定制，先备份、冲突人工合并，不把整棵出厂模板复制进项目层。最终规则树与基线树相同则跳过自身追加；源码仓自己作项目时两个规则树不同，项目补充仍生效。
 
 工程语义：
 
@@ -52,7 +54,7 @@ team-work/rules/
 
 ## tw init 增量同步
 
-出厂模板由 `tw init` 释放到 `~/.team-work/rules/`，按文件摘要与上一版出厂默认增量比对：
+包内 `team-work/rules/` 出厂模板由 `tw init` 释放到 `~/.team-work/rules/`，按文件摘要与上一版出厂默认增量比对；`init` 不创建、迁移项目 `.team-work/rules/`，也不改项目 `.gitignore`（`--force` 也只替换技能目标，不覆盖公共规则定制）：
 
 - 用户目录缺失的文件：直接补齐；
 - 与旧出厂默认一致（用户没有改过）：静默更新为新版默认；
@@ -75,7 +77,7 @@ team-work/rules/
 
 Lead 不进成员派单，规则走两条互补通道：
 
-1. **help 通道与结构化诊断**：开工先调 `tw help`（或 `tw help lead`），返回的 `leadGeneralRules` 即 Lead 通用 README 合并正文（运行时按 用户公共 `~/.team-work/rules/` → 包内出厂默认 → 项目 `team-work/rules/` 三层合并解析）。`leadGeneralRulesSources` 按实际命中的读取层给出标签（`user`/`package`/`project`，不靠正文相等推定），`leadGeneralRulesSourceFiles`/`sourceFiles` 给出具体命中的文件路径与状态（`loaded`/`empty-override`/`deduplicated`/`appended`），`complete` 与 `diagnostics` 在 JSON stdout 中直接报告非 `ENOENT` 读取/枚举/嵌套根探测异常（含 `layer`/`path`/`operation`/`code`/`degraded`/`message`/`fix`）。需要主动查阅特定时点规则时，直接运行 `tw help lead decision`、`tw help lead dispatch` 或 `tw help lead progress`，无需根据 `sources` 标签或技能目录猜测相对路径；需要查阅明晰表达完整必读段时运行 `tw help clarity public` 或 `tw help clarity review`。
+1. **help 通道与结构化诊断**：开工先调 `tw help lead`（总览 `tw help` 不读规则），返回的 `leadGeneralRules` 即 Lead 通用 README 合并正文（用户公共 `~/.team-work/rules/` 优先，缺失或读取失败回退包内出厂默认 `team-work/rules/`，再追加项目根 `.team-work/rules/`）。`leadGeneralRulesSources` 按实际命中的读取层给出标签（`user`/`package`/`project`，不靠正文相等推定），`sourceFiles` 给出具体命中的文件路径与状态（`loaded`/`empty-override`/`deduplicated`/`appended`），`complete` 与 `diagnostics` 在 JSON stdout 中直接报告非 `ENOENT` 读取/枚举/嵌套根探测异常（含 `layer`/`path`/`operation`/`code`/`degraded`/`message`/`fix`）。需要主动查阅特定时点规则时，直接运行 `tw help lead decision`、`tw help lead dispatch` 或 `tw help lead progress`，无需根据 `sources` 标签或技能目录猜测相对路径；需要查阅明晰表达完整必读段时运行 `tw help clarity public` 或 `tw help clarity review`。
 2. **工具反吐**：新派发或实际进展只附对应的 `lead/dispatch` 或 `lead/progress`；方案批准、最终验收及需用户裁决的实质技术取舍附 `lead/decision` 的原审阅段与一个同源审阅短节选。新式意图（完整/增量）、刷新、恢复卡由 `kind`、`factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复）、`facts` 分流，只附决定点的确认短段与包内固定事实底线。混合卡按卡种分段各一次，不向意图卡套推荐/审阅规则。历史卡、机械卡、普通状态和重复在途沿用原分流，不给机械卡加审阅。
 3. **底线与自定义冲突处置**：反吐只在实际派发、进展、决定点触发；规则缺失、公共覆盖没有确认段或加载失败时，新式卡的固定提示（`CONFIRMATION_FACTS_HINT`）与 [主技能卡面契约](../SKILL.md#lead-操作) 仍是底线：完整事实、首屏重点、字面数据、原选项及实际卡 ID；不能定制授权语义，不能漏呈后代答。若旧的用户公共或项目自定义规则副本仍无条件要求“技术分歧交 Expert”，Lead 应明示该旧提示与当前已授权裁决设置/实际波次冲突，严格按当前获准设置与实际返回波次行动；实质授权不明时先停手澄清。
 
@@ -90,6 +92,6 @@ Lead 不进成员派单，规则走两条互补通道：
 - 规则不改变派单授权与交付合同；成员仍按派单正文与验收基线工作。
 - 新增场景规则：放 `common/<teamScene>.md`；需要角色差异再加 `<角色>/<场景>/`。
 - 新增角色规则：放 `<角色>/README.md`，派单角色名对上即生效。
-- 项目追加：在项目根 `team-work/rules/` 下放同相对路径的文件，只写要追加的条目并带上对应二级标题。
+- 项目追加：在项目根 `.team-work/rules/` 下放同相对路径的文件，只写要追加的条目并带上对应二级标题。若用 Git 跟踪规则，维护者人工调整项目忽略规则，只放开规则子树，保留 `tasks/`、`archive/` 和其他运行数据的忽略范围；详细升级及 Git 操作见根包 README。
 - 规则文本用中文、通用、脱敏：不引用特定项目、账号或环境信息；公开技术概念可以直接使用。
 - 修改 Lead 呈现要求：改 `lead/<时点>/` 下的 md；新增时点或骨架段才改渲染器。

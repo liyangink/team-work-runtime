@@ -1,6 +1,9 @@
 node_modules/
 .DS_Store
 .team-work/
+!/.team-work/
+/.team-work/*
+!/.team-work/rules/
 .npm-cache-tmp/
 # 插件包构建产物（npm pack 输出；根目录 tgz 是本地 profile file: 安装制品）
 *.tgz

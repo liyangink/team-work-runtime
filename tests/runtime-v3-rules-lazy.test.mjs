@@ -4,11 +4,11 @@
 // 量化方法：项目规则层放"损坏"条目（同名目录，readFile 抛 EISDIR），resolveMemberRules /
 // resolveLeadRules 读到它时恰好打 1 条 stderr 警告（rules.mjs 的 readRuleFile 项目层诊断）。
 // 两个通道用不同目标文件分别计数，互不干扰：
-//   成员通道：team-work/rules/common/index.md 损坏 → 警告数 = 成员规则解析次数；
-//   Lead 通道：team-work/rules/lead/<kind>/index.md 损坏 → 警告数 = 该时点 Lead 规则读取次数。
+//   成员通道：.team-work/rules/common/index.md 损坏 → 警告数 = 成员规则解析次数；
+//   Lead 通道：.team-work/rules/lead/<kind>/index.md 损坏 → 警告数 = 该时点 Lead 规则读取次数。
 // 优化前（无条件提前加载）每条路径都付 1 次调用；优化后只在派发/重建/呈现时点付 1 次。
 import assert from "node:assert/strict"
-import { mkdir, writeFile, mkdtemp, readFile } from "node:fs/promises"
+import { mkdir, writeFile, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test, { mock } from "node:test"
@@ -57,19 +57,19 @@ const IMPL_WORKFLOW = {
 const IMPL_POLICY = FLOW_POLICY
 
 async function writeRule(projectRoot, relative, text) {
-  const file = path.join(projectRoot, "team-work", "rules", ...relative.split("/"))
+  const file = path.join(projectRoot, ".team-work", "rules", ...relative.split("/"))
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, text, "utf8")
 }
 
 // 成员通道信号：common/index.md 建成同名目录 → 每次成员规则解析恰好 1 条项目层警告
 async function corruptMemberRule(projectRoot) {
-  await mkdir(path.join(projectRoot, "team-work/rules/common/index.md"), { recursive: true })
+  await mkdir(path.join(projectRoot, ".team-work/rules/common/index.md"), { recursive: true })
 }
 
 // Lead 通道信号：lead/<kind>/index.md 建成同名目录 → 每次该时点的 Lead 规则读取恰好 1 条警告
 async function corruptLeadRule(projectRoot, kind) {
-  await mkdir(path.join(projectRoot, "team-work/rules/lead", kind, "index.md"), { recursive: true })
+  await mkdir(path.join(projectRoot, ".team-work/rules/lead", kind, "index.md"), { recursive: true })
 }
 
 test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途重建恰好一次", async () => {
@@ -315,7 +315,7 @@ test("Lead 短段惰性接缝：未选不读，只读指定时点；人工审阅
   assert.deepEqual(reads, ["review-rules.md"], "只读取一次同源审阅资源，不读公共段")
 })
 
-test("热变语义：修改项目规则文件后下一次派发生效（无模块级缓存）", async () => {
+test("热变语义：项目规则修改和删除作用于新派单，不改变已冻结正文", async () => {
   const projectRoot = await makeProject({ workflow: IMPL_WORKFLOW, policy: IMPL_POLICY })
   await writeRule(projectRoot, "common/index.md", "## 规范\n\n- 第一版覆盖条目")
   const call = autoCaller(projectRoot)
@@ -335,4 +335,12 @@ test("热变语义：修改项目规则文件后下一次派发生效（无模�
   assert.equal(rw.waves[0].kind, "respond")
   assert.match(rw.waves[0].prompt, /第二版覆盖条目/, "修改规则文件后下次派发生效（热变）")
   assert.doesNotMatch(rw.waves[0].prompt, /第一版覆盖条目/, "旧内容不残留（无模块级缓存）")
+  // 项目规则热变不追溯冻结的增量/全量派单。删除后下一次新派单则完全不注入两版条目。
+  await rm(path.join(projectRoot, ".team-work/rules/common/index.md"))
+  const inflight = await call(["dispatch-plan", "--task", "hot-t"])
+  assert.equal(inflight.stop, "wait-inflight")
+  for (const key of ["prompt", "promptFull", "promptDigest", "promptFullDigest"]) assert.equal(inflight.inflight[0][key], rw.waves[0][key], "冻结正文不追溯：" + key)
+  await openTask(projectRoot, "hot-after-delete", { entry: "implementation" })
+  const next = await call(["dispatch-plan", "--task", "hot-after-delete", "--fixture-plan", "next.mjs:source"])
+  assert.doesNotMatch(next.waves[0].prompt, /第一版覆盖条目|第二版覆盖条目/)
 })

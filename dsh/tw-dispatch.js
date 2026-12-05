@@ -87,8 +87,8 @@ export const TW_DISPATCH_OUTPUT_SCHEMA = Object.freeze({
     card: { type: "object", description: "停止卡，包含签发事实、原选项、凭证及动态前置条件；具体结构以 CLI 返回为准" },
     delegatedDecision: { type: "object", description: "原待签卡已向真实受托会话送达或无法确认；不产生新评审波或自动签发" },
     actionPlan: { type: "object", description: "按当前实际资源推导的下一动作及授权状态" },
-    missingKeys: { type: "array", items: { type: "object" } },
-    suggestedItems: { type: "array", items: { type: "object" } },
+    missingKeys: { type: "array", items: { type: "object" }, description: "当前实际动作缺少的有效授权钥匙及对应资源" },
+    suggestedItems: { type: "array", items: { type: "object" }, description: "供 Human 核对并明确补授的权限条目建议，不代表已获授权" },
     pendingDecisions: { type: "array", items: { type: "object" }, description: "全部有效待决卡（可能仍有前置阻碍），完整透传，按实际展示的 decisionId 作答" },
     staleDecisions: { type: "array", items: { type: "object" }, description: "已失效但尚未收口的卡，只按原卡确有的安全取消或重签指引处置" },
     needsDecisionId: { type: "boolean", description: "是否必须指定实际答复的决定卡" },
@@ -567,7 +567,18 @@ export function twDispatchDefinition(ctx, deps = {}) {
       return receipt
     },
     output: {
-      schema: { ...TW_DISPATCH_OUTPUT_SCHEMA, properties: Object.fromEntries(Object.entries(TW_DISPATCH_OUTPUT_SCHEMA.properties).map(([name, property]) => [name, { ...property, description: content.outputDescriptions[name] ?? property.description, ...(["dispatched", "inflight"].includes(name) ? { items: { ...receiptSchema, properties: Object.fromEntries(Object.entries(receiptSchema.properties).map(([field, shape]) => [field, { ...shape, ...(content.outputDescriptions[name + "[]." + field] ? { description: content.outputDescriptions[name + "[]." + field] } : {}) }])) } } : {}) }])) },
+      schema: {
+        ...TW_DISPATCH_OUTPUT_SCHEMA,
+        properties: Object.fromEntries(Object.entries(TW_DISPATCH_OUTPUT_SCHEMA.properties).map(([name, { description: fallbackDescription, ...property }]) => {
+          const description = content.outputDescriptions[name] ?? fallbackDescription
+          return [name, {
+            ...property,
+            // 未提供说明时省略可选注解，避免宿主拒绝 description: undefined。
+            ...(description !== undefined ? { description } : {}),
+            ...(["dispatched", "inflight"].includes(name) ? { items: { ...receiptSchema, properties: Object.fromEntries(Object.entries(receiptSchema.properties).map(([field, shape]) => [field, { ...shape, ...(content.outputDescriptions[name + "[]." + field] ? { description: content.outputDescriptions[name + "[]." + field] } : {}) }])) } } : {}),
+          }]
+        })),
+      },
       render: (_params, card) => [{ type: "text", text: JSON.stringify(card, null, 2) }],
     },
   }

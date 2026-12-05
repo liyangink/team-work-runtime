@@ -1560,17 +1560,40 @@ const USER_RULES_SOURCE = new URL("../team-work/rules/", import.meta.url)
 const sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex")
 const exists = (file) => access(file).then(() => true, () => false)
 
-test("init 增量释放用户公共规则：缺失补齐、未改默认静默升版、已改文件保留并写 .default.md 旁路", async () => {
+test("init 增量释放用户公共规则：按摘要同步、保留用户修改，不创建或迁移新旧项目树", async (t) => {
   const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-init-rules-"))
   const userRulesRoot = await mkdtemp(path.join(tmpdir(), "tw-user-rules-"))
   const call = (argv) => tw(argv, { projectRoot, userRulesRoot })
   const sourceFile = (relative) => path.join(USER_RULES_SOURCE.pathname, ...relative.split("/"))
   const userFile = (relative) => path.join(userRulesRoot, ...relative.split("/"))
+  t.after(() => Promise.all([projectRoot, userRulesRoot].map(root => rm(root, { recursive: true, force: true }))))
+  const sentinels = new Map([
+    ["team-work/rules/common/index.md", "## 规范\n\n- 旧项目规则哨兵"],
+    [".team-work/tasks/example/journal.jsonl", "任务哨兵原字节\n"],
+    [".team-work/archive/example/manifest.json", "归档哨兵原字节\n"],
+    [".team-work/project.json", "项目标记原字节\n"],
+    [".gitignore", ".team-work/\n"],
+  ])
+  const put = async (relative, value) => {
+    const file = path.join(projectRoot, relative)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, value)
+  }
+  for (const [relative, value] of sentinels) await put(relative, value)
+  const keepProjectBytes = async () => {
+    for (const [relative, value] of sentinels) assert.deepEqual(await readFile(path.join(projectRoot, relative)), Buffer.from(value), "init 不触碰 " + relative)
+    const newRules = path.join(projectRoot, ".team-work/rules")
+    if (!sentinels.has(".team-work/rules/common/index.md")) assert.equal(await exists(newRules), false, "init 不初始化项目规则目录")
+    else assert.deepEqual(await readdir(newRules, { recursive: true }), ["common", path.join("common", "index.md")], "init 不向新规则树释放出厂文件或旁路")
+    assert.deepEqual(await readdir(path.join(projectRoot, "team-work/rules"), { recursive: true }), ["common", path.join("common", "index.md")])
+  }
 
   // ① 首次释放：缺失文件直接写入，摘要记录落盘
   const first = await call(["init"])
   assert.equal(first.ok, true)
   assert.equal(first.rules.action, "synced")
+  assert.match(first.note, /项目根 \.team-work\/rules\/.*init 不初始化或迁移项目规则/)
+  await keepProjectBytes()
   assert.equal(first.rules.root, userRulesRoot)
   assert.ok(first.rules.summary.installed > 0, "首次释放补齐出厂模板：" + JSON.stringify(first.rules.summary))
   const indexText = await readFile(sourceFile("common/index.md"), "utf8")
@@ -1579,13 +1602,17 @@ test("init 增量释放用户公共规则：缺失补齐、未改默认静默升
   const hashes = JSON.parse(await readFile(path.join(userRulesRoot, ".tw-init-hashes.json"), "utf8"))
   assert.equal(hashes.files["common/index.md"], sha256(indexText), "摘要记录出厂内容 hash")
 
-  // ② 再次释放：全部与出厂同名同内容，没有写入动作
+  // ② 新旧项目树异文并存；再次释放仍只同步用户公共默认件。
+  const newRelative = ".team-work/rules/common/index.md", newText = "## 建议\n\n- 新项目规则哨兵"
+  await put(newRelative, newText)
+  sentinels.set(newRelative, newText)
   const second = await call(["init"])
   assert.equal(second.rules.action, "synced")
   assert.equal(second.rules.summary.installed, 0)
   assert.equal(second.rules.summary.updated, 0)
   assert.equal(second.rules.summary.kept, 0)
-  assert.ok(second.rules.summary.unchanged > 0)
+  assert.equal(second.rules.summary.unchanged, first.rules.summary.installed)
+  await keepProjectBytes()
 
   // ③ 用户改过的文件保留原样，新版默认写成同目录旁路；--force 同样不覆盖用户版本
   await writeFile(userFile("common/index.md"), "## 规范\n\n- 用户自己的通用规则\n", "utf8")
@@ -1594,6 +1621,7 @@ test("init 增量释放用户公共规则：缺失补齐、未改默认静默升
     assert.equal(run.rules.summary.kept, 1, "用户改过的文件只报保留一次（force=" + force + "）")
     assert.equal(await readFile(userFile("common/index.md"), "utf8"), "## 规范\n\n- 用户自己的通用规则\n", "用户版本不被覆盖（force=" + force + "）")
     assert.equal(await readFile(userFile("common/index.default.md"), "utf8"), indexText, "新版默认写旁路供对照合并（force=" + force + "）")
+    await keepProjectBytes()
   }
 
   // ④ 用户没改过的旧版默认（与上次释放摘要一致）静默升版为新版出厂内容
@@ -1606,6 +1634,20 @@ test("init 增量释放用户公共规则：缺失补齐、未改默认静默升
   assert.equal(updated.rules.summary.updated, 1)
   assert.equal(await readFile(stalePath, "utf8"), await readFile(sourceFile("lead/progress/index.md"), "utf8"), "未改过的旧默认升级为新版出厂内容")
   assert.equal(await exists(path.join(userRulesRoot, "lead/progress/index.default.md")), false, "升版不写旁路")
+  await keepProjectBytes()
+
+  // ⑤ 坏摘要不能把用户更改误认成旧出厂默认；旁路仍不得作为规则注入。
+  await writeFile(path.join(userRulesRoot, ".tw-init-hashes.json"), "{broken")
+  const repaired = await call(["init", "--force"])
+  assert.equal(repaired.rules.action, "synced")
+  assert.match(repaired.rules.warning, /不可读或格式不符/)
+  assert.equal(await readFile(userFile("common/index.md"), "utf8"), "## 规范\n\n- 用户自己的通用规则\n")
+  assert.equal(await readFile(userFile("common/index.default.md"), "utf8"), indexText)
+  const { resolveMemberRules } = await import("../runtime-v3/rules.mjs")
+  const rules = await resolveMemberRules({ role: "owner", teamScene: "design", projectRoot, userRulesRoot, teamScenes: ["design"] })
+  assert.deepEqual(rules.find(rule => rule.name === "common/index.md").sections, { 规范: "- 用户自己的通用规则", 红线: "", 建议: "- 新项目规则哨兵" })
+  assert.ok(!rules.some(rule => rule.name.endsWith(".default.md")), "init 写出的真实旁路不参与注入")
+  await keepProjectBytes()
 })
 
 test("init 用户公共规则：测试进程未显式指定目录时不写主目录；出厂模板缺失不阻塞技能装载", async () => {

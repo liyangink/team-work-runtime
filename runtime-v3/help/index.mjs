@@ -104,7 +104,7 @@ async function leadTopicHelp({
       sourceFiles,
       diagnostics,
       notes: [
-        "采用三层选择器（用户公共 ~/.team-work/rules/lead/README.md 优先 → 包内默认回退 → 项目根 team-work/rules/lead/README.md 追加）。",
+        "采用三层选择器（用户公共 ~/.team-work/rules/lead/README.md 优先 → 包内默认回退 → 项目根 .team-work/rules/lead/README.md 追加）。",
         "具体时点规则（decision / dispatch / progress）仅在对应卡片呈现时按需反吐，或通过 tw help lead <decision|dispatch|progress> 主动查询。",
       ],
       seeAlso: ["tw help lead decision", "tw help lead dispatch", "tw help lead progress"],

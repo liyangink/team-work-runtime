@@ -149,9 +149,58 @@ test("七专题与共享 P-* 组装完整，六个规则主题只反吐真实来
     }
   }
   assert.ok(f.ruleReads.length > 0, "规则主题确实读取规则而非静态复写")
-  assert.ok(f.ruleReads.every(file => rulePaths.some(relative => file.endsWith(relative) || file.endsWith(relative.replace("team-work/rules/", "user-rules/")))))
+  assert.ok(f.ruleReads.every(file => rulePaths.some(relative => file === path.join(f.packageRoot, relative) ||
+    (relative.startsWith("team-work/rules/") && [path.join(f.userRulesRoot, relative.slice("team-work/rules/".length)), path.join(f.projectRoot, "." + relative)].includes(file)))))
   assert.deepEqual(await readdir(f.projectRoot), [])
   assert.deepEqual(retired, [], "活动帮助仍含已退役的双卡/旧写入口")
+})
+
+test("Lead 四专题仅从新项目规则树追加，返回真实来源及新路径指引；旧树零探查", async t => {
+  const f = await fixture(t, { rules: true })
+  const rules = f.options
+  const oldDir = path.join(f.projectRoot, "team-work/rules")
+  const projectDir = path.join(f.projectRoot, ".team-work/rules")
+  const targets = [[[], "lead/README.md"], ...["decision", "dispatch", "progress"].map(point => [[point], "lead/" + point + "/index.md"])]
+  for (const [, relative] of targets) {
+    const target = path.join(oldDir, relative)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, "旧树规则哨兵")
+  }
+  const oldAbsent = []
+  for (const [point, relative] of targets) {
+    const card = await tw(["help", "lead", ...point], rules)
+    assert.equal(card.complete, true)
+    assert.ok(card.sourceFiles.some(source => source.layer === "package" && source.path === path.join(f.packageRoot, "team-work/rules", relative)))
+    assert.equal(card.sourceFiles.some(source => source.layer === "project"), false, "仅旧树存在不读旧规则")
+    assert.doesNotMatch(JSON.stringify(card), /旧树规则哨兵/)
+    assert.ok(card.notes.join("\n").includes(".team-work/rules/" + (relative.endsWith("README.md") ? relative : path.dirname(relative).split(path.sep).join("/") + "/")), "实际静态 notes 指路到新树")
+    oldAbsent.push(card)
+  }
+  for (const [, relative] of targets) {
+    const target = path.join(projectDir, relative)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, "新树规则哨兵 " + relative)
+  }
+  for (const [point, relative] of targets) {
+    const card = await tw(["help", "lead", ...point], rules)
+    assert.equal(card.complete, true)
+    const projectFile = card.sourceFiles.find(source => source.layer === "project")
+    assert.equal(projectFile.path, path.join(projectDir, relative))
+    assert.equal(projectFile.status, point.length === 0 ? "loaded" : "appended")
+    const body = point[0] === "decision" ? card.sections.review : point.length === 0 ? card.leadGeneralRules : card.text
+    assert.equal(body.split("新树规则哨兵 " + relative).length - 1, 1, "新规则只追加一次")
+    assert.doesNotMatch(JSON.stringify(card), /旧树规则哨兵/)
+  }
+  assert.ok(f.ruleReads.includes(path.join(projectDir, "lead/README.md")))
+  assert.ok(f.dirReads.includes(path.join(projectDir, "lead/dispatch")))
+  assert.ok([...f.ruleReads, ...f.dirReads].every(file => file !== oldDir && !file.startsWith(oldDir + path.sep)), "所有 Lead 主题旧树均无枚举或读取")
+  // 删除项目新树后，源文件和正文立即回到最初的包内基线，旧树仍未读。
+  await rm(projectDir, { recursive: true })
+  for (const [i, [point]] of targets.entries()) assert.deepEqual(await tw(["help", "lead", ...point], rules), oldAbsent[i])
+  assert.ok([...f.ruleReads, ...f.dirReads].every(file => file !== oldDir && !file.startsWith(oldDir + path.sep)))
+  const init = await tw(["help", "init"], rules)
+  assert.equal(init.complete, true)
+  assert.match(init.branchNotes.join("\n"), /包内 team-work\/rules\/.*用户公共 ~\/\.team-work\/rules\/.*项目根 \.team-work\/rules\/.*init 不创建、迁移项目规则或修改 \.gitignore/)
 })
 
 test("S0 固定四项静止禁止独立于 Lead 空覆盖、缺层及读取故障，且不常驻候选", async t => {

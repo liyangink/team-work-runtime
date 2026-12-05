@@ -46,7 +46,7 @@
       },
       "branchNotes": [
         "在项目 .dsh/skills/ 安装 team-work-v3、clarity-writing、clarity-review 三目录及 clarity-guidance/output-standard.md 单文件。force 仅覆盖这四目标，不删除其他技能、不创建任务或配置。",
-        "另同步用户公共规则默认件：缺失补齐，上版默认未改则更新，用户改过则保留并提供 .default.md 旁路建议；force 也不覆盖用户定制规则。"
+        "另从包内 team-work/rules/ 同步用户公共 ~/.team-work/rules/ 的默认件：缺失补齐，上版默认未改则更新，用户改过则保留并提供 .default.md 旁路建议；force 也不覆盖用户定制规则。项目追加仅从项目根 .team-work/rules/ 读取，init 不创建、迁移项目规则或修改 .gitignore。"
       ],
       "examples": [
         {

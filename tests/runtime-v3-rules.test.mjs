@@ -4,12 +4,13 @@
 // 夹具全部落在临时目录：包内层用 packageRoot 注入、用户层用 userRulesRoot 注入、项目层用 projectRoot 注入，
 // 不依赖也不修改仓库真实的 team-work/rules/ 与真实主目录。
 import assert from "node:assert/strict"
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises"
+import fsPromises, { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test, { mock } from "node:test"
 
-import { resolveMemberRules, resolveLeadRules, composeMemberRules, lockedWorkflowContract, requiredClarityText, shortReviewClarityText, createClarityGuidanceReader, splitDecisionRules } from "../runtime-v3/rules.mjs"
+import { resolveMemberRules, resolveLeadRules, resolveLeadGeneralRules, composeMemberRules, lockedWorkflowContract, requiredClarityText, shortReviewClarityText, createClarityGuidanceReader, splitDecisionRules } from "../runtime-v3/rules.mjs"
 import { autoCaller, caller, makeProject, openTask, prepareIntake } from "./support/v3-fixtures.mjs"
 
 async function makeRoot(t) {
@@ -26,9 +27,13 @@ async function writeAt(root, relative, text) {
   return file
 }
 
-// 包内层 / 项目层夹具：规则库固定位于 <root>/team-work/rules/
-function writeRule(root, relative, text) {
+// 两棵规则树分开构造，避免项目规则误放到出厂模板位置。
+function writePackageRule(root, relative, text) {
   return writeAt(root, "team-work/rules/" + relative, text)
+}
+
+function writeProjectRule(root, relative, text) {
+  return writeAt(root, ".team-work/rules/" + relative, text)
 }
 
 // 完整 teamScene 集合的事实来源：工作流定义 stages[].teamScene
@@ -53,7 +58,7 @@ function composeLines(...lines) {
 
 test("成员规则只取 ## 规范/## 红线/## 建议 标题下的正文，其他内容不注入", async (t) => {
   const pkg = await makeRoot(t)
-  await writeRule(pkg, "owner/README.md", [
+  await writePackageRule(pkg, "owner/README.md", [
     "# 角色规则",
     "",
     "标题外前言不注入。",
@@ -79,7 +84,7 @@ test("成员规则只取 ## 规范/## 红线/## 建议 标题下的正文，其�
     "- 其他段不注入",
   ].join("\n"))
   // CRLF 文件：解析后正文不混入回车
-  await writeRule(pkg, "owner/design/index.md", "## 规范\r\n\r\n- CRLF 条目\r\n")
+  await writePackageRule(pkg, "owner/design/index.md", "## 规范\r\n\r\n- CRLF 条目\r\n")
   const rules = await resolveMember({ role: "owner", teamScene: "design", packageRoot: pkg, teamScenes: ["design"] })
   assert.deepEqual(pairs(rules), ["role:owner/README.md", "role-scene:owner/design/index.md"])
   assert.deepEqual(rules[0].sections, {
@@ -103,14 +108,14 @@ test("成员规则只取 ## 规范/## 红线/## 建议 标题下的正文，其�
 
 test("成员规则来源顺序为 角色 → 角色×场景 → 场景公共 → 公共通用，类内按文件名排序", async (t) => {
   const pkg = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 公共通用 I")
-  await writeRule(pkg, "common/zzz.md", "## 规范\n\n- 公共通用 Z")
-  await writeRule(pkg, "common/design.md", "## 规范\n\n- 场景公共")
-  await writeRule(pkg, "owner/README.md", "## 规范\n\n- 角色根")
-  await writeRule(pkg, "owner/design/index.md", "## 规范\n\n- 角色场景 I")
-  await writeRule(pkg, "owner/design/notes.md", "## 规范\n\n- 角色场景 N")
-  await writeRule(pkg, "owner/test/index.md", "## 规范\n\n- 其他场景不注入")
-  await writeRule(pkg, "challenger/README.md", "## 规范\n\n- 其他角色不注入")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 公共通用 I")
+  await writePackageRule(pkg, "common/zzz.md", "## 规范\n\n- 公共通用 Z")
+  await writePackageRule(pkg, "common/design.md", "## 规范\n\n- 场景公共")
+  await writePackageRule(pkg, "owner/README.md", "## 规范\n\n- 角色根")
+  await writePackageRule(pkg, "owner/design/index.md", "## 规范\n\n- 角色场景 I")
+  await writePackageRule(pkg, "owner/design/notes.md", "## 规范\n\n- 角色场景 N")
+  await writePackageRule(pkg, "owner/test/index.md", "## 规范\n\n- 其他场景不注入")
+  await writePackageRule(pkg, "challenger/README.md", "## 规范\n\n- 其他角色不注入")
   const rules = await resolveMember({ role: "owner", teamScene: "design", packageRoot: pkg, teamScenes: ["design", "test"] })
   assert.deepEqual(pairs(rules), [
     "role:owner/README.md",
@@ -134,12 +139,12 @@ test("成员规则来源顺序为 角色 → 角色×场景 → 场景公共 →
 test("场景隔离：场景文只进同名场景且只注入一次，其他场景文件完全不注入", async (t) => {
   const pkg = await makeRoot(t)
   const project = await makeRoot(t)
-  for (const scene of ["design", "implementation", "code-review"]) await writeRule(pkg, "common/" + scene + ".md", "## 规范\n\n- 场景文 " + scene)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 公共通用")
-  await writeRule(pkg, "common/extra.md", "## 规范\n\n- 场景名之外的通用文")
+  for (const scene of ["design", "implementation", "code-review"]) await writePackageRule(pkg, "common/" + scene + ".md", "## 规范\n\n- 场景文 " + scene)
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 公共通用")
+  await writePackageRule(pkg, "common/extra.md", "## 规范\n\n- 场景名之外的通用文")
   // 项目层同样按完整集合分类：项目新增的其他场景文件不串入本次派单
-  await writeRule(project, "common/e2e.md", "## 规范\n\n- 项目新增的场景文 e2e")
-  await writeRule(project, "common/notes.md", "## 规范\n\n- 项目新增的通用文")
+  await writeProjectRule(project, "common/e2e.md", "## 规范\n\n- 项目新增的场景文 e2e")
+  await writeProjectRule(project, "common/notes.md", "## 规范\n\n- 项目新增的通用文")
   const teamScenes = ["design", "implementation", "code-review", "e2e"]
   const design = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, teamScenes })
   const implementation = await resolveMember({ role: "owner", teamScene: "implementation", projectRoot: project, packageRoot: pkg, teamScenes })
@@ -151,9 +156,9 @@ test("场景隔离：场景文只进同名场景且只注入一次，其他场�
 
 test("完整 teamScene 集合缺省时取自工作流定义：项目优先、包内回退；两层都缺时警告并按空集判定", async (t) => {
   const pkg = await makeRoot(t)
-  await writeRule(pkg, "common/alpha.md", "## 规范\n\n- 场景文 alpha")
-  await writeRule(pkg, "common/beta.md", "## 规范\n\n- 场景文 beta")
-  await writeRule(pkg, "common/gamma.md", "## 规范\n\n- 通用文 gamma")
+  await writePackageRule(pkg, "common/alpha.md", "## 规范\n\n- 场景文 alpha")
+  await writePackageRule(pkg, "common/beta.md", "## 规范\n\n- 场景文 beta")
+  await writePackageRule(pkg, "common/gamma.md", "## 规范\n\n- 通用文 gamma")
   await writeDefinition(pkg, ["alpha", "beta"])
   const project = await makeRoot(t)
   await writeDefinition(project, ["alpha", "beta"])
@@ -167,8 +172,8 @@ test("完整 teamScene 集合缺省时取自工作流定义：项目优先、包
 
   // 两层定义都缺：按空集判定并警告；当前场景同名文件仍只注入一次
   const noDefinition = await makeRoot(t)
-  await writeRule(noDefinition, "common/alpha.md", "## 规范\n\n- 无定义时的 alpha")
-  await writeRule(noDefinition, "common/beta.md", "## 规范\n\n- 无定义时的 beta")
+  await writePackageRule(noDefinition, "common/alpha.md", "## 规范\n\n- 无定义时的 alpha")
+  await writePackageRule(noDefinition, "common/beta.md", "## 规范\n\n- 无定义时的 beta")
   const warns = []
   mock.method(console, "warn", (...args) => warns.push(args.join(" ")))
   const fallback = await resolveMember({ role: "owner", teamScene: "beta", projectRoot: bare, packageRoot: noDefinition })
@@ -180,11 +185,11 @@ test("完整 teamScene 集合缺省时取自工作流定义：项目优先、包
 test("同路径追加：基线层正文在前、项目同标题内容在后；项目只能增补不能删除基线默认", async (t) => {
   const pkg = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 包内规范")
-  await writeRule(pkg, "owner/README.md", "## 规范\n\n- 包内角色规范\n\n## 红线\n\n- 包内角色红线")
-  await writeRule(project, "common/index.md", "## 规范\n\n- 项目规范补充")
-  await writeRule(project, "owner/README.md", "## 红线\n\n- 项目角色红线补充")
-  await writeRule(project, "owner/design/notes.md", "## 建议\n\n- 项目新增角色场景建议")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 包内规范")
+  await writePackageRule(pkg, "owner/README.md", "## 规范\n\n- 包内角色规范\n\n## 红线\n\n- 包内角色红线")
+  await writeProjectRule(project, "common/index.md", "## 规范\n\n- 项目规范补充")
+  await writeProjectRule(project, "owner/README.md", "## 红线\n\n- 项目角色红线补充")
+  await writeProjectRule(project, "owner/design/notes.md", "## 建议\n\n- 项目新增角色场景建议")
   const rules = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, teamScenes: ["design"] })
   assert.deepEqual(pairs(rules), ["role:owner/README.md", "role-scene:owner/design/notes.md", "common:common/index.md"])
   assert.deepEqual(rules[0].sections, {
@@ -206,20 +211,108 @@ test("同路径追加：基线层正文在前、项目同标题内容在后；�
     "- 项目新增角色场景建议",
   ))
 
-  // 包内根与项目根为同一目录：不做自身追加（否则同一正文重复一遍）
+  // 包内根与项目根相同、但尚无新项目规则树：出厂正文仍只读一份
   const sameRoot = await resolveMember({ role: "owner", teamScene: "design", projectRoot: pkg, packageRoot: pkg, teamScenes: ["design"] })
   assert.equal(sameRoot[0].sections.规范, "- 包内角色规范")
   assert.equal(sameRoot[0].sections.红线, "- 包内角色红线")
   assert.equal(composeMemberRules(sameRoot).split("- 包内角色规范").length - 1, 1, "同一正文只出现一次")
 })
 
+test("同一上层根也读取独立项目追加；显式用户根与项目规则树相同才跳过自身追加", async (t) => {
+  const root = await makeRoot(t)
+  const user = await makeRoot(t)
+  const role = "owner/README.md", general = "lead/README.md"
+  const points = ["decision", "dispatch", "progress"]
+  const memberRule = (label) => "## 规范\n\n- " + label
+  const memberOpts = { role: "owner", teamScene: "design", teamScenes: ["design"] }
+  const opts = { packageRoot: root, projectRoot: root, userRulesRoot: null }
+  await writePackageRule(root, role, memberRule("包内成员默认"))
+  await writePackageRule(root, general, "包内 Lead 总则")
+  for (const point of points) await writePackageRule(root, "lead/" + point + "/index.md", "包内时点 " + point)
+
+  const check = async (userRulesRoot, baseline, additions) => {
+    const options = { ...opts, userRulesRoot }
+    const member = composeMemberRules(await resolveMember({ ...options, ...memberOpts }))
+    assert.equal(member, "## 规范\n\n" + ["- " + baseline + "成员默认", ...(additions ? ["- 项目成员追加"] : [])].join("\n\n"))
+    const sourceFiles = []
+    const lead = await resolveLeadGeneralRules({ ...options, sourceFiles })
+    assert.equal(lead.text, [baseline + " Lead 总则", ...(additions ? ["项目 Lead 追加"] : [])].join("\n\n"))
+    const baseDir = baseline === "包内" ? path.join(root, "team-work/rules") : userRulesRoot
+    const baseLayer = baseline === "包内" ? "package" : "user"
+    const projectDir = path.join(root, ".team-work/rules")
+    assert.deepEqual(sourceFiles.map(({ layer, path }) => [layer, path]), [
+      [baseLayer, path.join(baseDir, general)], ...(additions ? [["project", path.join(projectDir, general)]] : []),
+    ])
+    for (const point of points) {
+      const relative = "lead/" + point + "/index.md", sources = []
+      const rules = await resolveLead({ ...options, kind: point, sourceFiles: sources })
+      assert.equal(rules.length, 1)
+      assert.equal(rules[0].text, [baseline + "时点 " + point, ...(additions ? ["项目时点追加 " + point] : [])].join("\n\n"))
+      assert.deepEqual(sources.map(({ layer, path }) => [layer, path]), [
+        [baseLayer, path.join(baseDir, relative)], ...(additions ? [["project", path.join(projectDir, relative)]] : []),
+      ])
+    }
+  }
+  await check(null, "包内", false)
+  await writeProjectRule(root, role, memberRule("项目成员追加"))
+  await writeProjectRule(root, general, "项目 Lead 追加")
+  for (const point of points) await writeProjectRule(root, "lead/" + point + "/index.md", "项目时点追加 " + point)
+  await check(null, "包内", true)
+  await writeAt(user, role, memberRule("用户成员默认"))
+  await writeAt(user, general, "用户 Lead 总则")
+  for (const point of points) await writeAt(user, "lead/" + point + "/index.md", "用户时点 " + point)
+  await check(user, "用户", true)
+
+  // 同一最终规则树显式作为用户公共根时，不能再以项目身份追加。
+  const sameTree = path.join(root, ".team-work/rules")
+  const options = { ...opts, userRulesRoot: sameTree + "/../rules/" }
+  assert.equal(composeMemberRules(await resolveMember({ ...memberOpts, ...options })), memberRule("项目成员追加"))
+  const generalSources = []
+  assert.deepEqual(await resolveLeadGeneralRules({ ...options, sourceFiles: generalSources }), { text: "项目 Lead 追加", sources: ["user"] })
+  assert.deepEqual(generalSources.map(({ layer, path }) => [layer, path]), [["user", path.join(sameTree, general)]])
+  for (const point of points) {
+    const sources = []
+    assert.equal((await resolveLead({ ...options, kind: point, sourceFiles: sources }))[0].text, "项目时点追加 " + point)
+    assert.deepEqual(sources.map(({ layer, path }) => [layer, path]), [["user", path.join(sameTree, "lead", point, "index.md")]])
+  }
+})
+
+test("旧项目树仅在包内身份时可读；只有旧项目目录或新旧并存都不探查旧项目规则", async (t) => {
+  const pkg = await makeRoot(t), project = await makeRoot(t)
+  const oldDir = path.join(project, "team-work/rules")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 出厂规则")
+  await writePackageRule(project, "common/index.md", "## 规范\n\n- 旧项目哨兵")
+  await writePackageRule(project, "owner/legacy.md", "## 红线\n\n- 旧项目独有哨兵")
+  const opts = { role: "owner", teamScene: "design", teamScenes: ["design"], packageRoot: pkg, projectRoot: project }
+  // 仅测试内观测真实 fs/promises 调用，不给成员读取接口新增生产参数。
+  const reads = [], dirs = [], read = fsPromises.readFile, list = fsPromises.readdir
+  t.mock.method(fsPromises, "readFile", (file, ...args) => { reads.push(file); return read(file, ...args) })
+  t.mock.method(fsPromises, "readdir", (dir, ...args) => { dirs.push(dir); return list(dir, ...args) })
+  syncBuiltinESMExports()
+  try {
+    assert.equal(composeMemberRules(await resolveMember(opts)), "## 规范\n\n- 出厂规则")
+    assert.ok(reads.includes(path.join(pkg, "team-work/rules/common/index.md")), "正确的包内实际读取已被观测")
+    await writeProjectRule(project, "common/index.md", "## 规范\n\n- 新项目规则")
+    assert.equal(composeMemberRules(await resolveMember(opts)), "## 规范\n\n- 出厂规则\n\n- 新项目规则")
+    assert.ok(reads.includes(path.join(project, ".team-work/rules/common/index.md")))
+    assert.ok(dirs.includes(path.join(project, ".team-work/rules/common")))
+    assert.ok([...reads, ...dirs].every(file => file !== oldDir && !file.startsWith(oldDir + path.sep)), "旧项目树零文件读取和目录探查")
+    await rm(path.join(project, ".team-work/rules"), { recursive: true })
+    assert.equal(composeMemberRules(await resolveMember(opts)), "## 规范\n\n- 出厂规则", "删除新目录也不回退旧项目树")
+    assert.ok([...reads, ...dirs].every(file => file !== oldDir && !file.startsWith(oldDir + path.sep)))
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
 test("没有三标题的文件不注入：标题外正文与旧式条目前缀都不算规则（项目追加同理）", async (t) => {
   const pkg = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/legacy.md", "- 红线：旧式无标题条目\n- 建议：旧式建议")
-  await writeRule(pkg, "common/other.md", "## 其他\n\n- 不属于三段的条目")
+  await writePackageRule(pkg, "common/legacy.md", "- 红线：旧式无标题条目\n- 建议：旧式建议")
+  await writePackageRule(pkg, "common/other.md", "## 其他\n\n- 不属于三段的条目")
   // 项目只写一句补充（不带三标题）：按同一口径不注入，需要注入时写在对应标题下
-  await writeRule(project, "owner/design/notes.md", "项目只写一句补充，没有标题")
+  await writeProjectRule(project, "owner/design/notes.md", "项目只写一句补充，没有标题")
   const rules = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, teamScenes: ["design"] })
   assert.deepEqual(rules, [])
   assert.equal(composeMemberRules(rules), "")
@@ -227,8 +320,8 @@ test("没有三标题的文件不注入：标题外正文与旧式条目前缀�
 
 test("卡上只输出非空段：顺序固定 规范 → 红线 → 建议，空段连标题一起省略", async (t) => {
   const pkg = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 建议\n\n- 只有建议")
-  await writeRule(pkg, "owner/README.md", "## 红线\n\n- 只有红线")
+  await writePackageRule(pkg, "common/index.md", "## 建议\n\n- 只有建议")
+  await writePackageRule(pkg, "owner/README.md", "## 红线\n\n- 只有红线")
   const rules = await resolveMember({ role: "owner", teamScene: "design", packageRoot: pkg, teamScenes: ["design"] })
   assert.equal(composeMemberRules(rules), composeLines("## 红线", "", "- 只有红线", "", "## 建议", "", "- 只有建议"))
 })
@@ -236,7 +329,7 @@ test("卡上只输出非空段：顺序固定 规范 → 红线 → 建议，空
 test("读失败：包内条目静默跳过，项目追加失败警告一次且基线默认完整在场", async (t) => {
   const pkg = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 包内通用规则")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 包内通用规则")
   // "损坏" = 条目在场但 readFile 失败：同名目录（readFile 抛 EISDIR）模拟不可读
   await mkdir(path.join(pkg, "team-work", "rules", "common", "broken.md"), { recursive: true })
   const silent = []
@@ -246,12 +339,12 @@ test("读失败：包内条目静默跳过，项目追加失败警告一次且�
   assert.deepEqual(silent, [], "包内读失败静默；项目侧目录缺失同样静默")
 
   // 项目追加条目损坏：警告一次并跳过该追加，基线层仍完整
-  await mkdir(path.join(project, "team-work", "rules", "common", "index.md"), { recursive: true })
+  await mkdir(path.join(project, ".team-work", "rules", "common", "index.md"), { recursive: true })
   const warns = []
   mock.method(console, "warn", (...args) => warns.push(args.join(" ")))
   const appended = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, teamScenes: ["design"] })
   assert.equal(warns.length, 1, "项目追加损坏恰好一次警告：" + warns.join(" | "))
-  assert.match(warns[0], /team-work\/rules\/common\/index\.md/, "警告指明具体文件")
+  assert.match(warns[0], /\.team-work\/rules\/common\/index\.md/, "警告指明具体文件")
   assert.match(warns[0], /已跳过该条项目追加/)
   assert.equal(appended[0].sections.规范, "- 包内通用规则")
 })
@@ -259,28 +352,28 @@ test("读失败：包内条目静默跳过，项目追加失败警告一次且�
 test("无模块级缓存：每次调用重读，内容修改、新增与删除立即生效", async (t) => {
   const pkg = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 第一版")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 第一版")
   const read = () => resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, teamScenes: ["design"] })
   assert.equal((await read())[0].sections.规范, "- 第一版")
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 第二版")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 第二版")
   assert.equal((await read())[0].sections.规范, "- 第二版", "下次调用读到修改后的正文")
-  await writeRule(project, "common/index.md", "## 建议\n\n- 项目建议")
+  await writeProjectRule(project, "common/index.md", "## 建议\n\n- 项目建议")
   assert.deepEqual((await read())[0].sections, { 规范: "- 第二版", 红线: "", 建议: "- 项目建议" }, "项目层新标题立即参与合并")
   await rm(path.join(pkg, "team-work", "rules", "common", "index.md"))
   assert.deepEqual((await read())[0].sections, { 规范: "", 红线: "", 建议: "- 项目建议" }, "包内删除后只剩项目追加")
-  await rm(path.join(project, "team-work", "rules", "common", "index.md"))
+  await rm(path.join(project, ".team-work", "rules", "common", "index.md"))
   assert.deepEqual(await read(), [], "两层都删除后整条缺席")
 })
 
 test("Lead 规则：按呈现时点整文件读取，不套三标题；同路径追加、库根说明不参与", async (t) => {
   const pkg = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "lead/README.md", "库根说明不进入反吐通道")
-  await writeRule(pkg, "lead/dispatch/index.md", "向用户简报派发内容。\n\n## 任意标题\n\n标题也原样保留。")
-  await writeRule(pkg, "lead/dispatch/extra.md", "派发补充规则")
-  await writeRule(pkg, "lead/progress/index.md", "进展时点规则")
-  await writeRule(pkg, "lead/decision/index.md", "决定时点规则")
-  await writeRule(project, "lead/dispatch/index.md", "项目派发补充")
+  await writePackageRule(pkg, "lead/README.md", "库根说明不进入反吐通道")
+  await writePackageRule(pkg, "lead/dispatch/index.md", "向用户简报派发内容。\n\n## 任意标题\n\n标题也原样保留。")
+  await writePackageRule(pkg, "lead/dispatch/extra.md", "派发补充规则")
+  await writePackageRule(pkg, "lead/progress/index.md", "进展时点规则")
+  await writePackageRule(pkg, "lead/decision/index.md", "决定时点规则")
+  await writeProjectRule(project, "lead/dispatch/index.md", "项目派发补充")
   const dispatch = await resolveLead({ kind: "dispatch", projectRoot: project, packageRoot: pkg })
   assert.deepEqual(pairs(dispatch), ["lead:lead/dispatch/extra.md", "lead:lead/dispatch/index.md"])
   assert.equal(dispatch[1].text, "向用户简报派发内容。\n\n## 任意标题\n\n标题也原样保留。\n\n项目派发补充", "Lead 通道不做三标题分段")
@@ -295,18 +388,18 @@ test("Lead 同名正文只做精确去重，区分 Markdown 缩进及真正的�
   const project = await makeRoot(t)
   const relative = "lead/dispatch/index.md"
   const text = "    引用示例\n\n第一条  \n第二条"
-  await writeRule(pkg, relative, "不应在用户基线之上再附包内原文")
+  await writePackageRule(pkg, relative, "不应在用户基线之上再附包内原文")
   await writeAt(user, relative, "\r\n" + text.replaceAll("\n", "\r\n") + "\r\n \r\n")
-  await writeRule(project, relative, "\n" + text + "\n")
+  await writeProjectRule(project, relative, "\n" + text + "\n")
   const rules = () => resolveLead({ kind: "dispatch", userRulesRoot: user, packageRoot: pkg, projectRoot: project })
   assert.equal((await rules())[0].text, text, "相同用户基线和项目正文仅留一份，缩进及行尾硬换行保留")
   const changed = text.slice(4)
-  await writeRule(project, relative, changed)
+  await writeProjectRule(project, relative, changed)
   assert.equal((await rules())[0].text, text + "\n\n" + changed, "首行缩进是正文差异，不能去重")
   await writeAt(user, relative, "")
   assert.equal((await rules())[0].text, changed, "用户明确清空仍替代包内基线")
   await rm(path.join(user, relative))
-  await writeRule(pkg, relative, changed + "\r\n")
+  await writePackageRule(pkg, relative, changed + "\r\n")
   assert.equal((await rules())[0].text, changed, "用户层缺失时，对包内回退基线同样去重")
 })
 
@@ -364,12 +457,12 @@ test("用户公共层优先于包内默认，项目追加在基线层之后；�
   const pkg = await makeRoot(t)
   const user = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 包内规范")
-  await writeRule(pkg, "common/fallback.md", "## 建议\n\n- 包内回退条目")
-  await writeRule(pkg, "owner/README.md", "## 规范\n\n- 包内角色规范\n\n## 红线\n\n- 包内角色红线")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 包内规范")
+  await writePackageRule(pkg, "common/fallback.md", "## 建议\n\n- 包内回退条目")
+  await writePackageRule(pkg, "owner/README.md", "## 规范\n\n- 包内角色规范\n\n## 红线\n\n- 包内角色红线")
   await writeAt(user, "common/index.md", "## 规范\n\n- 用户改写规范")
   await writeAt(user, "owner/README.md", "## 红线\n\n- 用户改写红线")
-  await writeRule(project, "common/index.md", "## 规范\n\n- 项目追加规范")
+  await writeProjectRule(project, "common/index.md", "## 规范\n\n- 项目追加规范")
   const rules = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, userRulesRoot: user, teamScenes: ["design"] })
   assert.deepEqual(pairs(rules), ["role:owner/README.md", "common:common/fallback.md", "common:common/index.md"])
   assert.deepEqual(rules[0].sections, { 规范: "", 红线: "- 用户改写红线", 建议: "" }, "用户版本整份取代包内默认")
@@ -378,9 +471,12 @@ test("用户公共层优先于包内默认，项目追加在基线层之后；�
 
   // 用户把文件清空 = 整份覆盖为空（用户层允许删减默认条目），包内默认不再注入
   await writeAt(user, "common/blank.md", "")
-  await writeRule(pkg, "common/blank.md", "## 规范\n\n- 包内会被用户清空覆盖")
+  await writePackageRule(pkg, "common/blank.md", "## 规范\n\n- 包内会被用户清空覆盖")
   const cleared = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, userRulesRoot: user, teamScenes: ["design"] })
   assert.ok(!cleared.some((rule) => rule.name === "common/blank.md"), "用户清空的文件整条不注入")
+  await writeProjectRule(project, "common/blank.md", "## 建议\n\n- 空基线仍可项目追加")
+  const clearedWithProject = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, userRulesRoot: user, teamScenes: ["design"] })
+  assert.deepEqual(clearedWithProject.find(rule => rule.name === "common/blank.md").sections, { 规范: "", 红线: "", 建议: "- 空基线仍可项目追加" })
 
   // null / 空串禁用用户公共层：回到包内默认 + 项目追加
   for (const disabled of [null, ""]) {
@@ -390,7 +486,7 @@ test("用户公共层优先于包内默认，项目追加在基线层之后；�
 
   // 传入上层根（其下有 team-work/rules）时取该子目录；传入规则根本身时原样使用
   const upper = await makeRoot(t)
-  await writeRule(upper, "owner/README.md", "## 规范\n\n- 上层根形态读取")
+  await writePackageRule(upper, "owner/README.md", "## 规范\n\n- 上层根形态读取")
   const fromUpper = await resolveMember({ role: "owner", teamScene: "design", packageRoot: pkg, userRulesRoot: upper, teamScenes: ["design"] })
   assert.equal(fromUpper[0].sections.规范, "- 上层根形态读取")
   const fromSuffix = await resolveMember({ role: "owner", teamScene: "design", packageRoot: pkg, userRulesRoot: path.join(upper, "team-work", "rules"), teamScenes: ["design"] })
@@ -401,15 +497,17 @@ test("三层目录扫描取并集，忽略 *.default.md 与 *.new.md 旁路副�
   const pkg = await makeRoot(t)
   const user = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 包内通用")
-  await writeRule(pkg, "common/design.md", "## 规范\n\n- 场景公共")
-  await writeRule(pkg, "owner/README.md", "## 规范\n\n- 包内角色")
-  await writeRule(pkg, "owner/README.default.md", "## 规范\n\n- 包内角色旁路副本")
-  await writeRule(pkg, "common/zzz.new.md", "## 规范\n\n- 包内通用新版旁路")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 包内通用")
+  await writePackageRule(pkg, "common/design.md", "## 规范\n\n- 场景公共")
+  await writePackageRule(pkg, "owner/README.md", "## 规范\n\n- 包内角色")
+  await writePackageRule(pkg, "owner/README.default.md", "## 规范\n\n- 包内角色旁路副本")
+  await writePackageRule(pkg, "common/zzz.new.md", "## 规范\n\n- 包内通用新版旁路")
   await writeAt(user, "owner/design/notes.md", "## 建议\n\n- 用户新增角色场景条目")
   await writeAt(user, "common/index.default.md", "## 规范\n\n- 用户旁路默认副本")
   await writeAt(user, "common/design.default.md", "## 规范\n\n- 用户场景旁路副本")
-  await writeRule(project, "owner/design/project-notes.md", "## 建议\n\n- 项目新增角色场景条目")
+  await writeProjectRule(project, "owner/design/project-notes.md", "## 建议\n\n- 项目新增角色场景条目")
+  await writeProjectRule(project, "common/index.default.md", "## 规范\n\n- 项目旁路不注入")
+  await writeProjectRule(project, "owner/README.new.md", "## 规范\n\n- 项目新版参考不注入")
   const rules = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, userRulesRoot: user, teamScenes: ["design"] })
   assert.deepEqual(pairs(rules), [
     "role:owner/README.md",
@@ -425,7 +523,7 @@ test("用户公共层读失败警告并回退包内默认；项目层读失败�
   const pkg = await makeRoot(t)
   const user = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "common/index.md", "## 规范\n\n- 包内默认")
+  await writePackageRule(pkg, "common/index.md", "## 规范\n\n- 包内默认")
   // 用户层同名条目损坏（目录占位）→ 警告一次并回退包内默认
   await mkdir(path.join(user, "common", "index.md"), { recursive: true })
   const userWarns = []
@@ -437,7 +535,7 @@ test("用户公共层读失败警告并回退包内默认；项目层读失败�
   assert.equal(fallback[0].sections.规范, "- 包内默认")
 
   // 项目层追加损坏 → 警告一次并跳过追加，基线层完整
-  await mkdir(path.join(project, "team-work", "rules", "common", "index.md"), { recursive: true })
+  await mkdir(path.join(project, ".team-work", "rules", "common", "index.md"), { recursive: true })
   const projectWarns = []
   mock.method(console, "warn", (...args) => projectWarns.push(args.join(" ")))
   const appended = await resolveMember({ role: "owner", teamScene: "design", projectRoot: project, packageRoot: pkg, teamScenes: ["design"] })
@@ -474,11 +572,12 @@ test("Lead 通道同样走三层：用户公共层优先、项目追加、旁路
   const pkg = await makeRoot(t)
   const user = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "lead/dispatch/index.md", "包内派发规则")
-  await writeRule(pkg, "lead/dispatch/extra.md", "包内派发补充")
+  await writePackageRule(pkg, "lead/dispatch/index.md", "包内派发规则")
+  await writePackageRule(pkg, "lead/dispatch/extra.md", "包内派发补充")
   await writeAt(user, "lead/dispatch/index.md", "用户改写派发规则")
   await writeAt(user, "lead/dispatch/index.new.md", "旁路新版副本")
-  await writeRule(project, "lead/dispatch/index.md", "项目派发追加")
+  await writeProjectRule(project, "lead/dispatch/index.md", "项目派发追加")
+  await writeProjectRule(project, "lead/dispatch/index.default.md", "项目旁路副本不注入")
   const lead = await resolveLead({ kind: "dispatch", projectRoot: project, packageRoot: pkg, userRulesRoot: user })
   assert.deepEqual(pairs(lead), ["lead:lead/dispatch/extra.md", "lead:lead/dispatch/index.md"])
   assert.equal(lead[1].text, "用户改写派发规则\n\n项目派发追加")
@@ -535,7 +634,7 @@ async function writeRules(root, rulesRoot, files) {
   }
 }
 
-const writeProjectRules = (root, files) => writeRules(root, "team-work/rules", files)
+const writeProjectRules = (root, files) => writeRules(root, ".team-work/rules", files)
 const writeUserRules = (files) => writeRules(FAKE_HOME, ".team-work/rules", files)
 // 同一文件内共享临时 HOME：每个用例先清空用户公共层，避免上一个用例写下的规则泄漏到下一个。
 const resetUserRules = () => rm(USER_RULES, { recursive: true, force: true })
@@ -828,7 +927,7 @@ test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认�
   t.after(() => { if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome })
   const begin = "<!-- confirmation-facts:begin -->", end = "<!-- confirmation-facts:end -->"
   const publicFile = await writeAt(home, ".team-work/rules/lead/decision/index.md", "公共人工审阅规则\n" + begin + "\n公共确认版式\n" + end)
-  await writeRule(root, "lead/decision/index.md", "项目人工审阅规则\n" + begin + "\n项目确认版式\n" + end)
+  await writeProjectRule(root, "lead/decision/index.md", "项目人工审阅规则\n" + begin + "\n项目确认版式\n" + end)
   const call = caller(root), name = "confirm-custom-rules"
   const constraints = Array.from({ length: 12 }, (_, i) => "第 " + (i + 1) + " 项限制：" + "逐项完整核对原始约束与业务影响。".repeat(8))
   await openTask(root, name, { extra: ["--replace", JSON.stringify({ constraints })] })
@@ -966,9 +1065,9 @@ test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不
   const pkg = await makeRoot(t)
   const user = await makeRoot(t)
   const project = await makeRoot(t)
-  await writeRule(pkg, "lead/README.md", "包内默认 Lead 总则")
-  await writeRule(pkg, "lead/dispatch/index.md", "包内默认派发短规则")
-  await writeRule(pkg, "lead/decision/index.md", "包内审阅规则\n<!-- confirmation-facts:begin -->\n包内确认规则\n<!-- confirmation-facts:end -->")
+  await writePackageRule(pkg, "lead/README.md", "包内默认 Lead 总则")
+  await writePackageRule(pkg, "lead/dispatch/index.md", "包内默认派发短规则")
+  await writePackageRule(pkg, "lead/decision/index.md", "包内审阅规则\n<!-- confirmation-facts:begin -->\n包内确认规则\n<!-- confirmation-facts:end -->")
   await writeAt(pkg, "skills/team-work-v3/references/dsh-orchestration.md", "# 包内 DSH 编排说明\n正文")
   await writeAt(pkg, "skills/clarity-guidance/output-standard.md", "<!-- clarity:required:begin -->\n包内公共必读\n<!-- clarity:required:end -->")
   await writeAt(pkg, "skills/clarity-review/references/review-rules.md", "<!-- clarity:required:begin -->\n包内审阅必读\n<!-- clarity:required:end -->\n<!-- clarity:review-short:begin -->\n短节选\n<!-- clarity:review-short:end -->")
@@ -1006,7 +1105,7 @@ test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不
   // 3) 受控注入 EACCES / EPERM / EISDIR：根归一化探测失败、用户层失败回退包内、项目层失败跳过、重复同码合并而不吞不同原因
   const nestedPath = path.join(user, "team-work", "rules")
   const userReadmePath = path.join(user, "lead", "README.md")
-  const projectReadmePath = path.join(project, "team-work", "rules", "lead", "README.md")
+  const projectReadmePath = path.join(project, ".team-work", "rules", "lead", "README.md")
   const controlledReaddir = async (dir) => {
     if (dir === nestedPath) {
       const err = new Error("permission denied")
@@ -1135,7 +1234,7 @@ test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不
 
   // 5) 真实文件系统 EISDIR 走 bin/tw.mjs 与原生 tw 生产 runTw 接缝：stdout JSON 诊断可见，stderr 警告不吞掉 JSON
   const realProj = await makeRoot(t)
-  await mkdir(path.join(realProj, "team-work/rules/lead/dispatch/index.md"), { recursive: true })
+  await mkdir(path.join(realProj, ".team-work/rules/lead/dispatch/index.md"), { recursive: true })
   const binPath = resolveTwExecutable()
   const { stdout: binStdout, stderr: binStderr } = await execFileAsync(process.execPath, [binPath, "help", "lead", "dispatch"], { cwd: realProj })
   assert.match(binStderr, /已跳过该条项目追加/, "stderr 警告仍原样输出")
@@ -1188,7 +1287,7 @@ test("技术裁决指引一致性：总览 help、help lead、默认总则、主
   const customUser = await makeRoot(t)
   const customProj = await makeRoot(t)
   await writeAt(customUser, "lead/README.md", "# 旧用户自定义总则\n\n- 技术分歧交 Expert 裁决（用户旧副本原文）")
-  await writeRule(customProj, "lead/README.md", "## 项目补充\n\n- 项目自定义补充条目")
+  await writeProjectRule(customProj, "lead/README.md", "## 项目补充\n\n- 项目自定义补充条目")
   const merged = await tw(["help", "lead"], { projectRoot: customProj, userRulesRoot: customUser })
   assert.equal(merged.ok, true)
   assert.match(merged.leadGeneralRules, /技术分歧交 Expert 裁决（用户旧副本原文）/, "用户自定义原文保留不被程序篡改")

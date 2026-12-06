@@ -1,4 +1,6 @@
+import { acceptedContractEvent } from "./decision-choice.mjs"
 // keyseal/1 的纯域值。授权与证据分开：钥匙约束将来的动作，封条描述已经发生的确认。
+import { protectedIntake } from "./task-format.mjs"
 import { digestValue } from "./digests.mjs"
 import { comparableWritablePath, normalizeProjectPath, writablePathsOverlap } from "./writable.mjs"
 import { applyPackageChanges } from "./resource-edits.mjs"
@@ -19,14 +21,16 @@ export function protocolOf(scope, first) {
   const h = first?.detail
   const claims=[h?.protocol,h?.taskInstance,scope?.protocol,scope?.taskInstance,h?.initialScope?.protocol,h?.initialScope?.taskInstance]
   if (claims.every(value=>value===undefined)) {
+    if(scope?.intakeVersion===3||h?.initialScope?.intakeVersion===3)throw error("STATE_CORRUPT","格式 3 首开标识缺失；不能当无协议历史资料降级。")
     if (first?.type === "task-opened" || !first && text(scope?.entry)) return { mode: "history-only" }
     throw error("STATE_CORRUPT", "任务首记录不可核验；保留原件并核对备份。")
   }
   if ([h?.protocol,scope?.protocol,h?.initialScope?.protocol].some(value=>value!==undefined&&value!==PROTOCOL)) throw error("PROTOCOL_UNSUPPORTED", "任务协议不受支持；保留原件，不降级执行。")
-  if (first?.type !== "task-opened" || first.seq !== 1 || h?.protocol !== PROTOCOL || !uid.test(h.taskInstance ?? "") || scope?.protocol !== PROTOCOL || scope?.taskInstance !== h.taskInstance || !object(h.creation) || h.initialScope?.protocol!==PROTOCOL || h.initialScope?.taskInstance!==h.taskInstance || h.initialScope?.intakeVersion!==2 || h.initialIntent?.semanticsVersion!==1 || h.semanticsVersion!==1) {
+  if(h?.initialScope?.intakeVersion!==undefined&&!protectedIntake(h.initialScope.intakeVersion))throw error("PROTOCOL_UNSUPPORTED","任务事实格式不受支持；保留原件，不降级执行。")
+  if (first?.type !== "task-opened" || first.seq !== 1 || h?.protocol !== PROTOCOL || !uid.test(h.taskInstance ?? "") || scope?.protocol !== PROTOCOL || scope?.taskInstance !== h.taskInstance || !object(h.creation) || h.initialScope?.protocol!==PROTOCOL || h.initialScope?.taskInstance!==h.taskInstance || !protectedIntake(h.initialScope?.intakeVersion) || scope.intakeVersion!==h.initialScope.intakeVersion || h.initialIntent?.semanticsVersion!==1 || h.semanticsVersion!==1) {
     throw error("STATE_CORRUPT", "keyseal/1 首记录与任务实例标识缺失或不一致；保留原件并核对备份。")
   }
-  return { mode: PROTOCOL, taskInstance: h.taskInstance }
+  return { mode: PROTOCOL, taskInstance: h.taskInstance, intakeVersion:h.initialScope.intakeVersion }
 }
 
 export function actorRef(taskInstance, role, bindingRef, proof) {
@@ -87,7 +91,7 @@ export function packageLives(journal,stageEntry=1,proposed=false,stageHistory=nu
     }
     if(['packages-planned','re-planned','packages-model-materialized'].includes(e.type)&&Array.isArray(e.detail?.items)){prepare(e.detail.items,e.seq);if(!modern)activate(candidate,e.seq);continue}
     if(e.type==='package-resources-committed'){prepare(applyPackageChanges(candidate,e.detail.delta),e.seq);if(!e.detail.proposedOnly)activate(candidate,e.seq);continue}
-    const snapshot=e.type==='intent-authorized'?e.detail.snapshot:e.type==='decided'&&e.detail.grant==='accept-intake'?e.detail.intakeSnapshot:null
+    const snapshot=acceptedContractEvent(journal,e)
     if(snapshot&&Array.isArray(snapshot.packages)){activate(snapshot.packages,e.seq);candidate=snapshot.packages.map(normalizePackageDefinition)}
   }
   remember()

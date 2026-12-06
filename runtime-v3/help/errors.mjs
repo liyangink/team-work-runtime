@@ -16,6 +16,7 @@ const fallback = {
   AUTH_ITEM_INVALID:"使用已知动作、实际资源及有限期限；查 open/intent --access，不能授未知范围。",
   AUTH_PATH_ALIAS:"核对真实文件与目录身份，按物理对象分配唯一写者；无法确认则使用隔离工作区。",
   SEAL_SIGNER_UNRESOLVED:"不代签；保留原卡供 Human 本人确认，或由 Human 明确委派可核身份的非作者再签。",
+  TASK_FORMAT_READ_ONLY:"格式 2 或其他原格式只读；使用原受控版本收尾，或核实停写后另名开任务重新授权，不迁移旧号。",
   CHECK_SCOPE_INVALID:"核对实际失败及本次确切义务调整、派单项号和具体证据；未关闭的失败不可改写成 pass。",
   ROUTE_REQUIRED:"只处理本次显式指定的分叉；依法登记匹配的实际选择或撤回对应义务，不走默认边。",
   WORKFLOW_EDGE_INVALID:"核对图上的唯一 pass 或明确的 defaultOutcome/onExplicit，不按边顺序猜测。",

@@ -10,6 +10,8 @@ import { digestValue } from "./domain/digests.mjs"
 import { assertTaskSemantics, validIntentSemantics, normalizePackageDefinition } from "./domain/intent-contract.mjs"
 import { applyPackageChanges } from "./domain/resource-edits.mjs"
 import { invocation, observeWriteAttempt, observeWriteApplied } from "./domain/caller-context.mjs"
+import { superseded } from "./domain/decision-choice.mjs"
+import { INTAKE_VERSION, REF_VERSION, protectedIntake, requireWritableFormat } from "./domain/task-format.mjs"
 import { PROTOCOL, protocolOf, packageLives } from "./domain/keyseal.mjs"
 import { readStableArtifactBytes } from "./persistence/file-artifact-repository.mjs"
 import { parseJournal, commitRecipe } from "./persistence/commit-recipe.mjs"
@@ -76,9 +78,9 @@ export async function taskExists(projectRoot, name) {
 
 // intent 初始字段只扩内容、不新增文件（方案 §7.3 骨架断言）：rawRequirement 保留用户原文，
 // scope/acceptance/gaps 承载范围、验收与待对齐问题；缺省字段按空处理（旧文件缺字段同样按空）。
-export async function initTask({ projectRoot, name, objective, entry, completion, workflowDigest, stages, risk, intent = {}, intakeVersion = 2, semanticsVersion = 1 }) {
+export async function initTask({ projectRoot, name, objective, entry, completion, workflowDigest, stages, risk, intent = {}, intakeVersion = INTAKE_VERSION, semanticsVersion = 1 }) {
   const root = taskRoot(projectRoot, name)
-  if(intakeVersion!==2||semanticsVersion!==1)throw Object.assign(new Error("不建立旧协议或旧语义任务；历史资料只读，新任务须以 keyseal/1 完整授权开始。"),{code:"PROTOCOL_UNSUPPORTED"})
+  if(intakeVersion!==INTAKE_VERSION||semanticsVersion!==1)throw Object.assign(new Error("不建立旧协议或旧语义任务；历史资料只读，新任务须以 keyseal/1 完整授权开始。"),{code:"PROTOCOL_UNSUPPORTED"})
   const initialIntent = {
     rawRequirement: typeof intent.rawRequirement === "string" ? intent.rawRequirement : "", objective,
     constraints: Array.isArray(intent.constraints) ? intent.constraints : [], exclusions: Array.isArray(intent.exclusions) ? intent.exclusions : [],
@@ -92,9 +94,9 @@ export async function initTask({ projectRoot, name, objective, entry, completion
     initialIntent.semanticsVersion = 1
     initialIntent.waivers = intent.waivers ?? []
     initialIntent.scope = { ...initialIntent.scope, notes: initialIntent.scope.notes ?? [] }
-    if (intakeVersion !== 2 || !validIntentSemantics(initialIntent, 1)) throw Object.assign(new Error("新任务需要完整有效的语义列表与意图确认保护。"), { code: "USAGE" })
+    if (intakeVersion !== INTAKE_VERSION || !validIntentSemantics(initialIntent, 1,intakeVersion)) throw Object.assign(new Error("新任务需要完整有效的语义列表与意图确认保护。"), { code: "USAGE" })
   } else if (semanticsVersion !== null) throw Object.assign(new Error("未知意图语义版本。"), { code: "USAGE" })
-  if (intakeVersion === 2) {
+  if (protectedIntake(intakeVersion)) {
     await mkdir(path.dirname(root), { recursive: true })
     try {
       await mkdir(root)
@@ -102,7 +104,7 @@ export async function initTask({ projectRoot, name, objective, entry, completion
       if (error.code !== "EEXIST") throw error
       const scope = await readJson(path.join(root, "scope.json"), { allowMissing: true })
       if (!scope) throw incompleteTask(name)
-      if (scope.intakeVersion === 2) await checkInitialFacts(root, name)
+      if (protectedIntake(scope.intakeVersion)) await checkInitialFacts(root, name)
       const exists = new Error(`任务 ${name} 已存在。换一个名字，或用 run 继续它。`)
       exists.code = "TASK_EXISTS"
       throw exists
@@ -115,7 +117,7 @@ export async function initTask({ projectRoot, name, objective, entry, completion
   observeWriteAttempt() // 已创建任务骨架；只有首开事实及必要视图都在场才证明成功。
   const at = new Date().toISOString()
   const taskInstance = randomUUID()
-  const initialScope = { entry, completion, stages, workflowDigest, createdAt: at, protocol: PROTOCOL, taskInstance, intakeVersion: 2 }
+  const initialScope = { entry, completion, stages, workflowDigest, createdAt: at, protocol: PROTOCOL, taskInstance, intakeVersion }
   // 项目版本标记（E2E-19）：首次初始化写入；已存在则不动（含 v1 遗留内容）
   await mkdir(controlRoot(projectRoot), { recursive: true })
   const marker = path.join(controlRoot(projectRoot), "project.json")
@@ -167,8 +169,26 @@ async function readPackagePlan(root, strict) {
   return plan
 }
 
+async function loadDefinitionsWith(projectRoot) {
+  const workflow = JSON.parse(await readFile(path.join(projectRoot, "workflow", "definitions", "engineering.json"), "utf8"))
+  const policy = JSON.parse(await readFile(path.join(projectRoot, "team-work", "policies", "default.json"), "utf8"))
+  return { workflow, policy }
+}
+
+// 仓库内运行时定义文件相对项目根定位（安装布局：.team-work 同级）
+export async function loadDefinitions(projectRoot) {
+  try {
+    return await loadDefinitionsWith(projectRoot)
+  } catch {
+    const here = path.dirname(new URL(import.meta.url).pathname)
+    const workflow = JSON.parse(await readFile(path.join(here, "../workflow/definitions/engineering.json"), "utf8"))
+    const policy = JSON.parse(await readFile(path.join(here, "../team-work/policies/default.json"), "utf8"))
+    return { workflow, policy }
+  }
+}
+
 // 协议识别只读；必须在任何任务锁、索引修复或宿主投递之前进行。
-export async function inspectTaskProtocol(projectRoot, name) {
+export async function inspectTaskProtocol(projectRoot, name, {workflow}={}) {
   const root=taskRoot(projectRoot,name)
   const scope=await readJson(path.join(root,"scope.json"),{allowMissing:true})
   let raw
@@ -178,9 +198,21 @@ export async function inspectTaskProtocol(projectRoot, name) {
     if(raw!==undefined)throw Object.assign(new Error("任务 scope 缺失，保留完整日志并从可信备份核对任务标识。"),{code:"STATE_CORRUPT"})
     return null
   }
-  const journal=raw===undefined?[]:parseJournal(raw)
+  // 当前格式的活动事实在进入任何投影前完成后继权限展开核验；历史档不需要新定义。
+  if(scope.intakeVersion===REF_VERSION&&!workflow)({workflow}=await loadDefinitions(projectRoot))
+  const journal=raw===undefined?[]:parseJournal(raw,{workflow})
   const protocol=protocolOf(scope,journal[0])
-  return {...protocol,scope,root,journal}
+  return {...protocol,scope,root,journal,workflow}
+}
+
+// 格式 2 的权威批次仍按原版本核对；只呈现历史事实，不构造可执行的门/卡或权限。
+export async function readFormat2History(header,name){
+  const task=await loadKeyseal(header,name,undefined,undefined)
+  const journal=header.journal
+  return {ok:true,task:name,protocol:PROTOCOL,intakeVersion:2,status:'format-read-only',stop:'blocked',objective:task.intent.objective,
+    scope:task.scope,acceptance:task.intent.acceptance,constraints:task.intent.constraints,waivers:task.intent.waivers,exclusions:task.intent.exclusions,packages:task.packages??[],artifacts:task.artifacts.items,
+    reports:task.reports,history:journal.filter(e=>['task-opened','dispatched','decision-issued','decided','seal-issued','stage-advanced','task-completed'].includes(e.type)),
+    note:'原格式 2，仅查；在原受控版本收尾，或核实原写者停写后另名开任务重新授权。'}
 }
 
 // 不执行旧波次机，也不把旧文件的批准或派单带入新协议。
@@ -216,7 +248,7 @@ async function loadKeyseal(header,name,workflow,policy) {
   }
   assertTaskSemantics(intent,journal)
   const reports=projectReportsFromJournal([],journal).sort(reportOrderComparator(journal))
-  const decisions=journal.filter(e=>e.type==='decided'&&e.detail?.decisionId&&e.detail.choice!=='superseded').map(e=>({...e.detail,gateId:e.detail.gateId??null,at:e.at}))
+  const decisions=journal.filter(e=>e.type==='decided'&&e.detail?.decisionId&&!superseded(e.detail)).map(e=>({...e.detail,gateId:e.detail.gateId??null,at:e.at}))
   for(const e of journal)if(e.type==='route-recorded')decisions.push({...e.detail,at:e.at})
   const rebuilt=await rebuildArtifacts(root,reports,journal)
   return {root,name,protocol:PROTOCOL,taskInstance,scope,intent,packages,journal,reports,decisions,registry:projectRegistry(journal),workflow,policy,artifacts:{items:rebuilt.items,journalSeq:artifactProjectionSeq(journal)},...(rebuilt.degraded.length?{artifactsDegraded:rebuilt.degraded}: {})}
@@ -351,10 +383,11 @@ export function artifactsNeedRebuild(artifacts, journal) {
 }
 
 export async function loadTask(projectRoot,name,{workflow,policy}={}) {
-  const header=await inspectTaskProtocol(projectRoot,name)
+  const header=await inspectTaskProtocol(projectRoot,name,{workflow})
   if(!header)throw Object.assign(new Error("任务不存在；核对实际任务名或另开新任务。"),{code:"TASK_NOT_FOUND"})
   if(header.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只供查阅历史；由 run/gate 查询，另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
-  return loadKeyseal(header,name,workflow,policy)
+  requireWritableFormat(header.intakeVersion)
+  return loadKeyseal(header,name,header.workflow,policy)
 }
 
 // E（返工终版 §二·E）：损坏 artifacts.json 的重建与正常登记等价——三源拼接：
@@ -497,7 +530,7 @@ export async function appendDecision(projectRoot, name, decision) {
   return withOwnerLock(path.join(root, "locks", "task.lock"), async () => {
     const header=await inspectTaskProtocol(projectRoot,name)
     if(header?.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只读。"),{code:"TASK_HISTORY_ONLY"})
-    const task={root,journal:header.journal}
+    const task={root,journal:header.journal,workflow:header.workflow}
     await commitRecipe(task,[{type:"decided",detail:decision}])
     const items=task.journal.filter(e=>e.type==="decided").map(e=>e.detail)
     await atomicJson(file,{items})
@@ -507,7 +540,7 @@ export async function appendDecision(projectRoot, name, decision) {
 
 export async function listDecisions(projectRoot, name) {
   const header=await inspectTaskProtocol(projectRoot,name)
-  if(header?.mode===PROTOCOL)return header.journal.filter(e=>e.type==="decided"&&e.detail.choice!=="superseded").map(e=>e.detail)
+  if(header?.mode===PROTOCOL)return header.journal.filter(e=>e.type==="decided"&&!superseded(e.detail)).map(e=>e.detail)
   const current=await readJson(path.join(taskRoot(projectRoot,name),"decisions.json"),{allowMissing:true})
   return current?.items??[]
 }
@@ -517,5 +550,5 @@ export async function restorePause(task){
  const file=path.join(task.root,'restore.pending');try{await lstat(file)}catch(error){if(error.code==='ENOENT')return null;return {code:'RESTORE_PENDING',message:'恢复定位记录不可读取，任务暂停写入。'}}
  try{const row=JSON.parse(await readStableArtifactBytes(task.root,'restore.pending'));return {code:'RESTORE_PENDING',path:typeof row.path==='string'?row.path:undefined,message:'任务有未解恢复；维护者须在停写和持锁条件下核对原批次、前后字节及普通权限。'}}catch{return {code:'RESTORE_PENDING',message:'恢复定位记录损坏或无法核验，任务暂停写入。'}}
 }
-export async function withTaskWrite(task,action){return withOwnerLock(path.join(task.root,'locks','task.lock'),async()=>{const pending=await restorePause(task);if(pending)throw Object.assign(new Error(pending.message),{code:pending.code,card:{path:pending.path}});return action()})}
+export async function withTaskWrite(task,action){requireWritableFormat(task.scope?.intakeVersion);return withOwnerLock(path.join(task.root,'locks','task.lock'),async()=>{const pending=await restorePause(task);if(pending)throw Object.assign(new Error(pending.message),{code:pending.code,card:{path:pending.path}});return action()})}
 export { atomicWrite, atomicJson, withOwnerLock, readJson }

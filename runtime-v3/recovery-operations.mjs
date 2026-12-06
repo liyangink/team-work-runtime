@@ -55,7 +55,7 @@ export async function replaceRestoredFile({task,projectRoot,target,before,bytes,
    if(!tempIdentity&&!marked){try{await cleanup()}catch{}effect('not-applied');throw error}
    // 原权威批次是否存在必须重新读取；rename 已成功但 sync/视图异常不等于未提交。
    let journal
-   try{journal=parseJournal(await fs.readFile(path.join(task.root,'journal.jsonl'),'utf8'))}catch{effect('unknown');throw fail('RESTORE_PENDING','无法核对权威批次；保留前像与单任务暂停记录。')}
+   try{journal=parseJournal(await fs.readFile(path.join(task.root,'journal.jsonl'),'utf8'),{workflow:task.workflow})}catch{effect('unknown');throw fail('RESTORE_PENDING','无法核对权威批次；保留前像与单任务暂停记录。')}
    const committed=journal.some(e=>e.type==='artifact-restored'&&e.detail.operationId===operationId&&e.detail.previewToken===token)
    if(committed){effect('committed');try{const actual=await restoreTargetState(projectRoot,target);if(actual.digest!==afterDigest||actual.mode!==afterMode||!same(actual.parents,expected.parents))throw Error('后像变化');await cleanup();return {operationId,mode:afterMode}}catch{throw fail('RESTORE_PENDING','原恢复批次已提交，但后像或清理不可核验；保留暂停记录，不倒回。')}}
    if(!same(journal,task.journal)){effect('unknown');throw fail('RESTORE_PENDING','权威日志在恢复期间变化；保留前像，不猜测。')}

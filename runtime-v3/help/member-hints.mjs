@@ -16,7 +16,7 @@ export function renderMemberActionHint({ task, key, role, outcome = "delivered",
   }
   const call = base + pair("outcome", outcome) + pair("summary", "<一句话>")
   const example = call + (outcome === "blocked" || recheck || !hasWritable&&!baseline?.paths?.length ? "" : pair("path", "<文件路径>"))
-  const navigation="逐项 --path 登记完整清单；只读保留项原样重列。真实检查用 --pass-check/--fail-check/--not-run-check 或 --no-checks。blocked 空路径保留原版。"
+  const navigation="逐项 --path 登记完整清单；只读保留项原样重列。真实检查用 --pass-check/--fail-check/--not-run-check 的 new:说明 或冻结 C号；原单更正当前失败用 F号；无观察用 --no-checks。blocked 空路径保留原版。"
   let baselineNotice
   if (!baseline) baselineNotice = notices["D-deliver-base-none"] ?? "当前无上一条有效报告：本次登记本包的初始完整清单。"
   else if (!baseline.paths.length) baselineNotice = "上一条有效报告（" + baseline.reportId + " v" + baseline.ver + "）清单为空：" + (notices["D-deliver-base-empty"] ?? "本次登记本包当前阶段的完整清单。")

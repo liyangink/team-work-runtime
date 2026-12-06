@@ -4,6 +4,8 @@
 // v3.4 重排（F3/F5）：先算波（含人工门 rework 的 respond 覆盖波，结构因果绑定）→ converge-user →
 // gate 判定（不再内含派发）→ 所有派发路径统一经过 waveId 批次守卫（在途语义见 waves.mjs inflightBatch）。
 
+import { choiceMatches, isRework, superseded } from "./domain/decision-choice.mjs"
+import { protectedIntake } from "./domain/task-format.mjs"
 import { nextWave, scenePolicy, projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, effectiveBlockedSet, reportOrderComparator, isPackagePlanEvent, currentReviewEvidence, expertWaitSource, deliverBaselines } from "./waves.mjs"
 import { gateCheck, artifactFingerprints, reviewChainFingerprint } from "./gate.mjs"
 import { forwardStages } from "./domain/transition.mjs"
@@ -24,19 +26,19 @@ export function effectiveIntakeIssued(task, detail) {
   const auth = detail?.recoveryAuthorization
   if (!auth) return true
   if (newSemantics(task.intent)) {
-    const decided = task.journal.find((e) => e.type === "decided" && e.detail?.decisionId === detail.decisionId && detail.choices?.some((c) => c.grant === "accept-intake" && c.label === e.detail.choice))
+    const decided = task.journal.find((e) => e.type === "decided" && e.detail?.decisionId === detail.decisionId && choiceMatches(detail,e.detail,"accept-intake"))
     return Boolean(decided && recoveryCommit(task, auth, decided.seq))
   }
   let settledIndex = -1
   for (let i = 0; i < task.journal.length; i += 1) if (task.journal[i].type === "decided" && task.journal[i].detail?.decisionId === detail.decisionId) settledIndex = i
-  return settledIndex >= 0 && detail.choices?.some((c) => c.grant === "accept-intake" && c.label === task.journal[settledIndex].detail.choice) && task.journal.some((event, index) => index > settledIndex && event.type === "re-planned" && event.detail?.decisionId === auth.decisionId && Array.isArray(event.detail?.items) && digestValue(event.detail.items) === auth.planDigest)
+  return settledIndex >= 0 && choiceMatches(detail,task.journal[settledIndex].detail,"accept-intake") && task.journal.some((event, index) => index > settledIndex && event.type === "re-planned" && event.detail?.decisionId === auth.decisionId && Array.isArray(event.detail?.items) && digestValue(event.detail.items) === auth.planDigest)
 }
 
 export function acceptedIntakeFor(task, issued) {
   if (!issued?.decisionId || duplicateIssuedIds(task.journal).includes(issued.decisionId)) return null
   const accepted = [...(task.decisions ?? [])].reverse().find((d) => d.decisionId === issued.decisionId && d.gateId === INTAKE_GATE && d.grant === "accept-intake")
   const settled = task.journal.filter((event) => event.type === "decided" && event.detail?.decisionId === issued.decisionId).at(-1)?.detail
-  if (!accepted || settled?.choice !== accepted.choice || !issued.choices?.some((c) => c.grant === "accept-intake" && c.label === accepted.choice) || (task.scope?.intakeVersion === 2 && (accepted.intakeVersion !== 2 || issued.intakeFingerprint !== accepted.intakeFingerprint))) return null
+  if (!accepted || !sameValue(settled?.choiceN??settled?.choice,accepted.choiceN??accepted.choice) || !choiceMatches(issued,accepted,"accept-intake") || (protectedIntake(task.scope?.intakeVersion) && (accepted.intakeVersion !== task.scope.intakeVersion || issued.intakeFingerprint !== accepted.intakeFingerprint))) return null
   if (newSemantics(task.intent)) {
     const issuedEvent = task.journal.find((e) => e.type === "decision-issued" && e.detail?.decisionId === issued.decisionId)
     const answered = task.journal.filter((e) => e.type === "decided" && e.detail?.decisionId === issued.decisionId)
@@ -78,7 +80,7 @@ export function preparedIntentSource(event, change, journal, snapshot) {
   if (related.length !== 2 || issued.type !== "decision-issued" || decided.type !== "decided" ||
       !(issued.seq < decided.seq && decided.seq < event.seq) || decided.detail.grant !== "rollback-model" ||
       decided.detail.proof?.mode !== "caller-reported" ||
-      !issued.detail.choices?.some((choice) => choice.grant === "rollback-model" && choice.label === decided.detail.choice) ||
+      !choiceMatches(issued.detail,decided.detail,"rollback-model") ||
       !sameValue(modelRollbackChange(issued.detail), change)) return null
   return { seq: event.seq, rollbackDecisionId: detail.rollbackDecisionId, change }
 }
@@ -107,7 +109,7 @@ function recoveryCommit(task, auth, afterSeq) {
   if (!rec || confirmationProblem(card.detail) || rec.planDigest !== auth.planDigest || rec.currentPlanDigest !== auth.currentPlanDigest || rec.intakeConfirmedAtIssue?.fingerprint !== auth.currentFingerprint) return null
   const answers = task.journal.filter((e) => e.type === "decided" && e.detail?.decisionId === auth.decisionId)
   const answer = answers.length === 1 ? answers[0] : null
-  if (!answer || answer.seq <= card.seq || !card.detail.choices?.some((c) => c.grant === rec.action && c.label === answer.detail.choice) || answer.detail.grant !== rec.action) return null
+  if (!answer || answer.seq <= card.seq || !choiceMatches(card.detail,answer.detail,rec.action) || answer.detail.grant !== rec.action) return null
   const commits = task.journal.filter((e) => e.type === "re-planned" && e.detail?.decisionId === auth.decisionId)
   const commit = commits.length === 1 ? commits[0] : null
   if (!commit || commit.seq <= Math.max(answer.seq, afterSeq) || !Array.isArray(commit.detail.items) || digestValue(commit.detail.items) !== auth.planDigest) return null
@@ -115,8 +117,8 @@ function recoveryCommit(task, auth, afterSeq) {
   return resolved ? { commit, answer, rec, card } : null
 }
 
-function snapshotValid(snapshot, modern) {
-  return recordObject(snapshot) && recordObject(snapshot.intent) && recordObject(snapshot.roles) && Array.isArray(snapshot.packages) && (!modern || validIntentSemantics(snapshot.intent, 1) && Array.isArray(snapshot.intent.gaps))
+function snapshotValid(snapshot, modern,format) {
+  return recordObject(snapshot) && recordObject(snapshot.intent) && recordObject(snapshot.roles) && Array.isArray(snapshot.packages) && (!modern || validIntentSemantics(snapshot.intent, 1,format) && Array.isArray(snapshot.intent.gaps))
 }
 
 // 新语义按实际生效顺序重放；历史任务仍按旧确认/直接授权的序和字段口径读取。
@@ -126,7 +128,7 @@ export function confirmedIntakeHistory(task) {
   const issuedById = new Map(task.journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId === INTAKE_GATE && (modern || effectiveIntakeIssued(task, e.detail))).map((e) => [e.detail.decisionId, e.detail]))
   const history = [], deferred = new Map(), preparations = new Map()
   let base = null, plan = null, scope = null, priorPlan = null
-  const activate = (entry) => { base = entry; history.push(entry) }
+  const activate = (entry) => { if(entry.snapshot){entry.accessSource=entry.accessSource??base?.accessSource} base = entry; history.push(entry) }
   const unavailable = (seq, decisionId = base?.decisionId) => activate({ decisionId, seq, unavailable: true, damaged: true })
   const planMatches = (snapshot) => !modern || sameValue(snapshot.packages, snapshotPackages(plan)) &&
     sameValue(snapshot.writableByStage ?? null, scope?.writableByStage ?? null) &&
@@ -139,21 +141,21 @@ export function confirmedIntakeHistory(task) {
       const issued = issuedById.get(event.detail?.decisionId)
       const accepted = acceptedIntakeFor(task, issued)
       const snapshot = accepted?.intakeSnapshot
-      if (!accepted || !snapshotValid(snapshot, modern) || digestValue(snapshot) !== accepted.intakeFingerprint || modern && (!planMatches(snapshot) || recovery && !recoveryMatches(recovery.rec, issued.recoveryAuthorization))) return unavailable(seq, issued?.decisionId)
-      activate({ decisionId: accepted.decisionId, seq, fingerprint: accepted.intakeFingerprint, snapshot })
+      if (!accepted || !snapshotValid(snapshot, modern,task.scope?.intakeVersion) || digestValue(snapshot) !== accepted.intakeFingerprint || modern && (!planMatches(snapshot) || recovery && !recoveryMatches(recovery.rec, issued.recoveryAuthorization))) return unavailable(seq, issued?.decisionId)
+      activate({ decisionId: accepted.decisionId, seq, fingerprint: accepted.intakeFingerprint, snapshot,accessSource:base?.snapshot&&sameValue(base.snapshot.intent.access,snapshot.intent.access)?base.accessSource:{kind:"humanChoice",choiceRef:accepted.decisionId,selection:{decisionId:accepted.decisionId,n:accepted.choiceN,grant:accepted.grant},submittedBy:accepted.submittedBy} })
       return
     }
     const d = event.detail
     const prepares = [...preparations.values()].filter((p) => p && p.seq > (base?.seq ?? 0) && p.seq < event.seq && Array.isArray(p.detail?.changes))
-    const expected = modern && snapshotValid(d?.snapshot, true) ? directObligations(base, d.snapshot, prepares) : null
-    if (!Number.isSafeInteger(event.seq) || d?.proof?.mode !== "caller-reported" || !snapshotValid(d.snapshot, modern) ||
+    const expected = modern && snapshotValid(d?.snapshot, true,task.scope?.intakeVersion) ? directObligations(base, d.snapshot, prepares) : null
+    if (!Number.isSafeInteger(event.seq) || d?.proof?.mode !== "caller-reported" || !snapshotValid(d.snapshot, modern,task.scope?.intakeVersion) ||
         !Array.isArray(d.changes) || !Array.isArray(d.sources) || !d.sources.length || d.changes.length !== d.sources.length ||
         !expertReviewChangesCovered(base?.snapshot, d.snapshot, d.changes) ||
         (modern && (base?.unavailable || !sameValue(expected, d.changes) || d.snapshot.intent.gaps.some((g) => typeof g.answer !== "string" || !g.answer.trim()) || !planMatches(d.snapshot) || recovery && (!recoveryMatches(recovery.rec, d.recoveryAuthorization) || !sameValue(preparations.get(event.seq - 1)?.detail, recovery.rec.candidateDirection)))) ||
         d.sources.some((source, index) => !source || source.seq <= (base?.seq ?? 0) || source.seq >= event.seq ||
           modern && latestPreparationFor(prepares, d.changes[index])?.seq !== source.seq ||
           !sameValue(source, preparedIntentSource(preparations.get(source.seq), d.changes[index], task.journal, d.snapshot))) || digestValue(d.snapshot) !== d.fingerprint || d.beforeFingerprint !== (base?.fingerprint ?? null)) return unavailable(seq)
-    activate({ decisionId: base?.decisionId, cardFingerprint: base?.cardFingerprint ?? base?.fingerprint, direct: true, seq, fingerprint: d.fingerprint, snapshot: d.snapshot, sources: [...(base?.sources ?? []), ...d.sources] })
+    activate({ decisionId: base?.decisionId, cardFingerprint: base?.cardFingerprint ?? base?.fingerprint, direct: true, seq, fingerprint: d.fingerprint, snapshot: d.snapshot, accessSource:base?.snapshot&&sameValue(base.snapshot.intent.access,d.snapshot.intent.access)?base.accessSource:{kind:"caller-reported",sources:d.sources},sources: [...(base?.sources ?? []), ...d.sources] })
   }
   for (const event of task.journal) {
     const d = event.detail
@@ -173,9 +175,9 @@ export function confirmedIntakeHistory(task) {
       priorPlan = plan
       plan = Array.isArray(d?.items) ? d.items : null
     }
-    if (event.type === "decided" && d?.choice !== "superseded") {
+    if (event.type === "decided" && !superseded(d)) {
       const issued = issuedById.get(d?.decisionId)
-      if (issued?.choices?.some((c) => c.grant === "accept-intake" && c.label === d.choice)) {
+      if (choiceMatches(issued,d,"accept-intake")) {
         if (modern && issued.recoveryAuthorization) {
           const recovery = recoveryCommit(task, issued.recoveryAuthorization, event.seq)
           if (recovery && recovery.answer.seq > event.seq) deferred.set(recovery.commit.seq, { event, recovery })
@@ -271,7 +273,7 @@ export function authorizedEffectiveIntent(task) {
 export function requiredRolesForTask(task, { useProposed = false } = {}) {
   const { workflow, policy, scope, journal = [] } = task
   const current = currentStageOf(journal, scope)
-  const intent = useProposed && (task.scope?.intakeVersion === 2 || latestConfirmedIntake(task)?.snapshot) ? task.intent : authorizedEffectiveIntent(task)
+  const intent = useProposed && (protectedIntake(task.scope?.intakeVersion) || latestConfirmedIntake(task)?.snapshot) ? task.intent : authorizedEffectiveIntent(task)
   const stages=forwardStages(workflow,scope,current,intent)
   const needsExpert = [...stages].some((stageId) => {
     const stageDef = workflow.stages.find((s) => s.id === stageId)
@@ -317,7 +319,7 @@ function reworkBinding({ journal, decisions, stageEntrySeq, stage }) {
     const seq = decisionSeq(d.decisionId)
     return seq != null ? seq > stageEntrySeq : stageEntrySeq === (journal.find((e) => e.type === "task-opened")?.seq ?? 0) && d.stageEntrySeq == null
   })
-  const decision = current.filter((d) => d.choice === "rework").at(-1)
+  const decision = current.filter(isRework).at(-1)
   if (!decision) return null
   const excluded = new Set([...supersededKeys(journal), ...abortedKeys(journal)])
   const matches = journal.filter((e) => e.type === "dispatched" && e.detail?.causeDecisionId === decision.decisionId && !excluded.has(e.detail?.key))
@@ -389,8 +391,8 @@ function factsShapeValid(detail, kind) {
   if (kind === "intent") {
     const { intent, packages } = detail.intakeSnapshot
     const c = f.contract
-    return recordObject(c) && (detail.factsVersion === 2 ? validIntentSemantics(intent, 1) && sameValue(c.waivers, intent.waivers) && sameValue(c.scope?.notes, intent.scope.notes) : !Object.hasOwn(c, "waivers")) && c.objective === intent.objective && c.rawRequirement === intent.rawRequirement && sameValue(c.constraints, intent.constraints) && sameValue(c.exclusions, intent.exclusions) && sameValue(c.acceptance, intent.acceptance) &&
-      recordObject(c.scope) && Array.isArray(c.scope.outputs) && (!detail.intakeSnapshot.scope?.stageOutputs || Array.isArray(c.scope.stageOutputs) && c.scope.stageOutputs.length === Object.keys(detail.intakeSnapshot.scope.stageOutputs).length) && Array.isArray(c.scope.notes) && Array.isArray(c.roles) && sameValue(c.roles.map((r) => r.role), ["主责", "独立评审", "技术裁决"]) &&
+    return recordObject(c) && (detail.factsVersion === 2 ? validIntentSemantics(intent, 1,detail.intakeVersion) && sameValue(c.waivers, intent.waivers) && sameValue(c.scope?.notes, intent.scope.notes) : !Object.hasOwn(c, "waivers")) && c.objective === intent.objective && c.rawRequirement === intent.rawRequirement && sameValue(c.constraints, intent.constraints) && sameValue(c.exclusions, intent.exclusions) && sameValue(c.acceptance, intent.acceptance) &&
+      recordObject(c.scope) && Array.isArray(c.scope.outputs) && (!detail.intakeSnapshot.scope?.stageOutputs || Array.isArray(c.scope.stageOutputs) && c.scope.stageOutputs.length === Object.keys(detail.intakeSnapshot.scope.stageOutputs).length) && Array.isArray(c.scope.notes) && Array.isArray(c.roles) && sameValue(c.roles.map(r=>detail.intakeVersion===3?r.roleId:r.role),detail.intakeVersion===3?ROLE_KEYS:["主责", "独立评审", "技术裁决"]) &&
       packagesValid(c.packages, packages) && (packages.length > 0 || Array.isArray(c.singleOwner?.writable)) && Array.isArray(f.gaps) && Array.isArray(f.answeredGaps) && f.gaps.length + f.answeredGaps.length === intent.gaps.length && Array.isArray(f.missing) &&
       (!f.diff || Array.isArray(f.diff.changes) && f.diff.unchangedFolded === true)
   }
@@ -416,7 +418,7 @@ export function confirmationProblem(detail) {
     return { code: "LEGACY_CARD_INCOMPLETE", message: "历史卡缺少可核验的原正文或选项；请从原签发入口重新准备，不答复此卡。", replaceable: true }
   }
   const expectedVersion = kind === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1
-  if (detail.factsVersion !== expectedVersion || kind === "intent" && !validIntentSemantics(detail.intakeSnapshot?.intent, expectedVersion === 2 ? 1 : undefined)) return { code: "FACTS_VERSION_UNSUPPORTED", message: "确认卡事实版本不受支持或与任务语义不一致；核对原始记录，不降级答复。" }
+  if (detail.factsVersion !== expectedVersion || kind === "intent" && !validIntentSemantics(detail.intakeSnapshot?.intent, expectedVersion === 2 ? 1 : undefined,detail.intakeVersion)) return { code: "FACTS_VERSION_UNSUPPORTED", message: "确认卡事实版本不受支持或与任务语义不一致；核对原始记录，不降级答复。" }
   let rawValid = false, projectionValid = false
   try { rawValid = rawConfirmationValid(detail, kind) && optionsValid(detail.choices) && detail.bindingDigest === digestValue(originalConfirmationFacts(detail)) } catch { /* 损坏输入不能抛出未分类异常 */ }
   if (!rawValid) return { code: "CARD_BINDING_CORRUPT", message: "确认卡原始签发依据或选项不可核验，请保留记录并核对恢复；不能批准或猜测重签。" }

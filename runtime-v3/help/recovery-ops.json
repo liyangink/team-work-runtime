@@ -191,7 +191,7 @@
         "--paths-json": "完整路径 JSON 字符串数组（作为单个参数），保留文件也列入；缺省取当前有效清单，无有效报告则须有实际候选。空清单仍需逐项移出授权；不按增量或扫描目录。",
         "--retake": "实际不可恢复人门卡，或当前 Expert 缺证卡（后一种需 --evidence）；不混用 --paths-json。",
         "--reason": "非空实际刷新理由，记录用户明确方向和动机供卡片/审计使用，不是批准。",
-        "--evidence": "仅当前 need-more-evidence 定向补证，JSON {paths,checks}；至少一项，精确字面路径、唯一检查名，原范围内。"
+        "--evidence": "仅当前 need-more-evidence 定向补证，JSON {paths,checks}；至少一项，精确字面路径、唯一检查引用 {ref:C号} 或新观察 {new:说明}，原范围内。"
       },
       "branchNotes": [
         "新协议须有可核验的当前执行合同和实际包写界；history-only 不得刷新。检查路径唯一、项目内、属于目标包且字节稳定可读，范围变化先经实际授权。",
@@ -249,7 +249,7 @@
             "--reason",
             "补跑原约定检查",
             "--evidence",
-            "{\"paths\":[],\"checks\":[\"结构核对\"]}"
+            "{\"paths\":[],\"checks\":[{\"new\":\"结构核对\"}]}"
           ],
           "preconditions": [
             "真实当前 Expert need-more-evidence 卡、单 Owner 原已授权范围，实际用户要求定向补证；呈现确认卡。"

@@ -24,7 +24,7 @@ test("写端清理：cli 不再导出 tagLabel/persistTagHints（标签落盘链
 
 test("agents.json 只保留 mappings + roles：派发落盘事实只在 journal（无 tagHints/pendingTags/modelHints 键）", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "tw-tag-"))
-  const opened = await tw(["open", "--name", "demo-t", "--objective", "o", "--entry", "code-review", "--raw-requirement", "合成原文"], { projectRoot: root })
+  const opened = await tw(["open", "--name", "demo-t", "--objective", "o", "--entry", "code-review", "--raw-requirement", "合成原文", "--replace", JSON.stringify({ acceptance: ["合成验收"] })], { projectRoot: root })
   assert.equal(opened.ok, true)
   const prepared = await tw(["plan", "--task", "demo-t", "--path", "R.md"], { projectRoot: root })
   assert.equal(prepared.ok, true, JSON.stringify(prepared))
@@ -44,4 +44,11 @@ test("agents.json 只保留 mappings + roles：派发落盘事实只在 journal�
   const dispatched = JSON.parse(journal.trim().split("\n").find((line) => line.includes('"dispatched"')))
   assert.ok(dispatched.detail.modelRef?.provider && dispatched.detail.modelRef?.modelName, "journal 快照带 modelRef")
   assert.equal(dispatched.detail.modelHint, undefined, "新派发不再写 modelHint")
+  const rows = journal.trim().split("\n").map(JSON.parse)
+  assert.equal(rows[0].detail.initialScope.intakeVersion, 3)
+  assert.deepEqual(rows[0].detail.initialIntent.acceptance, [{ id: "O" + rows[0].seq + ".1", text: "合成验收" }])
+  const answer = rows.find(e => e.type === "decided" && e.detail.decisionId === card.pendingDecisions[0].decisionId)
+  assert.equal(answer.detail.choiceN, 1)
+  assert.equal(answer.detail.grant, "accept-intake")
+  assert.equal(Object.hasOwn(answer.detail, "choice"), false, "标签与旧选项文字都不是派发寻址")
 })

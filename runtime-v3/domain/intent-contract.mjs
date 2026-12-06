@@ -1,5 +1,7 @@
 // 意图合同的值语义：新旧模式、完整快照、逐项认领与当前阶段实质投影。
 // 不读取文件，也不判断自由文本授权；CLI 准备与已提交事实回读共用这些比较。
+import { clauseList, clauseInputList } from "./clauses.mjs"
+import { INTAKE_VERSION, REF_VERSION, protectedIntake } from "./task-format.mjs"
 import { digestValue } from "./digests.mjs"
 
 export const ROLE_KEYS = ["owner", "challenger", "expert"]
@@ -24,23 +26,24 @@ export const validTextList = (value) => Array.isArray(value) && value.every((v) 
 export const newSemantics = (intent) => intent?.semanticsVersion === 1
 
 // 模式显式标记，不能因损坏/缺字段而退回旧义。
-export function validIntentSemantics(intent, version) {
+export function validIntentSemantics(intent, version,format=2) {
   if (!recordObject(intent)) return false
   if (version === undefined) return !Object.hasOwn(intent, "semanticsVersion") && !Object.hasOwn(intent, "waivers")
-  return version === 1 && intent.semanticsVersion === 1 && [intent.acceptance, intent.constraints, intent.waivers, intent.exclusions, intent.scope?.notes].every(validTextList)
+  return version === 1 && intent.semanticsVersion === 1 && [intent.acceptance, intent.constraints, intent.waivers, intent.exclusions, intent.scope?.notes].every(format===REF_VERSION?clauseList:validTextList)
 }
 
 export function assertTaskSemantics(intent, journal) {
   const version = journal.find((e) => e.type === "task-opened")?.detail?.semanticsVersion
+  const format=journal[0]?.detail?.initialScope?.intakeVersion
   const snapshots = journal.flatMap((e) => [e.detail?.intent, e.detail?.snapshot?.intent, e.detail?.intakeSnapshot?.intent].filter((v) => v != null))
-  if (!validIntentSemantics(intent, version) || snapshots.some((v) => !validIntentSemantics(v, version))) {
+  if (!validIntentSemantics(intent, version,format) || snapshots.some((v) => !validIntentSemantics(v, version,format))) {
     throw Object.assign(new Error("意图语义版本或列表事实缺失、不一致或未知；保留原任务，核对首开、快照与备份后恢复，不按旧口径猜测。"), { code: "STATE_CORRUPT" })
   }
 }
 
-export function validateReplace(value) {
-  if (!recordObject(value) || Object.entries(value).some(([key, list]) => !Object.hasOwn(REPLACE_FIELDS, key) || !validTextList(list))) {
-    throw Object.assign(new Error("--replace 需要 JSON 对象，仅接受 acceptance/constraints/waivers/exclusions/scopeNotes 的完整非空白字符串数组；缺省不改，[] 清空，不接受重复条目。"), { code: "USAGE", issues: [{ flag: "--replace", rule: "replace-shape" }] })
+export function validateReplace(value,{canonical=false,format=INTAKE_VERSION}={}) {
+  if (!recordObject(value) || Object.entries(value).some(([key, list]) => !Object.hasOwn(REPLACE_FIELDS, key) || !(format===REF_VERSION?(canonical?clauseList(list):clauseInputList(list)):validTextList(list)))) {
+    throw Object.assign(new Error("--replace 需要 JSON 对象，仅接受 acceptance/constraints/waivers/exclusions/scopeNotes 的完整有序条款数组（新文字或 ref/redeclare）；缺省不改，[] 清空，不接受重复条目。"), { code: "USAGE", issues: [{ flag: "--replace", rule: "replace-shape" }] })
   }
   return value
 }
@@ -54,16 +57,16 @@ export function snapshotPackages(packages) {
   return (Array.isArray(packages) ? packages : []).map(normalizePackageDefinition).map((p) => ({
     id: p.id, model: canonicalModelRef(p.model),
     writable: Array.isArray(p.writable) ? p.writable.map(String) : [],
-    done: Array.isArray(p.done) ? p.done.map(String) : [],
+    done: Array.isArray(p.done) ? p.done.map(v=>typeof v==="string"?v:{...v}) : [],
     dependsOn: Array.isArray(p.dependsOn) ? p.dependsOn.map(String) : [],
   }))
 }
 
-export function intakeSnapshot({ task, roles, packages, includeExpert = task.scope?.intakeVersion === 2 }) {
+export function intakeSnapshot({ task, roles, packages, includeExpert = protectedIntake(task.scope?.intakeVersion) }) {
   const intent = task.intent ?? {}
   const scope = intent.scope && typeof intent.scope === "object" && !Array.isArray(intent.scope) ? intent.scope : {}
   return {
-    ...(task.scope?.intakeVersion === 2 ? {
+    ...(protectedIntake(task.scope?.intakeVersion) ? {
       scope: {
         entry: task.scope.entry,
         completion: task.scope.completion,
@@ -76,11 +79,11 @@ export function intakeSnapshot({ task, roles, packages, includeExpert = task.sco
     ...(task.scope?.writableByStage ? { writableByStage: task.scope.writableByStage } : {}),
     intent: {
       objective: String(intent.objective ?? ""),
-      constraints: Array.isArray(intent.constraints) ? intent.constraints.map(String) : [],
-      exclusions: Array.isArray(intent.exclusions) ? intent.exclusions.map(String) : [],
+      constraints: Array.isArray(intent.constraints) ? intent.constraints.map(v=>typeof v==="string"?v:{...v}) : [],
+      exclusions: Array.isArray(intent.exclusions) ? intent.exclusions.map(v=>typeof v==="string"?v:{...v}) : [],
       rawRequirement: String(intent.rawRequirement ?? ""),
       scope,
-      acceptance: Array.isArray(intent.acceptance) ? intent.acceptance.map(String) : [],
+      acceptance: Array.isArray(intent.acceptance) ? intent.acceptance.map(v=>typeof v==="string"?v:{...v}) : [],
       gaps: Array.isArray(intent.gaps) ? intent.gaps.map((gap) => ({ ...gap })) : [],
       risk: String(intent.risk ?? "normal"),
       ...(newSemantics(intent) ? { semanticsVersion: 1, waivers: intent.waivers } : {}),

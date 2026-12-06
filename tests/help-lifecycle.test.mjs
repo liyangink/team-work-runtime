@@ -1,3 +1,4 @@
+import {fixtureTexts} from './support/v3-fixtures.mjs'
 import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 生命周期帮助：真实 CLI 入口、原例库、真实卡和受阻引用的独立隔离测试。
 import test, { before, after } from "node:test"
@@ -183,7 +184,7 @@ const scenarios = {
     const card = await prepare(f, "--writable", "docs/a.md:design")
     assert.equal(card.factsVersion, 2)
     assert.deepEqual(card.facts.contract.waivers, [])
-    assert.deepEqual(card.facts.contract.acceptance, ["方案包含验证办法"])
+    assert.deepEqual(fixtureTexts(card.facts.contract.acceptance), ["方案包含验证办法"])
     assert.equal(card.facts.contract.rawRequirement, "请整理示例方案，只完成设计，方案需包含验证办法。")
   },
   "E-open-default": async (f, example) => {
@@ -198,9 +199,9 @@ const scenarios = {
   "E-intent": async (f, example) => {
     ok(await execute(f, exampleOf("E-open")))
     const result = ok(await execute(f, example))
-    assert.deepEqual(result.waivers, ["不要求附表"])
-    assert.deepEqual(result.acceptance, ["方案包含验证办法"])
-    assert.deepEqual(result.exclusions, ["不实施"], "豁免不推出新禁令，保留原有效禁止")
+    assert.deepEqual(fixtureTexts(result.waivers), ["不要求附表"])
+    assert.deepEqual(fixtureTexts(result.acceptance), ["方案包含验证办法"])
+    assert.deepEqual(fixtureTexts(result.exclusions), ["不实施"], "豁免不推出新禁令，保留原有效禁止")
     assert.equal(result.gaps.find((gap) => gap.id === "format")?.answer, "不要求附表，仍需包含验证办法。")
   },
   "E-intent-access": async (f, example) => {
@@ -298,7 +299,7 @@ const scenarios = {
   },
   "E-plan-remove": async (f, example) => {
     const ref = await blockTask(f, { independentBeta: true })
-    const result = ok(await execute(f, example, { "d1-000001#v1": ref }))
+    const beta=(await f.task("status")).packages.find(p=>p.id==="beta"),candidate=example.args[example.args.indexOf("--packages")+1];const result=ok(await execute(f,example,{"d1-000001#v1":ref,[candidate]:JSON.stringify([{id:beta.id,writable:beta.writable,done:beta.done.map(r=>({ref:r.id})),dependsOn:beta.dependsOn}])}))
     assert.equal(result.kind, "package-recovery")
     assert.equal(result.facts.effect.planChanges.length, 1)
     assert.equal(result.facts.effect.planChanges[0].id,"alpha")
@@ -365,7 +366,7 @@ const scenarios = {
     assert.notEqual(state.status, "completed", "返工不是人工批准")
     // 实际返回的合同准备值可由本次意图查询类修改回执核对，无需读内部状态。
     const intent = ok(await f.task("intent"))
-    assert.deepEqual(intent.waivers, ["不要求附表"])
+    assert.deepEqual(fixtureTexts(intent.waivers), ["不要求附表"])
     const next = ok(await f.task("dispatch-plan"))
     assert.notEqual(next.stop, "completed")
   },

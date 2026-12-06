@@ -4,6 +4,11 @@ import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { atomicWrite } from "./transactions.mjs"
 import { digestValue } from "../domain/digests.mjs"
+import { validateDecisionFacts } from "../domain/decision-choice.mjs"
+import { validateClauseFacts } from "../domain/clauses.mjs"
+import { validateSuccessorGrantFacts } from "../domain/access.mjs"
+import { validateCheckFacts } from "../domain/check-observations.mjs"
+import { requireWritableFormat } from "../domain/task-format.mjs"
 import { PROTOCOL, protocolOf } from "../domain/keyseal.mjs"
 import { observeWriteAttempt, observeWriteApplied } from "../domain/caller-context.mjs"
 
@@ -11,7 +16,13 @@ const EVENT_TYPES = new Set(["task-opened","intent-prepared","intent-authorized"
 const corrupt = (message) => Object.assign(new Error(message),{code:"STATE_CORRUPT"})
 const stale = (message) => Object.assign(new Error(message),{code:"DECISION_STALE"})
 const retiredControl=e=>["decision-issued","decided","intent-authorized"].includes(e.type)&&(e.detail?.recoveryAuthorization||e.detail?.migrate)
-export function parseJournal(raw) {
+function validateFacts(journal,workflow){
+  validateDecisionFacts(journal)
+  validateClauseFacts(journal)
+  validateCheckFacts(journal)
+  validateSuccessorGrantFacts(journal,workflow)
+}
+export function parseJournal(raw,{workflow}={}) {
   const lines=typeof raw==="string"?raw.split("\n").filter((line)=>line.trim()):[]
   if(!lines.length)throw corrupt("任务日志为空；保留原任务并核对可信备份。")
   const journal=lines.map((line,index)=>{
@@ -42,16 +53,18 @@ export function parseJournal(raw) {
       i+=b.count
     }
   }
+  validateFacts(journal,workflow)
   return journal
 }
 
 // 调用者已持任务锁。先做业务核验及快照准备，再一次替换日志；所有 JSON 视图只能随后刷新。
 export async function commitRecipe(task, events, {operationId=randomUUID(), source=null}={}) {
   if(!Array.isArray(events)||!events.length||events.some(e=>!EVENT_TYPES.has(e.type)||e.type==="task-opened"||retiredControl(e)))throw corrupt("提交包含未登记领域效果。")
-  const file=path.join(task.root,"journal.jsonl"),raw=await readFile(file,"utf8"),previous=parseJournal(raw)
+  const file=path.join(task.root,"journal.jsonl"),raw=await readFile(file,"utf8"),previous=parseJournal(raw,{workflow:task.workflow})
   const scope=JSON.parse(await readFile(path.join(task.root,"scope.json"),"utf8"))
-  const {mode,taskInstance}=protocolOf(scope,previous[0])
+  const {mode,taskInstance,intakeVersion}=protocolOf(scope,previous[0])
   if(mode!==PROTOCOL)throw Object.assign(new Error("历史任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
+  requireWritableFormat(intakeVersion)
   if(task.journal[0]?.detail?.taskInstance!==taskInstance)throw stale("任务实例已变化，拒绝旧操作。")
   const existing=previous.filter(e=>e.commit?.id===operationId)
   const payload=events.map(({type,detail})=>({type,detail}))
@@ -64,6 +77,7 @@ export async function commitRecipe(task, events, {operationId=randomUUID(), sour
   const plain=events.map((event,i)=>JSON.parse(JSON.stringify({...event,seq:previous.length+i+1,at:event.at??new Date().toISOString()})))
   const batch={protocol:PROTOCOL,taskInstance,id:operationId,baseSeq:previous.length,count:plain.length,digest:digestValue({events:plain,source:source??null}),source}
   const entries=plain.map((event,index)=>({...event,commit:{...batch,index}}))
+  validateFacts([...previous,...entries],task.workflow)
   const separator=raw.endsWith("\n")?"":"\n"
   observeWriteAttempt()
   await atomicWrite(file,raw+separator+entries.map(e=>JSON.stringify(e)+"\n").join(""))

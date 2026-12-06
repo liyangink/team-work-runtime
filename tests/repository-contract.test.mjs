@@ -256,7 +256,7 @@ test("活动帮助与固定确认规则按结构化事实分流，保留完整�
   assert.ok(section, "确认规则有独立短段")
   const fullGuidance = [section, confirmationFactsHint, sections.review, skill, ...Object.values(navigation)].join("\n")
   // 固定短段与按需专题共同供给语义；不要求在一张卡里重复排版规则。
-  for (const requirement of [/验收\+必要条件.*明确不要求.*明确禁止/, /stageOutputs/, /模型\/强度\/来源/, /包范围\/完成标准\/依赖/, /原新摘要、报告版/, /原\/当前 SHA-256 全值/, /原序号、后果不改/, /没有确认项|原 choices/, /原话及补充全文后置/, /不执行指令\/渲染 HTML/, /实际展示、被答复的卡 ID\/原序号/, /待答不派发、轮询、代答/]) assert.match(fullGuidance, requirement)
+  for (const requirement of [/验收\+必要条件.*明确不要求.*明确禁止/, /stageOutputs/, /模型\/强度\/来源/, /包范围\/完成标准\/依赖/, /原新摘要、报告版/, /原\/当前 SHA-256 全值/, /原序号[、及]后果不改/, /没有确认项|原 choices/, /原话及补充全文后置/, /不执行指令\/渲染 HTML/, /实际展示、被答复的卡 ID\/原序号/, /待答不派发、轮询、代答/]) assert.match(fullGuidance, requirement)
   assert.match(fullGuidance, /Human 是原始授予和默认签封角色，不是模型/)
   assert.match(fullGuidance, /权≠封条/)
   assert.match(fullGuidance, /验收列材料、独审\/必要裁决与签发条件/)
@@ -304,13 +304,13 @@ test("确认卡紧凑呈现约束及标准产物类型由真实专题与参数�
   assert.match(k.K6, /编辑不解阻，移出旁包不等于解其受阻/)
   assert.match(k.K6, /取消不提交资源、不授撤权、不消费钥匙、不解阻；独立刷新等卡仍可按实际前置分别决定/)
   assert.doesNotMatch(k.K6, /候选确认只授权绑定|提交整份候选/)
-  assert.match(k.K9, /history-only 旧任务只读查原事实，不登记旧决定、不续派、不原地迁移；核实旧写者停写后另名开任务并重新授权/)
+  assert.match(k.K9, /格式 2 及 history-only 旧任务只读查原事实，不登记旧决定、不续派、不原地迁移；核实旧写者停写后另名开任务并重新授权/)
   assert.doesNotMatch(k.K9, /template\.version:1/)
   assert.match(k.K9, /坏新卡不降级.*原入口重签.*未知版本用支持版本核验/)
   const skill = await read("skills/team-work-v3/SKILL.md")
   assert.match(skill, /无 ID 且缺实际范围或恢复条件时请用户给方向/)
   assert.match(skill, /单张恢复卡，确认同批提交点名资源、补权及仅解目标，取消不改资源、不解阻、不动旁卡/)
-  assert.match(skill, /旧任务 history-only 只读，核实停写后另名开单并重新授权，不答旧卡、不复制旧授权\/评审/)
+  assert.match(skill, /格式 2 仅查或原版本收尾；history-only 核实停写后另开并重新授权，不答旧卡、不复制旧授权\/评审/)
   const [plan, dispatch] = await Promise.all([help("plan"), help("dispatch-plan")])
   assert.equal(plan.complete, true)
   assert.equal(dispatch.complete, true)
@@ -393,8 +393,12 @@ test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡�
     assert.equal(diffLedger.binding.baseDecisionId, firstCard.decisionId, "私有权威基准仍是已确认首卡")
     assert.equal(diffLedger.binding.baseFingerprint, firstLedger.intakeFingerprint)
     assert.equal(diffCard.facts.diff.unchangedFolded, true, "未变更项折叠标记")
-    assert.deepEqual(diffCard.facts.diff.changes, [{ label: "约束第 1 项", operation: "新增", current: "新增约束", coverage: "待确认" }])
-    assert.deepEqual(diffCard.facts.contract.constraints, ["新增约束"])
+    const journal = (await readFile(path.join(rootA, ".team-work/tasks/seam/journal.jsonl"), "utf8")).trim().split("\n").map(JSON.parse)
+    const declaration = journal.findLast(e => e.type === "intent-prepared")
+    const row = { id: "O" + declaration.seq + ".1", text: "新增约束" }
+    assert.deepEqual(diffCard.facts.diff.changes, [{ field: "intent.constraints", itemRef: row.id, label: "约束第 1 项", operation: "新增", current: row, coverage: "待确认" }])
+    assert.deepEqual(diffCard.facts.contract.constraints, [row], "差额和公共合同指同一真实声明行")
+    assert.deepEqual(diffLedger.intakeSnapshot.intent.constraints, [row], "实际签发原件保留同一 O 和原文")
     const redispatch = await call(["dispatch-plan", "--task", "seam"])
     const redispatchCard = oneCard(redispatch)
     assert.equal(redispatchCard.decisionId, diffCard.decisionId, "重复推进返回同一增量卡")
@@ -426,6 +430,7 @@ test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡�
     assert.equal(fallbackLedger.binding.baseFingerprint, firstLedger.intakeFingerprint)
     assert.equal(fallbackCard.facts.contract.rawRequirement, "原文")
     assert.deepEqual(fallbackCard.facts.contract.packages[0].writable, [{ path: "a/", output: "方案文档" }])
+    assert.deepEqual(fallbackCard.facts.contract.packages[0].done, firstCard.facts.contract.packages[0].done, "冷读不重新分配既有条款号")
   } finally {
     await rm(rootB, { recursive: true, force: true })
   }
@@ -461,10 +466,15 @@ test("Lead 主 Skill 明确原生调用，命令帮助的 tw plan 实际 argv �
     assert.equal(planned.ok, true, JSON.stringify(planned))
     const persisted = JSON.parse(await readFile(path.join(isolatedRoot, ".team-work", "tasks", task, "packages.json"), "utf8"))
     assert.equal(persisted.items.length, 2)
+    const journal = (await readFile(path.join(isolatedRoot, ".team-work", "tasks", task, "journal.jsonl"), "utf8")).trim().split("\n").map(JSON.parse)
+    assert.equal(journal[0].detail.initialScope.intakeVersion, 3)
+    const declaration = journal.find(e => e.type === "packages-planned")
+    assert.ok(declaration, "首次物化计划才声明 O")
+    let row = 0
     for (const { id, writable, done, dependsOn } of packages) {
       const item = persisted.items.find(p => p.id === id)
       assert.deepEqual(item.writable, writable)
-      assert.deepEqual(item.done, done)
+      assert.deepEqual(item.done, done.map(text => ({ id: "O" + declaration.seq + "." + (++row), text })))
       assert.deepEqual(item.dependsOn, dependsOn)
     }
   } finally {

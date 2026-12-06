@@ -1,4 +1,7 @@
 // 权限集在合同确认处展开成有限的具体地址；派单只从已存在的成员权限项缩限出实际报告钥匙。
+import { clauseList } from "./clauses.mjs"
+import { refFormat } from "./task-format.mjs"
+import { frozenCheckCatalog } from "./evidence.mjs"
 import { randomUUID } from "node:crypto"
 import { actorRef, resourceRef, stageResource, fileResource, reportResource, resourceContains, permissionItem, grantBatch, authorize, projectKeys, packageLives, taskInstanceOf, sameResource, itemScopeKey, PROTOCOL } from "./keyseal.mjs"
 import { digestValue } from "./digests.mjs"
@@ -8,6 +11,8 @@ import { routeDefinitionProblem } from "./transition.mjs"
 import { contractRequirements } from "./evidence.mjs"
 import { materialScope, materialBaseline, ownerScopeForDispatch } from "./owner-scope.mjs"
 import { normalizeModelRef } from "../dsh-map.mjs"
+import { projectReportsFromJournal } from "../store.mjs"
+import { reportOrderComparator } from "../waves.mjs"
 
 const fail=(code,message)=>Object.assign(new Error(message),{code,effect:"not-applied"})
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
@@ -244,15 +249,63 @@ export function grantEffects(view,rows,spec){
   for(const id of spec?.revokeSeals??[]){if(!view.journal.some(e=>e.type==='seal-issued'&&e.detail.sealId===id))throw fail('SEAL_INVALID','撤封引用不存在。');if(!view.journal.some(e=>e.type==='seal-revoked'&&e.detail.sealId===id))revokeSeals.push(id)}
   return {previous,add,remove,revoke,revokeSeals}
 }
-export function grantEvents(view,rows,source,spec,effects=grantEffects(view,rows,spec)){
+// 先确定完整业务效果，再在实际写批次时生成随机权源身份；冷读不分配任何身份。
+function grantEventPlan(view,rows,source,spec,effects){
   const {previous,add:additions,revoke,revokeSeals}=effects
-  const events=[...revoke.map(key=>({type:'key-revoked',detail:{keyId:key.keyId,source}})),...revokeSeals.map(sealId=>({type:'seal-revoked',detail:{sealId,source}}))]
+  const revocations=[...revoke.map(key=>({type:'key-revoked',detail:{keyId:key.keyId,source}})),...revokeSeals.map(sealId=>({type:'seal-revoked',detail:{sealId,source}}))]
+  const previousSet=view.journal.findLast(e=>e.type==='access-set'&&e.detail.stageEntrySeq===entry(view))
+  const accessSet=!previousSet||!same(rows,previous)||revocations.length||additions.length||!same(previousSet.detail.contractRules,spec.contractRules)
+    ?{type:'access-set',detail:{stageEntrySeq:entry(view),items:rows,source,rules:rulesOf(spec),contractRules:spec.contractRules}}:null
+  return {revocations,additions,accessSet}
+}
+export function grantEvents(view,rows,source,spec,effects=grantEffects(view,rows,spec)){
+  const {revocations,additions,accessSet}=grantEventPlan(view,rows,source,spec,effects)
+  const events=[...revocations]
   if(additions.length){
     const batch=grantBatch(view,{issuer:human(view),issuerProof:source,batchId:randomUUID(),items:additions.map(r=>({...r,keyId:randomUUID()}))})
     events.push({type:'grant-issued',detail:batch})
   }
-  if(!view.journal.some(e=>e.type==="access-set"&&e.detail.stageEntrySeq===entry(view))||!same(rows,previous)||events.length||!same(view.journal.findLast(e=>e.type==='access-set'&&e.detail.stageEntrySeq===entry(view))?.detail.contractRules,spec.contractRules))events.push({type:'access-set',detail:{stageEntrySeq:entry(view),items:rows,source,rules:rulesOf(spec),contractRules:spec.contractRules}})
+  if(accessSet)events.push(accessSet)
   return events
+}
+// 条件激活在实际进入的前缀上展开，复用普通合同的权限展开、差额和完整值界。
+function successorGrantInputs(view,activation){
+  const actual={...view,packages:activation.packages},snapshot=activation.snapshot
+  const spec=effectiveAccessSpec(actual,snapshot),rows=expandAccess(actual,snapshot),effects=grantEffects(actual,rows,spec)
+  return {view:actual,rows,spec,effects,source:activation.source}
+}
+export function successorGrantEvents(view,activation){
+  const {view:actual,rows,spec,effects,source}=successorGrantInputs(view,activation)
+  return grantEvents(actual,rows,source,spec,effects)
+}
+// 实际边/原获准条件由条款与决定校验先确认；这里只核该边的完整发权效果。
+// 使用当次日志前缀的报告、真实进入序和包 life，不读当前缓存、不因后来消费/撤回重算原授予。
+export function validateSuccessorGrantFacts(journal,workflow){
+  if(!refFormat(journal))return
+  const corrupt=message=>fail('STATE_CORRUPT',message),grantTypes=new Set(['grant-issued','grant-derived','key-revoked','seal-revoked','access-set'])
+  for(const e of journal){
+    const a=e.detail?.activation
+    if(e.type!=='stage-advanced'||!a)continue
+    if(!workflow)throw corrupt('后继权限原件核验需要实际工作流定义。')
+    const prefix=journal.slice(0,e.seq),batch=journal.slice(e.commit.baseSeq,e.commit.baseSeq+e.commit.count)
+    if(!workflow.edges?.some(edge=>same({from:edge.from,to:edge.to,outcome:edge.outcome},{from:a.from,to:a.to,outcome:a.outcome})))throw corrupt('后继条件的实际边不属于工作流。')
+    try{
+      const inputs=successorGrantInputs({journal:prefix,scope:a.snapshot.scope,workflow,name:journal[0].detail.name,reports:projectReportsFromJournal([],prefix).sort(reportOrderComparator(prefix))},a)
+      const {view,rows,source,spec,effects}=inputs,{revocations,additions,accessSet}=grantEventPlan(view,rows,source,spec,effects)
+      const actual=batch.filter(x=>grantTypes.has(x.type)),expected=[...revocations]
+      if(additions.length){
+        const issued=actual[revocations.length]?.detail
+        if(!issued||!Array.isArray(issued.items)||issued.items.length!==additions.length)throw corrupt('后继实际发权项不完整。')
+        // 仅复用实际发权记录自己的身份，其他字段全部由原获准条件和实际进入重算。
+        const former=new Set(prefix.filter(x=>['grant-issued','grant-derived'].includes(x.type)).flatMap(x=>x.detail.items.map(k=>k.keyId)))
+        if(issued.items.some(k=>former.has(k.keyId)))throw corrupt('后继权源身份与此前权源重复。')
+        const detail=grantBatch(view,{issuer:human(view),issuerProof:source,batchId:issued.batchId,items:additions.map((r,i)=>({...r,keyId:issued.items[i].keyId}))})
+        expected.push({type:'grant-issued',detail})
+      }
+      if(accessSet)expected.push(accessSet)
+      if(actual.some(x=>x.seq<=e.seq)||!same(actual.map(({type,detail})=>({type,detail})),expected))throw corrupt('后继实际授权集、权源、值界、期限或增撤效果与原条件不一致。')
+    }catch(error){if(error.code==='STATE_CORRUPT')throw error;throw corrupt('后继实际发权不能按原条件完整核验：'+error.message)}
+  }
 }
 export function requireAuthorized(view,op){
   const auth=authorize(authorityView(view),op)
@@ -365,7 +418,7 @@ export function authorizeDispatch(view,detail){
     const parent=keys.find(k=>!k.parentKeyRef&&k.state==='active'&&same(k.holder,lead(view))&&k.item.verb===verb&&resourceContains(k.item.resource,sessionSlot))
     if(parent)rows.push({keyId:randomUUID(),holder:lead(view),item:{...parent.item,resource:sessionResource},parentKeyRef:parent.keyId})
   }
-  const dispatch={...detail,...(role==="owner"?{checkRequires:contractRequirements(view,[pkg])}:{}),sessionResource,stageEntrySeq:entry(view),packageLife:role==='owner'?packageLives(view.journal,entry(view)).get(pkg)?.life:null,reportResource:actual,effect:detail.effect??(role==='owner'?'publishMaterial':'review'),grantRefs:rows.map(k=>k.keyId)}
+  const dispatch={...detail,...(role==="owner"?{checkRequires:contractRequirements(view,[pkg]),...(refFormat(view.journal)?{checkCatalog:detail.checkCatalog??frozenCheckCatalog(view,detail)}:{})}:{}),sessionResource,stageEntrySeq:entry(view),packageLife:role==='owner'?packageLives(view.journal,entry(view)).get(pkg)?.life:null,reportResource:actual,effect:detail.effect??(role==='owner'?'publishMaterial':'review'),grantRefs:rows.map(k=>k.keyId)}
   return {detail:dispatch,events:[...keyUseEvents(permitted,detail.key),{type:'grant-derived',detail:{protocol:PROTOCOL,batchId:randomUUID(),issuer:lead(view),items:rows,issueSeq:view.journal.length+2+permitted.keyUses.length}}]}
 }
 export function reportOperation(view,dispatch,files,previousReport,outcome){
@@ -411,7 +464,7 @@ function successorRanges(row,issues,at){
  const packs=row.packages;if(packs!==undefined&&(!Array.isArray(packs)||!packs.length||row.writable!==undefined)){issues.push({rule:'access-item',at,message:'后继多包须给完整非空计划，不能再填单包写界。'});return false}
  const declarations=packs??[{id:null,writable:row.writable}],paths=[];let valid=true
  for(const [i,p] of declarations.entries()){const here=at+(packs?'.packages['+i+']':'.writable'),bad=message=>{issues.push({rule:'access-item',at:here,message});valid=false}
-  if(packs&&(!object(p)||Object.keys(p).some(k=>!['id','model','writable','done','dependsOn'].includes(k))||!nonBlank(p.id)||!p.model||!Array.isArray(p.done)||!p.done.length||!p.done.every(nonBlank)||!Array.isArray(p.dependsOn)||!p.dependsOn.every(nonBlank))){bad('后继包须有唯一名称、完整模型、完成条件和依赖。');continue}
+  if(packs&&(!object(p)||Object.keys(p).some(k=>!['id','model','writable','done','dependsOn'].includes(k))||!nonBlank(p.id)||!p.model||!Array.isArray(p.done)||!p.done.length||!(p.done.every(nonBlank)||clauseList(p.done))||!Array.isArray(p.dependsOn)||!p.dependsOn.every(nonBlank))){bad('后继包须有唯一名称、完整模型、完成条件和依赖。');continue}
   if(!Array.isArray(p.writable)||!p.writable.length||p.writable.some(w=>w!=='none'&&!validWritableSpec(w))||p.writable.includes('none')&&p.writable.length!==1){bad('后继写界须为合法路径:kind 或唯一 none。');continue}
   if(packs)try{normalizeModelRef(p.model)}catch(e){bad(e.message)}
   for(const w of p.writable.filter(w=>w!=='none')){const rel=parseWritableEntry(w).path;for(const prev of paths)if(writablePathsOverlap(rel,prev.path))bad('后继写界重复或重叠：'+prev.path+' 与 '+rel);paths.push({path:rel})}
@@ -429,10 +482,14 @@ export function validateSuccessors(view,snapshot){
  if(issues.length)throw accessError(issues)
  return rows
 }
+// 实际推进与冷读比较同一份条件激活值；调用者先核真实边与首次进入。
+export function successorActivationValue(snapshot,source,candidate){
+  return {source,from:candidate.from,to:candidate.to,outcome:candidate.outcome,access:candidate.access??structuredClone(DEFAULT_ACCESS),packages:candidate.packages??[],writable:candidate.writable??null,snapshot:{...snapshot,packages:candidate.packages??[],...(!candidate.packages?{writableByStage:{...snapshot.writableByStage,[candidate.to]:candidate.writable}}:{})}}
+}
 export function successorActivation(view,transition,snapshot,source){
   const candidate=validateSuccessors(view,snapshot).find(r=>r.from===transition.stage&&r.to===transition.edge.to&&r.outcome===transition.outcome)
   if(!candidate||view.journal.some(e=>e.type==='stage-advanced'&&e.detail.to===candidate.to)||view.scope.entry===candidate.to)return null
-  return {source,from:candidate.from,to:candidate.to,outcome:candidate.outcome,access:candidate.access??structuredClone(DEFAULT_ACCESS),packages:candidate.packages??[],writable:candidate.writable??null,snapshot:{...snapshot,packages:candidate.packages??[],...(!candidate.packages?{writableByStage:{...snapshot.writableByStage,[candidate.to]:candidate.writable}}:{})}}
+  return successorActivationValue(snapshot,source,candidate)
 }
 
 const publicActor=h=>({role:h.role,...(h.proof==='host-bound'||h.role!=='Owner'&&!h.bindingRef.endsWith(':slot')&&h.bindingRef!=='lead'?{sessionId:h.bindingRef}:{})})

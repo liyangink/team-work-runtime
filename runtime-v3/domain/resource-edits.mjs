@@ -1,3 +1,4 @@
+import { acceptedContractEvent } from "./decision-choice.mjs"
 // 卡冻结的是实际资源的前版与完整新值；不保存一份会覆盖旁包的候选整表。
 import { digestValue } from "./digests.mjs"
 import { packageLives, taskInstanceOf, stageResource, resourceRef, resourcesOverlap } from "./keyseal.mjs"
@@ -36,7 +37,7 @@ export function checkPackageChanges(view,delta){
 }
 export function globalEpoch(view){
   let last=null,seq=1
-  for(const e of view.journal){const snapshot=e.type==='intent-authorized'?e.detail.snapshot:e.type==='decided'&&e.detail.grant==='accept-intake'?e.detail.intakeSnapshot:null;if(!snapshot)continue
+  for(const e of view.journal){const snapshot=acceptedContractEvent(view.journal,e);if(!snapshot)continue
     const {objective,constraints,acceptance,waivers,exclusions,scope}=snapshot.intent
     const current={objective,constraints,acceptance,waivers,exclusions,scope,entry:snapshot.scope?.entry,completion:snapshot.scope?.completion}
     if(!same(last,current)){last=current;seq=e.seq}
@@ -80,4 +81,16 @@ export function cardConflict(binding,pending){
     if(binding.writes.some(a=>[...other.reads,...other.writes].some(b=>resourcesOverlap(a,b)))||other.writes.some(a=>binding.reads.some(b=>resourcesOverlap(a,b))))return card.detail.decisionId
   }
   return null
+}
+
+// 冻结预览只把本次实际新包 life 替成占位；已有包及撤权身份保持原值。准备与冷读共用。
+export function packageGrantPreviewValue(journal,entry,delta,effects){
+  const lives=packageLives(journal,entry),freshLives=new Set(delta.changes.filter(c=>c.before===null&&c.after!==null).map(c=>lives.get(c.id)?.life).filter(Boolean))
+  const proposedRow=row=>{
+    const item=row.item,resource=item.resource,life=String(resource.life),fresh=[...freshLives].some(id=>life===entry+':'+id)
+    const subjects=item.scope.subjects?.map(s=>freshLives.has(s.ownerLife)&&s.stageEntrySeq===entry?{...s,ownerLife:'new-in-this-commit'}:s)
+    return {...row,item:{...item,resource:fresh?{...resource,life:entry+':new-in-this-commit'}:resource,scope:{...item.scope,...(subjects?{subjects}:{})}}}
+  }
+  const ordered=values=>[...values].sort((a,b)=>digestValue(a).localeCompare(digestValue(b)))
+  return {add:ordered(effects.add.map(proposedRow)),remove:ordered(effects.remove),revoke:ordered(effects.revoke),revokeSeals:ordered(effects.revokeSeals)}
 }

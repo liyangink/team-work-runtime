@@ -9,6 +9,7 @@
 // 在途 = 存在未 superseded 的未结波（F1/F3 守卫，波与波永远串行）；superseded 波在投影/在途/回溯统一排除（F3）。
 
 import path from "node:path"
+import { choiceMatches, isRework, superseded } from "./domain/decision-choice.mjs"
 import { applyPackageChanges } from "./domain/resource-edits.mjs"
 import { packageLives, reportLifeIsCurrent } from "./domain/keyseal.mjs"
 import { digestValue, digestBytes } from "./domain/digests.mjs"
@@ -481,6 +482,17 @@ export function ownerResponseCompletion(facts,matches,after=0){
   return {last,response,retrySeq,completed:response&&last.seq>retrySeq&&response.report.payload.outcome==='delivered'&&response.report.effect===last.detail.effect?response:null}
 }
 
+// 检查观察的写资格与 retry 的实际回应共用此锚。只判断提交当时的前缀，
+// 已合法提交的旧观察仍留在后续失败历史里，不因后来正常派发而被删除。
+export function currentObservationDispatch(journal,dispatch,reports){
+  if(!dispatch?.detail)return false
+  const d=dispatch.detail,pkg=d.package??null,entry=journal.findLast(e=>e.type==='stage-advanced'||e.type==='task-opened')?.seq
+  if(d.stageEntrySeq!==entry||supersededKeys(journal).has(d.key)||abortedKeys(journal).has(d.key))return false
+  const facts=ownerResponseFacts({journal,reports,ids:[pkg],stage:d.stage,stageEntrySeq:entry}).get(pkg)
+  const {last,retrySeq}=ownerResponseCompletion(facts,()=>true)
+  return last?.seq===dispatch.seq&&dispatch.seq>retrySeq
+}
+
 function pendingRecoveryRetries({journal,reports,ids,stage,stageEntrySeq}) {
   const facts=ownerResponseFacts({journal,reports,ids,stage,stageEntrySeq})
   return new Set([...facts].filter(([,f])=>{
@@ -551,13 +563,12 @@ function humanReworkRounds({ journal, reports, decisions, stage, stageEntrySeq, 
     const card = issued.get(decision.decisionId), answer = committed.get(decision.decisionId)
     if (!card || !answer || !decision.gateId || !(card.seq > stageEntrySeq && answer.seq > card.seq) ||
         (card.detail.stage != null && card.detail.stage !== stage) || (decision.stageEntrySeq != null && decision.stageEntrySeq !== stageEntrySeq) ||
-        card.detail.gateId !== decision.gateId || answer.detail.choice !== decision.choice ||
-        !card.detail.choices?.some((c) => c.label === decision.choice && (c.grant ?? null) === (decision.grant ?? null))) return null
+        card.detail.gateId !== decision.gateId || (answer.detail.choiceN??answer.detail.choice)!==(decision.choiceN??decision.choice) || !choiceMatches(card.detail,decision)) return null
     return { card, answer, decision }
   }
   const valid = new Map()
   for (const d of decisions) {
-    if (d.choice !== "rework" && !["rework-rerun", "rework-unfixed"].includes(d.grant)) continue
+    if (!isRework(d) && !["rework-rerun", "rework-unfixed"].includes(d.grant)) continue
     const auth = authorization(d)
     if (auth) putUnique(valid, d.decisionId, auth)
   }
@@ -574,7 +585,7 @@ function humanReworkRounds({ journal, reports, decisions, stage, stageEntrySeq, 
     if (!d || !(report?.seq > dispatch.seq) || d.kind !== "respond" || d.role !== "owner" ||
         d.round !== r.round || (d.package ?? null) !== pkg || (d.stage != null && d.stage !== stage)) continue
     const origin = valid.get(d.causeDecisionId)
-    if (!origin || origin.decision.choice !== "rework" || !(dispatch.seq > origin.answer.seq)) continue
+    if (!origin || !isRework(origin.decision) || !(dispatch.seq > origin.answer.seq)) continue
     const earlier = [...dispatches.values()].filter((e) => e && !excluded.has(e.detail.key) && e.seq < dispatch.seq &&
       e.detail.causeDecisionId === d.causeDecisionId && (e.detail.package ?? null) === pkg).sort((a, b) => b.seq - a.seq)[0]
     const followups = [...valid.values()].filter((a) => a && a.decision.decisionId !== d.causeDecisionId &&
@@ -597,7 +608,7 @@ function roundLimits({ journal, decisions, reports, packages, stage, stageEntryS
   const instances = packageInstancesOf(journal, packages, stageEntrySeq)
   const credits = humanReworkRounds({ journal, reports, decisions, stage, stageEntrySeq, rounds })
   const legacy = new Set(decisions.filter((d) => d.grant === "extra-round" && !d.kind && !d.roundLimit && d.decisionId &&
-    !journal.some((e) => e.detail?.decisionId === d.decisionId && (e.detail?.roundLimit != null || e.detail?.kind != null || e.type === "decided" && e.detail?.choice === "superseded"))).map((d) => d.decisionId))
+    !journal.some((e) => e.detail?.decisionId === d.decisionId && (e.detail?.roundLimit != null || e.detail?.kind != null || e.type === "decided" && superseded(e.detail)))).map((d) => d.decisionId))
   const floors = new Map()
   const issued = new Map()
   const counted = new Set()
@@ -609,7 +620,7 @@ function roundLimits({ journal, decisions, reports, packages, stage, stageEntryS
     const card = issued.get(d.decisionId)
     const binding = d.roundLimit
     if (!card || !(card.seq < event.seq) || binding?.stage !== stage || binding?.stageEntrySeq !== stageEntrySeq ||
-        !card.detail.choices?.some((c) => c.label === d.choice && c.grant === "extra-round") ||
+        !choiceMatches(card.detail,d,"extra-round") ||
         (card.detail.kind === "round-limit" && digestValue(card.detail.roundLimit) !== digestValue(binding)) || !Array.isArray(binding.exhausted)) continue
     for (const row of binding.exhausted) {
       const instance = instances.get(row?.package)

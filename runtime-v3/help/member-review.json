@@ -8,19 +8,19 @@
         "--outcome": "delivered 登记交付；blocked 说明实质阻塞并保留此前有效制品。",
         "--summary": "非空完整句：先结论，再实际核验证据、未覆盖项及制品位置。不把未运行的验证写成通过。",
         "--path": "每个值是一个字面文件路径，重复旗标登记完整清单，逗号、空格不拆分。只读保留项须原样重列，只有实际移出权才可漏列。",
-        "--pass-check": "记录本次真实通过的检查名，可重复。",
-        "--fail-check": "记录真实失败，保留未结欠账。",
-        "--not-run-check": "记录真实未运行；不当通过。",
+        "--pass-check": "真实通过：新检查写 new:说明；复用派单中的 C号；原单更正当前失败写 F号，可重复。",
+        "--fail-check": "真实失败，同样用 new:说明 或 C号（原单更正点 F号）；每次 fail 得独立 F 号，只最新失败头待消账。",
+        "--not-run-check": "真实未运行，同样使用 new:说明、C号 或适用原单的 F号；不当通过。",
         "--no-checks": "无本次检查记录，与检查旗标互斥，不免除实际派单义务。",
         "--paths": "仅既有合法报告形状兼容（重复或原 CSV）；不得与 --path/--paths-json 混用。",
         "--paths-json": "既有合法形状兼容，整 JSON 路径数组，与 --path/--paths 互斥。",
-        "--checks": "既有合法检查 JSON 兼容，不与简式检查混用。",
+        "--checks": "JSON 数组 [{new:说明,result}] 或 [{ref:C号,result,note?}]，原单更正 [{failure:F号,result,note?}]。与简式互斥，旧 name 或裸说明拒绝。",
         "--unresolved": "非空白字符串的 JSON 数组，说明尚未解决的事项及取证路径。",
-        "--check-scope-evidence": "本派单真实项号：[{item:1,basis:\"可定位依据\"}]；旧显式 conclusion:\"not-applicable\" 与省略结论等价，其他结论拒绝；Owner 同项报告 not-run。"
+        "--check-scope-evidence": "本派单真实项号：[{item:1,basis:\"可定位依据\"}]；旧显式 conclusion:\"not-applicable\" 与省略结论等价，其他结论拒绝；Owner 以同一失败 F 所指 C 报 not-run，不把不适用写 pass。"
       },
       "branchNotes": [
         "路径必须是本派单授权、稳定可读的项目内真实相对文件；不可登记目录、符号链接、越界路径、重复规范路径或其他活动包已认领的制品。只有目录声明以 / 结尾才授权其下文件。",
-        "publishMaterial：实际路径仍需逐项登记、换版和移出权限；完整清单不足权同步拒绝。recordRecheck：派单指定纯复验时不改产品文件，paths 省略/[]，逐项报告点名 checks；必须重验冻结材料和依赖，不更新基线或制品索引。",
+        "publishMaterial：实际路径仍需逐项登记、换版和移出权限；完整清单不足权同步拒绝。recordRecheck：派单指定纯复验时不改产品文件，paths 省略/[]，逐项按冻结 C 号报告，原 F 不得漏、增、重复或改指；必须重验冻结材料和依赖，不更新基线或制品索引。",
         "完整清单包含实际应原样保留的前版项；不能凭 --no-files 或未列出就移出。被授权的实际移出不删磁盘。",
         "recordRecheck 纯复验按派单效果与精确检查依据；blocked 空清单保留原基线。",
         "publishMaterial 完整登记，W 外旧项须保留；遗漏须实际移出权限。recordRecheck 不改产品文件，paths 省略/[]；复验冻结材料及指定检查，不更新基线。blocked 必须空清单，不替换上一有效清单。"
@@ -43,9 +43,9 @@
             "--path",
             "docs/b.md",
             "--pass-check",
-            "文案核对",
+            "new:文案核对",
             "--not-run-check",
-            "实施测试",
+            "new:实施测试",
             "--unresolved",
             "[\"实施验证留后续\"]"
           ],
@@ -371,7 +371,7 @@
           "command": "deliver",
           "rule": "delivery-shape"
         },
-        "fix": "核对真实 outcome、summary、唯一检查名及结果；每个路径一个值，使用 --path 和简式检查旗标，不混用兼容输入。blocked 必须空清单。",
+        "fix": "核对真实 outcome、summary、唯一新声明或冻结 C/F 引用及真实结果；每个路径一个值，使用 --path 和简式检查旗标，不混用兼容输入。blocked 必须空清单。",
         "example": "E-deliver"
       },
       {
@@ -523,7 +523,7 @@
     "D-deliver-base-none": "当前无上一条有效交付：本次登记本包当前阶段的完整清单，不是增量。",
     "D-deliver-base-kept": "原样重列应保留的每一项；实际移出须有独立授权，未获准不得遗漏或改写只读保留项。",
     "D-deliver-base-empty": "本次按本包当前阶段完整清单登记。",
-    "D-deliver-call": "按实际 key 登记完整清单，每项重复 --path；检查用 --pass-check/--fail-check/--not-run-check 或 --no-checks；blocked 不传路径、原版不变。",
+    "D-deliver-call": "按实际 key 登记完整清单，每项重复 --path；检查用 --pass-check/--fail-check/--not-run-check 的 new:说明 或冻结 C号，原单更正当前 F；无观察用 --no-checks。blocked 不传路径、原版不变。",
     "D-deliver-example": "每个 --path 一个字面值，逗号不拆；空写界仍须完整保留 B。真实检查结果不省略。"
   }
 }

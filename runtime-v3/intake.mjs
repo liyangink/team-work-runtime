@@ -12,6 +12,8 @@
 // - §6.2 sha256-bytes-v1：快照与实时核验一律对磁盘原始字节计算 SHA-256（digestBytes），
 //   与旧 digestValue（canonical JSON 文本摘要）显式区分；旧数据不判等（转换走 §7 迁移工具）。
 //   review 接受前稳定读取各活动包基线清单文件并逐项比对字节摘要，差异同步拒绝。
+import { refFormat } from "./domain/task-format.mjs"
+import { recordChecks, checkIdentity, checkRefIdentity, needsObservationAnchor } from "./domain/check-observations.mjs"
 import path from "node:path"
 import { readFile, readdir, mkdir } from "node:fs/promises"
 
@@ -19,7 +21,7 @@ import { digestValue, digestBytes, BYTES_DIGEST_ALGORITHM } from "./domain/diges
 import { atomicJson, atomicWrite, withOwnerLock } from "./persistence/transactions.mjs"
 import { readStableArtifact, readStableArtifactBytes } from "./persistence/file-artifact-repository.mjs"
 import { artifactsFingerprint } from "./gate.mjs"
-import { projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, deliverBaselines } from "./waves.mjs"
+import { projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, deliverBaselines, currentObservationDispatch } from "./waves.mjs"
 import { currentStageOf } from "./derive.mjs"
 import { readJson, rebuildArtifacts, projectReportsFromJournal, artifactsNeedRebuild, artifactProjectionSeq, parseJournal, loadTask, withTaskWrite } from "./store.mjs"
 import { commitRecipe } from "./persistence/commit-recipe.mjs"
@@ -220,16 +222,24 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
   const writable=author&&!late?dispatch.detail.writable??[]:null,recheck=dispatch?.detail?.effect==='recordRecheck'
   const {keepCandidates}=author&&!late?materialScope(fresh,dispatch.detail):{keepCandidates:[]}
   const validated=validateDeliveryPayload({payload,writable,keepCandidates,dispatch,collector})
-  const scope=validateScopeEvidence(payload?.checkScopeEvidence,author&&!late?dispatch:null,{owner:true,checks:validated.checks,collector}),checkScopeEvidence=scope.rows
+  const format3=refFormat(fresh.journal)
+  const scopeInput=payload?.checkScopeEvidence
+  let scope=validateScopeEvidence(scopeInput,format3?null:author&&!late?dispatch:null,{owner:true,checks:validated.checks,collector}),checkScopeEvidence=scope.rows
   if(!author)collector.reject()
   if(late)return rejectLate(task,fresh,dispatchKey,author,collector,late)
   const pkg=dispatch.detail.package??null
   const projection=stageProjection(fresh),previous=projection.material.get(pkg)?.report??null
+  const prior = fresh.reports.filter(r=>r.reportId==="deliver-"+dispatchKey).sort((a,b)=>b.ver-a.ver)[0]??null
+  const checkRequest=validated.checks
+  const requestDigest=digestValue({outcome:validated.outcome,summary:validated.summary,paths:validated.paths,checks:checkRequest,unresolved:[...validated.unresolved].sort(),...(scope.normalized!==undefined?{checkScopeEvidence:scope.normalized}:{})})
+  const historical=format3&&prior?.requestDigest===requestDigest&&prior.authorRefs?.some(a=>digestValue(a)===digestValue(author))
+  if(format3)validated.checks=recordChecks({view:fresh,dispatch,request:checkRequest,prior,projection,author,collector,outcome:validated.outcome,replay:historical})
+  if(format3){scope=validateScopeEvidence(scopeInput,dispatch,{owner:true,checks:validated.checks,collector});checkScopeEvidence=scope.rows}
   const declarations=[]
   for(const [other,base] of projection.material)if(other!==pkg)for(const file of base.report.files??[])declarations.push({owner:other,path:file.path})
   for(const p of fresh.packages??[])if(p.id!==pkg)for(const spec of (p.writable??[]).filter(x=>x!=="none"))declarations.push({owner:p.id,path:parseWritableEntry(spec).path})
   if(recheck&&validated.paths.length)collector.add('delivery-paths','paths','纯复验派单不得登记或修改材料路径。')
-  if(recheck&&validated.outcome==='delivered'){const names=new Set((dispatch.detail.recheck?.checks??[]).map(f=>f.check));if(!names.size||validated.checks.length!==names.size||validated.checks.some(c=>!names.has(c.name)))collector.add('delivery-shape','checks','复验必须逐项报告派单点名的检查，不得漏报。')}
+  if(recheck&&validated.outcome==='delivered'){const names=new Set((dispatch.detail.recheck?.checks??[]).map(checkRefIdentity));if(!names.size||validated.checks.length!==names.size||validated.checks.some(c=>!names.has(checkIdentity(c))))collector.add('delivery-shape','checks','复验必须逐项报告派单点名的检查，不得漏报。')}
   if(validated.outcome==='delivered'&&dispatch.detail.checkScopeOptions?.length&&checkScopeEvidence.length!==dispatch.detail.checkScopeOptions.length)collector.add('check-scope-evidence','checkScopeEvidence','须对派单点名的逐项义务调整提供相应依据。')
   const safePaths=await safeDeliveryPaths(projectRoot,validated.paths,declarations,collector,pkg)
   // —— §6.1 稳定读取全部路径的原始字节（先读全部再写，单路径失败不留孤儿快照）——
@@ -252,28 +262,32 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
 
   // F7/§6.1 幂等：key + 规范化 payload + 全部路径内容字节均相同才幂等返回；
   // 文件内容或清单变化则是新版本（ver+1）。
-  const payloadNow = { outcome: validated.outcome, summary: validated.summary, paths: [...validated.paths], ...(scope.normalized!==undefined?{checkScopeEvidence:scope.normalized}:{}), checks: [...validated.checks].sort((a, b) => String(a?.name ?? "").localeCompare(String(b?.name ?? ""))), unresolved: [...(validated.unresolved ?? [])].sort() }
+  const payloadNow = { outcome: validated.outcome, summary: validated.summary, paths: [...validated.paths], ...(scope.normalized!==undefined?{checkScopeEvidence:scope.normalized}:{}), checks: format3?validated.checks:[...validated.checks].sort((a,b)=>a.name.localeCompare(b.name)), unresolved: [...(validated.unresolved ?? [])].sort() }
   const payloadDigest = digestValue(payloadNow)
   // R3-1：prior 取 journal 投影中该 reportId 的最新 ver 条目（fresh.reports 含全部已提交版本）——
   // report-committed 已提交而报告文件写前崩溃时，重试基于已提交 ver 计算下一 ver，不重写同 ver 事实。
-  const prior = fresh.reports.filter((r) => r?.reportId === "deliver-" + dispatchKey).sort((a, b) => (b.ver ?? 1) - (a.ver ?? 1))[0] ?? null
   const digestPrior = (p) => digestValue({ outcome: p?.outcome, summary: p?.summary, paths: [...(p?.paths ?? [])].sort(), checks: [...(p?.checks ?? [])].sort((a, b) => String(a?.name ?? "").localeCompare(String(b?.name ?? ""))), unresolved: [...(p?.unresolved ?? [])].sort() })
   const priorDigest = prior ? (prior.payloadDigest ?? digestPrior(prior.payload ?? {})) : null
   const bytesUnchanged = prior && Array.isArray(prior.files)
     && prior.files.length === files.length
     && prior.files.every((f, i) => f.path === files[i].path && f.digest === files[i].digest && f.digestAlgorithm === files[i].digestAlgorithm)
-  if (collector.valid && prior && priorDigest === payloadDigest && bytesUnchanged) {
+  if (collector.valid && prior && (format3?historical:priorDigest===payloadDigest) && bytesUnchanged) {
     const registered = files.map(({ path: p, digest,kind }) => ({ path: p, digest,kind }))
-    return { reportId: `deliver-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, registered, manifest: payloadNow.paths, effect: prior.effect, checks:payloadNow.checks, outcome:prior.payload.outcome, baselineUnchanged:prior.payload.outcome==='blocked'?true:undefined, hint: "此前已接受同一交付（相同清单与文件字节，幂等返回）；无需重复操作。" }
+    return { reportId: `deliver-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, registered, manifest: payloadNow.paths, effect: prior.effect, checks:prior.payload.checks, outcome:prior.payload.outcome, baselineUnchanged:prior.payload.outcome==='blocked'?true:undefined, hint: "此前已接受同一交付（相同清单与文件字节，幂等返回）；无需重复操作。" }
   }
 
+  if(historical&&!bytesUnchanged){validated.checks=recordChecks({view:fresh,dispatch,request:checkRequest,prior,projection,author,collector,outcome:validated.outcome});payloadNow.checks=validated.checks}
+  // 真实 retry 或后继 Owner 派发切换了观察资格；幂等历史回执已在上方处理。
+  // 未作废但失去回应资格的请求零业务写入；已作废/中止键仍在此前的迟到活动通道审计。
+  if(format3&&needsObservationAnchor(dispatch.detail,checkRequest,validated.checks,projection.evidence.failureHeads.map(f=>f.failureRef),checkScopeEvidence)&&!currentObservationDispatch(fresh.journal,dispatch,fresh.reports))collector.add('delivery-scope','checks','原观察单的实际 retry/回应锚已变化；请用当前派单，不以迟到观察改变失败账本。')
+  const finalPayloadDigest=digestValue(payloadNow)
   const retake=projection.retakes.get(pkg)
   if(retake&&validated.outcome==='delivered'&&dispatch.detail.retakeFor!==retake.requestId)collector.add('delivery-scope','payload','当前包已明确请求重新取证，必须使用绑定本次请求的新派单，不能以旧报告替代。')
   if(validated.outcome==='delivered'&&dispatch.detail.evidence){
     const evidence=dispatch.detail.evidence
     const causal=projection.retakeFacts.get(pkg)
     if(!retake||retake.purpose!=="expert-evidence"||retake.requestId!==dispatch.detail.retakeFor||retake.effect!==dispatch.detail.effect||digestValue(evidence)!==digestValue(retake.evidence)||!causal||causal.last?.detail.key!==dispatchKey||dispatch.seq<=causal.retrySeq)collector.add('delivery-scope','payload',"定向补证实际请求、报告效果或重试绑定已变化；须使用实际新派单，不能消费旧请求。")
-    if(evidence.checks.some(name=>!validated.checks.some(c=>c.name===name&&["pass","fail"].includes(c.result))))collector.add('delivery-scope','payload',"须逐项登记本次点名检查的 pass 或 fail；缺项/not-run 不能兑现定向补证，可如实 blocked。")
+    if(evidence.checks.some(name=>!validated.checks.some(c=>checkIdentity(c)===name&&["pass","fail"].includes(c.result))))collector.add('delivery-scope','payload',"须逐项登记本次点名检查的 pass 或 fail；缺项/not-run 不能兑现定向补证，可如实 blocked。")
     if(evidence.paths.some(p=>!files.some(f=>f.path===p&&!f.kept&&!(previous?.files??[]).some(old=>old.path===p&&old.digest===f.digest))))collector.add('delivery-scope','payload',"定向补证要求点名证据文件真实新增或字节更新，不能只换摘要。")
   }
   const prevBaselineFiles=(previous?.files??[]).map(f=>f.path)
@@ -288,12 +302,13 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
   // 同一物理文件不得以任何两个登记路径存在，包括同包及跨包；另保留原跨包写界核验。
 
   const requires=dispatch.detail.requires,checkRequires=dispatch.detail.checkRequires
+  const closeRequires=format3?validated.checks.flatMap(c=>c.requires??[]):[]
   if(!Array.isArray(requires)||!Array.isArray(checkRequires))collector.add('delivery-scope','payload',"派单缺少可核验的直接依据声明；请取当前合法派单。")
   if(validated.outcome==='delivered'&&Array.isArray(requires)&&Array.isArray(checkRequires)){
     const ix=evidenceIndex(fresh)
-    if([...requires,...checkRequires].some(ref=>!ix.valid(ref)))collector.add('delivery-scope','payload',"派单冻结的材料、适用义务或下层依据已失效；取当前版本重新派发。")
+    if([...requires,...checkRequires,...closeRequires].some(ref=>!ix.valid(ref)))collector.add('delivery-scope','payload',"派单冻结的材料、适用义务或下层依据已失效；取当前版本重新派发。")
     if(recheck&&dispatch.detail.recheck.checks.some(ref=>!projection.failures.some(f=>digestValue(f.failureRef)===digestValue(ref))))collector.add('delivery-scope','payload',"纯复验绑定的原失败版本已经变化或结清；取当前检查义务重新派发。")
-    const verified=await verifyArtifactBytes({projectRoot,files:evidenceFiles(fresh,requires??[]),taskRoot:task.root})
+    const verified=await verifyArtifactBytes({projectRoot,files:evidenceFiles(fresh,[...(requires??[]),...(checkRequires??[]),...closeRequires]),taskRoot:task.root})
     if(!verified.ok)verified.mismatches.forEach(m=>collector.add('delivery-file',m.path,'冻结依据不可核验：'+m.path+'（'+m.reason+'）',m))
   }
   let auth
@@ -322,7 +337,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
     outcome: payloadNow.outcome, ver, origin: "owner",effect:dispatch.detail.effect,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:dispatch.detail.packageLife,requires,checkRequires,
     authorRefs:[author,...((previous?.files??[]).some(old=>files.some(f=>f.path===old.path&&f.digest===old.digest&&f.kind===old.kind))?previous.authorRefs??[]:[])].filter((a,i,list)=>list.findIndex(b=>digestValue(a)===digestValue(b))===i),checkScopeEvidence,
     ...(recheck?{recheck:dispatch.detail.recheck}:{}),
-    files: filesPublic.map(({ snapshotRef, kind, ...f }) => f), paths: payloadNow.paths, payloadDigest,
+    files: filesPublic.map(({ snapshotRef, kind, ...f }) => f), paths: payloadNow.paths, payloadDigest:finalPayloadDigest,...(format3?{requestDigest,checkRequest}:{}),
     // B2：完整报告事实进 journal（重建视图不需要依赖可能被覆盖的报告文件）
     payload: payloadNow,
     ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}),
@@ -356,7 +371,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
   const report = {
     reportId, dispatchKey, role: "owner", kind: "deliver", round: dispatch.detail.round, stage, package: pkg,
     ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}),
-    ver, origin: "owner",effect:dispatch.detail.effect,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:dispatch.detail.packageLife,requires,checkRequires,payloadDigest,files:filesPublic,payload:payloadNow,at,
+    ver, origin: "owner",effect:dispatch.detail.effect,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:dispatch.detail.packageLife,requires,checkRequires,payloadDigest:finalPayloadDigest,...(format3?{requestDigest,checkRequest}:{}),files:filesPublic,payload:payloadNow,at,
   }
   await atomicJson(path.join(task.root, "reports", `${reportId}.json`), report)
 

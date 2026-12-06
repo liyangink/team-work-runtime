@@ -85,7 +85,7 @@ test("deliver：登记产出物 + 快照 + journal（E2E-16：路径即身份）
   await dispatch({ key: "w1-abc123", kind: "produce", role: "owner", round: 1, writable: [{ path: "CODE_REVIEW.md", artifactKind: "code-review" }] })
   await writeFile(path.join(projectRoot, "CODE_REVIEW.md"), "# 审查\n发现 X", "utf8")
 
-  const receipt = await registerDelivery({ projectRoot, task, dispatchKey: "w1-abc123", payload: { outcome: "delivered", summary: "完成八视角审查", paths: ["CODE_REVIEW.md"], checks: [{ name: "npm test", result: "pass" }], unresolved: [] } })
+  const receipt = await registerDelivery({ projectRoot, task, dispatchKey: "w1-abc123", payload: { outcome: "delivered", summary: "完成八视角审查", paths: ["CODE_REVIEW.md"], checks: [{ new: "npm test", result: "pass" }], unresolved: [] } })
   assert.equal(receipt.accepted, true)
   assert.equal(receipt.registered[0].path, "CODE_REVIEW.md")
 

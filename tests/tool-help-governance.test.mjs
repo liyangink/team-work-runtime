@@ -257,12 +257,21 @@ test("G3：54 个仍适用批准例原样对账、1 个退役例按新协议替�
     if(command==="restore"&&args.includes("--source"))return [...args.filter(x=>x!=="--confirm"),"--confirm","--preview-token","pv1-fixture-preview"]
     if(command==="archive"&&args.includes("--confirm"))return [...args,"--preview-token","pv1-fixture-preview"]
     if(command==="deliver"){
-      const next=[];for(let i=0;i<args.length;i++){const token=args[i];if(token==="--paths")next.push(...args[++i].split(",").flatMap(path=>["--path",path]));else if(token==="--paths-json")next.push(...JSON.parse(args[++i]).flatMap(path=>["--path",path]));else if(token==="--checks")next.push(...JSON.parse(args[++i]).flatMap(check=>["--"+check.result+"-check",check.name]));else next.push(token)}
+      const next=[];for(let i=0;i<args.length;i++){const token=args[i];if(token==="--paths")next.push(...args[++i].split(",").flatMap(path=>["--path",path]));else if(token==="--paths-json")next.push(...JSON.parse(args[++i]).flatMap(path=>["--path",path]));else if(token==="--checks")next.push(...JSON.parse(args[++i]).flatMap(check=>["--"+check.result+"-check","new:"+check.name]));else if(["--pass-check","--fail-check","--not-run-check"].includes(token))next.push(token,"new:"+args[++i]);else next.push(token)}
       if(args.includes("blocked"))next.push("--no-checks");return next
     }
     if(command==="review"&&args.includes("--verdict")){
       const i=args.indexOf("--verdict"),v=JSON.parse(args[i+1]),rec=args[args.indexOf("--recommendation")+1];args.splice(i,2,"--technical",v.outcome,"--form",({accept:"ready",rework:"revise",escalate:"refer"})[rec],"--because",v.rationale,"--confidence",v.confidence,"--next",v.recommendedAction,...(v.risks??[]).flatMap(r=>["--risk",r]));args.splice(args.indexOf("--recommendation"),2)
     }
+    // 精确编号方案只替换五类已明确变化的参数位；原批准稿与其他例保持逐值对照。
+    const directionIndex=args.indexOf('--user-direction')+1,replaceIndex=args.indexOf('--replace')+1
+    if(directionIndex){const d=JSON.parse(args[directionIndex]);let changed=false
+      if(command==='open'&&d.fields['intent.acceptance']?.[0]==='方案包含验证办法'){d.fields['intent.acceptance']=[{at:1}];changed=true}
+      if(command==='intent'&&d.fields['intent.waivers']?.[0]==='不要求附表'&&d.fields['intent.acceptance']?.[0]==='方案包含验证办法'){d.fields['intent.waivers']=[{at:1}];d.fields['intent.acceptance']=[{ref:'O1.1'}];const r=JSON.parse(args[replaceIndex]);r.acceptance=[{ref:'O1.1'}];args[replaceIndex]=json(r);changed=true}
+      if(command==='decide'&&d.amend?.replace?.waivers?.[0]==='不要求附表'){d.fields['intent.waivers']=[{at:1}];changed=true}
+      if(changed)args[directionIndex]=json(d)
+    }
+    if(command==='plan'&&args.includes('--resolve-blocked')&&args.includes('--packages')){const i=args.indexOf('--packages')+1,rows=JSON.parse(args[i]);if(rows.length===1&&rows[0].id==='beta'&&rows[0].done?.[0]==='独立形成方案'){rows[0].done=[{ref:'O5.2'}];args[i]=json(rows)}}
     return args
   }
   const newlyApproved=new Set(["E-intent-access","E-plan-typed","E-restore-confirm","E-refresh-evidence",...supplement.map(([id])=>id)])

@@ -11,10 +11,10 @@
         "--expert-stage": "每次一个阶段=设置，不重复指定同一阶段。",
         "--user-direction": "仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。",
         "--access": "权限按 AccessSpec 的真实字段、动作和值界填写；已知错误在建目录或写候选之前拒绝，尚未形成的资源只作请求。",
-        "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。"
+        "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],clauseRef?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，clauseRef 指验收/必要条件的 O号；同次新增用 {field,at}。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。"
       },
       "branchNotes": [
-        "合同五个列表统一用 --replace 完整初始化。",
+        "格式 3 首开：合同五个列表用 --replace 完整初始化，新项写文字；编号由实际声明事实分配。",
         "status:preparing、roles、next:dispatch 是准备回执，可能另有 unresolved；尚未派发或完成意图确认。先补原文、所需角色及分工或首派范围，再由 Lead 走推进通道核对完整合同。",
         "keyseal/1 新协议：权限钥匙与材料确认封条分开，初始配置仅拟议；历史任务只读，不切换旧写协议。"
       ],
@@ -36,11 +36,11 @@
             "--gap",
             "{\"id\":\"format\",\"question\":\"是否需要附表？\",\"whyItMatters\":\"影响制品内容\",\"proposedDefault\":\"附一张表\"}",
             "--user-direction",
-            "{\"quote\":\"请整理示例方案，只完成设计，方案需包含验证办法。\",\"fields\":{\"intent.objective\":\"整理示例方案\",\"scope.entry\":\"design\",\"intent.acceptance\":[\"方案包含验证办法\"]}}"
+            "{\"quote\":\"请整理示例方案，只完成设计，方案需包含验证办法。\",\"fields\":{\"intent.objective\":\"整理示例方案\",\"scope.entry\":\"design\",\"intent.acceptance\":[{\"at\":1}]}}"
           ],
           "preconditions": [
             "独立示例任务 demo-task 尚不存在。",
-            "用户原话仅明确目标、入口及验收条目；其他拟议约束和未答 gap 仍待核对。"
+            "用户原话仅明确目标、入口及本次验收条目 at:1；其他拟议约束和未答 gap 仍待核对。"
           ]
         },
         {
@@ -81,11 +81,11 @@
         "--expert-stage": "每次一个阶段=设置。",
         "--user-direction": "仅报告本次真实原话明确修改或仍相关的实际字段；不借补充改变其他包或权限。",
         "--access": "权限按 AccessSpec 的真实字段、动作和值界填写；已知错误在建目录或写候选之前拒绝，尚未形成的资源只作请求。",
-        "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。",
-        "--check-scope-changes": "[{failure,field,obligation,reason}]，failure 为实际包、阶段、报告号/版次与检查名；差额和其余义务由 Runtime 推导。"
+        "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],clauseRef?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，clauseRef 指验收/必要条件的 O号；同次新增用 {field,at}。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。",
+        "--check-scope-changes": "[{failure:F号,withdraw:O号,reason}] 或 [{failure:F号,newWaiver:本次 waivers 槽新增行位,reason}]；工具还原完整前后值与剩余硬义务，号码不等于授权。"
       },
       "branchNotes": [
-        "keyseal/1 用 --replace 整槽替换。history-only 只能查资料；核实旧写者停写后另名开任务并重新授权。",
+        "格式 3 用 --replace 整槽替换：保留 {ref:O号}，明确同文重建 {redeclare:O号}，新项写文字。格式 2 及 history-only 仅查，格式 2 可在原版本收尾。",
         "实质合同变更先无在途，核实旧写者实际停写、当前有效制品仍有合法归属；已完成任务若有新目标需另开。新协议技术裁决设置只按实际授权修改，不得中断在途 Expert；历史任务不继续派发或修改设置。",
         "按实际回执区分准备、直接授权登记、界面仍待确认或重签。意图卡须按实际展示且被答复的 ID 决定；新合同生效后重新组合评审、必要重裁和重批，即使制品字节不变。",
         "keyseal/1 新协议：权限钥匙与材料确认封条分开，初始配置仅拟议；历史任务只读，不切换旧写协议。"
@@ -98,13 +98,13 @@
             "--task",
             "demo-task",
             "--replace",
-            "{\"waivers\":[\"不要求附表\"],\"acceptance\":[\"方案包含验证办法\"]}",
+            "{\"waivers\":[\"不要求附表\"],\"acceptance\":[{\"ref\":\"O1.1\"}]}",
             "--answer-gap",
             "format",
             "--answer",
             "不要求附表，仍需包含验证办法。",
             "--user-direction",
-            "{\"quote\":\"不要求附表，仍需包含验证办法。\",\"fields\":{\"intent.waivers\":[\"不要求附表\"],\"intent.acceptance\":[\"方案包含验证办法\"]}}"
+            "{\"quote\":\"不要求附表，仍需包含验证办法。\",\"fields\":{\"intent.waivers\":[{\"at\":1}],\"intent.acceptance\":[{\"ref\":\"O1.1\"}]}}"
           ],
           "preconditions": [
             "新语义任务已有唯一 format gap、无在途；确已取得例中用户答复。",
@@ -246,11 +246,11 @@
     "plan": {
       "summary": "准备单 Owner 本轮范围或完整分包、按包恢复卡。",
       "parameterNotes": {
-        "--packages": "非空 JSON 数组，每包只接受 {id,writable,done,dependsOn?,model?,tier?}。id 唯一，1–64，小写字母或数字开头、随后只可小写字母、数字或连字符（建议≤12 仅为标签）。writable 为非空路径声明数组；done 为非空数组且各项是非空白字符串；dependsOn 缺省 []，为当前计划中包 ID 的数组，不自依赖、不成环。model 为 ModelRef 对象，不能用 provider/modelName 字符串；tier 为 junior|senior|expert，两者互斥。均省时复制 roles.owner；tier 在本次调用物化，已物化包模型不随配置热变。",
+        "--packages": "非空 JSON 数组，每包只接受 {id,writable,done,dependsOn?,model?,tier?}。id 唯一，1–64，小写字母或数字开头、随后只可小写字母、数字或连字符（建议≤12 仅为标签）。writable 为非空路径声明数组；done 为非空有序条款数组（新文字或 {ref:O号}/{redeclare:O号}）；dependsOn 缺省 []，为当前计划中包 ID 的数组，不自依赖、不成环。model 为 ModelRef 对象，不能用 provider/modelName 字符串；tier 为 junior|senior|expert，两者互斥。均省时复制 roles.owner；tier 在本次调用物化，已物化包模型不随配置热变。",
         "--resolve-blocked": "恢复 JSON 对象 {package?,action,reason}：action=retry 保留目标包，remove 移出目标包；reason 是非空真实用户方向。多包必须指定当前实际受阻 package ID；单 Owner 省略 package（兼容 null）。其他键不作为有效参数。",
         "--blocked-ref": "与 --resolve-blocked 成对；从 run/实际停止卡的 blockedPackages 复制目标 ref（dispatchKey#v版本）。它约束目标和报告版本，不证明授权。",
         "--user-direction": "认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。实际恢复/包编辑只有精确覆盖完整资源新值、作用及权限增撤或已有全部所需钥匙且没有新增授予项时才可直行；部分认领不代替单卡确认。",
-        "--check-scope-changes": "[{failure,field,obligation,reason}]，failure 为实际包、阶段、报告号/版次与检查名；差额和其余义务由 Runtime 推导。",
+        "--check-scope-changes": "[{failure:F号,withdraw:O号,reason}] 或 [{failure:F号,newWaiver:本次 waivers 槽新增行位,reason}]；工具还原完整前后值与剩余硬义务，号码不等于授权。",
         "--path": "可重复字面路径，当前阶段有唯一 outputs kind 才自动推导；目录授权尾 /。",
         "--writable": "重复完整 路径:kind，按最后冒号分割；适用于多产物或辅助 kind，可与 --path 共用。",
         "--no-files": "明确本轮空写界，不免除产物或完整保留清单；与路径、分包和恢复互斥。"
@@ -340,14 +340,15 @@
             "--blocked-ref",
             "d1-000001#v1",
             "--packages",
-            "[{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[\"独立形成方案\"],\"dependsOn\":[]}]"
+            "[{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[{\"ref\":\"O5.2\"}],\"dependsOn\":[]}]"
           ],
           "preconditions": [
             "alpha 受阻，无有效制品归属损失；beta 不依赖 alpha、无在途且旧写者安全。",
             "用户明确取消未完成草稿；完整候选 beta 获明确授权或仍待确认。"
           ],
           "bind": {
-            "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref"
+            "d1-000001#v1": "run 或停止卡的 blockedPackages 中 alpha 的实际 ref",
+            "[{\"id\":\"beta\",\"writable\":[\"docs/b.md:design\"],\"done\":[{\"ref\":\"O5.2\"}],\"dependsOn\":[]}]": "实际候选完整计划：保留 beta 已签发 done 的真实 O 号"
           }
         },
         {
@@ -486,7 +487,7 @@
             "--choice",
             "2",
             "--user-direction",
-            "{\"quote\":\"本轮返工不要求附表，技术裁决仍按策略。\",\"fields\":{\"intent.waivers\":[\"不要求附表\"],\"intent.expertReview.default\":\"policy\"},\"amend\":{\"replace\":{\"waivers\":[\"不要求附表\"]},\"expertReview\":\"policy\"}}"
+            "{\"quote\":\"本轮返工不要求附表，技术裁决仍按策略。\",\"fields\":{\"intent.waivers\":[{\"at\":1}],\"intent.expertReview.default\":\"policy\"},\"amend\":{\"replace\":{\"waivers\":[\"不要求附表\"]},\"expertReview\":\"policy\"}}"
           ],
           "preconditions": [
             "实际 human-gate 的 rework 选项已展示并获例中用户方向；范围与原有效制品安全。",
@@ -600,7 +601,7 @@
       "parameterNotes": {},
       "branchNotes": [
         "唯一业务参数为 --task。按当前阶段、已登记制品和实际文件字节、独立评审、所需技术裁决、路由及人工门检查；历史阶段产物缺失不是本阶段阻碍。",
-        "新协议返回 preHumanReady（签封前条件是否齐备）、seal、failures（未结失败的精确引用）、transition；是否过门仍看 passed。旧任务 status:history-only，仅资料不推导可执行门。"
+        "格式 3 返回 preHumanReady（签封前条件是否齐备）、seal、failures（未结失败的精确引用）、transition；是否过门仍看 passed。旧任务 status:history-only，仅资料不推导可执行门。"
       ],
       "examples": [
         {
@@ -639,14 +640,14 @@
           "command": "open",
           "rule": "replace-shape"
         },
-        "fix": "--replace 用例如 {\"waivers\":[\"不要求附表\"]}。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
+        "fix": "--replace 用例如 {\"waivers\":[\"不要求附表\"]}。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽完整有序条款数组：新文字、{ref:O号} 或 {redeclare:O号}，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
       },
       {
         "when": {
           "command": "open",
           "rule": "replace-duplicate"
         },
-        "fix": "合并重复槽键/条目，仅在 --replace 中提交一次完整的新值，不叠加两份相反义务。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
+        "fix": "合并重复槽键/条目，仅在 --replace 中提交一次完整的新值，不叠加两份相反义务。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽完整有序条款数组：新文字、{ref:O号} 或 {redeclare:O号}，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
       },
       {
         "when": {
@@ -667,14 +668,14 @@
           "command": "intent",
           "rule": "replace-shape"
         },
-        "fix": "--replace 用例如 {\"waivers\":[\"不要求附表\"]}。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
+        "fix": "--replace 用例如 {\"waivers\":[\"不要求附表\"]}。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽完整有序条款数组：新文字、{ref:O号} 或 {redeclare:O号}，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
       },
       {
         "when": {
           "command": "intent",
           "rule": "replace-duplicate"
         },
-        "fix": "合并重复槽键/条目，仅在 --replace 中提交一次完整的新值，不叠加两份相反义务。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
+        "fix": "合并重复槽键/条目，仅在 --replace 中提交一次完整的新值，不叠加两份相反义务。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽完整有序条款数组：新文字、{ref:O号} 或 {redeclare:O号}，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
       },
       {
         "when": {
@@ -907,14 +908,14 @@
           "command": "decide",
           "rule": "replace-shape"
         },
-        "fix": "人工门返工 amend.replace 用如 {\"waivers\":[\"不要求附表\"]}。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
+        "fix": "人工门返工 amend.replace 用如 {\"waivers\":[\"不要求附表\"]}。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽完整有序条款数组：新文字、{ref:O号} 或 {redeclare:O号}，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
       },
       {
         "when": {
           "command": "decide",
           "rule": "replace-duplicate"
         },
-        "fix": "合并 --user-direction 中 amend/replace 重复键或整槽重复条目。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽非空白字符串数组，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
+        "fix": "合并 --user-direction 中 amend/replace 重复键或整槽重复条目。仅 acceptance、constraints、waivers、exclusions、scopeNotes 五槽，每槽完整有序条款数组：新文字、{ref:O号} 或 {redeclare:O号}，无重复键/条目；非空整槽替换、[] 清空、缺键不改。"
       },
       {
         "when": {

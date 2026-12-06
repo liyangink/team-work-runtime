@@ -1,4 +1,6 @@
 // 成员准入只收集独立问题及可安全核验的值；不锁盘、不保存校验状态、不提交报告。
+import { normalizeObservations, checkIdentity, checkRefIdentity } from "./domain/check-observations.mjs"
+import { INTAKE_VERSION, REF_VERSION } from "./domain/task-format.mjs"
 import { digestValue } from './domain/digests.mjs'
 import { normalizeProjectPath,writableMatch } from './domain/writable.mjs'
 import { shortLiteral } from './help/errors.mjs'
@@ -30,7 +32,7 @@ function unknownFields(obj, allowed, label) {
 }
 
 
-export function validateDeliveryPayload({ payload, writable=null, keepCandidates=[], dispatch, collector=new ValidationCollector() }) {
+export function validateDeliveryPayload({ payload, writable=null, keepCandidates=[], dispatch, collector=new ValidationCollector(),format3=INTAKE_VERSION===REF_VERSION }) {
   const add=collector.add.bind(collector)
   const source = payload
   if (!source || typeof source !== "object" || Array.isArray(source)) {
@@ -45,9 +47,10 @@ export function validateDeliveryPayload({ payload, writable=null, keepCandidates
   if (!pathsOk) add("delivery-paths", "paths", "paths 必须是路径数组（本包当前阶段的完整交付清单，不是增量）")
   else if (paths.some((p) => typeof p !== "string")) add("delivery-paths", "paths", "paths 的每一项都必须是字符串路径")
   const checksOk = Array.isArray(checks)
-  if (!checksOk) add("delivery-shape", "checks", "checks 必须是数组 [{name, result}]")
+  const observations=format3?normalizeObservations(checks,collector):[]
+  if (!format3&&!checksOk) add("delivery-shape", "checks", "checks 必须是数组 [{name, result}]")
   const checkNames = new Set()
-  for (const [index, c] of (checksOk ? checks : []).entries()) {
+  for (const [index, c] of (!format3&&checksOk ? checks : []).entries()) {
     const field = "checks[" + index + "]"
     if (!c || typeof c !== "object" || Array.isArray(c)) { add("delivery-shape", field, `check 格式错误：${field}（需要 {name, result}）`); continue }
     for (const reason of unknownFields(c, CHECK_FIELDS, field)) add("delivery-shape", field, reason)
@@ -81,7 +84,7 @@ export function validateDeliveryPayload({ payload, writable=null, keepCandidates
   }
   normalized.sort()
   // 形状错误时返回安全空集合（调用方在 reasons 非空时已拒绝；防御后续构造读到非法形状）
-  return {outcome, summary, paths: normalized, checks:checksOk?checks.filter(c=>c&&typeof c.name==="string"&&["pass","fail","not-run"].includes(c.result)):[], unresolved:unresolvedOk?unresolved.filter(u=>typeof u==="string"):[] }
+  return {outcome, summary, paths: normalized, checks:format3?observations:checksOk?checks.filter(c=>c&&typeof c.name==="string"&&["pass","fail","not-run"].includes(c.result)):[], unresolved:unresolvedOk?unresolved.filter(u=>typeof u==="string"):[] }
 }
 
 
@@ -209,7 +212,7 @@ export function validateScopeEvidence(value,dispatch,{collector,owner=false,chec
     if(!Number.isSafeInteger(row.item)||row.item<1||dispatch&&row.item>options.length||ids.has(row.item))bad('.item','须点名本派单唯一有效项号。')
     if(Object.hasOwn(row,'conclusion')&&row.conclusion!=='not-applicable')bad('.conclusion','固定结论只能为 not-applicable（可省）。')
     if(typeof row.basis!=='string'||!row.basis.trim())bad('.basis','具体依据须非空。')
-    const option=options[row.item-1];if(owner&&option&&!checks.some(c=>c.name===option.failureRef.check&&c.result==='not-run'))bad('.item','Owner 同项须同时报告 not-run。')
+    const option=options[row.item-1];if(owner&&option&&!checks.some(c=>checkIdentity(c)===checkRefIdentity(option.failureRef)&&c.result==='not-run'))bad('.item','Owner 同项须同时报告 not-run。')
     if(Number.isSafeInteger(row.item))ids.add(row.item);if(valid){normalized.push({item:row.item,conclusion:'not-applicable',basis:row.basis});if(option)rows.push({...option,conclusion:'not-applicable',basis:row.basis})}
   }return {rows,normalized}
 }

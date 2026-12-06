@@ -503,10 +503,14 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   const advance = () => call(parent, { task: name }, "tw-dispatch")
   const journalFile = path.join(cwd, ".team-work/tasks", name, "journal.jsonl")
   const ledger = async () => (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
-  const choose = (card, label) => {
-    const option = card.choices.find(c => c.label === label)
-    assert.ok(option, "合成 Human 只能答实际所示选项 " + label)
-    return String(option.n)
+  // 用原件的动作核对合成 Human 所见的原序号；工具调用仍只提交实际展示的 n。
+  const choose = async (card, grant) => {
+    const issued = (await ledger()).filter(e => e.type === "decision-issued" && e.detail.decisionId === card.decisionId)
+    assert.equal(issued.length, 1, "每个决定必须有唯一原卡")
+    assert.deepEqual(card.choices, issued[0].detail.choices.map(({ n, label, desc }) => ({ n, label, desc })), "公共卡原序号、显示原文、后果均与签发原件一致")
+    const matches = issued[0].detail.choices.filter(c => c.grant === grant)
+    assert.equal(matches.length, 1, "原卡实际动作唯一：" + grant)
+    return matches[0].n
   }
   const cardOf = (value, kind) => {
     good(value)
@@ -515,8 +519,8 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
     assert.equal(value.card, undefined, "只使用公开原卡列表")
     return cards[0]
   }
-  const decide = (who, card, label, delegated = false) => call(who, ["decide", ...args("--decision-id", card.decisionId, "--choice", choose(card, label), ...(delegated ? ["--delegated"] : []))])
-  const confirm = card => decide(parent, card, "确认开始")
+  const decide = (who, card, n, delegated = false) => call(who, ["decide", ...args("--decision-id", card.decisionId, "--choice", String(n), ...(delegated ? ["--delegated"] : []))])
+  const confirm = async card => decide(parent, card, await choose(card, "accept-intake"))
   const initial = { presets: [{ name: "stage-work" }] } // 故意不授推进边权；封条不能附带此权。
   for (const [tool, params] of [["tw", { args: ["help"], extra: true }], ["tw", { args: [123] }], ["tw-dispatch", { task: name, extra: true }]]) {
     const rejected = await h.invoke(parent, tool, params)
@@ -550,15 +554,20 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   }
   const owner = await receive("owner")
   await writeFile(path.join(cwd, file), material)
-  const delivery = good(await call(owner.agent, ["deliver", ...args("--key", owner.item.key, "--outcome", "delivered", "--summary", "合成材料已交", "--path", file, "--no-checks")]))
+  const delivery = good(await call(owner.agent, ["deliver", ...args("--key", owner.item.key, "--outcome", "delivered", "--summary", "合成材料已交", "--path", file, "--pass-check", "new:独立核验材料")]))
   assert.equal(delivery.accepted, true)
+  const observation = delivery.checks[0]
+  const origin = (await ledger()).find(e => e.type === "report-committed" && e.detail.reportId === delivery.reportId)
+  assert.equal(observation.checkId, "C" + origin.seq + ".1", "原生收单公开检查号对应真实声明行")
+  assert.equal(observation.result, "pass")
+  assert.equal(observation.failureId, undefined)
   const reviewer = await receive("challenger")
   assert.notEqual(reviewer.agent.id, owner.agent.id)
   const review = good(await call(reviewer.agent, ["review", ...args("--key", reviewer.item.key, "--recommendation", "accept", "--summary", "非作者独立核验")]))
   assert.equal(review.accepted, true)
   let card = cardOf(await advance(), "human-gate")
   // 普通工作权并不授签封。没有 signSeal、没有本人真实选择均不会发封条。
-  const noGrant = await decide(reviewer.agent, card, "accept", true)
+  const noGrant = await decide(reviewer.agent, card, await choose(card, "accept-stage"), true)
   assert.equal(noGrant.ok, false, JSON.stringify(noGrant))
   assert.equal((await ledger()).filter(e => e.type === "seal-issued").length, 0)
   const grantItem = { holder: "Challenger", verb: "signSeal", bindingRef: reviewer.agent.id, gate: card.facts.gate, uses: 1, subjects: [{ path: file, kind: "code-review", package: null }] }
@@ -570,14 +579,17 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   const grantDecisions = grantJournal.filter(e => e.type === "decided" && e.detail.decisionId === grantCard.decisionId)
   assert.equal(grantDecisions.length, 1, "此次真实人授选择唯一")
   const grantDecision = grantDecisions[0]
-  assert.equal(grantDecision.detail.choice, grantCard.choices.find(c => c.label === "确认开始").label)
-  assert.equal(grantDecision.detail.grant, "accept-intake")
+  const grantChoice = { decisionId: grantCard.decisionId, n: await choose(grantCard, "accept-intake"), grant: "accept-intake" }
+  assert.equal(grantDecision.detail.choiceN, grantChoice.n)
+  assert.equal(grantDecision.detail.grant, grantChoice.grant)
+  assert.equal(Object.hasOwn(grantDecision.detail, "choice"), false, "格式 3 不落 label-only 答复")
+  assert.equal(grantJournal[0].detail.initialScope.intakeVersion, 3)
   const originGrants = grantJournal.filter(e => e.type === "grant-issued" && e.detail.issuerProof?.kind === "humanChoice" && e.detail.issuerProof.choiceRef === grantCard.decisionId && e.detail.items.some(k => k.item.verb === "signSeal"))
   assert.equal(originGrants.length, 1, "本次真实 Human 原选择只签发一个含 signSeal 的批次")
   const originGrant = originGrants[0]
   assert.equal(originGrant.commit.id, grantDecision.commit.id, "人授选择与钥匙签发同批")
   assert.equal(originGrant.detail.issuer.role, "Human")
-  assert.equal(originGrant.detail.issuerProof.choice, grantDecision.detail.choice)
+  assert.deepEqual(originGrant.detail.issuerProof.selection, grantChoice, "受托权源绑定原 n/grant 而非显示文案")
   const taskInstance = grantJournal[0].detail.taskInstance
   assert.equal(originGrant.detail.issuer.taskInstance, taskInstance)
   const signingRows = originGrant.detail.items.filter(k => k.item.verb === "signSeal")
@@ -607,6 +619,12 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   assert.equal(original.length, 1, "宿主实际只向所授非作者传同一张原卡")
   const actualCard = JSON.parse(original[0].text.slice(original[0].text.indexOf("\n") + 1))
   assert.deepEqual(actualCard, card, "受托者所收与当前公开原卡的事实、原序号及后果相同")
+  // 必须由真实通知给出原 n，不能在测试中自行选择第 1 项或从 accept 文案寻找。
+  const notified = original[0].text.slice(0, original[0].text.indexOf("\n")).match(/--choice ([1-9][0-9]*) --delegated/)
+  assert.ok(notified, "真实受托通知必须给出原卡序号")
+  const acceptN = Number(notified[1])
+  assert.equal(acceptN, await choose(actualCard, "accept-stage"), "真实受托通知按原 grant 解析 n")
+  const actualChoice = { decisionId: actualCard.decisionId, n: acceptN, grant: "accept-stage" }
   if (revoke) {
     // 授权范围由真实 Human 变更卡撤回，原卡虽确曾送达，也不因此保有签发权。
     const events = await ledger()
@@ -614,29 +632,30 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
     const withdrawn = await ledger()
     const revocations = withdrawn.slice(events.length).filter(e => e.type === "key-revoked" && e.detail.keyId === signingKey.keyId)
     assert.equal(revocations.length, 1, "撤回的是当前确切签封钥匙")
-    const denied = await decide(reviewer.agent, actualCard, "accept", true)
+    const denied = await decide(reviewer.agent, actualCard, acceptN, true)
     assert.equal(denied.ok, false, JSON.stringify(denied))
     const afterDenial = await ledger()
     assert.equal(afterDenial.filter(e => e.type === "seal-issued").length, 0)
     assert.equal(usesOf(withdrawn).length, 0)
     assert.equal(usesOf(afterDenial).length, 0, "已注销的确切钥匙没有使用增量")
     assert.deepEqual(afterDenial, withdrawn, "拒签不改变日志")
+    assert.equal(modelRequests(), 0)
     t.diagnostic("真实非作者已收原卡、确切 Human 签封钥匙已撤回：封条和用权增量均为 0；模型请求数 0。")
     return
   }
   const beforeSign = await readFile(journalFile)
   assert.equal((await ledger()).filter(e => e.type === "seal-issued").length, 0, "真实送达仍未签发")
-  assert.equal((await decide(owner.agent, card, "accept", true)).ok, false, "作者无权签此门")
+  assert.equal((await decide(owner.agent, card, acceptN, true)).ok, false, "作者无权签此门")
   const stranger = await ctx.agents.create({ sessionId: "probe-other-parent", meta: { cwd }, agentOptions: h.route })
-  assert.equal((await decide(stranger.agent, card, "accept", true)).ok, false, "其他真实会话无权签此门")
-  const nonAccept = card.choices.find(c => c.label !== "accept")
-  assert.ok(nonAccept, "人工门实际存在非 accept 选项")
-  assert.equal((await decide(reviewer.agent, card, nonAccept.label, true)).ok, false, "受托权只许独立接受")
+  assert.equal((await decide(stranger.agent, card, acceptN, true)).ok, false, "其他真实会话无权签此门")
+  const nonAccept = await choose(actualCard, "rework-stage")
+  assert.notEqual(nonAccept, acceptN)
+  assert.equal((await decide(reviewer.agent, card, nonAccept, true)).ok, false, "受托权只许独立接受")
   await writeFile(path.join(cwd, file), "变动后的另一版材料")
-  assert.equal((await decide(reviewer.agent, card, "accept", true)).ok, false, "原卡不能为变动字节签封")
+  assert.equal((await decide(reviewer.agent, card, acceptN, true)).ok, false, "原卡不能为变动字节签封")
   await writeFile(path.join(cwd, file), material)
   assert.deepEqual(await readFile(journalFile), beforeSign, "负例未提交签发或用权事实")
-  const signed = good(await decide(reviewer.agent, actualCard, "accept", true))
+  const signed = good(await decide(reviewer.agent, actualCard, acceptN, true))
   assert.equal(signed.signedBy.role, "Challenger")
   assert.equal(signed.signedBy.sessionId, reviewer.agent.id)
   const journal = await ledger(), seals = journal.filter(e => e.type === "seal-issued")
@@ -648,6 +667,8 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   assert.equal(seal.detail.source.humanGrantRef, originGrant.detail.batchId, "封条引用实际 Human 原授批次")
   assert.equal(seal.detail.source.signingKeyRef, signingKey.keyId, "封条使用的是该批真实具名签封钥匙")
   assert.equal(seal.detail.source.choiceRef, actualCard.decisionId)
+  assert.deepEqual(seal.detail.source.selection, actualChoice)
+  assert.deepEqual(seal.detail.actualChoice, actualChoice, "封条与原卡、真实通知和实际答复绑定")
   assert.equal(seal.detail.subject.gateOrRequest, grantItem.gate)
   assert.equal(seal.detail.subject.taskInstance, taskInstance)
   assert.equal(seal.detail.subject.stageEntry, expectedSubject.stageEntrySeq)
@@ -661,7 +682,9 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   const batch = journal.filter(e => e.commit?.id === seal.commit.id)
   const signChoices = batch.filter(e => e.type === "decided" && e.detail.decisionId === actualCard.decisionId)
   assert.equal(signChoices.length, 1)
-  assert.equal(signChoices[0].detail.choice, "accept")
+  assert.equal(signChoices[0].detail.choiceN, actualChoice.n)
+  assert.equal(signChoices[0].detail.grant, actualChoice.grant)
+  assert.equal(Object.hasOwn(signChoices[0].detail, "choice"), false)
   assert.equal(signChoices[0].detail.sealId, seal.detail.sealId)
   assert.deepEqual(signChoices[0].detail.signedBy, seal.detail.signedBy)
   const signUses = batch.filter(e => e.type === "key-used" && e.detail.verb === "signSeal")
@@ -670,7 +693,7 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   assert.equal(signUses[0].detail.operationRef, seal.detail.sealId)
   assert.deepEqual(signUses[0].detail.resource, signingKey.item.resource)
   assert.deepEqual(usesOf(journal), signUses, "原钥匙的一次预算仅随原封条实际消费一次")
-  const replay = good(await decide(reviewer.agent, actualCard, "accept", true))
+  const replay = good(await decide(reviewer.agent, actualCard, acceptN, true))
   assert.equal(replay.replay, true)
   const replayed = await ledger()
   assert.deepEqual(replayed.filter(e => e.type === "seal-issued"), seals)
@@ -689,3 +712,36 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
 
 test("D：真实父子会话零模型受托签封，原卡收单、签发权及同批证据冷读核验", { timeout: 60_000 }, t => runDelegatedProbe(t))
 test("D：真实受托会话已收原卡，撤权后仍不得签封", { timeout: 60_000 }, t => runDelegatedProbe(t, { revoke: true }))
+
+// D2：同一真实宿主读取固定旧账；Web 原生工具与独立终端 CLI 呈现同一历史证据，且不能续派或答复。
+test("D2：真实宿主只读格式 2 原卡及旧检查，不分配伪号、不迁移", { timeout: 60_000 }, async t => {
+  const h = await realProbeHost(t)
+  if (!h) return
+  const { format2HistoryFixture } = await import("./support/v3-fixtures.mjs")
+  const { dir, journal } = await format2HistoryFixture(h.cwd)
+  const name = "format2-history", journalPath = path.join(dir, "journal.jsonl"), scopePath = path.join(dir, "scope.json")
+  const before = await Promise.all([readFile(journalPath), readFile(scopePath)])
+  const native = h.good(await h.call(h.parent, ["status", name]))
+  assert.equal(native.intakeVersion, 2)
+  assert.equal(native.status, "format-read-only")
+  assert.equal(native.pendingDecisions, undefined)
+  const { execFile } = await import("node:child_process")
+  const { promisify } = await import("node:util")
+  const { fileURLToPath } = await import("node:url")
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("../bin/tw.mjs", import.meta.url)), "status", name], { cwd: h.cwd, maxBuffer: 2 * 1024 * 1024 })
+  const terminal = JSON.parse(stdout)
+  for (const field of ["intakeVersion", "status", "history", "reports", "journalSeq"]) assert.deepEqual(native[field], terminal[field], "终端与原生只读相同的原事实：" + field)
+  const oldCheck = native.reports.flatMap(r => r.checks ?? []).find(c => c.name === "冒烟")
+  assert.ok(oldCheck)
+  assert.equal(oldCheck.checkId, undefined)
+  assert.ok(native.history.some(e => e.type === "decided" && e.detail.choice === "accept"))
+  const oldCard = journal.findLast(e => e.type === "decided")
+  const denied = await h.call(h.parent, ["decide", "--task", name, "--decision-id", oldCard.detail.decisionId, "--choice", "1"])
+  assert.equal(denied.code, "TASK_FORMAT_READ_ONLY")
+  const stopped = await h.call(h.parent, { task: name }, "tw-dispatch")
+  assert.equal(stopped.code, "TASK_FORMAT_READ_ONLY")
+  assert.equal(stopped.dispatched?.length ?? 0, 0)
+  assert.deepEqual(await Promise.all([readFile(journalPath), readFile(scopePath)]), before)
+  assert.equal(h.modelRequests(), 0)
+})
+

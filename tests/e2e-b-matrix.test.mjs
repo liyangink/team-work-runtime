@@ -344,3 +344,83 @@ async function terminalRetireProbe(t, { scenario = "success" } = {}) {
 test("W：真实终端部分交付波退役时原接收者补映射和逐单未发核证同批提交", t => terminalRetireProbe(t))
 test("W：真实部分交付波缺 mapAgent 权不得补映射或退役", t => terminalRetireProbe(t, { scenario: "missing-map-key" }))
 test("W：真实部分交付波与已有映射冲突不得补映射或退役", t => terminalRetireProbe(t, { scenario: "mapping-conflict" }))
+
+// §7 A1/C1/D1：真实 CLI 冷进程，不经 fixtureRefArguments 的文本兼容简写。
+test("格式 3 真终端：跨 key 复用 C 消账、原选择回放与冷读证据同一来源", async t => {
+  const root = await makeProject(), name = "terminal-ref"
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const exec = promisify(execFile), bin = fileURLToPath(new URL("../bin/tw.mjs", import.meta.url))
+  const cli = async argv => {
+    const r = await exec(process.execPath, [bin, ...argv], { cwd: root, env: { ...process.env, TW_DSH_CONFIG: JSON.stringify(BASE_CONFIG) } }).then(x => ({ ...x, code: 0 }), error => { assert.equal(error.code, 1, error.stderr); return error })
+    const result = JSON.parse(r.stdout || r.stderr)
+    assert.equal(r.code === 0, result.ok !== false)
+    return result
+  }
+  const good = r => { assert.equal(r.ok, true, JSON.stringify(r)); return r }
+  const call = (cmd, ...args) => cli([cmd, "--task", name, ...args])
+  const journalFile = path.join(root, ".team-work/tasks", name, "journal.jsonl")
+  const ledger = async () => (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
+  const select = async (card, grant) => {
+    const issued = (await ledger()).find(e => e.type === "decision-issued" && e.detail.decisionId === card.decisionId).detail
+    assert.deepEqual(card.choices, issued.choices.map(({ n, label, desc }) => ({ n, label, desc })))
+    const option = issued.choices.find(c => c.grant === grant)
+    assert.ok(option, grant)
+    return ["--decision-id", card.decisionId, "--choice", String(option.n)]
+  }
+  good(await cli(["open", "--name", name, "--objective", "独立的精确检查", "--entry", "code-review", "--expert-review", "skip", "--raw-requirement", "合成验收原文", "--replace", JSON.stringify({ acceptance: ["验证修正"] })]))
+  good(await call("plan", "--path", "R.md"))
+  const firstCard = decisionView(good(await call("dispatch-plan", "--json")), "intent")
+  const firstLog = await ledger()
+  assert.equal(firstLog[0].detail.initialScope.intakeVersion, 3)
+  const clause = firstCard.facts.contract.acceptance[0]
+  assert.deepEqual(clause, { id: "O" + firstLog[0].seq + ".1", text: "验证修正" })
+  good(await call("decide", ...await select(firstCard, "accept-intake")))
+  const first = good(await call("dispatch-plan", "--json")).waves[0]
+  assert.equal(first.role, "owner")
+  await writeFile(path.join(root, "R.md"), "原字节")
+  const publish = (w, ...checks) => call("deliver", "--key", w.dispatchKey, "--outcome", "delivered", "--summary", "实际观察", "--path", "R.md", ...checks)
+  const initial = good(await publish(first, "--fail-check", "new:原检查说明", "--pass-check", "new:另一观察"))
+  const failed = initial.checks.find(c => c.result === "fail"), other = initial.checks.find(c => c.result === "pass")
+  assert.ok(failed?.failureId && other?.checkId)
+  assert.notEqual(failed.checkId, other.checkId)
+  const committed = (await ledger()).find(e => e.type === "report-committed" && e.detail.reportId === initial.reportId)
+  const row = committed.detail.payload.checks.findIndex(c => c.checkId === failed.checkId) + 1
+  assert.equal(failed.checkId, "C" + committed.seq + "." + row)
+  assert.equal(failed.failureId, "F" + committed.seq + "." + row)
+  const debt = async () => (await call("gate")).failures.map(f => f.failure.failureId)
+  assert.deepEqual(await debt(), [failed.failureId])
+  const repair = good(await call("dispatch-plan", "--json")).waves[0]
+  assert.equal(repair.role, "owner")
+  assert.notEqual(repair.dispatchKey, first.dispatchKey)
+  assert.ok(repair.prompt.includes(failed.checkId) && repair.prompt.includes(failed.failureId), "下一派单冻结实际原 C/F")
+  const before = await readFile(journalFile)
+  for (const bad of ["原检查说明", "C999999.1"]) assert.equal((await publish(repair, "--pass-check", bad)).ok, false)
+  assert.deepEqual(await readFile(journalFile), before)
+  await writeFile(path.join(root, "R.md"), "修复后的新字节")
+  const observed = JSON.stringify([{ ref: failed.checkId, result: "pass", note: "本轮不同文字的真实说明" }])
+  const repaired = good(await publish(repair, "--checks", observed))
+  assert.equal(repaired.checks[0].checkId, failed.checkId)
+  assert.deepEqual(await debt(), [])
+  const repairedLog = await readFile(journalFile)
+  const repeat = good(await publish(repair, "--checks", observed))
+  assert.equal(repeat.ver, repaired.ver)
+  assert.deepEqual(repeat.checks, repaired.checks)
+  assert.deepEqual(await readFile(journalFile), repairedLog)
+  assert.equal((await call("gate")).passed, false, "编号和 pass 都不是独立审查或人工门")
+  const reviewer = good(await call("dispatch-plan", "--json")).waves[0]
+  assert.equal(reviewer.role, "challenger")
+  good(await call("review", "--key", reviewer.dispatchKey, "--recommendation", "accept", "--summary", "核实际材料与检查"))
+  const human = decisionView(good(await call("dispatch-plan", "--json")), "human-gate")
+  assert.ok(human)
+  const choice = await select(human, "accept-stage")
+  good(await call("decide", ...choice))
+  const final = await ledger(), seal = final.findLast(e => e.type === "seal-issued")
+  const answer = final.find(e => e.type === "decided" && e.detail.decisionId === human.decisionId)
+  assert.deepEqual(seal.detail.actualChoice, { decisionId: human.decisionId, n: Number(choice.at(-1)), grant: "accept-stage" })
+  assert.equal(answer.commit.id, seal.commit.id)
+  assert.equal(Object.hasOwn(answer.detail, "choice"), false)
+  assert.equal((await call("decide", ...choice)).replay, true)
+  assert.deepEqual(await ledger(), final, "冷进程重放不二次签封或扣权")
+  assert.equal((await call("gate")).passed, true)
+})
+

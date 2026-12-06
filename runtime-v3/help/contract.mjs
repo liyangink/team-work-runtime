@@ -53,7 +53,7 @@ export const COMMAND_SPECS = Object.freeze({
     "pass-check": repeatedText({forbiddenWith:["checks","no-checks"]}), "fail-check": repeatedText({forbiddenWith:["checks","no-checks"]}), "not-run-check": repeatedText({forbiddenWith:["checks","no-checks"]}), "no-checks":bool({forbiddenWith:["checks"]}),
     paths: repeatedText({ type: "path (CSV, compatibility)",compatibility:true }),
     "paths-json": value("JSON string[]", { forbiddenWith: ["paths"],compatibility:true }),
-    checks: value("JSON array", {compatibility:true}), "check-scope-evidence": value("JSON array"), unresolved: value("JSON array", { default: [] }) }),
+    checks: value("JSON array"), "check-scope-evidence": value("JSON array"), unresolved: value("JSON array", { default: [] }) }),
   review: member({ task, key, recommendation: value("enum", { enum: ["accept", "rework", "escalate"],requiredWhen:"Challenger" }), summary: text({requiredWhen:"Challenger"}),
     technical: value("enum",{enum:Object.keys(EXPERT_FORMS),requiredWhen:"Expert",forbiddenWith:["recommendation","verdict"]}),
     form: value("enum",{enum:Object.keys(FORM_RECOMMENDATION),requiredWhen:"非 accept 技术结论",pairedWith:"technical"}),

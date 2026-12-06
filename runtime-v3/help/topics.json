@@ -4,19 +4,19 @@
     "H1-2": "tw help tw-dispatch：原生工具及状态恢复；tw help lead [decision|dispatch|progress]：实际合并规则；tw help clarity public|review：表达/审阅规则。",
     "H1-3": "DSH 用原生 tw 参数数组、tw-dispatch 推进；终端用 tw CLI。status/gate 只读查询完成即停止；明确推进才使用 dispatch-plan。",
     "H1-4": "开工时 Lead 查 tw help lead；成员以派单为合同，只在填参/纠错时查 deliver 或 review 的单命令帮助。其他规则随实际卡/派单送达。",
-    "H1-5": "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。keyseal/1 新任务：Human 为原始授予/签封角色，钥匙仅授权指定效果；旧任务 history-only 查资料后另开并重新授权。"
+    "H1-5": "缺信息、实质授权争议和用户待答时先停。卡片/报告 ID 只从实际回执取；拒绝先看 fix。独立查询帮助不携业务参数最安全。帮助来自当前 CLI 包。keyseal/1 格式 3 新任务：Human 为原始授予/签封角色，钥匙仅授权指定效果；格式 2 仅查或原版本收尾；无协议 history-only 另开并重新授权。"
   },
   "shared": {
     "P-task": "已创建的任务名，无默认值；open 用 --name，不是目录。小写字母或数字开头，随后只用小写字母、数字、连字符，总长 1–64。",
     "P-key": "复制本派单或实际在途卡的 dispatchKey，无默认值；不要用 waveId、报告 ID 或别人的 key。",
     "P-risk": "normal（开单默认）、high、critical。只改变 Owner 档位策略，high 至少 senior、critical 至少 expert；不自动改已固化 roles 或包 model。",
-    "P-replace": "一个 JSON 对象，仅 acceptance、constraints、waivers、exclusions、scopeNotes；每槽为无重复项的非空白字符串数组，拒重复 JSON 槽键。缺键不改（开单为空），[] 清空，非空整槽替换。只适用新任务。",
+    "P-replace": "一个 JSON 对象，仅 acceptance、constraints、waivers、exclusions、scopeNotes；每槽为完整有序条款数组：新非空文字、保留 {ref:O号} 或同文重建 {redeclare:O号}；拒重复 JSON 槽键、同一 O 或同槽重复文字。缺键保留（首开为空），[] 清空。格式 3；格式 2 仅查或原版本收尾。",
     "P-slots": "acceptance 写可判定成果，constraints 写必要条件，waivers 写明确免做项，exclusions 写明确禁止，scopeNotes 写范围、引用与非验收背景。豁免不推出禁令、删存量或扩权。",
     "P-gap": "每次一个 JSON 对象 {id?,question,whyItMatters?,proposedDefault?,answer?}。question 为非空字符串（trim 后使用）；非空字符串 id trim 后使用，未提供有效 id 则自动分配 gN，避让已有及本批显式 ID，拒新重复 ID。whyItMatters（影响）、proposedDefault（建议）缺省或非字符串归空串；answer（真实答复）缺省、空白或非字符串归 null（未答），建议不当答复。",
     "P-answer": "--answer-gap 与 --answer 成对提供；id 取唯一已有 gap，answer 为非空真实用户答复。保留真实原文；history-only 旧任务只读，不登记答复；不猜、不写建议当已答。既有重复 ID 无法定向答复时先核实，不猜首项。",
     "P-expert": "--expert-review：policy 清任务默认并回策略，require 要求，skip 跳过。--expert-stage：可重复，每实际阶段一次 stageId=policy|require|skip|inherit。阶段 policy 强制回阶段策略，inherit 清该阶段覆盖，require/skip 直接覆盖；优先级阶段 > 任务默认 > 策略，无任务默认的阶段 policy 可规范化为无覆盖。仅按用户明确授权修改设置，独立评审与人工门不变。",
     "P-direction": "一个 JSON 对象 {quote,fields}；quote 是非空真实用户原话，fields 为实际字段到值或数组条目的对象，不是列表。仅认领本入口实际可改或相关字段；未覆盖或不匹配仍待核对。fields:{} 可只记录相关原话。decide 实际人工门返工另可附 amend。",
-    "P-direction-keys": "常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。新增数组可逐项认领，删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。 新协议低频另包括 intent.access、intent.routeRequests、intent.checkScopeChanges；恢复按实际 recoverBlocked 的完整明确值，routeSelection 按本次明确选择。",
+    "P-direction-keys": "常用认领键：intent.objective、intent.rawRequirement、intent.risk、intent.acceptance、intent.constraints、intent.waivers、intent.exclusions、intent.gaps、intent.scope.notes、scope.entry；roles.owner/challenger/expert（各带 roles. 前缀）；packages.$order、packages[alpha].writable/done/dependsOn/model；首派 firstWritable、后续 writableByStage.<阶段>（dispatch 的 writable 别名）；intent.expertReview.default、intent.expertReview.stages.<阶段>。条款认领用 [{ref:O号}]，本次新增用 [{at:行位}]；删除/改序/清空认领完整新数组，移槽认领两侧；packages 数组形式按实际 id 顺序和明确字段展开，省略不授权。 新协议低频另包括 intent.access、intent.routeRequests、intent.checkScopeChanges；恢复按实际 recoverBlocked 的完整明确值，routeSelection 按本次明确选择。",
     "P-direction-model": "fields 的角色/包 model 值可用精确 provider/modelName[@effort] 字符串或 ModelRef 对象；推荐统一用对象，tier 不是已解析模型。清除角色认领 null；清任务裁决默认认领 null/policy，清阶段覆盖认领 null/inherit（无任务默认时 policy 可等价清阶段覆盖）。",
     "P-model": "ModelRef：{provider,modelName,effort?,family?}，仅这四键；前两项非空字符串，effort/family 如出现均非空；不设 effort 时省略，不能写空串或 \"none\"，实际合法推理强度由宿主验证。字段 trim 后使用，固化模型的 family 不决定会话换模型。",
     "P-writable": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。终端 CLI 与原生 tw 均按字面参数传递，不做隐式 trim 或拆分；CLI 校验两段均无首尾空白及其他路径合法性。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。 控制目录不授权；已存在对象按原生设备号与 inode 核别名。",
@@ -145,7 +145,7 @@
         "K6": "包恢复/包编辑均为单张资源卡（package-recovery/package-edit）。列 facts.target、effect 中目标 blocked 的 dispatchKey/reportVersion/blockedSummary、理由和 retry/remove（恢复适用）；完整展示 effect.planChanges 每包 before/after、order、scopeChanges，及 authority.required 的覆盖/缺项与 permissionClaims（或 changes）的实际增撤及值界。按实际原 ID/选项、前置与资源冲突处理。确认一次原子同批提交获准资源完整新值、补权和仅解除绑定目标 blocked；编辑不解阻，移出旁包不等于解其受阻。取消不提交资源、不授撤权、不消费钥匙、不解阻；独立刷新等卡仍可按实际前置分别决定。",
         "K7": "pendingDecisions/staleDecisions 重验列表按 ID 去重，逐卡列用途和范围；所属卡的 readiness/blockers、暂不能确认及前置阻碍置前，失效与可答分开。同 ID 冲突不拼，失效只提原卡仍合法的安全取消或重签，不造选项。blockedPackages/ref 无决定 ID 只是受阻事实。",
         "K8": "逐项列实际 choices 原 n/label/desc、顺序和后果，不默认第1项或队首。只把明确答复对应的实际展示卡 ID/原序号交 decide；唯一已完整展示且语境明确的确认直接用该 ID。多卡指向不明、历史答复无匹配或漏呈先问清，不能拿最新 ID 替旧答。机器能证明签发和决定，不证明人已读。",
-        "K9": "history-only 旧任务只读查原事实，不登记旧决定、不续派、不原地迁移；核实旧写者停写后另名开任务并重新授权。坏新卡不降级，新协议投影损坏按原入口重签，未知版本用支持版本核验。人工门/技术取舍用审阅规则；现行额度、换模型等按实际回执与原选项，不套审阅推荐。新协议归档先完整披露本次预览，由用户明确同意后用 --confirm --preview-token <本次凭据>，不伪造决定卡。",
+        "K9": "格式 2 及 history-only 旧任务只读查原事实，不登记旧决定、不续派、不原地迁移；核实旧写者停写后另名开任务并重新授权。坏新卡不降级，新协议投影损坏按原入口重签，未知版本用支持版本核验。人工门/技术取舍用审阅规则；现行额度、换模型等按实际回执与原选项，不套审阅推荐。新协议归档先完整披露本次预览，由用户明确同意后用 --confirm --preview-token <本次凭据>，不伪造决定卡。",
         "K10": "首段讲决定事项、影响和取舍；完整句用纯文本、不整句反引号，粗体小标题、平铺单层短条目，少标题与二级嵌套。短路径/枚举/模型/摘要用行内代码，多行原文用安全字面块（引用或围栏）。空分段不单列。机器 ID/指纹/grant/binding 仅工具消费，不在卡尾堆砌；刷新旧/新 SHA 属业务事实，完整性优先于短。"
       },
       "examples": [

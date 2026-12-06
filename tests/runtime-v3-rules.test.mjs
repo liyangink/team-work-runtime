@@ -1,3 +1,4 @@
+import {fixtureTexts} from './support/v3-fixtures.mjs'
 import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 规则库测试：runtime-v3/rules.mjs 的解析与合成（三标题、来源顺序、场景隔离、三层合并、读失败、
 // 无缓存、锁定契约），以及 cli.mjs 的接线——派单卡段序与来源、成员卡单块业务正文、Lead 按时点反吐、
@@ -938,8 +939,8 @@ test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认�
   assert.doesNotMatch(card.presentation, /公共人工审阅规则|项目人工审阅规则|关键阻碍和未验证项/)
   assert.equal(card.facts.baselineNotice, undefined)
   assert.equal(card.facts.diff, undefined, "普通首卡")
-  assert.deepEqual(card.facts.contract.constraints, constraints)
-  assert.deepEqual(card.facts.missing.filter(({ label }) => label.startsWith("约束")), constraints.map((value,i)=>({label:"约束第 "+(i+1)+" 项"})), "紧凑展示不删减签发的逐项补全义务")
+  assert.deepEqual(fixtureTexts(card.facts.contract.constraints), constraints)
+  assert.deepEqual(fixtureTexts(card.facts.missing.filter(({ label }) => label.startsWith("约束"))), constraints.map((value,i)=>({label:"约束第 "+(i+1)+" 项"})), "紧凑展示不删减签发的逐项补全义务")
   assert.deepEqual([card.facts.contract.scope.notes, card.facts.gaps, card.facts.answeredGaps], [[], [], []], "空数组保持事实结构，仅省略卡面空标题")
   await writeFile(publicFile, "仅保留人工审阅规则，旧用户定制没有确认段")
   const again = await call(["run", "--task", name])

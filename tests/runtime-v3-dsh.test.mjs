@@ -797,8 +797,8 @@ test("已跳过 Expert 的任务启用裁决并补缺模型：正常推进仅补
     const first = cardView((await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])))
     const originalRows = first.facts.contract.roles.slice(0, 2)
     assert.deepEqual(originalRows, [
-      { role: "主责", model: "示例/指定主责", effort: "高", source: "用户指定", state: "启用" },
-      { role: "独立评审", model: "示例/独立核对", effort: "低", source: "单独指定，来源未核实", state: "启用" },
+      { roleId:"owner",role: "主责", model: "示例/指定主责", effort: "高", source: "用户指定", state: "启用" },
+      { roleId:"challenger",role: "独立评审", model: "示例/独立核对", effort: "低", source: "单独指定，来源未核实", state: "启用" },
     ])
     assert.equal(first.facts.contract.roles[2].model, null)
     assert.equal(first.facts.contract.roles[2].state, "未启用")

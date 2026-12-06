@@ -2,6 +2,7 @@
 import { digestValue } from '../domain/digests.mjs'
 import { failureBusinessRef } from '../domain/check-scope.mjs'
 import { needsExplicitDecisionId } from '../help/contract.mjs'
+import { checkIdentity, checkRefIdentity } from "../domain/check-observations.mjs"
 import { reportEvidence } from '../domain/evidence.mjs'
 
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
@@ -57,10 +58,10 @@ function evidence(ref){
   if(!object(ref))return ref
   if(ref.failureRef)return {...pick(ref,'package name result status'),failure:failureBusinessRef(ref.failureRef)}
   if(ref.type&&ref.taskInstance){
-    return {...pick(ref,'type stage package reportId ver check feature outcome to purpose digest slot'),...present('files',rows(ref.files,file)),...present('selection',ref.selection?pick(ref.selection,'choice basis'):undefined),...present('stageInstance',ref.stageEntrySeq),...present('packageInstance',ref.packageLife)}
+    return {...pick(ref,'type stage package reportId ver check checkId failureId feature outcome to purpose digest slot'),...present('files',rows(ref.files,file)),...present('selection',ref.selection?pick(ref.selection,'choice basis'):undefined),...present('stageInstance',ref.stageEntrySeq),...present('packageInstance',ref.packageLife)}
   }
   if(ref.address&&ref.life)return resource(ref)
-  return {...pick(ref,'path kind package role reportId ver requestId effect reason digest expected actual name result code status check previous current dispatchKey key waveId sessionId'),...present('baseline',ref.baseline?version(ref.baseline):undefined)}
+  return {...pick(ref,'path kind package role reportId ver requestId effect reason digest expected actual name description result code status check checkId failureId previous current dispatchKey key waveId sessionId'),...present('baseline',ref.baseline?version(ref.baseline):undefined)}
 }
 function businessValue(value){
  if(Array.isArray(value))return value.map(businessValue)
@@ -85,7 +86,7 @@ export function permissionSummary(items=[],change){
   for(const row of items){
     const item=row.item??row,validity=item.validity,holder=permissionHolder(row.holder??'Lead',item.verb),target=resource(item.resource)
     const {stageInstance,packageInstance,...businessTarget}=target
-    const common={holder,verb:item.verb,bounds:scopeBounds(item.scope),uses:validity?validity.uses:null,term:validity?{start:validity.start,until:validity.until}:null,
+    const bounds=scopeBounds(item.scope),common={holder,verb:item.verb,...(Object.keys(bounds).length?{bounds}:{}),uses:validity?validity.uses:null,term:validity?{start:validity.start,until:validity.until}:null,
       conditions:validity?.invalidIf?.map(v=>({target:resource(v.resource),version:v.version}))??[],...present('change',change)}
     const found=result.find(r=>same(pick(r,'holder verb bounds uses term conditions change'),common))
     // 对新增/保留行，阶段及包实例相异时可合并业务 targets（实例仍在每个 target 内）。
@@ -105,11 +106,11 @@ function authority(a){
 }
 const writable=w=>typeof w==='string'?w:pick(w,'path artifactKind output kind')
 const pkg=p=>({...pick(p,'id model effort source done dependsOn'),...present('writable',rows(p.writable,writable))})
-function adjustment(r){return r&&{...pick(r,'field obligation reason before after remainingObligations'),failure:failureBusinessRef(r.failureRef??r.failure)}}
+function adjustment(r){return r&&{...pick(r,'field obligation reason before after remainingObligations newWaiver failureDescription'),failure:failureBusinessRef(r.failureRef??r.failure)}}
 function memberOptions(options,mapper){return (options??[]).map((r,i)=>({item:i+1,...mapper(r)}))}
-export function memberEvidenceView({effect,requires,repairFor,recheck,evidence:needed,checkScopeOptions,failureOptions}={}){
+export function memberEvidenceView({effect,requires,repairFor,recheck,evidence:needed,checkScopeOptions,failureOptions,failureDescriptions,checkCatalog}={}){
   const materials=unique([...(requires??[]),...(recheck?.requires??[])].filter(r=>r.type==='material').map(evidence))
-  return publicJson({...present('effect',effect),...(materials.length?{materials}:{}),...(recheck?{checks:memberOptions(recheck.checks,r=>({...evidence(r),result:'fail'}))}:{}),...(repairFor?.length?{repairs:memberOptions(repairFor,r=>({...evidence(r),result:'fail'}))}:{}),...present('requestedEvidence',needed?pick(needed,'paths checks'):undefined),...(failureOptions?.length?{failures:memberOptions(failureOptions,r=>evidence(r))}:{}),...(checkScopeOptions?.length?{adjustments:memberOptions(checkScopeOptions,r=>({...adjustment(r.adjustment??r),failure:failureBusinessRef(r.failureRef),...(r.ownerRef?{owner:evidence(r.ownerRef)}:{})}))}:{})})
+  return publicJson({...present('effect',effect),...(materials.length?{materials}:{}),...(checkCatalog?{checks:checkCatalog.map(r=>({...pick(r,'checkId description required'),...(r.failureRef?{failure:failureBusinessRef(r.failureRef)}:{})}))}:recheck?{checks:memberOptions(recheck.checks,r=>({...evidence(r),result:'fail'}))}:{}),...(repairFor?.length?{repairs:memberOptions(repairFor,r=>({...evidence(r),result:'fail'}))}:{}),...present('requestedEvidence',needed?pick(needed,'paths checks'):undefined),...(failureOptions?.length?{failures:memberOptions(failureOptions,r=>({...evidence(r),description:failureDescriptions?.[failureOptions.indexOf(r)]}))}:{}),...(checkScopeOptions?.length?{adjustments:memberOptions(checkScopeOptions,r=>({...adjustment(r.adjustment??r),failure:failureBusinessRef(r.failureRef),...(r.ownerRef?{owner:evidence(r.ownerRef)}:{})}))}:{})})
 }
 function recoveryEffect(e){
   if(!e)return undefined
@@ -118,16 +119,19 @@ function recoveryEffect(e){
 function accessDraft(a){return a&&{presets:rows(a.presets,r=>pick(r,'name package uses')),items:rows(a.items,r=>pick(r,'holder verb package role path kind outcome gate uses until bindingRef effects fromDigest toDigest baselineVersion choices blockedRef action field before after source mode sessionId form subjects purpose')),exclude:rows(a.exclude,r=>pick(r,'holder verb package role path kind outcome gate uses until bindingRef effects fromDigest toDigest baselineVersion choices blockedRef action field before after source mode sessionId form subjects purpose')),successors:rows(a.successors,r=>({...pick(r,'from to outcome writable'),...present('packages',rows(r.packages,pkg)),...present('access',accessDraft(r.access))}))}}
 function contract(c){
   if(!c)return undefined
-  return {...pick(c,'objective constraints exclusions waivers acceptance expertReview routeRequests rawRequirement userNotes'),scope:c.scope&&pick(c.scope,'entry completion outputs notes stageOutputs declaredEntry declaredOutputs'),...present('singleOwner',c.singleOwner&&pick(c.singleOwner,'writable stageWritables')),roles:rows(c.roles,r=>pick(r,'role model effort source state')),packages:rows(c.packages,pkg),...present('access',accessDraft(c.access)),...present('checkScopeChanges',rows(c.checkScopeChanges,adjustment))}
+  return {...pick(c,'objective constraints exclusions waivers acceptance expertReview routeRequests rawRequirement userNotes'),scope:c.scope&&pick(c.scope,'entry completion outputs notes stageOutputs declaredEntry declaredOutputs'),...present('singleOwner',c.singleOwner&&pick(c.singleOwner,'writable stageWritables')),roles:rows(c.roles,r=>pick(r,'roleId role model effort source state')),packages:rows(c.packages,pkg),...present('access',accessDraft(c.access)),...present('checkScopeChanges',rows(c.checkScopeChanges,adjustment))}
 }
-function factValue(label,value){
-  if(label==='权限预设与单项')return accessDraft(value)
-  if(label.startsWith('逐项检查义务调整'))return Array.isArray(value)?rows(value,adjustment):adjustment(value)
+function factValue(field,value){
+  if(field==='intent.access')return accessDraft(value)
+  if(field?.startsWith('intent.checkScopeChanges'))return Array.isArray(value)?rows(value,adjustment):adjustment(value)
   return businessValue(value)
 }
 function confirmationFacts(f){
-  const diff=f.diff&&{...pick(f.diff,'basis unchangedFolded notice'),changes:rows(f.diff.changes,c=>({...pick(c,'label operation coverage'),...present('previous',factValue(c.label,c.previous)),...present('current',factValue(c.label,c.current))}))}
-  const missing=rows(f.missing,m=>{const value=factValue(m.label,m.value),shown=diff?.changes?.some(c=>c.label===m.label&&same(c.current,value));return {label:m.label,...present('value',!shown&&(f.diff||f.baselineNotice||m.label==='有未能可靠直译的补全项')?value:undefined)}})
+  const diff=f.diff&&{...pick(f.diff,'basis unchangedFolded notice'),changes:rows(f.diff.changes,c=>{
+    const current=factValue(c.field,c.current),values=Array.isArray(current)?current:[current],inContract=c.field==='intent.checkScopeChanges'&&values.length&&values.every(v=>f.contract?.checkScopeChanges?.some(r=>same(adjustment(r),v)))
+    return {...pick(c,'field itemRef label operation coverage'),...present('previous',factValue(c.field,c.previous)),...present('current',inContract?(Array.isArray(current)?values.map(v=>({failureId:v.failure.failureId,clauseId:v.obligation?.id})):{failureId:current.failure.failureId,clauseId:current.obligation?.id}):current)}
+  })}
+  const missing=rows(f.missing,m=>{const value=factValue(m.field,m.value),shown=f.diff?.changes?.some(c=>c.field===m.field&&same(c.itemRef??null,m.itemRef??null)&&same(factValue(c.field,c.current),value));const sameAdjustment=m.field==='intent.checkScopeChanges'&&(Array.isArray(value)?value:[value]).every(v=>f.contract?.checkScopeChanges?.some(r=>same(adjustment(r),v)));const key=m.field?.startsWith('intent.')?m.field.slice(7):null,fullSlot=f.contract?.checkScopeChanges?.length&&key==='acceptance'&&m.itemRef===undefined&&Array.isArray(value)&&value.length&&same(value,f.contract?.[key]);return {...pick(m,'field itemRef label'),...present('value',!shown&&!sameAdjustment&&!fullSlot&&(f.diff||f.baselineNotice||m.unmapped)?value:undefined)}})
   return {...pick(f,'title stage target mappingNotice baselineNotice humanConfirmations gaps answeredGaps'),...present('contract',contract(f.contract)),...present('diff',diff),...(missing?.length?{missing}:{}),...present('effect',recoveryEffect(f.effect)),...present('authority',authority(f.authority)),...present('permissions',f.permissions?permissionSummary(f.permissions,f.permissionClaims?'keep':undefined):undefined),...present('permissionClaims',f.permissionClaims?rows(f.permissionClaims,businessValue):undefined),...present('successors',rows(f.successors,s=>({...pick(s,'stage outcome to from writable'),...present('packages',rows(s.packages,pkg)),...present('access',accessDraft(s.access))})))}
 }
 // 只取原封条依赖的精确报告版；不以当前最新报告覆盖旧卡，也不把报告私有依据送到外壳。
@@ -136,13 +140,13 @@ export function acceptanceReportFacts(view,claims){
   const lookup=ref=>{
     const matches=(view.reports??[]).filter(r=>r.reportId===ref.reportId&&(r.ver??1)===ref.ver&&r.commitSeq===ref.commitSeq&&r.stageEntrySeq===ref.stageEntrySeq&&(r.package??null)===(ref.package??null)&&(r.packageLife??null)===(ref.packageLife??null))
     const r=matches.length===1?matches[0]:null
-    if(!r||(ref.type&&!same(reportEvidence(view,r,ref.type,ref.check),ref)))throw Object.assign(new Error('验收依据所指原报告版不可唯一核验；保留原卡。'),{code:'STATE_CORRUPT',effect:'not-applied'})
+    if(!r||(ref.type&&!same(reportEvidence(view,r,ref.type,checkRefIdentity(ref)),ref)))throw Object.assign(new Error('验收依据所指原报告版不可唯一核验；保留原卡。'),{code:'STATE_CORRUPT',effect:'not-applied'})
     return r
   }
   const base=ref=>({...pick(ref,'reportId ver'),...present('package',ref.package)})
   const deliveries=unique((claims.material??[]).map(m=>({reportId:m.baseline.reportId,ver:m.baseline.ver,commitSeq:m.baseline.commitSeq,stageEntrySeq:m.stageEntrySeq,package:m.package,packageLife:m.ownerLife}))).map(ref=>{const r=lookup(ref);return {...base(ref),role:r.role,summary:r.payload?.summary,outcome:r.payload?.outcome}})
   const reviews=unique((claims.requires??[]).filter(r=>r.type==='review')).map(ref=>{const r=lookup(ref);return {...evidence(ref),role:r.role,summary:r.payload?.summary,recommendation:r.payload?.recommendation,...present('verdict',r.payload?.verdict?pick(r.payload.verdict,'outcome rationale confidence recommendedAction risks'):undefined)}})
-  const checks=unique((claims.requires??[]).filter(r=>r.type==='check')).map(ref=>{const r=lookup(ref);const check=r.payload?.checks?.find(c=>c.name===ref.check);return {...evidence(ref),...present('result',check?.result)}})
+  const checks=unique((claims.requires??[]).filter(r=>r.type==='check')).map(ref=>{const r=lookup(ref);const check=r.payload?.checks?.find(c=>checkIdentity(c)===checkRefIdentity(ref));return {...evidence(ref),...pick(check,'description note result')}})
   return publicJson({deliveries,reviews,checks})
 }
 function sealClaims(c,reports){return c&&{gate:c.subject?.gateOrRequest,purpose:c.purpose,material:rows(c.material,m=>({...pick(m,'path kind digestAlgorithm'),digest:m.bytesDigest??m.digest,package:m.package,baseline:version(m.baseline),stageInstance:m.stageEntrySeq,packageInstance:m.ownerLife})),...present('deliveries',reports?.deliveries),reviews:reports?.reviews??unique((c.requires??[]).filter(r=>r.type==='review').map(evidence)),checks:reports?.checks??unique((c.requires??[]).filter(r=>r.type==='check').map(evidence)),prerequisites:unique((c.requires??[]).filter(r=>['seal','transition','route'].includes(r.type)).map(evidence)),...present('route',c.subject?.transition?transition(c.subject.transition):undefined)} }
@@ -171,18 +175,30 @@ export function visibleDecisionCards(result){
     seen.set(card.decisionId,{card,stale,verified})
   }
   // 原签发列表的顺序稳定；锁内重验比单卡或未重验列表优先。
-  for(const source of sources){for(const c of source.pendingDecisions??[])add(c,false,Boolean(c.readiness&&c.readiness!=='待核验'));for(const c of source.staleDecisions??[])add(c,true,true)}
-  for(const source of sources)if(source.choices||source.factsVersion)add(source,Boolean(source.stale),source.readiness&&source.readiness!=='待核验')
+  for(const source of sources){for(const c of source.pendingDecisions??[])add(c,false,Boolean(c.readinessCode&&c.readinessCode!=='unverified'));for(const c of source.staleDecisions??[])add(c,true,true)}
+  for(const source of sources)if(source.choices||source.factsVersion)add(source,Boolean(source.stale),source.readinessCode&&source.readinessCode!=='unverified')
   return publicJson([...seen.values()].map(({card,stale})=>({...card,stale})))
 }
 function decisionCard(c){
   const facts=c.facts?confirmationFacts(c.facts):{...present('question',c.question??c.reason),...present('gate',c.gateId),...present('acceptance',sealClaims(c.sealClaims,c.acceptanceReports)),...present('signers',rows(c.signers,s=>({role:s.role,sessionId:s.bindingRef,...present('grantSource',s.grantSource?pick(s.grantSource,'by issuedAt uses remaining until'):undefined)}))),...present('defaultSigner',typeof c.defaultSigner==='string'?c.defaultSigner:c.defaultSigner?actor(c.defaultSigner):undefined),...present('roundLimit',roundLimit(c.roundLimit)),...present('modelChange',c.requiresFreshSession?businessValue(c.requiresFreshSession):undefined),...present('expertWait',c.expertWait?{...pick(c.expertWait,'outcome technical rationale confidence recommendedAction risks summary reportId ver'),...present('report',c.expertWait.expertRef?evidence(c.expertWait.expertRef):undefined)}:undefined),...present('routeSelection',c.routeSelection?pick(c.routeSelection,'route choice basis stage outcome from to replaces'):undefined),...present('template',c.template?pick(c.template,'version markdown text'):undefined)}
-  return {...pick(c,'decisionId kind factsVersion stage'),facts,choices:rows(c.choices,v=>pick(v,'n label desc'))??[],readiness:c.stale?'已失效':c.readiness??'确认时重验',...present('blockers',c.blockers?.length?c.blockers.map(issue):undefined)}
+  return {...pick(c,'decisionId kind factsVersion stage'),facts,choices:rows(c.choices,v=>pick(v,'n label desc'))??[],readinessCode:c.stale?'stale':c.readinessCode??(c.blockers?.length?'blocked':'revalidate'),readiness:c.stale?'已失效':c.readiness??'确认时重验',...present('blockers',c.blockers?.length?c.blockers.map(issue):undefined)}
+}
+// 格式 2 的历史卡只复用公开呈现，不运行任何当前卡/授权判定。报告按原版精确读取。
+function historicalDecision(d,view){
+  const acceptanceReports=d.sealClaims?acceptanceReportFacts(view,d.sealClaims):undefined
+  const card=decisionCard({...d,acceptanceReports}),facts=card.facts
+  if(d.sealClaims)facts.acceptance={...sealClaims(d.sealClaims,acceptanceReports),directEvidence:rows(d.sealClaims.requires,evidence)}
+  if(d.facts){
+    // 旧原卡未必有新 field 字段。历史展示保留已冻结的原值，不靠新号折叠旧补全项。
+    if(d.facts.missing?.length)facts.missing=d.facts.missing.map(m=>({...pick(m,'field label itemRef'),...present('value',businessValue(m.value))}))
+    if(d.facts.diff)facts.diff={...pick(d.facts.diff,'basis unchangedFolded notice'),changes:rows(d.facts.diff.changes,c=>({...pick(c,'field itemRef label operation coverage'),...present('previous',businessValue(c.previous)),...present('current',businessValue(c.current))}))}
+  }
+  return {...pick(d,'decisionId kind gateId stage reason choices factsVersion'),facts,historyOnly:true}
 }
 function writerSafety(w){return w&&{...pick(w,'status required inflightKeys'),...present('conflicts',rows(w.conflicts,v=>pick(v,'waveId dispatchKey sessionId mappingStatus writable overlaps'))),...present('released',rows(w.released,v=>pick(v,'waveId dispatchKey sessionId method quote reason'))),...present('undelivered',rows(w.undelivered,v=>pick(v,'waveId dispatchKey')))} }
 const inflightRow=(r)=>({...pick(r,'waveId role package round registered sessionId action accepted receiptVerified priorActivityConfirmed notificationConfirmed ok label provider model effort message code recovered continuation freshRebuilt aborted messageId rebuilt releasedRebuilt priorAgentId returnedSessionId sessionReset fix resume refollowed reused reason hostAttempted mappedAgentId'),key:r.key??r.dispatchKey,...present('sessionId',r.sessionId??r.mappedAgentId??r.expectedAgentId),...present('writerSafety',writerSafety(r.writerSafety)),...(r.registeredUnresolved?{registration:'unknown'}:{})})
 const machineWave=(r,{inflight=false}={})=>{const full=r.continuation&&!r.expectedAgentId&&r.promptFull;return {...pick(r,'waveId role package round kind tier continuation modelRef modelSource expectedAgentId expectedAgentIdMissing sessionReset dependsOn writable registered mappedAgentId resumeNote promptFrozen briefVersion deliver scope'),[inflight?'key':'dispatchKey']:r.dispatchKey??r.key,prompt:full?r.promptFull:r.prompt,promptDigest:full?r.promptFullDigest:r.promptDigest}}
-const top='task stage status stop code message note fix accepted reportId ver outcome effect recommendation added removed kept baselineUnchanged reviewedDigest changed replanned storageChanged repairedRoles unresolved missingRoles missingFields warnings path source digest size mode current baselineMismatch restored fromReport complete notInCurrentManifest archivedTo form cleaned previewToken operationId writerActivity retireMissing supersededKeys unchanged key decisionId writable noFiles addedRounds refreshed refreshReportId reportVersion blockedResolved recoveryAction requiredRoles version candidate approved package action reason aborted agent journalSeq configWarnings modelSettings callerReported sessionId operation choice idempotent replay agentId released revoked waveId retiredKeys releasedKeys aborted reason method quote route basis passed preHumanReady nextAction failures progress presentation semanticsVersion objective constraints exclusions waivers acceptance rawRequirement gaps scope entryId profile source tiers historyOnly history protocol skill writingSkill reviewSkill outputStandard rules userRulesRoot blockedPackages duplicateIssued needsDecisionId'
+const top='task stage status stop code message note fix accepted reportId ver outcome effect recommendation added removed kept baselineUnchanged reviewedDigest changed replanned storageChanged repairedRoles unresolved missingRoles missingFields warnings path source digest size mode current baselineMismatch restored fromReport complete notInCurrentManifest archivedTo form cleaned previewToken operationId writerActivity retireMissing supersededKeys unchanged key decisionId writable noFiles addedRounds refreshed refreshReportId reportVersion blockedResolved recoveryAction requiredRoles version candidate approved package action reason aborted agent journalSeq configWarnings modelSettings callerReported sessionId operation choice choiceN idempotent replay agentId released revoked waveId retiredKeys releasedKeys aborted reason method quote route basis passed preHumanReady nextAction failures progress presentation semanticsVersion objective constraints exclusions waivers acceptance rawRequirement gaps scope entryId profile source tiers historyOnly history protocol intakeVersion skill writingSkill reviewSkill outputStandard rules userRulesRoot blockedPackages duplicateIssued needsDecisionId'
 
 // 只有这个出口输出 PublicResult。help 有独立的静态声明形状，不把领域结果作为帮助数据透传。
 export function project(result,{command,surface='cli'}={}){
@@ -190,7 +206,7 @@ export function project(result,{command,surface='cli'}={}){
   const base=result.card??{}, merged={...base,...result,ok:result.ok!==false&&base.ok!==false}
   const cards=visibleDecisionCards(result),pending=cards.filter(c=>!c.stale),stale=cards.filter(c=>c.stale)
   const out={viewVersion:1,ok:merged.ok,...pick(merged,top)}
-  if(merged.checks)out.checks=rows(merged.checks,c=>pick(c,'name result'))
+  if(merged.checks)out.checks=rows(merged.checks,c=>pick(c,'name checkId description failureId result note'))
   if(merged.findings)out.findings=rows(merged.findings,f=>({...pick(f,'severity statement disposition failure'),...present('scope',f.scope?pick(f.scope,'kind ids'):undefined)}))
   if(merged.verdict)out.verdict=pick(merged.verdict,'outcome rationale confidence recommendedAction risks')
   if(Array.isArray(merged.registered))out.registered=rows(merged.registered,file)
@@ -211,8 +227,12 @@ export function project(result,{command,surface='cli'}={}){
   if(merged.packages&&!cards.length)out.packages=merged.packages.map(pkg)
   if(Array.isArray(merged.changes)&&!cards.length)out.changes=merged.changes.map(c=>pick(c,'role from to tier tierProvenance resolved cleared'))
   if(merged.materials)out.materials=merged.materials.map(r=>({...version(r),files:rows(r.files,file)}))
-  if(merged.reports)out.reports=merged.reports.map(version)
-  if(merged.status==='history-only'&&merged.artifacts)out.artifacts=merged.artifacts.map(f=>({...file(f),...pick(f,'stage package reportRef')}))
+  if(merged.reports)out.reports=merged.status==='format-read-only'?merged.reports.map(r=>({...version(r),summary:r.payload?.summary,checks:r.payload?.checks,files:rows(r.files,file)})):merged.reports.map(version)
+  if(merged.status==='format-read-only'&&merged.history){
+    out.scope=pick(merged.scope,'entry completion outputs notes')
+    out.history=merged.history.map(({type,seq,at,detail:d={}})=>({type,seq,at,detail:type==='decision-issued'?historicalDecision(d,{journal:merged.history,reports:merged.reports}):type==='decided'?{...pick(d,'decisionId gateId choice grant note reason'),...present('submittedBy',d.submittedBy?actor(d.submittedBy):undefined),...present('signedBy',d.signedBy?actor(d.signedBy):undefined)}:type==='dispatched'?{...pick(d,'stage role package round key kind writable prompt promptFull promptDigest'),...present('checks',rows(d.recheck?.checks,evidence))}:type==='seal-issued'?{...pick(d,'sealId purpose actualChoice'),signedBy:actor(d.signedBy),material:rows(d.material,m=>({...file(m),package:m.package,report:version(m.baseline)}))}:pick(d,'name objective entry from to outcome form partial')}))
+  }
+  if(['history-only','format-read-only'].includes(merged.status)&&merged.artifacts)out.artifacts=merged.artifacts.map(f=>({...file(f),...pick(f,'stage package reportRef')}))
   if(merged.wave)out.wave=typeof merged.wave==='string'?merged.wave:pick(merged.wave,'kind role round state')
   if(merged.intake)out.intake=pick(merged.intake,'issued confirmed')
   if(merged.transition&&object(merged.transition))out.transition=transition(merged.transition)
@@ -243,7 +263,7 @@ export function project(result,{command,surface='cli'}={}){
   if(merged.reasons&&!merged.issues?.length)out.reasons=merged.reasons.map(issue)
   // 只读结果的恢复文字是条件，不把写示例或下一步包装成查询结果。
   const receipt=result.receipt??base.receipt??{effect:'unknown',exit:{kind:'RECOVER',message:'操作结果未核定。'}}
-  const blockers=unique([...(receipt.blockers??[]),...(merged.blockers??[])].map(b=>object(b)?issue(b):{message:String(b)})).filter(b=>!(out.issues??[]).some(x=>same(x,b)||x?.message===b?.message)&&!(out.reasons??[]).some(x=>same(x,b)||x===b?.message)&&!cards.some(c=>(c.blockers??[]).some(x=>same(issue(x),b)))&&!(out.missingKeys&&b?.verb)&&!(out.blockedPackages??[]).some(x=>same(x,b)))
+  const blockers=unique([...(receipt.blockers??[]),...(merged.blockers??[])].map(b=>object(b)?issue(b):{message:String(b)})).filter(b=>!(out.issues??[]).some(x=>same(x,b))&&!(out.reasons??[]).some(x=>same(x,b))&&!cards.some(c=>(c.blockers??[]).some(x=>same(issue(x),b)))&&!(out.missingKeys&&b?.verb)&&!(out.blockedPackages??[]).some(x=>same(x,b)))
   out.receipt={effect:receipt.effect,disposition:receipt.exit?.kind??receipt.disposition??'STOP',blockers,...present('message',receipt.exit?.message??receipt.message)}
   if(['status','gate'].includes(command)&&merged.ok!==false){delete out.fix;delete out.nextAction;out.receipt.disposition='STOP'}
   if(!cards.length&&merged.question)out.question=merged.question

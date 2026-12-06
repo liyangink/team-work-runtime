@@ -1,4 +1,7 @@
+import { acceptedContractEvent } from "./decision-choice.mjs"
 // 阶段证据只读投影：材料、检查结论、独审、封条分层。失效来自直接依赖，不改写历史。
+import { refFormat } from "./task-format.mjs"
+import { checkIdentity, checkRefIdentity } from "./check-observations.mjs"
 import { digestValue } from "./digests.mjs"
 import { activeScopeChanges } from "./check-scope.mjs"
 import { reportLifeIsCurrent, taskInstanceOf, PROTOCOL, packageLives } from "./keyseal.mjs"
@@ -14,7 +17,7 @@ const idOf=(r)=>r.reportId+'@'+(r.ver??1)
 const keyOf=(r)=>[r.stage,r.stageEntrySeq,r.package??null,r.packageLife??null].map(String).join('\0')
 export const materialReport=(r)=>r.kind==='deliver'&&r.role==='owner'&&r.payload?.outcome==='delivered'&&r.effect!=='recordRecheck'
 export function reportEvidence(view,r,type='material',check){
-  return {taskInstance:taskInstanceOf(view),type,stage:r.stage,stageEntrySeq:r.stageEntrySeq??stageEntry(view),package:r.package??null,packageLife:r.packageLife??null,reportId:r.reportId,ver:r.ver??1,commitSeq:seq(r),...(type==='material'?{files:(r.files??[]).map(f=>({path:f.path,kind:f.kind,digest:f.digest,digestAlgorithm:f.digestAlgorithm}))}:{}),...(check!==undefined?{check}: {})}
+  return {taskInstance:taskInstanceOf(view),type,stage:r.stage,stageEntrySeq:r.stageEntrySeq??stageEntry(view),package:r.package??null,packageLife:r.packageLife??null,reportId:r.reportId,ver:r.ver??1,commitSeq:seq(r),...(type==='material'?{files:(r.files??[]).map(f=>({path:f.path,kind:f.kind,digest:f.digest,digestAlgorithm:f.digestAlgorithm}))}:{}),...(check!==undefined?(refFormat(view.journal)?{checkId:check,...(type==='failure'?{failureId:r.payload?.checks?.find(c=>c.checkId===check)?.failureId}: {})}:{check}): {})}
 }
 export const sealEvidence=(view,seal)=>({taskInstance:taskInstanceOf(view),type:'seal',sealId:seal.sealId,commitSeq:seal.issuedAtSeq,purpose:seal.purpose})
 export const transitionEvidence=(view,event)=>({taskInstance:taskInstanceOf(view),type:'transition',commitSeq:event.seq,stage:event.detail.from,stageEntrySeq:event.detail.stageEntrySeq,to:event.detail.to,outcome:event.detail.outcome})
@@ -48,7 +51,7 @@ function contractIndex(view){
       if(snapshot)record(e.seq,{global:false})
       continue
     }
-    const candidate=e.type==='intent-authorized'?e.detail.snapshot:e.type==='decided'&&e.detail.grant==='accept-intake'?e.detail.intakeSnapshot:null
+    const candidate=acceptedContractEvent(view.journal,e)
     if(candidate){snapshot=candidate;record(e.seq)}
     else if(e.type==='package-resources-committed'&&!e.detail.proposedOnly&&snapshot){snapshot={...snapshot,packages:applyPackageChanges(snapshot.packages??[],e.detail.delta)};record(e.seq,{global:false})}
   }
@@ -77,8 +80,8 @@ export function evidenceIndex(view){
     if(r.kind==='review')reviewSlots.set(r.stage+'\0'+r.stageEntrySeq+'\0'+r.role,r)
     if(r.role!=='owner'||r.kind!=='deliver')continue
     for(const c of r.payload?.checks??[]){
-      if(c.result==='fail'){failures.set(checkSlot(r,c.name),{report:r,name:c.name});checks.set(checkSlot(r,c.name),{report:r,check:c})}
-      else if(['pass','not-run'].includes(c.result)&&r.payload.outcome==='delivered')checks.set(checkSlot(r,c.name),{report:r,check:c})
+      if(c.result==='fail'){failures.set(checkSlot(r,checkIdentity(c)),{report:r,check:c});checks.set(checkSlot(r,checkIdentity(c)),{report:r,check:c})}
+      else if(['pass','not-run'].includes(c.result)&&r.payload.outcome==='delivered')checks.set(checkSlot(r,checkIdentity(c)),{report:r,check:c})
     }
   }
   const scopeChanges=activeScopeChanges(view),contracts=contractIndex(view)
@@ -90,7 +93,7 @@ export function evidenceIndex(view){
   function sealSourceValid(seal){
     const issued=journal.find(e=>e.type==='seal-issued'&&e.seq===seal.issuedAtSeq&&e.detail.sealId===seal.sealId)
     const choice=journal.find(e=>e.type==='decided'&&e.detail.decisionId===seal.source?.choiceRef&&e.commit?.id===issued?.commit?.id&&e.seq<issued?.seq)
-    if(!issued?.commit||!choice||choice.detail.sealId!==seal.sealId||choice.detail.choice!==seal.actualChoice||!same(choice.detail.signedBy,seal.signedBy)||!same(choice.detail.submittedBy,seal.source.submittedBy)||seal.signedBy?.taskInstance!==instance)return false
+    if(!issued?.commit||!choice||choice.detail.sealId!==seal.sealId||!(refFormat(journal)?same({decisionId:choice.detail.decisionId,n:choice.detail.choiceN,grant:choice.detail.grant},seal.actualChoice):choice.detail.choice===seal.actualChoice)||!same(choice.detail.signedBy,seal.signedBy)||!same(choice.detail.submittedBy,seal.source.submittedBy)||seal.signedBy?.taskInstance!==instance)return false
     if(seal.signedBy.role==='Human')return seal.source.kind==='humanChoice'&&!seal.source.signingKeyRef&&!seal.source.humanGrantRef
     if(seal.source.kind!=='delegatedChoice'||seal.signedBy.proof!=='host-bound')return false
     const source=journal.find(e=>e.type==='grant-issued'&&e.seq<issued.seq&&e.detail.batchId===seal.source.humanGrantRef&&e.detail.issuer?.role==='Human'&&e.detail.items?.some(k=>k.keyId===seal.source.signingKeyRef&&k.item?.verb==='signSeal'&&k.holder?.role===seal.signedBy.role&&k.holder.bindingRef===seal.signedBy.bindingRef))
@@ -127,21 +130,25 @@ export function evidenceIndex(view){
         if(ref.type==='review')ok=r.kind==='review'&&same(ref,reportEvidence(view,r,'review'))&&reviewSlots.get(r.stage+'\0'+r.stageEntrySeq+'\0'+r.role)===r&&inputs(r.requires,seq(r))
         if(ref.type==='scope-owner')ok=r.role==='owner'&&r.payload?.outcome==='delivered'&&r.checkScopeEvidence?.some(e=>same(e.changeRef,ref.changeRef))&&inputs(r.requires,seq(r))&&inputs(r.checkRequires,seq(r))&&(!materialReport(r)||materials.get(keyOf(r))===r&&bytesValid(r))
         if(ref.type==='check'){
-          const current=checks.get(checkSlot(r,ref.check)),base=materials.get(keyOf(r))
-          ok=current?.report===r&&same(ref,reportEvidence(view,r,'check',ref.check))&&current.check.result==='pass'&&r.payload?.outcome==='delivered'&&inputs(r.requires,seq(r))&&inputs(r.checkRequires,seq(r))&&(!materialReport(r)||base===r&&bytesValid(r))
+          const current=checks.get(checkSlot(r,checkRefIdentity(ref))),base=materials.get(keyOf(r))
+          const failure=failures.get(checkSlot(r,checkRefIdentity(ref)))
+          const closeValid=!refFormat(journal)||!failure&&!current?.check.closesFailure||failure&&same(current?.check.closesFailure,reportEvidence(view,failure.report,'failure',checkIdentity(failure.check)))&&seq(failure.report)<seq(r)&&inputs(current.check.requires,seq(r))
+          ok=closeValid&&current?.report===r&&same(ref,reportEvidence(view,r,'check',checkRefIdentity(ref)))&&current.check.result==='pass'&&r.payload?.outcome==='delivered'&&inputs(r.requires,seq(r))&&inputs(r.checkRequires,seq(r))&&(!materialReport(r)||base===r&&bytesValid(r))
         }
       }
     }
     visiting.delete(key);memo.set(key,Boolean(ok));return Boolean(ok)
   }
   const currentMaterial=[...materials.values()].filter(r=>r.stage===currentStage&&r.stageEntrySeq===currentEntry)
-  const currentChecks=[...checks.values()].filter(({report,check})=>report.stage===currentStage&&report.stageEntrySeq===currentEntry&&check.result==='pass').map(({report,check})=>reportEvidence(view,report,'check',check.name)).filter(valid)
-  const openFailures=[],scopePending=[],scopeOwnerRefs=[],scopeClosed=[]
+  const currentChecks=[...checks.values()].filter(({report,check})=>report.stage===currentStage&&report.stageEntrySeq===currentEntry&&check.result==='pass').map(({report,check})=>reportEvidence(view,report,'check',checkIdentity(check))).filter(valid)
+  const openFailures=[],failureHeads=[],scopePending=[],scopeOwnerRefs=[],scopeClosed=[]
   for(const [slot,f] of failures){
     if(f.report.stage!==currentStage||f.report.stageEntrySeq!==currentEntry)continue
     const c=checks.get(slot)
-    if(c?.check.result==='pass'&&seq(c.report)>seq(f.report)&&valid(reportEvidence(view,c.report,'check',c.check.name)))continue
-    const failure={failureRef:reportEvidence(view,f.report,'failure',f.name),package:f.report.package??null,name:f.name,reportId:f.report.reportId,report:f.report}
+    const failure={failureRef:reportEvidence(view,f.report,'failure',checkIdentity(f.check)),package:f.report.package??null,name:f.check.description??f.check.name,reportId:f.report.reportId,report:f.report}
+    if(refFormat(journal))Object.assign(failure,failureRepairBasis(view,sorted,materials,failure))
+    failureHeads.push(failure)
+    if(c?.check.result==='pass'&&seq(c.report)>seq(f.report)&&valid(reportEvidence(view,c.report,'check',checkIdentity(c.check))))continue
     const change=scopeChanges.findLast(e=>same(e.detail.failureRef,failure.failureRef))
     if(change){
       const changeRef=scopeRef(change),owner=sorted.findLast(r=>r.role==='owner'&&r.package===failure.package&&seq(r)>change.seq&&r.checkScopeEvidence?.some(x=>same(x.changeRef,changeRef)))
@@ -160,7 +167,7 @@ export function evidenceIndex(view){
     }
     openFailures.push(failure)
   }
-  return {valid,reports:sorted,materials,currentMaterial,currentChecks,failures:openFailures,seals,byVersion,scopePending,scopeOwnerRefs,scopeClosed}
+  return {valid,reports:sorted,materials,currentMaterial,currentChecks,failures:openFailures,failureHeads,seals,byVersion,scopePending,scopeOwnerRefs,scopeClosed}
 }
 
 // 仅绑定当前派单声明的输入。跨阶段边是已发生的通过事实，不能把旧批准的 true 当作依据。
@@ -222,10 +229,40 @@ export function evidenceFiles(view,refs,{currentOnly=false}={}){
       for(const below of r?.requires??[])visit(below)
     }else if(ref.type==='seal'){const s=index.seals.find(s=>s.sealId===ref.sealId);for(const below of s?.requires??[])visit(below)}
     else if(ref.type==='transition'){const e=view.journal.find(e=>e.seq===ref.commitSeq);for(const below of e?.detail?.requires??[])visit(below)}
-    else{const r=index.byVersion.get(ref.reportId+'@'+ref.ver);for(const below of r?.requires??[])visit(below);if(ref.type==='check'&&r&&materialReport(r))visit(reportEvidence(view,r))}
+    else{const r=index.byVersion.get(ref.reportId+'@'+ref.ver);for(const below of [...(r?.requires??[]),...(ref.type==='check'?[...(r?.checkRequires??[]),...(r?.payload?.checks?.find(c=>checkIdentity(c)===checkRefIdentity(ref))?.requires??[])]:[])])visit(below);if(ref.type==='check'&&r&&materialReport(r))visit(reportEvidence(view,r))}
   }
   for(const ref of refs??[])visit(ref)
   return [...files.values()]
+}
+
+// 每一失败的实际修复责任与版本只按原定向意见解释，取号和复验共用，不从说明猜测。
+function failureRepairBasis(view,reports,materials,failure){
+  const lives=packageLives(view.journal,stageEntry(view)),review=reports.findLast(r=>r.kind==='review'&&r.failureTargets?.some(t=>same(t.failureRef,failure.failureRef)))
+  const directive=review?.failureTargets.find(t=>same(t.failureRef,failure.failureRef))
+  const targets=directive&&directive.targets?.length===directive.packages.length&&directive.targets.every(t=>t.life===lives.get(t.package)?.life&&same(t.writable,lives.get(t.package)?.value?.writable??null))?directive.packages:!view.packages?.length?[null]:null
+  const anchor=review?seq(review):seq(failure.report),fixRefs=[]
+  for(const pkg of targets??[]){const current=[...materials.values()].find(r=>r.stage===failure.report.stage&&r.stageEntrySeq===failure.report.stageEntrySeq&&r.package===pkg),d=view.journal.find(e=>e.type==='dispatched'&&e.detail.key===current?.dispatchKey)?.detail
+    if(current&&seq(current)>anchor&&(d?.repairFor?.some(ref=>same(ref,failure.failureRef))||pkg===failure.package&&current.payload.checks?.some(c=>same(c.closesFailure,failure.failureRef))))fixRefs.push(reportEvidence(view,current))}
+  return {targets,fixRefs}
+}
+export function frozenCheckCatalog(view,detail,projection=stageProjection(view)){
+  const pkg=detail.package??null,life=packageLives(view.journal,projection.stageEntrySeq).get(pkg)?.life,defs=new Map(),own=r=>r.stageEntrySeq===projection.stageEntrySeq&&r.packageLife===life&&(r.package??null)===pkg
+  for(const r of projection.reports.filter(r=>r.role==='owner'&&own(r)))for(const c of r.payload?.checks??[])defs.set(c.checkId,{checkId:c.checkId,description:c.description})
+  for(const e of view.journal)if(e.type==='artifact-retake-requested'&&own(e.detail)&&e.detail.requestId===detail.retakeFor)for(const c of e.detail.checkDefinitions??[])defs.set(c.checkId,{...c})
+  const required=new Set((detail.recheck?.checks??[]).map(r=>r.checkId))
+  for(const x of projection.evidence.failureHeads.filter(f=>own(f.report))){
+    const row=defs.get(x.failureRef.checkId);if(!row)continue
+    row.failureRef=x.failureRef
+    const directed=(detail.repairFor??[]).some(ref=>same(ref,x.failureRef)),recheck=required.has(row.checkId)
+    // 发布自身的真实修复版无需把被替换的自身旧材料当依赖；跨包修复必须逐个绑定其当前版本。
+    const targets=x.targets??(directed?[pkg]:[]),others=targets.filter(p=>p!==pkg),refs=x.fixRefs.filter(r=>r.package!==pkg)
+    const ready=targets.length>0&&others.every(p=>refs.some(r=>r.package===p))&&(directed||!targets.includes(pkg)||x.fixRefs.some(r=>r.package===pkg))
+    row.canClose=recheck||ready
+    row.closeRequires=recheck?[]:refs
+    row.required=recheck||undefined
+  }
+  for(const row of defs.values())if(detail.evidence?.checks?.includes(row.checkId))row.required=true
+  return [...defs.values()].filter(r=>!detail.recheck||required.has(r.checkId)).map(r=>Object.fromEntries(Object.entries(r).filter(([,v])=>v!==undefined)))
 }
 
 // 用定向意见因果恢复失败：只在实际修复发布以后，派原观察者纯复验；修复来源保留为历史，不要求旧失败永远当前。

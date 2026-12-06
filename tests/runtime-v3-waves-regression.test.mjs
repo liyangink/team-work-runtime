@@ -1,3 +1,4 @@
+import {fixtureTexts} from './support/v3-fixtures.mjs'
 import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // v3.4 波身份与恢复回归（docs/wave-identity-recovery-plan.md §5 验收表第 1-14 行，第 15 行真实 DSH 复验由用户实机执行）
 // 覆盖：台账 V3-E2E-01~04 确定性复现（在途幂等 / 身份链 / 轮次分叉 / 旧派单冒充）+
@@ -539,7 +540,7 @@ test("有效 blocked（新协议提交序）：同毫秒与墙钟回拨、精确
   const changed = plan.map(p => p.id === "store" ? { ...p, done: ["明确本包新的验收条目"] } : p)
   assert.equal((await planPackages(changed)).ok, true)
   const replanned = await assertBlocked({ store: a2, intake: b1 })
-  assert.deepEqual(replanned.task.packages.find(p => p.id === "store").done, changed[0].done)
+  assert.deepEqual(fixtureTexts(replanned.task.packages.find(p => p.id === "store").done), changed[0].done)
   assert.equal(packageLives(replanned.task.journal, replanned.projection.stageEntrySeq).get("store").life, originalLife, "合同修订不结束连续包实例，也不解除 blocked")
   const held = await call(["dispatch-plan", ...args])
   assert.equal(held.stop, "awaiting-user", "旧版恢复及改计划均不能重派新版受阻包")
@@ -930,8 +931,8 @@ test("F6-1：同门多次决定 → 二次 accept 后门通过、不再成环；
   assert.equal(done.stop, "completed", "恢复后原 accept 决定仍有效、门通过不再成环")
   const t2 = await loadTask(root, "f6m-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   // 人工门决定（排除意图确认卡的"确认开始"）：恰好两次 accept，无循环重签。
-  const accepted = t2.decisions.filter((d) => d.gateId && d.gateId !== "intake-approval").map((d) => d.choice)
-  assert.deepEqual(accepted, ["accept"], "恰好一次 accept：磁盘恢复后原决定仍新鲜，不触发循环重签")
+  const accepted = t2.decisions.filter((d) => d.gateId && d.gateId !== "intake-approval").map((d) => d.grant)
+  assert.deepEqual(accepted, ["accept-stage"], "恰好一次 accept：磁盘恢复后原决定仍新鲜，不触发循环重签")
 })
 
 // —— F7：报告版本 ver ——
@@ -1016,7 +1017,7 @@ test("F7：同一真实派单的 fail/pass 修订按提交版本结账，历史�
   assert.equal(p2.material.get(null).report.effect, "publishMaterial")
   assert.equal(p2.material.get(null).report.ver, 2)
   assert.equal(p2.failures.length, 0, "同报告新版 pass 结清原 fail")
-  const passRef = reportEvidence(initialPass, p2.material.get(null).report, "check", "t")
+  const passRef = reportEvidence(initialPass, p2.material.get(null).report, "check", p2.material.get(null).report.payload.checks[0].checkId)
   assert.deepEqual(p2.checks, [passRef])
   assert.equal(p2.evidence.valid(passRef), true)
   assert.equal((await gate()).preHumanReady, false, "有效检查通过还不是独立审查")
@@ -1053,12 +1054,16 @@ test("F7：同一真实派单的 fail/pass 修订按提交版本结账，历史�
   assert.ok(versions.every((r, i) => i === 0 || r.commitSeq > versions[i - 1].commitSeq))
   assert.ok(versions.every(r => r.dispatchKey === owner.dispatchKey && r.files[0].digest === v1.registered[0].digest))
   assert.equal(p4.material.get(null).report.ver, 4)
-  assert.deepEqual(p4.checks, [reportEvidence(updated, versions[3], "check", "t")])
+  assert.deepEqual(p4.checks, [], "原单前版 not-run 不含原 F，旧 C 绿灯不能替代真实复验")
   assert.equal(p4.evidence.valid(passRef), false, "已被替代的 v2 检查凭证不复活")
   const needReview = await gate()
-  assert.deepEqual(needReview.failures, [])
+  assert.deepEqual(needReview.failures.map(f=>f.failure), [failureRef])
   assert.equal(needReview.preHumanReady, false)
   assert.equal(needReview.seal, null, "旧版独审和签封不能证明新检查版本")
+  let next=await push();if(next.waves[0]?.role!=="owner"){assert.equal(next.waves[0].role,"challenger");const key=next.waves[0].dispatchKey;assert.equal((await call(["review",...args,"--key",key,"--summary","实际定向修复","--recommendation","rework","--findings",JSON.stringify([{severity:"high",statement:"修复当前 F",disposition:"must-fix",scope:{kind:"all-covered"},failure:1}])])).accepted,true);next=await push()}
+  const repair=next.waves[0];assert.equal(repair.role,"owner");const result=await call(["deliver",...args,"--key",repair.dispatchKey,"--outcome","delivered","--summary","合法新单真实修复","--paths","R.md","--pass-check",v1.checks[0].checkId]);assert.equal(result.accepted,true,JSON.stringify(result));
+  if((await gate()).failures.length){const again=(await push()).waves[0];assert.equal(again.role,"owner");const result=await call(["deliver",...args,"--key",again.dispatchKey,"--outcome","delivered","--summary","冻结原材料复验","--pass-check",v1.checks[0].checkId]);assert.equal(result.accepted,true,JSON.stringify(result))}
+  assert.deepEqual((await gate()).failures,[])
   const fresh = await reviewAndSeal()
   for (const field of ["challenger", "expert", "card", "seal"]) assert.notEqual(fresh[field], accepted[field], "对新材料与检查版本重新核验：" + field)
 })

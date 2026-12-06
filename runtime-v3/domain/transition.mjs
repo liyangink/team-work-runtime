@@ -1,3 +1,4 @@
+import { acceptedContractEvent } from "./decision-choice.mjs"
 // 正常前进只读图上声明的边。路线需要一条生效的指定及其本次选择，不能从选择缺失推定未指定。
 import { digestValue } from "./digests.mjs"
 const error=(code,message)=>Object.assign(new Error(message),{code})
@@ -6,7 +7,7 @@ export function validateRouteRequests(value,workflow,scope){
   if(!Array.isArray(value))throw error("USAGE","--route-requests 必须是 [{stage,feature,values,obligation?}] 完整数组；未指定使用 []。")
   const seen=new Set()
   return value.map(row=>{
-    if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).some(k=>!["stage","feature","values","obligation"].includes(k))||!workflow.stages.some(s=>s.id===row.stage&&s.route?.feature===row.feature)||!Array.isArray(row.values)||!row.values.length||new Set(row.values).size!==row.values.length||row.values.some(v=>!["run","skip"].includes(v))||row.obligation!==undefined&&(typeof row.obligation!=="string"||!row.obligation.trim())||seen.has(row.stage))throw error("USAGE","路线指定须指向实际分叉、feature 及非空唯一 run/skip 允许集合。")
+    if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).some(k=>!["stage","feature","values","obligation","clauseRef"].includes(k))||!workflow.stages.some(s=>s.id===row.stage&&s.route?.feature===row.feature)||!Array.isArray(row.values)||!row.values.length||new Set(row.values).size!==row.values.length||row.values.some(v=>!["run","skip"].includes(v))||row.clauseRef!==undefined&&typeof row.clauseRef!=="string"&&!(row.clauseRef&&typeof row.clauseRef==="object"&&Number.isSafeInteger(row.clauseRef.at))||row.obligation!==undefined&&(typeof row.obligation!=="string"||!row.obligation.trim())||seen.has(row.stage))throw error("USAGE","路线指定须指向实际分叉、feature 及非空唯一 run/skip 允许集合。")
     if(scope?.completion?.mode==="through-stage")throw error("ROUTE_OUTSIDE_SCOPE","本任务只到指定阶段验收，不能同时要求越过终点的路线；请调整任务合同。")
     seen.add(row.stage);return {...row,values:[...row.values].sort()}
   })
@@ -16,7 +17,7 @@ function effectiveRequests(journal,stage,feature){
   for(const e of journal){
     let rows
     if(e.type==="intent-authorized")rows=e.detail?.snapshot?.intent?.routeRequests
-    else if(e.type==="decided"&&e.detail?.grant==="accept-intake")rows=e.detail?.intakeSnapshot?.intent?.routeRequests
+    else if(e.type==="decided")rows=acceptedContractEvent(journal,e)?.intent?.routeRequests
     else if(e.type==="route-recorded"&&e.detail?.requestCreated){
       if(e.detail.stage===stage&&e.detail.route===feature){current=e.detail.requestCreated;version=e.seq}continue
     }

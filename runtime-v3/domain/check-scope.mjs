@@ -2,7 +2,7 @@
 import { digestValue } from "./digests.mjs"
 import { applyPackageChanges } from "./resource-edits.mjs"
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
-const fail=message=>Object.assign(new Error(message),{code:'CHECK_SCOPE_INVALID'})
+const fail=message=>Object.assign(new Error(message),{code:'CHECK_SCOPE_INVALID',effect:'not-applied'})
 function listAt(snapshot,field){
   if(['intent.acceptance','intent.constraints','intent.waivers'].includes(field))return snapshot.intent[field.split('.')[1]]??[]
   const m=field.match(/^packages\[([^\]]+)\]\.done$/);return m?snapshot.packages.find(p=>p.id===m[1])?.done??null:null
@@ -65,4 +65,19 @@ export function checkScopeRows(payload,dispatch,{owner=false,checks=[]}={}){
     if(owner&&!checks.some(c=>c.name===option.failureRef.check&&c.result==='not-run'))throw fail('Owner 对不适用项必须同时明确报告同项 not-run。')
     ids.add(row.item);return {...option,conclusion:row.conclusion,basis:row.basis}
   })
+}
+
+// 公共调整只携带语义；前后槽值与剩余义务总由当前 Runtime 计算。
+export const failureBusinessRef=r=>r&&({package:r.package??null,stage:r.stage,reportId:r.reportId,ver:r.ver,check:r.check})
+export const scopeChangeClaim=r=>({failure:failureBusinessRef(r.failureRef??r.failure),field:r.field,obligation:r.obligation,reason:r.reason})
+export function proposeScopeChanges(value,projection,before,after){
+ if(!Array.isArray(value)||!before)throw fail('义务调整需真实已授权合同及当前失败。')
+ const candidates=projection.failures.map(r=>r.failureRef),fingerprint=digestValue(candidates)
+ const expanded=value.map(row=>{if(!row||typeof row.field!=='string'||typeof row.obligation!=='string'||typeof row.reason!=='string'||Object.keys(row).some(k=>!['failure','failureRef','field','obligation','reason','before','after','remainingObligations'].includes(k)))throw fail('义务调整只接受业务失败、槽、义务及理由；旧差额仅供核对。');const ref=row.failure,selected=typeof ref==='string'?candidates.find((_,i)=>ref==='failure:'+fingerprint+':'+(i+1)):candidates.find(r=>same(failureBusinessRef(r),ref)||same(r,row?.failureRef))
+   if(!selected)throw fail('义务调整须指向实际唯一失败报告版与检查。')
+   const old=listAt(before,row.field),current=listAt(after,row.field)
+   if(row.before!==undefined&&!same(row.before,old)||row.after!==undefined&&!same(row.after,current)||row.remainingObligations!==undefined&&!same(row.remainingObligations,hardLists(after)))throw fail('提供的旧差额不符合 Runtime 实际计算值。')
+   return {failureRef:selected,field:row.field,obligation:row.obligation,reason:row.reason,before:old,after:current}
+ })
+ return validateScopeChanges(expanded,projection,before,after)
 }

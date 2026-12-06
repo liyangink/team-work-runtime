@@ -1,5 +1,5 @@
 // store.mjs — 任务目录 I/O（唯一写入通道；原子写 + 锁复用 §6.1 保留件）
-import { mkdir, readFile, readdir } from "node:fs/promises"
+import { mkdir, readFile, readdir, lstat } from "node:fs/promises"
 import { createHash, randomUUID } from "node:crypto"
 import path from "node:path"
 
@@ -11,6 +11,7 @@ import { assertTaskSemantics, validIntentSemantics, normalizePackageDefinition }
 import { applyPackageChanges } from "./domain/resource-edits.mjs"
 import { invocation, observeWriteAttempt, observeWriteApplied } from "./domain/caller-context.mjs"
 import { PROTOCOL, protocolOf, packageLives } from "./domain/keyseal.mjs"
+import { readStableArtifactBytes } from "./persistence/file-artifact-repository.mjs"
 import { parseJournal, commitRecipe } from "./persistence/commit-recipe.mjs"
 export { parseJournal }
 
@@ -130,7 +131,7 @@ export async function initTask({ projectRoot, name, objective, entry, completion
     atomicJson(path.join(root, "intent.json"), initialIntent),
     atomicJson(path.join(root, "scope.json"), initialScope),
     atomicJson(path.join(root, "artifacts.json"), { items: [] }),
-    atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry, protocol: PROTOCOL, taskInstance, creation: { at, mode: "open", ...(invocation()?.caller?{leadSession:invocation().caller.sessionId}:{}) }, initialScope, initialIntent, semanticsVersion } })}\n`),
+    atomicWrite(path.join(root, "journal.jsonl"), `${JSON.stringify({ seq: 1, at, type: "task-opened", detail: { name, objective, entry, protocol: PROTOCOL, taskInstance, creation: { at, mode: "open", ...(invocation()?.caller?{leadSession:invocation().caller.sessionId,leadParent:invocation().caller.parentSession??null}:{}) }, initialScope, initialIntent, semanticsVersion } })}\n`),
   ])
   observeWriteApplied()
   return { root, at, taskInstance }
@@ -511,4 +512,10 @@ export async function listDecisions(projectRoot, name) {
   return current?.items??[]
 }
 
+// 单任务唯一未解恢复标记：任何写入（含私有投递放行）都在原任务锁内检查固定位置。
+export async function restorePause(task){
+ const file=path.join(task.root,'restore.pending');try{await lstat(file)}catch(error){if(error.code==='ENOENT')return null;return {code:'RESTORE_PENDING',message:'恢复定位记录不可读取，任务暂停写入。'}}
+ try{const row=JSON.parse(await readStableArtifactBytes(task.root,'restore.pending'));return {code:'RESTORE_PENDING',path:typeof row.path==='string'?row.path:undefined,message:'任务有未解恢复；维护者须在停写和持锁条件下核对原批次、前后字节及普通权限。'}}catch{return {code:'RESTORE_PENDING',message:'恢复定位记录损坏或无法核验，任务暂停写入。'}}
+}
+export async function withTaskWrite(task,action){return withOwnerLock(path.join(task.root,'locks','task.lock'),async()=>{const pending=await restorePause(task);if(pending)throw Object.assign(new Error(pending.message),{code:pending.code,card:{path:pending.path}});return action()})}
 export { atomicWrite, atomicJson, withOwnerLock, readJson }

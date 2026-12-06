@@ -31,6 +31,14 @@ export async function atomicWrite(target, content) {
   }
 }
 
+// 产品文件替换专用；控制文件继续使用 0600 的 atomicWrite。
+export async function atomicProductReplace(target,content,mode,{beforeRename=()=>{}}={}){
+  if(!Number.isInteger(mode)||mode<0||mode>0o777)throw new TypeError('不支持特殊权限位')
+  const temporary=path.join(path.dirname(target),'.'+path.basename(target)+'.'+randomUUID()+'.restore')
+  let handle
+  try{handle=await open(temporary,'wx',0o600);await handle.writeFile(content);await handle.chmod(mode);await handle.sync();const stat=await handle.stat({bigint:true});if((Number(stat.mode)&0o7777)!==mode)throw new StoreError('RESTORE_VERIFY_FAILED','候选普通权限无法核验');await handle.close();handle=null;await beforeRename(stat);await rename(temporary,target);await syncDirectory(path.dirname(target))}
+  finally{await handle?.close();await rm(temporary,{force:true})}
+}
 export async function atomicJson(target, value) {
   await atomicWrite(target, `${JSON.stringify(value, null, 2)}\n`)
 }

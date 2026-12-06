@@ -46,3 +46,11 @@ export function writablePathsOverlap(a, b) {
   const dirB = b.endsWith("/") ? b : b + "/"
   return b.startsWith(dirA) || a.startsWith(dirB)
 }
+
+// 合同、普通计划和后继计划共享同一写界槽判定。
+export function validWritableSpec(entry){
+ if(typeof entry!=='string')return false
+ const sep=entry.lastIndexOf(':');if(sep<=0||sep===entry.length-1)return false
+ const rel=entry.slice(0,sep),kind=entry.slice(sep+1)
+ return Boolean(rel.trim()&&rel.trim()===rel&&kind.trim()&&kind.trim()===kind&&normalizeProjectPath(rel,{allowDirectory:true})!==null)
+}

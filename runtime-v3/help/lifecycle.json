@@ -10,7 +10,7 @@
         "--gap": "每次新增一个待答问题；建议不算实际答复。",
         "--expert-stage": "每次一个阶段=设置，不重复指定同一阶段。",
         "--user-direction": "仅认领本次真实原话明确覆盖的开单字段；角色/分包/可写范围还须与最终准备值逐项一致。",
-        "--access": "可选 JSON 对象 {presets,items,exclude,revoke,revokeSeals,successors}。presets 按当前具体阶段/包展开：[{name:\"stage-work\"},{name:\"stage-progress\"}] 是初始拟议集合，必须真实授权才生效；可加 package/uses 限定。items/exclude 每项 {holder,verb,package?,role?,path?,kind?,outcome?,gate?,bindingRef?,uses?,until?}。允许动作见首卡实际明细；[] 空集不授。revoke/revokeSeals 点名已登记 ID，不等同于撤回内容封条/工作权限。显式委派 signSeal 须指定实际 gate、绑定会话和期限/次数，可用 subjects 限定 [{package,path,kind}]；省略 subjects 只冻结本次实际合同标的，新增包或写界不自动扩大委派。低频可明授 Lead 的 recover（实际 blockedRef、package、action）、refresh/publishVersion（包基线，必要时 baselineVersion）、register/unlist（路径、kind 及实际值界）、restore（path、kind、mode；history 还须 source=实际 reportId@ver），默认工作预设不含这些项。successors 逐条用 {from,to,outcome,writable:[\"路径:kind\"] 或 packages:[完整包定义],access?} 冻结首次后继范围及权限。未指明后继不推定授权。changeContract 项 field 指向具体业务槽，before/after 为完整值（数组保序精确匹配）；effect/choice 为允许值集合。",
+        "--access": "权限按 AccessSpec 的真实字段、动作和值界填写；已知错误在建目录或写候选之前拒绝，尚未形成的资源只作请求。",
         "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。"
       },
       "branchNotes": [
@@ -80,9 +80,9 @@
         "--answer": "该 id 的实际用户答复，不猜测。",
         "--expert-stage": "每次一个阶段=设置。",
         "--user-direction": "仅报告本次真实原话明确修改或仍相关的实际字段；不借补充改变其他包或权限。",
-        "--access": "可选 JSON 对象 {presets,items,exclude,revoke,revokeSeals,successors}。presets 按当前具体阶段/包展开：[{name:\"stage-work\"},{name:\"stage-progress\"}] 是初始拟议集合，必须真实授权才生效；可加 package/uses 限定。items/exclude 每项 {holder,verb,package?,role?,path?,kind?,outcome?,gate?,bindingRef?,uses?,until?}。允许动作见首卡实际明细；[] 空集不授。revoke/revokeSeals 点名已登记 ID，不等同于撤回内容封条/工作权限。显式委派 signSeal 须指定实际 gate、绑定会话和期限/次数，可用 subjects 限定 [{package,path,kind}]；省略 subjects 只冻结本次实际合同标的，新增包或写界不自动扩大委派。低频可明授 Lead 的 recover（实际 blockedRef、package、action）、refresh/publishVersion（包基线，必要时 baselineVersion）、register/unlist（路径、kind 及实际值界）、restore（path、kind、mode；history 还须 source=实际 reportId@ver），默认工作预设不含这些项。successors 逐条用 {from,to,outcome,writable:[\"路径:kind\"] 或 packages:[完整包定义],access?} 冻结首次后继范围及权限。未指明后继不推定授权。changeContract 项 field 指向具体业务槽，before/after 为完整值（数组保序精确匹配）；effect/choice 为允许值集合。",
+        "--access": "权限按 AccessSpec 的真实字段、动作和值界填写；已知错误在建目录或写候选之前拒绝，尚未形成的资源只作请求。",
         "--route-requests": "可选 JSON 数组 [{stage,feature,values:[\"run\" 或 \"skip\"],obligation?}]；stage 为实际分叉（design-review/spec、code-review/e2e），values 给实际允许值，obligation 对应原条款。[] 未指定或依法撤回（仍要求该路线的义务必须一并处置）。指定但未登记合规选择时不走默认。显式阶段终点不能夹带终点外路线。",
-        "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。"
+        "--check-scope-changes": "[{failure,field,obligation,reason}]，failure 为实际包、阶段、报告号/版次与检查名；差额和其余义务由 Runtime 推导。"
       },
       "branchNotes": [
         "keyseal/1 用 --replace 整槽替换。history-only 只能查资料；核实旧写者停写后另名开任务并重新授权。",
@@ -250,7 +250,7 @@
         "--resolve-blocked": "恢复 JSON 对象 {package?,action,reason}：action=retry 保留目标包，remove 移出目标包；reason 是非空真实用户方向。多包必须指定当前实际受阻 package ID；单 Owner 省略 package（兼容 null）。其他键不作为有效参数。",
         "--blocked-ref": "与 --resolve-blocked 成对；从 run/实际停止卡的 blockedPackages 复制目标 ref（dispatchKey#v版本）。它约束目标和报告版本，不证明授权。",
         "--user-direction": "认领实际修改或相关的包模型、writable、done、dependsOn、包顺序等。实际恢复/包编辑只有精确覆盖完整资源新值、作用及权限增撤或已有全部所需钥匙且没有新增授予项时才可直行；部分认领不代替单卡确认。",
-        "--check-scope-changes": "可选 JSON 数组 [{failureRef,field,obligation,before,after,reason}]；failureRef 从 gate 实际失败取，field 指 intent.acceptance/constraints/waivers 或 blocks 中具体包的 done（packages[包名].done），before/after 为实际整槽值。只有真实未结失败与本次合法撤回义务/新增精确豁免匹配才可确认，且仍需新 Owner、独审及必要裁决逐项核验。",
+        "--check-scope-changes": "[{failure,field,obligation,reason}]，failure 为实际包、阶段、报告号/版次与检查名；差额和其余义务由 Runtime 推导。",
         "--path": "可重复字面路径，当前阶段有唯一 outputs kind 才自动推导；目录授权尾 /。",
         "--writable": "重复完整 路径:kind，按最后冒号分割；适用于多产物或辅助 kind，可与 --path 共用。",
         "--no-files": "明确本轮空写界，不免除产物或完整保留清单；与路径、分包和恢复互斥。"
@@ -408,7 +408,7 @@
     "dispatch-plan": {
       "summary": "无插件终端推进至波次或停止卡；DSH 改用原生 tw-dispatch。",
       "parameterNotes": {
-        "--json": "无值开关；选择机器消费 JSON，缺省另附 human 人读指引。"
+        "--json": "无值；人读和机器使用同一公开 JSON 事实，不嵌 human 镜像。原生 tw 只开放该命令精确帮助。"
       },
       "branchNotes": [
         "仅明确推进时执行；先读取已准备或批准的 plan，按实际范围和权限锁内核验。",
@@ -428,7 +428,7 @@
         }
       ],
       "notes": [
-        "ok:true 或波次计划并非已收单，更不代表成员完成。无插件终端须完成真实投递及 agent-map 登记；DSH 的收单及恢复分支见原生帮助。"
+        "终端开单不需接收者或预先登记；投递方实际送达后可登记真实映射。在途受控原生单只有状态，不导出可投递正文；原生派发恢复由 tw-dispatch 私下核实际来源。"
       ],
       "seeAlso": [
         "tw help tw-dispatch",
@@ -450,7 +450,7 @@
       },
       "branchNotes": [
         "有效待决列表 pendingDecisions 可能有前置阻碍，staleDecisions 是已失效卡。按实际卡 kind/factsVersion/facts 和原 choices 完整呈现；同 ID 冲突、缺事实、未知版本或答复指向不明先停核实，不猜序号、不给旧答复换最新 ID。",
-        "仅新协议：意图、人工门、额度、换模型等失效按原推进通道重签或原卡确有的安全取消/结束处理；刷新用 refresh-artifacts、包编辑用 plan、包恢复用 plan --resolve-blocked 重备。评审在途时可准备刷新卡但不能确认；按原卡取消或评审合法结束/作废后重验。包恢复/编辑单张卡列实际 effect.delta、scopeChanges、authority.grantChanges 及前置，确认同批提交实际资源和权限效果，仅恢复解除绑定目标受阻；取消不改变业务资源、钥匙或 blocked。独立卡按实际冲突分别处理。history-only 旧任务只读，核实旧写者停写后另名新开并重新授权。",
+        "仅新协议：意图、人工门、额度、换模型等失效按原推进通道重签或原卡确有的安全取消/结束处理；刷新用 refresh-artifacts、包编辑用 plan、包恢复用 plan --resolve-blocked 重备。评审在途时可准备刷新卡但不能确认；按原卡取消或评审合法结束/作废后重验。包恢复/编辑单张卡列实际 effect.planChanges、scopeChanges、authority.permissionClaims 及前置，确认同批提交实际资源和权限效果，仅恢复解除绑定目标受阻；取消不改变业务资源、钥匙或 blocked。独立卡按实际冲突分别处理。history-only 旧任务只读，核实旧写者停写后另名新开并重新授权。",
         "人工门批准核现行授权、有效制品/评审链及磁盘原始字节；字节不符先从可信有效快照 restore、合法重交或经用户明确授权准备刷新再评审/批准。普通决定不附 amend；修订合同另走 tw intent 或实际人工门返工。",
         "同一已决定 ID 和同一原序号可幂等重放，返回 replay:true；不能用不同序号改写原决或消费其他卡，superseded 不等于用户答复。回执 ok、decisionId、choice、next 等仅证明该动作结果；按返回实际状态核实，无未决争议再推进。",
         "签封只在技术条件与所需下层依据齐备后，用实际材料、签发角色及来源形成独立封条；普通 review 或前进钥匙不签封。"

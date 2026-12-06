@@ -1,3 +1,4 @@
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 生命周期帮助：真实 CLI 入口、原例库、真实卡和受阻引用的独立隔离测试。
 import test, { before, after } from "node:test"
 import assert from "node:assert/strict"
@@ -9,7 +10,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 
-import { tw } from "../runtime-v3/cli.mjs"
+import { fixtureTw as tw } from "./support/v3-fixtures.mjs"
 import { COMMAND_SPECS, REASON_TAGS } from "../runtime-v3/help/contract.mjs"
 import { loadHelpGroup } from "../runtime-v3/help/content.mjs"
 import { parseCommand } from "../runtime-v3/help/parse.mjs"
@@ -49,7 +50,7 @@ after(async () => {
 })
 
 const ok = (result) => {
-  assert.equal(result.ok, true, JSON.stringify({ code: result.code, message: result.message, stop: result.stop, card: result.card?.note, fix: result.fix }))
+  assert.equal(result.ok, true, JSON.stringify({ code: result.code, message: result.message, stop: result.stop, card: cardView(result)?.note, fix: result.fix }))
   return result
 }
 const accepted = (result) => assert.equal(result.accepted, true, JSON.stringify(result))
@@ -104,22 +105,22 @@ async function prepare(f, ...args) {
   if(args.length)ok(await f.task("plan",...args));
   const result = ok(await f.task("dispatch-plan"))
   assert.equal(result.stop, "awaiting-user", JSON.stringify(result))
-  assert.equal(result.card.kind, "intent")
-  assert.ok(result.card.facts && result.card.decisionId)
+  assert.equal(cardView(result).kind, "intent")
+  assert.ok(cardView(result).facts && cardView(result).decisionId)
   assert.deepEqual(result.waves, [])
-  return result.card
+  return cardView(result)
 }
 function actualChoice(card, predicate) {
-  const choices = card.choices.filter(predicate)
+  const choices=card.ledger?card.ledger.choices.filter(predicate).map(choice=>card.choices.find(c=>c.n===choice.n&&c.label===choice.label)).filter(Boolean):card.choices.filter(predicate)
   assert.equal(choices.length, 1, "从实际卡中确定唯一的模拟用户选项")
   return String(choices[0].n)
 }
 async function confirm(f, card) {
-  return ok(await f.task("decide", "--decision-id", card.decisionId, "--choice", actualChoice(card, (choice) => choice.grant === "accept-intake")))
+  return ok(await f.task("decide", "--decision-id", card.decisionId, "--choice", actualChoice(card, (choice) => choice.label==="确认开始")))
 }
 async function nextWave(f, role) {
   const result = ok(await f.task("dispatch-plan", "--json"))
-  assert.equal(result.stop, null, JSON.stringify(result.card))
+  assert.equal(result.stop, null, JSON.stringify(cardView(result)))
   assert.ok(result.waves.length > 0)
   assert.ok(result.waves.every((item) => item.role === role))
   return result.waves
@@ -178,7 +179,7 @@ const scenarios = {
     const result = ok(await execute(f, example))
     assert.equal(result.stage, "design")
     assert.equal(result.status, "preparing")
-    assert.equal(result.next, "dispatch")
+    assert.equal(result.status,"preparing")
     const card = await prepare(f, "--writable", "docs/a.md:design")
     assert.equal(card.factsVersion, 2)
     assert.deepEqual(card.facts.contract.waivers, [])
@@ -209,7 +210,7 @@ const scenarios = {
     assert.equal(card.kind,"intent")
     assert.ok(card.facts.permissions.length)
     assert.ok(!card.facts.permissions.some(row=>JSON.stringify(row).includes('"advance"')), "当前拟议集不承诺前进")
-    assert.ok(card.choices.some(c=>c.grant==="accept-intake"),JSON.stringify({choices:card.choices,missing:card.facts.missing,question:card.question}))
+    assert.ok(card.choices.some(c=>c.label==="确认开始"),JSON.stringify({choices:card.choices,missing:card.facts.missing,question:card.question}))
     await confirm(f,card)
     const [owner] = await nextWave(f,"owner")
     assert.ok(owner.dispatchKey,"保留的工作权限可正常派发")
@@ -224,23 +225,23 @@ const scenarios = {
     const initial = await open(f)
     const before = await tree(f.projectRoot)
     const result = ok(await execute(f, example))
-    assert.deepEqual(result.roles, initial.roles)
+    assert.deepEqual(result.roles.map(({role,modelRef})=>({role,modelRef})),initial.roles.map(({role,modelRef})=>({role,modelRef})))
     assert.deepEqual(result.unresolved, [])
     assert.deepEqual(await tree(f.projectRoot), before, "查固化角色零写")
   },
   "E-roles-set": async (f, example) => {
     await open(f)
     const result = ok(await execute(f, example))
-    assert.equal(result.roles.owner.provider, "sample-provider")
-    assert.equal(result.roles.owner.modelName, "sample-model")
+    assert.equal(roleModel(result,"owner").provider, "sample-provider")
+    assert.equal(roleModel(result,"owner").modelName, "sample-model")
     assert.equal(result.storageChanged, true)
     assert.equal(result.changes[0].role, "owner")
   },
   "E-roles-tier": async (f, example) => {
     await open(f)
     const result = ok(await execute(f, example))
-    assert.equal(result.roles.challenger.modelName, "sample-senior")
-    assert.equal(result.roles.challenger.effort, "high", "显式 effort 覆盖候选值")
+    assert.equal(roleModel(result,"challenger").modelName, "sample-senior")
+    assert.equal(roleModel(result,"challenger").effort, "high", "显式 effort 覆盖候选值")
   },
   "E-roles-clear": async (f, example) => {
     await open(f)
@@ -248,13 +249,13 @@ const scenarios = {
     assert.equal(Object.hasOwn(result.roles, "owner"), false)
     assert.ok(result.unresolved.includes("owner"))
     assert.equal(result.storageChanged, true)
-    assert.deepEqual(ok(await f.task("roles")).roles, result.roles)
+    const models=rows=>rows.map(({role,modelRef})=>({role,modelRef})).sort((a,b)=>a.role.localeCompare(b.role));assert.deepEqual(models(ok(await f.task("roles")).roles),models(result.roles))
   },
   "E-roles-resolve": async (f, example) => {
     const initial = await open(f)
     ok(await execute(f, exampleOf("E-roles-clear")))
     const result = ok(await execute(f, example))
-    assert.deepEqual(result.roles, initial.roles)
+    const models=rows=>rows.map(({role,modelRef})=>({role,modelRef})).sort((a,b)=>a.role.localeCompare(b.role));assert.deepEqual(models(result.roles),models(initial.roles))
     assert.deepEqual(result.unresolved, [])
     assert.equal(result.storageChanged, true)
     const again = ok(await execute(f, example))
@@ -268,7 +269,7 @@ const scenarios = {
     const [alpha, beta] = result.packages
     assert.equal(alpha.id, "alpha")
     assert.deepEqual(alpha.model, { provider: "sample-provider", modelName: "sample-model", effort: "high" })
-    assert.deepEqual(beta.model, initial.roles.owner)
+    assert.deepEqual(beta.model, roleModel(initial,"owner"))
     assert.deepEqual(beta.dependsOn, ["alpha"])
     const card = await prepare(f)
     assert.equal(card.facts.contract.packages.length, 2)
@@ -299,8 +300,8 @@ const scenarios = {
     const ref = await blockTask(f, { independentBeta: true })
     const result = ok(await execute(f, example, { "d1-000001#v1": ref }))
     assert.equal(result.kind, "package-recovery")
-    assert.equal(result.facts.effect.delta.changes.length, 1)
-    assert.equal(result.facts.effect.delta.changes[0].id,"alpha")
+    assert.equal(result.facts.effect.planChanges.length, 1)
+    assert.equal(result.facts.effect.planChanges[0].id,"alpha")
     const state = ok(await f.task("run"))
     assert.equal(state.pendingDecisions.length,1,"恢复只签发一张资源卡")
     assert.equal(state.pendingDecisions[0].decisionId,result.decisionId)
@@ -320,7 +321,7 @@ const scenarios = {
     await confirm(f,await prepare(f));const [wave]=await nextWave(f,"owner");assert.deepEqual(wave.writable,[{path:"docs/a.md",artifactKind:"design"},{path:"docs/inventory.json",artifactKind:"doc"}])
   },
   "E-gate":async(f,example)=>{
-    await open(f);const before=await tree(f.projectRoot),r=ok(await execute(f,example));assert.equal(r.passed,false);assert.equal(r.actionPlan,undefined);assert.equal(r.receipt.exit.kind,"STOP");assert.deepEqual(await tree(f.projectRoot),before)
+    await open(f);const before=await tree(f.projectRoot),r=ok(await execute(f,example));assert.equal(r.passed,false);assert.equal(r.actionPlan,undefined);assert.equal(r.receipt.disposition,"STOP");assert.deepEqual(await tree(f.projectRoot),before)
   },
   "E-dispatch-next": async (f, example) => {
     await open(f)
@@ -336,17 +337,17 @@ const scenarios = {
     const before = await tree(f.projectRoot)
     const result = ok(await execute(f, example))
     assert.equal(result.status, "preparing")
-    assert.equal(result.next,undefined);assert.equal(result.receipt.exit.kind,"STOP")
+    assert.equal(result.next,undefined);assert.equal(result.receipt.disposition,"STOP")
     assert.equal(result.decisionId,undefined)
     assert.deepEqual(await tree(f.projectRoot), before)
   },
   "E-decide": async (f, example) => {
     await open(f)
     const card = await prepare(f, "--writable", "docs/a.md:design")
-    const args = { "dec-fixture-confirm": card.decisionId, "1": actualChoice(card, (choice) => choice.grant === "accept-intake") }
+    const args = { "dec-fixture-confirm": card.decisionId, "1": actualChoice(card, (choice) => choice.label==="确认开始") }
     const result = ok(await execute(f, example, args))
     assert.equal(result.decisionId, card.decisionId)
-    assert.equal(result.next, "run")
+    assert.equal(result.receipt.disposition,"STOP")
     const before = await tree(f.projectRoot)
     assert.equal(ok(await execute(f, example, args)).replay, true)
     assert.deepEqual(await tree(f.projectRoot), before, "同 ID 同序号重放零写")
@@ -355,8 +356,8 @@ const scenarios = {
     await converge(f, "design", "design", ["--expert-review", "require"])
     const waiting = ok(await f.task("dispatch-plan"))
     assert.equal(waiting.stop, "awaiting-user")
-    assert.equal(waiting.card.kind, "human-gate")
-    const card = waiting.card
+    assert.equal(cardView(waiting).kind, "human-gate")
+    const card = cardView(waiting)
     const result = ok(await execute(f, example, { "dec-fixture-human": card.decisionId, "2": actualChoice(card, (choice) => choice.label === "rework") }))
     assert.equal(result.choice, "rework")
     assert.equal(result.decisionId, card.decisionId)
@@ -372,13 +373,13 @@ const scenarios = {
     await convergeRoute(f,"spec","run","spec")
     const waiting = ok(await f.task("dispatch-plan"))
     assert.equal(waiting.stop, "awaiting-user")
-    assert.equal(waiting.card.next, "route")
-    assert.equal(waiting.card.decisionId, undefined)
-    assert.equal(waiting.card.route, "spec")
+    assert.ok(["WAIT_USER","RECOVER"].includes(waiting.receipt.disposition))
+    assert.equal(cardView(waiting).decisionId, undefined)
+    assert.equal(cardView(waiting).route, "spec")
     const result = ok(await execute(f, example))
     assert.equal(result.kind,"route-choice")
-    assert.equal(result.routeSelection.choice,"run")
-    assert.equal(result.routeSelection.route,"spec")
+    assert.equal(result.facts.routeSelection.choice,"run")
+    assert.equal(result.facts.routeSelection.route,"spec")
     await f.task("decide","--decision-id",result.decisionId,"--choice",actualChoice(result,c=>c.grant==="record-route")).then(ok)
     assert.notEqual(ok(await f.task("run")).next, "route", "无 ID 路由提示的合法出口")
   },
@@ -387,12 +388,12 @@ const scenarios = {
     await f.write("docs/applicability.md", "# 适用性\n## 第2节\n无可运行端到端入口（隔离示例仅为报告）。\n")
     const waiting = ok(await f.task("dispatch-plan"))
     assert.equal(waiting.stop, "awaiting-user")
-    assert.equal(waiting.card.next, "route")
-    assert.equal(waiting.card.route, "e2e")
+    assert.ok(["WAIT_USER","RECOVER"].includes(waiting.receipt.disposition))
+    assert.equal(cardView(waiting).route, "e2e")
     const result = ok(await execute(f, example))
     assert.equal(result.kind,"route-choice")
-    assert.equal(result.routeSelection.choice,"skip")
-    assert.equal(result.routeSelection.basis,"docs/applicability.md 第2节说明无可运行端到端入口")
+    assert.equal(result.facts.routeSelection.choice,"skip")
+    assert.equal(result.facts.routeSelection.basis,"docs/applicability.md 第2节说明无可运行端到端入口")
     await f.task("decide","--decision-id",result.decisionId,"--choice",actualChoice(result,c=>c.grant==="record-route")).then(ok)
     const state = ok(await f.task("run"))
     assert.notEqual(state.next, "route")
@@ -540,7 +541,7 @@ test("生命周期 L4：决定必须绑定实际卡，非法 amend 与已决异�
   const f = await fixture(t)
   await open(f)
   const card = await prepare(f, "--writable", "docs/a.md:design")
-  const choice = actualChoice(card, (item) => item.grant === "accept-intake")
+  const choice = actualChoice(card, (item) => item.label==="确认开始")
   await rejectedWithoutWrite(f, taskArgs("decide", "--choice", choice), "DECISION_STALE", "decision-id", /原被答卡 ID.*原 n/)
   await rejectedWithoutWrite(f, taskArgs("decide", "--decision-id", card.decisionId, "--choice", choice, "--user-direction", '{"quote":"合成答复","fields":{},"amend":{"objective":"新目标"}}'), "USAGE", "decide-amend", /仅实际 human-gate rework/)
   await confirm(f, card)

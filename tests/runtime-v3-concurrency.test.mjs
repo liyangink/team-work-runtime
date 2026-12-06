@@ -1,3 +1,4 @@
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 并发回归（复核修复验证）：并发 deliver 不丢登记、并发 dispatch-plan 推进不双派发、并发 decide 不双记
 import test from "node:test"
 import assert from "assert/strict"
@@ -114,7 +115,7 @@ test("新版并发首卡：相同准备只签一次且不派发", async () => {
   const [a, b] = await Promise.all([call(args), call(args)])
   assert.equal(a.stop, "awaiting-user")
   assert.equal(b.stop, "awaiting-user")
-  assert.equal(a.card.decisionId, b.card.decisionId)
+  assert.equal(cardView(a).decisionId, cardView(b).decisionId)
   const task = await loadTask(projectRoot, "concurrent-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal(task.journal.filter((event) => event.type === "decision-issued").length, 1)
   assert.equal(task.journal.some((event) => event.type === "dispatched"), false)
@@ -124,11 +125,11 @@ test("并发屏障：B 先签发后迟到 A 答复，不能消费 B 或写派单
   const projectRoot = await makeProject()
   const call = caller(projectRoot)
   await call(["open", "--name", "late-answer", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
-  const a = (await call(["dispatch-plan", "--task", "late-answer", "--fixture-plan", "A.md:k"])).card
+  const a = cardView((await call(["dispatch-plan", "--task", "late-answer", "--fixture-plan", "A.md:k"])))
   let release
   const barrier = new Promise((resolve) => { release = resolve })
   const delayed = barrier.then(() => call(["decide", "--task", "late-answer", "--choice", "1", "--decision-id", a.decisionId]))
-  const b = (await call(["dispatch-plan", "--task", "late-answer", "--fixture-plan", "B.md:k"])).card
+  const b = cardView((await call(["dispatch-plan", "--task", "late-answer", "--fixture-plan", "B.md:k"])))
   const before = await loadTask(projectRoot, "late-answer", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   release()
   assert.equal((await delayed).code, "DECISION_STALE")
@@ -148,7 +149,7 @@ async function reviewPlanFixture() {
   assert.equal((await call(["open", "--name", name, "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])).ok, true)
   const plan = (id) => call(["plan", "--task", name, "--packages", JSON.stringify([{ id, writable: [id.toUpperCase() + ".md:code-review"], done: ["完成"], dependsOn: [] }])])
   assert.equal((await plan("a")).ok, true)
-  const first = (await call(["dispatch-plan", "--task", name])).card
+  const first = cardView((await call(["dispatch-plan", "--task", name])))
   assert.equal(first.factsVersion, 2)
   assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", first.decisionId])).ok, true)
   const owner = (await call(["dispatch-plan", "--task", name])).waves[0]
@@ -239,6 +240,6 @@ test("历史任务并发重拆与旧评审写入均拒绝，查询不改日志",
   ])
   assert.deepEqual(results.slice(0, 2).map(r => r.code), ["TASK_HISTORY_ONLY", "TASK_HISTORY_ONLY"])
   assert.equal(results[2].status, "history-only")
-  assert.deepEqual(results[2].waves, [])
+  assert.equal(results[2].waves?.length??0,0)
   assert.equal(await readFile(journal, "utf8"), before)
 })

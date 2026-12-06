@@ -84,7 +84,7 @@ test("总览及派发主题在无旧参考、规则和配置的隔离包完整�
   assert.deepEqual(dispatch.parameters.map(p=>p.name),["task","note"])
   assert.match(dispatch.sections["T-dispatch-3"], /dispatched.*stop:wait-inflight.*inflight/)
   assert.match(dispatch.sections["T-dispatch-4"], /不调查.*不派发.*不轮询.*不代答.*仅新的相关用户输入恢复/)
-  assert.match(dispatch.sections["T-dispatch-4"], /re-scope.*plan --resolve-blocked\/--blocked-ref.*next=route/)
+  assert.match(dispatch.sections["T-dispatch-4"], /plan --resolve-blocked\/--blocked-ref.*明确指定/)
   assert.match(dispatch.sections["T-dispatch-8"], /全已报告.*重新推进.*不重投/)
   assert.match(dispatch.sections["T-dispatch-9"], /receiptVerified:true.*ok:true.*sessionId/)
   assert.match(dispatch.sections["T-dispatch-11"], /未登记首派.*aborted:true.*无需 retire.*不能这样结清/)
@@ -310,11 +310,11 @@ test("E-root 终端与 E-native 三分支例按合成实际任务前提执行；
         precheckDirectedSubagent: () => assert.fail("未确认不得预检创建"),
         startDirectedSubagent: () => assert.fail("未确认不得创建成员"),
       })
-      const result = await dispatch.execute(example.params, { agent: { id: "lead-fixture", session: { header: { cwd: projectRoot } } } })
+      const result = await dispatch.execute(example.params, { agent: { id: "lead-fixture", session: { header: { id:"lead-fixture", cwd: projectRoot } } } })
       assert.equal(result.ok, true, JSON.stringify(result))
       assert.equal(result.stop, "awaiting-user", example.id + " 未确认合同须停")
       assert.equal(result.dispatched, undefined)
-      const expected = ["dispatch-plan", "--task", "demo-task", "--json", "--managed-by", "dsh-dispatch"]
+      const expected = ["dispatch-plan", "--task", "demo-task", "--json"]
       assert.deepEqual(captured, [expected], "按原生语义实际执行解析与准备，不改认领内容")
     })
   } finally {
@@ -335,11 +335,12 @@ test("公共 CLI 和原生真实错参取得对应修法，平台错误目录覆
   assert.match(badBoolean.fix, /布尔开关.*不带 true\/false/)
   assert.deepEqual(await readdir(root), [], "错参在业务前拒绝")
   const missingCwd = await twToolDefinition().execute({ args: ["help"] }, {})
-  assert.equal(missingCwd.code, "TW_CWD_UNRESOLVED")
-  assert.match(missingCwd.fix, /正确打开项目.*DSH 会话/)
+  assert.equal(missingCwd.ok,true,"精确帮助无需项目或宿主身份")
+  const denied=await twToolDefinition().execute({args:["status","demo-task"]},{})
+  assert.equal(denied.code,"TW_CWD_UNRESOLVED");assert.ok(denied.fix)
   const dispatch = twDispatchDefinition({}, { runTw: () => assert.fail("错参不得调 CLI") })
   const exec = { agent: { session: { header: { cwd: root } } } }
-  assert.equal((await dispatch.execute({}, exec)).code, "TW_DISPATCH_TASK_REQUIRED")
+  assert.equal((await dispatch.execute({}, exec)).code, "USAGE")
   for (const [writables, rule] of [[null, "writables-shape"], [[{ path: "docs/a.md", kind: "design:doc" }], "writables-field"]]) {
     const failure = await dispatch.execute({ task: "demo-task", writables }, exec)
     assert.equal(failure.code, "USAGE")
@@ -368,7 +369,7 @@ test("主 Skill 的 M1–M12（含 M11b）自足保留职责、授权、静止�
   assert.doesNotMatch(skill, /references\/[\w-]+\.md|dsh-orchestration\.md|ResourceBase 定位/, "不指向旧参考正文")
   for (const [meaning, rule] of [
     ["M1 成员不重建正式团队", /只做派单内工作.*本包完成标准.*不执行 Lead 流程、不重建正式团队/],
-    ["M2 完整登记及非作者审查", /完整产物清单.*不是增量.*--path.*accepted.*manifest.*Expert.*--technical.*基线变化须重审/],
+    ["M2 完整登记及非作者审查", /完整产物清单.*不是增量.*--path.*accepted.*registered.*Expert.*--technical.*基线变化须重审/],
     ["M3 现行授权分槽和阻塞出口", /验收、必要条件、豁免、禁止分开.*不推删除存量、禁令或扩权.*blocked.*paths 留空.*escalate-to-user/],
     ["M4 限域只读和协作例外", /紧急纠偏、叫停、Lead 问询.*junior 只读助手.*可写为空、不得继续委托/],
     ["M5 Lead 开工帮助和阶段入口", /tw help lead.*code-review.*design.*test.*implementation.*显式 entry 只完成该阶段/],
@@ -376,11 +377,11 @@ test("主 Skill 的 M1–M12（含 M11b）自足保留职责、授权、静止�
     ["M7 非作者、审查结论与轮次", /非作者 Challenger.*未交付包只是计划.*跳过 Expert 不跳独立评审或人工门.*scope 并集.*不由 Lead 改写技术结论.*三轮.*不自行增减角色/],
     ["M8 推、查、健康等待与不盲重投", /tw-dispatch.*dispatch-plan.*status\/gate 只读查.*健康在途.*不盲重投/],
     ["M9 实质更改重评重批", /初始准备回执不是首派批准.*结束在途并核旧写者.*重审、必要重裁和重批.*同字节.*不代表扩权获准/],
-    ["M10 实际卡关联及静止", /tw help lead decision.*实际展示、被答复的卡 ID\/原序号.*不拿最新 ID 代旧答.*next=re-scope.*next=route.*不用阻塞式问答/],
+    ["M10 实际卡关联及静止", /tw help lead decision.*实际展示、被答复的卡 ID\/原序号.*不拿最新 ID 代旧答.*缺实际范围或恢复条件.*路线尚未落实.*不用阻塞式问答/],
     ["M11 旧写者与不可逆操作", /单张恢复卡.*同批提交点名资源.*仅解目标.*取消不改资源、不解阻、不动旁卡.*history-only.*restore.*refresh-artifacts.*作废不是旧写者停写证据.*release-writer.*archive.*--confirm/],
     ["M11c 新协议角色、签封及真实依据", /Human 是原始授予和默认签封角色，不是模型.*明确签发委派、真实宿主绑定且非作者.*核（含纯终端）保留 Human 本人确认.*材料\/直接依据换版须重验.*有封条无走边权不推进/],
     ["M11d 复验不改变材料与检查义务", /publishMaterial.*recordRecheck.*只复验指定材料与检查，不改文件、不填 paths.*check-scope-evidence.*not-run 不冒作 pass/],
-    ["M11e 明示分叉及历史任务重开", /next=route.*明确指定待落实.*不走默认边.*未指定 SPEC\/E2E 走图默认边.*不主动问/],
+    ["M11e 明示分叉及历史任务重开", /路线尚未落实.*明确指定待落实.*不走默认边.*未指定 SPEC\/E2E 走图默认边.*不主动问/],
     ["M11b 修订意见不自动回写返工波", /同 key 重交以最新登记版本为准.*已按旧意见派出的返工波不会自动更新依据.*停止依赖施工.*不把迟到新意见强加/],
     ["M12 不重复装载，真实来源诊断", /自动收到对应规则不重复装载 clarity.*tw help clarity public.*tw help clarity review.*固定职责不被外部规则覆盖.*规则缺失或异常查真实诊断/],
   ]) {

@@ -1,3 +1,4 @@
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 规则库惰性读取量化测试（P3-5 的接线版）：成员规则只在"真正派发"与"在途重建"分支内解析，
 // Lead 规则只在呈现时点按 kind 读取——非派发、非呈现路径零规则 I/O。
 //
@@ -98,14 +99,14 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
   // ③ 在途补发重建（已派发未交付再 dispatch-plan → wait-inflight stop 卡内嵌重建文本）：恰好 1 次
   const inflight = await call(["dispatch-plan", "--task", "lazy-t"])
   assert.equal(inflight.stop, "wait-inflight")
-  assert.equal(io(), 2, "在途重建路径恰好 1 次成员规则 I/O")
+  assert.equal(io(),1,"冻结在途工作单不重读成员规则")
   assert.match(inflight.inflight[0].prompt, /不盲目接受派单提供的信息/, "在途重建文本注入规则")
 
   // ④ 交付后 challenger 派发：恰好 1 次
   await call(["deliver", "--task", "lazy-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成"])
   const c = await call(["dispatch-plan", "--task", "lazy-t"])
   assert.equal(c.waves[0].role, "challenger")
-  assert.equal(io(), 3, "评审派发路径恰好 1 次成员规则 I/O")
+  assert.equal(io(),2,"评审派发读取一次真实新成员规则")
 
   // ⑤ 评审 accept 后 advance 转移（research → implementation）：转移本身零成员规则 I/O，落点派发付 1 次
   await call(["review", "--task", "lazy-t", "--key", c.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
@@ -113,37 +114,37 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
   assert.equal(adv.stop, null)
   assert.equal(adv.stage, "implementation")
   assert.equal(adv.waves[0].role, "owner")
-  assert.equal(io(), 4, "advance 转移零成员规则 I/O，落点派发恰好 1 次")
+  assert.equal(io(),3,"advance 转移零成员规则 I/O，落点派发恰好一次")
 
   // ⑥ implementation 阶段交付后 challenger 派发：恰好 1 次
   await writeFile(path.join(projectRoot, "src.mjs"), "export const x = 1", "utf8")
   await call(["deliver", "--task", "lazy-t", "--key", adv.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "src.mjs"])
   const c2 = await call(["dispatch-plan", "--task", "lazy-t"])
   assert.equal(c2.waves[0].role, "challenger")
-  assert.equal(io(), 5, "implementation 阶段评审派发恰好 1 次成员规则 I/O")
+  assert.equal(io(),4,"implementation 阶段评审派发一次成员规则 I/O")
   await call(["review", "--task", "lazy-t", "--key", c2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
   const adv2 = await call(["dispatch-plan", "--task", "lazy-t", "--fixture-plan", "none"])
   assert.equal(adv2.stop, null)
   assert.equal(adv2.stage, "finish")
   assert.equal(adv2.waves[0].role, "owner")
-  assert.equal(io(), 6, "finish 阶段落点派发恰好 1 次成员规则 I/O")
+  assert.equal(io(),5,"finish 阶段落点派发恰好一次成员规则 I/O")
 
   // ⑦ finish 阶段收尾链：deliver → challenger 派发 → accept → 终态
   await call(["deliver", "--task", "lazy-t", "--key", adv2.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "收尾"])
   const c3 = await call(["dispatch-plan", "--task", "lazy-t"])
   assert.equal(c3.waves[0].role, "challenger")
-  assert.equal(io(), 7, "finish 阶段评审派发恰好 1 次成员规则 I/O")
+  assert.equal(io(),6,"finish 阶段评审派发恰好一次成员规则 I/O")
   await call(["review", "--task", "lazy-t", "--key", c3.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "通过"])
   const done = await call(["dispatch-plan", "--task", "lazy-t"])
   assert.equal(done.stop, "completed")
-  assert.equal(done.card.status, "completed")
-  assert.equal(io(), 7, "终态完成卡零成员规则 I/O")
+  assert.equal(cardView(done).status, "completed")
+  assert.equal(io(),6,'终态完成卡零成员规则 I/O')
 
   // ⑧ 幂等完成卡（run 只读幂等返回同一完成卡）：零成员规则 I/O
   const again = await call(["run", "--task", "lazy-t"])
   assert.equal(again.status, "completed")
-  assert.equal(again.next,undefined);assert.equal(again.receipt.exit.kind,"STOP")
-  assert.equal(io(), 7, "幂等完成卡零成员规则 I/O")
+  assert.equal(again.next,undefined);assert.equal(again.receipt.disposition,"STOP")
+  assert.equal(io(),6,"幂等完成卡零成员规则 I/O")
 })
 
 test("dispatch-plan 路径惰性化：推进到派发点恰好一次成员规则 I/O，stop 路径零", async () => {
@@ -171,7 +172,7 @@ test("dispatch-plan 路径惰性化：推进到派发点恰好一次成员规则
   // ③ 已派发未交付再 dispatch-plan：wait-inflight stop，在途重建恰好 1 次
   const inflight = await call(["dispatch-plan", "--task", "plan-t"])
   assert.equal(inflight.stop, "wait-inflight")
-  assert.equal(io(), 2, "dispatch-plan 在途重建恰好 1 次成员规则 I/O")
+  assert.equal(io(),1,"在途重验只读原冻结正文，不重读规则")
   assert.match(inflight.inflight[0].prompt, /不盲目接受派单提供的信息/, "dispatch-plan 在途重建注入规则")
 })
 
@@ -189,11 +190,11 @@ test("awaiting-user 静止路径（意图确认卡）零成员规则 I/O，确�
   const r = await caller(projectRoot)(["dispatch-plan", "--task", "intake-lazy-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(r.stop, "awaiting-user")
   assert.equal(r.waves.length, 0)
-  assert.ok(r.card.decisionId, "决定卡在 card 下（首签归 open/dispatch 通道）")
+  assert.ok(cardView(r).decisionId, "决定卡在 card 下（首签归 open/dispatch 通道）")
   assert.equal(io(), 0, "意图确认静止卡零成员规则 I/O")
 
   // 确认后真正派发：恰好 1 次
-  await call(["decide", "--task", "intake-lazy-t", "--choice", "1", "--decision-id", r.card.decisionId])
+  await call(["decide", "--task", "intake-lazy-t", "--choice", "1", "--decision-id", cardView(r).decisionId])
   const d = await call(["dispatch-plan", "--task", "intake-lazy-t", "--fixture-plan", "src.mjs:source"])
   assert.equal(d.stop, null)
   assert.equal(d.waves.length, 1)
@@ -216,15 +217,15 @@ test("确认卡独立规则惰性：未到决定点零读取，实际卡各读�
   await call(["gate", "--task", name])
   assert.deepEqual(counts(), [0, 0])
   const first = await call(["dispatch-plan", "--task", name, "--fixture-plan", "src.mjs:source", "--json"])
-  assert.equal(first.card.factsVersion, 2)
+  assert.equal(cardView(first).factsVersion, 2)
   assert.deepEqual(counts(), [0, 1], "签卡只读一次决定点规则，不读成员规则")
-  assert.match(first.card.presentation, /完整事实呈现.*原序号.*实际展示/)
-  assert.doesNotMatch(first.card.presentation, /关键阻碍和未验证项|推荐哪项/, "意图卡不附人工审阅短段")
+  assert.match(cardView(first).presentation, /完整列事实.*原 choices.*实际答复/)
+  assert.doesNotMatch(cardView(first).presentation, /关键阻碍和未验证项|推荐哪项/, "意图卡不附人工审阅短段")
   const run = await call(["run", "--task", name])
   assert.deepEqual(counts(),[0,1],"只读查询不再注入决定呈现规则")
-  assert.deepEqual(run.facts, first.card.facts)
-  assert.deepEqual(run.choices, first.card.choices)
-  await call(["decide", "--task", name, "--decision-id", first.card.decisionId, "--choice", "1"])
+  assert.deepEqual(run.facts, cardView(first).facts)
+  assert.deepEqual(run.choices, cardView(first).choices)
+  await call(["decide", "--task", name, "--decision-id", cardView(first).decisionId, "--choice", "1"])
   assert.deepEqual(counts(),[0,1],"决定回执不附新提示")
   const wave = await call(["dispatch-plan", "--task", name, "--json"])
   assert.equal(wave.stop, null)

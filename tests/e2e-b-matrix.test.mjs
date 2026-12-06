@@ -3,11 +3,15 @@
 //       F-9（包级选模不再签升档卡）/F-10（多视角组合审查全流程）/F-11（e2eTemplate 物化）
 // F-5/F-7（注入/effort 实机）与 F-12（徽标）留真实 dsh 环境人工/半自动确认（E2E-C）。
 import assert from "node:assert/strict"
-import { writeFile, mkdir, readFile, access } from "node:fs/promises"
+import { writeFile, mkdir, readFile, access, rm } from "node:fs/promises"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+import { fileURLToPath } from "node:url"
+import { createHash } from "node:crypto"
 import path from "node:path"
 import test from "node:test"
 
-import { makeProject, autoCaller, caller } from "./support/v3-fixtures.mjs"
+import { makeProject, autoCaller, caller, decisionView } from "./support/v3-fixtures.mjs"
 
 const BASE_CONFIG = {
   "entryId": "team-work-dsh",
@@ -94,16 +98,16 @@ test("E2E-B F-9+F-10：多视角包级选模（无需升档审批卡）+ 组合�
   const state = await call(["status", "f10"])
   const gate = await call(["gate", "f10"])
   assert.equal(state.stage, "code-review")
-  assert.equal(state.receipt.exit.kind, "STOP", "查询不诱导推进")
+  assert.equal(state.receipt.disposition, "STOP", "查询不诱导推进")
   assert.equal(state.next, undefined)
   assert.equal(gate.journalSeq, state.journalSeq, "两次查询不改任务事实")
   assert.equal(gate.transition.kind, "complete", "仅代码审查阶段收尾，不需 E2E 路由")
   const g1 = await call(["dispatch-plan", "--task", "f10"])
   assert.equal(g1.stop, "awaiting-user")
-  assert.equal((await call(["decide", "--task", "f10", "--choice", "1","--decision-id",g1.card.decisionId])).ok,true)
+  assert.equal((await call(["decide", "--task", "f10", "--choice", "1","--decision-id",decisionView(g1).decisionId])).ok,true)
   const done = await call(["dispatch-plan", "--task", "f10"])
   assert.equal(done.stop, "completed", "F-10 八视角全流程完成")
-  assert.equal(done.card.status, "completed", "完成卡状态")
+  assert.equal(done.status, "completed", "完成卡状态")
 })
 
 test("E2E-B F-11：阶段范围准备与 e2eTemplate 两包链（显式 run 路由 → e2e 阶段 → 依赖串行）", async () => {
@@ -140,8 +144,8 @@ test("E2E-B F-11：阶段范围准备与 e2eTemplate 两包链（显式 run 路�
   assert.deepEqual(advanced.waves, [], "新阶段未准备范围就不派发")
   const reading = await call(["status", "f11"])
   assert.equal(reading.stage, "code-review")
-  assert.equal(reading.receipt.exit.kind, "STOP")
-  assert.ok(reading.blockers.some((blocker) => blocker.code === "DISPATCH_INPUT_REQUIRED"))
+  assert.equal(reading.receipt.disposition, "STOP")
+  assert.ok(reading.receipt.blockers.some((blocker) => blocker.code === "DISPATCH_INPUT_REQUIRED"))
   const reviewPlan = await call(["plan", "--task", "f11", "--path", "R.md"])
   assert.equal(reviewPlan.ok, true, JSON.stringify(reviewPlan))
   const d = await call(["dispatch-plan", "--task", "f11"])
@@ -150,15 +154,15 @@ test("E2E-B F-11：阶段范围准备与 e2eTemplate 两包链（显式 run 路�
   await call(["deliver", "--task", "f11", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--path", "R.md", "--no-checks"])
   const rv = await call(["dispatch-plan", "--task", "f11"])
   await call(["review", "--task", "f11", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
-  const waiting=await call(["dispatch-plan","--task","f11"]);assert.equal(waiting.card?.next,"route",JSON.stringify(waiting))
+  const waiting=await call(["dispatch-plan","--task","f11"]);assert.equal(waiting.stop,"awaiting-user",JSON.stringify(waiting));assert.equal(waiting.pendingDecisions?.length ?? 0,0,"待落实路线不是决定卡")
   const skip=await call(["route","--task","f11","--route","e2e","--decision","skip","--basis","不符合指定"]);assert.equal(skip.ok,false)
-  const route=await call(["route", "--task", "f11", "--route", "e2e", "--decision", "run", "--basis", "适用"]);assert.equal(route.kind,"route-choice",JSON.stringify(route))
-  assert.equal((await call(["decide","--task","f11","--decision-id",route.decisionId,"--choice","1"])).ok,true)
+  const route=await call(["route", "--task", "f11", "--route", "e2e", "--decision", "run", "--basis", "适用"]);assert.ok(decisionView(route,"route-choice"),JSON.stringify(route))
+  assert.equal((await call(["decide","--task","f11","--decision-id",decisionView(route,"route-choice").decisionId,"--choice","1"])).ok,true)
   // e2eTemplate 在 e2e 阶段首轮派发前物化：确认卡按逐包模型重签一次，确认后真正派发。
   const adv0 = await caller(root)(["dispatch-plan", "--task", "f11"])
   assert.equal(adv0.stop, "awaiting-user", "自动物化触发确认卡重签（列出逐包模型）")
-  assert.equal(adv0.card.facts.contract.packages.length, 2)
-  await call(["decide", "--task", "f11", "--choice", "1", "--decision-id", adv0.card.decisionId])
+  assert.equal(decisionView(adv0,"intent").facts.contract.packages.length, 2)
+  await call(["decide", "--task", "f11", "--choice", "1", "--decision-id", decisionView(adv0,"intent").decisionId])
   const adv = await call(["dispatch-plan", "--task", "f11"])
   assert.equal(adv.stage, "e2e", "D7 run-e2e 边")
   assert.equal(adv.waves.length, 1, "模板物化：首包")
@@ -230,3 +234,113 @@ test("E2E-B F-6/F-4：双任务 agent-map 数据隔离 + 调用快照候选池�
     process.env.TW_DSH_CONFIG = JSON.stringify(BASE_CONFIG)
   }
 })
+
+// W：真实终端进程开单不收接收者；脚本投递器保存实际正文与唯一地址，成员报告仍是 caller-reported。
+async function terminalRetireProbe(t, { scenario = "success" } = {}) {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const exec = promisify(execFile), bin = fileURLToPath(new URL("../bin/tw.mjs", import.meta.url))
+  const name = "terminal-retire", args = (...rest) => ["--task", name, ...rest]
+  const cli = async argv => {
+    const result = await exec(process.execPath, [bin, ...argv], { cwd: root, env: { ...process.env, TW_DSH_CONFIG: JSON.stringify(BASE_CONFIG) } }).then(r => ({ ...r, code: 0 }), error => {
+      assert.equal(error.code, 1, error.stderr); return error
+    })
+    const value = JSON.parse(result.stdout || result.stderr)
+    assert.equal(result.code === 0, value.ok !== false)
+    return value
+  }
+  const good = value => { assert.equal(value.ok, true, JSON.stringify(value)); return value }
+  const journalFile = path.join(root, ".team-work/tasks", name, "journal.jsonl")
+  const journal = async () => (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
+  const packages = ["a", "b"].map(id => ({ id, writable: [id + ".md:code-review"], done: ["合成交付 " + id], dependsOn: [] }))
+  const accessWithoutMap = { presets: [{ name: "stage-work" }, { name: "stage-progress" }], exclude: [{ holder: "Lead", verb: "mapAgent", role: "owner", package: "a" }] }
+  good(await cli(["open", "--name", name, "--objective", "终端部分交付", "--entry", "code-review", "--expert-review", "skip", "--raw-requirement", "合成 Human 审查任务", ...(scenario === "missing-map-key" ? ["--access", JSON.stringify(accessWithoutMap)] : [])]))
+  good(await cli(["plan", ...args("--packages", JSON.stringify(packages))]))
+  const initial = good(await cli(["dispatch-plan", ...args("--json")]))
+  assert.equal(initial.pendingDecisions.length, 1)
+  const card = initial.pendingDecisions[0]
+  const accept = card.choices.find(c => c.label === "确认开始")
+  good(await cli(["decide", ...args("--decision-id", card.decisionId, "--choice", String(accept.n))]))
+  const wave = good(await cli(["dispatch-plan", ...args("--json")]))
+  assert.equal(wave.waves.length, 2, "无需提交接收者参数即可真实开两单")
+  const a = wave.waves.find(w => w.package === "a"), b = wave.waves.find(w => w.package === "b")
+  const receiver = "original-terminal-a"
+  const receiptFile = path.join(root, "terminal-delivery-a.json")
+  // 真正交给本地确定接收者的脚本：保存实际收到的正文后写材料；乙完全未转发且没有待送项。
+  await exec(process.execPath, ["-e", 'const fs=require("node:fs");const [file,address,key,prompt]=process.argv.slice(1);fs.writeFileSync(file,JSON.stringify({address,key,prompt}));fs.writeFileSync("a.md","合成原材料")', receiptFile, receiver, a.dispatchKey, a.prompt], { cwd: root })
+  const receipt = JSON.parse(await readFile(receiptFile, "utf8"))
+  assert.deepEqual(receipt, { address: receiver, key: a.dispatchKey, prompt: a.prompt })
+  assert.equal(createHash("sha256").update(receipt.prompt).digest("hex"), a.promptDigest)
+  const delivered = good(await cli(["deliver", ...args("--key", a.dispatchKey, "--outcome", "delivered", "--summary", "甲真实终端交付", "--path", "a.md", "--no-checks")]))
+  assert.equal(delivered.accepted, true)
+  const before = await journal()
+  const report = before.find(e => e.type === "report-committed" && e.detail.dispatchKey === a.dispatchKey)
+  assert.equal(report.detail.authorRefs[0].proof, "caller-reported")
+  assert.equal((await cli(["agent-map", ...args("--key", a.dispatchKey, "--agent", receiver)])).status, "reported")
+  assert.deepEqual(await journal(), before, "普通 reported 映射仍然只读")
+  const reason = "终止原部分交付波"
+  const retire = (unmapped, quote = "合成 Human 已核甲的原实际接收地址及乙逐单从未发出，确认终止原波") => cli(["retire", ...args("--wave", a.waveId, "--reason", reason), ...(unmapped ? ["--user-direction", JSON.stringify({ quote, fields: { retire: { wave: a.waveId, reason, unmapped } } })] : [])])
+  const proofA = { key: a.dispatchKey, agent: receipt.address, basis: "原投递器刚核接收记录中的完整冻结 SHA 及唯一原地址：" + a.promptDigest }
+  const proofB = { key: b.dispatchKey, neverSent: true, basis: "本地原投递器未将该 key 转发给任何接收者，也无待送项" }
+  const registryFile = path.join(root, ".team-work/tasks", name, "agents.json")
+  const assertZeroEffects = async (saved, registry, label) => {
+    const actual = await journal()
+    for (const type of ["registry-committed", "dispatch-superseded", "key-used"]) {
+      assert.deepEqual(actual.filter(e => e.type === type), saved.filter(e => e.type === type), label + "：" + type + " 零增量")
+    }
+    assert.deepEqual(actual, saved, label + "：权威日志未变")
+    assert.deepEqual(await readFile(registryFile), registry, label + "：映射镜像未变")
+  }
+  const registryBefore = await readFile(registryFile)
+  assert.equal(JSON.parse(registryBefore).mappings[a.dispatchKey], undefined, "甲已交但确实尚未登记映射")
+  if (scenario === "missing-map-key") {
+    const { sessionResource } = before.find(e => e.type === "dispatched" && e.detail.key === a.dispatchKey).detail
+    const keys = before.filter(e => e.type === "grant-issued" || e.type === "grant-derived").flatMap(e => e.detail.items)
+    const slots = keys.filter(k => JSON.stringify(k.item.resource) === JSON.stringify(sessionResource))
+    assert.ok(slots.some(k => k.item.verb === "retire"), "原退役权存在，不能把缺退役权误报为缺补映射权")
+    assert.equal(slots.some(k => k.item.verb === "mapAgent"), false, "原派单确实未获 mapAgent 子权")
+    const missing = await retire([proofA, proofB])
+    assert.equal(missing.ok, false, JSON.stringify(missing))
+    assert.equal(missing.code, "AUTH_KEY_REQUIRED", "缺实际原单 mapAgent 权，即使有真实接收依据也不得退役")
+    await assertZeroEffects(before, registryBefore, "缺 mapAgent 权")
+    t.diagnostic("真实终端部分交付波：缺原甲映射权，映射/退役/钥匙使用增量均为 0。")
+    return
+  }
+  if (scenario === "mapping-conflict") {
+    const otherAddress = "original-terminal-b", otherReceipt = path.join(root, "terminal-delivery-b.json")
+    // 乙亦已实际转发但尚未报告，正常登记其原会话；不能拿乙已有的合法映射补作甲的接收者。
+    await exec(process.execPath, ["-e", 'const fs=require("node:fs");const [file,address,key,prompt]=process.argv.slice(1);fs.writeFileSync(file,JSON.stringify({address,key,prompt}))', otherReceipt, otherAddress, b.dispatchKey, b.prompt], { cwd: root })
+    assert.deepEqual(JSON.parse(await readFile(otherReceipt, "utf8")), { address: otherAddress, key: b.dispatchKey, prompt: b.prompt })
+    good(await cli(["agent-map", ...args("--key", b.dispatchKey, "--agent", otherAddress)]))
+    const mappedBefore = await journal(), registryMapped = await readFile(registryFile)
+    assert.equal(JSON.parse(registryMapped).mappings[b.dispatchKey], otherAddress)
+    assert.equal(JSON.parse(registryMapped).mappings[a.dispatchKey], undefined)
+    const collision = await retire([{ ...proofA, agent: otherAddress, basis: "合成错误认领：拟将乙的既有接收地址补作甲的原地址" }], "合成 Human 错认甲接收地址为已登记给乙的会话，申请终止原波")
+    assert.equal(collision.ok, false, JSON.stringify(collision))
+    assert.equal(collision.code, "AGENT_MAP_CONFLICT", "已有映射的其他包会话不得补作甲的原接收者")
+    await assertZeroEffects(mappedBefore, registryMapped, "与已有映射冲突")
+    t.diagnostic("真实终端部分交付波：与乙既有映射冲突，映射/退役/钥匙使用增量均为 0。")
+    return
+  }
+  const denied = await retire()
+  assert.equal(denied.code, "RETIRE_EVIDENCE_REQUIRED")
+  assert.equal((await retire([proofA, { ...proofB, basis: "没有 ACK" }])).ok, false)
+  assert.equal((await retire([{ key: a.dispatchKey, neverSent: true, basis: "错误把已交单当未发" }, proofB])).ok, false)
+  await assertZeroEffects(before, registryBefore, "缺任一凭据、错误未发声明")
+  const retired = good(await retire([proofA, proofB]))
+  assert.ok(retired.writerSafety.conflicts.some(w => w.dispatchKey === a.dispatchKey && w.sessionId === receiver))
+  assert.ok(retired.writerSafety.undelivered.some(w => w.dispatchKey === b.dispatchKey))
+  const after = await journal(), superseded = after.findLast(e => e.type === "dispatch-superseded")
+  assert.ok(after.some(e => e.type === "registry-committed" && e.commit.id === superseded.commit.id && e.detail.registry.mappings[a.dispatchKey] === receiver))
+  assert.deepEqual(after.filter(e => e.type === "report-committed"), before.filter(e => e.type === "report-committed"), "原材料、作者、版及摘要不变")
+  const blocked = await cli(["dispatch-plan", ...args("--json")])
+  assert.equal(blocked.waves?.some(w => w.package === "a") ?? false, false, "未核旧写者停写不得重叠派写")
+  // 原接收进程已经由 execFile 正常结清，才按原解除流程登记停写。
+  good(await cli(["release-writer", ...args("--key", a.dispatchKey, "--quote", "合成 Human 已核原终端接收进程退出且无待写动作", "--reason", "原接收脚本已退出", "--method", "原投递器核正常退出回执")]))
+  const resumed = good(await cli(["dispatch-plan", ...args("--json")]))
+  assert.ok(resumed.waves.some(w => w.package === "a" && w.dispatchKey !== a.dispatchKey), JSON.stringify(resumed))
+}
+
+test("W：真实终端部分交付波退役时原接收者补映射和逐单未发核证同批提交", t => terminalRetireProbe(t))
+test("W：真实部分交付波缺 mapAgent 权不得补映射或退役", t => terminalRetireProbe(t, { scenario: "missing-map-key" }))
+test("W：真实部分交付波与已有映射冲突不得补映射或退役", t => terminalRetireProbe(t, { scenario: "mapping-conflict" }))

@@ -21,8 +21,8 @@
     "P-model": "ModelRef：{provider,modelName,effort?,family?}，仅这四键；前两项非空字符串，effort/family 如出现均非空；不设 effort 时省略，不能写空串或 \"none\"，实际合法推理强度由宿主验证。字段 trim 后使用，固化模型的 family 不决定会话换模型。",
     "P-writable": "CLI 每条为 \"相对路径:kind\"，最后一个 : 分隔，kind 非空且不含 :，允许平台合法路径内冒号。终端 CLI 与原生 tw 均按字面参数传递，不做隐式 trim 或拆分；CLI 校验两段均无首尾空白及其他路径合法性。文件只授权该文件，尾 / 授权目录子项；不得绝对/逃逸/符号链接/非法路径分量，分包计划中相同或祖先路径不得重复授权（同包也不可），兄弟前缀不重叠。派发时检验存在的链接和文件目录类型，不以可写目录推断新增需求。 控制目录不授权；已存在对象按原生设备号与 inode 核别名。",
     "P-kind": "默认 workflow 阶段→产物：research→research-report；design→design；design-review→design-review；spec→spec；spec-review→spec-review；implementation→source（含随实现配置和用例）；test→test-code/test-result/test-scope（依用途选一项）；code-review→code-review；e2e→e2e-result；finish→delivery-report。e2e-design/e2e-fixtures/doc/misc 为辅助类型；自定义按实际 workflow outputs，kind 不以阶段枚举机械限死，门禁核所需实际类型。中文显示括注才是实际登记 kind。",
-    "P-root": "CLI 根选择优先级：--project-root <目录>（按实际选项位传一次） > TW_PROJECT_ROOT > 当前 cwd。原生 tw 的 args 透传 CLI，默认 cwd 来自会话；原生 tw-dispatch 没有 projectRoot 入参，其子进程仍按 CLI 既有根选择语义。只操作已获准项目。 终端例：tw --project-root examples/demo-project help plan。",
-    "P-exit": "终端 stdout 返回 JSON，顶层 ok:false 时退出码 1；accepted:true、待决或部分停滞通常为 0。异常 stderr 的失败卡也有 fix，退出码不是验收或收单凭证。"
+    "P-root": "终端根优先级为实际 --project-root 选项、TW_PROJECT_ROOT、cwd；原生仅可信实际会话 cwd，不接受根覆写；合法文本值按槽消费。",
+    "P-exit": "公开回执 receipt.effect（not-applied/observed/replayed/committed/partial/unknown）说明真实效果，disposition 和 blockers 说明停止或恢复条件；status/gate 仅 STOP，不引导写入。待用户/在途只等待实际答复或成员报告。"
   },
   "topics": {
     "tw-dispatch": {
@@ -36,7 +36,7 @@
         "T-dispatch-2": "无插件终端用 tw dispatch-plan（--json 可选）；其波次计划需真实编排投递和登记，不会自己创建会话。DSH 不用 dispatch-plan 替代 tw-dispatch，否则已开波可能无人收到。",
         "T-dispatch-out": "task、stage 为任务及阶段（归档可 null）；ok 只证本次调用状态，failures 为实际失败数（非零时可见）。card 透传停止卡；pendingDecisions/staleDecisions/needsDecisionId/blockedPackages 来自核验事实。code/message/fix 指实际问题，presentation/note 为适用提示。逐项 key、waveId、label、sessionId、action、模型、回执按实际在场。",
         "T-dispatch-3": "新派批返回 dispatched，通常 stop:null，若 wait-prior-turn 则也可能 stop:wait-inflight。原在途入口返回 inflight 且 stop:wait-inflight。读实际在场数组、nextAction、逐项证据及 failures；ok:true 仍可能有失败，数组名或 stop 不证明本轮已收单。",
-        "T-dispatch-4": "stop:awaiting-user：列齐卡及前置，Human 答；可核受托非作者原会话收原卡另签，送达不明由 Human 答。待答不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。无 ID re-scope 取真实方向后 plan --resolve-blocked/--blocked-ref；指定未落实才 next=route，否则默认边；缺权 next=authorize，由 Human 补授。",
+        "T-dispatch-4": "stop:awaiting-user：列齐卡及前置，Human 答；可核受托非作者原会话收原卡另签，送达不明由 Human 答。待答不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。无 ID re-scope 取真实方向后 plan --resolve-blocked/--blocked-ref；指定未落实才 明确指定路线未落实，否则默认边；缺权 next=authorize，由 Human 补授。",
         "T-dispatch-5": "stop:blocked：看 code、card.blockers、recovery，保留有效制品解决前置；completed：停止派发，必要时请用户核归档影响；archived：已归档只读。停止卡不保证有 nextAction。",
         "T-dispatch-6": "nextAction:wait-children：无失败，非零未报告项全有同会话本轮收单证据（receiptVerified），不保证活动、完成、通知一定到达。按适用规则简报后结束当前回合等通知，不用 sleep/run 循环等成员。",
         "T-dispatch-7": "nextAction:wait-prior-turn：至少一项本轮未收单，但已确认其旧轮活动和通知可达。无失败，其余未报告项均有本轮收单或可靠旧轮活动/通知证据，已报告项无需会话。只等相应旧轮，不补发其本轮，合法回合后重新对账。",
@@ -142,10 +142,10 @@
         "K3": "重签有 facts.diff 列 basis、changes 的 label/operation/previous/current/coverage，首屏突出待确认变化，已授权后置；未变引用本卡完整 contract，不从记忆补。baselineNotice 如实呈（已登记不重问、基准不可核验时重建完整基准），不漏 mappingNotice 或无可见差异提醒。",
         "K4": "gaps 待答逐项列问题/影响/建议，answeredGaps 分开列实际答复，建议不是答复。普通首卡已完整展示的 missing 只引用上文，有 baselineNotice/diff 时点名实际未授权 label/value，未呈必要事实补全。用户原始需求、有关真实补充和实际原答复在选项后完整附上，只有宿主已核支持才折叠，不能用摘要替代。",
         "K5": "刷新：列原因、包/阶段，按 facts.effect.previousFiles/files 核完整路径新增/保留/移出及原/当前 SHA-256 全值；区分旧摘要不可核验和原先无文件，不拿当前磁盘冒充旧摘要。列实际 authority、替代的原门或重新取证效果；历史 approvedWritable 仅供查原范围，不冒称意图已确认。确认只登记待审基线或实际请求取证，影响重评/人工确认；取消不改基线或原门。",
-        "K6": "包恢复/包编辑均为单张资源卡（package-recovery/package-edit）。列 facts.target、effect 中目标 blocked 的 dispatchKey/reportVersion/blockedSummary、理由和 retry/remove（恢复适用）；完整展示 delta.changes 每包 before/after、实际 topology、scopeChanges 及 authority 的权限缺项、消费和 grantChanges 增撤明细。按实际原 ID/选项、前置与资源冲突处理。确认一次原子同批提交获准资源完整新值、补权和仅解除绑定目标 blocked；编辑不解阻，移出旁包不等于解其受阻。取消不提交资源、不授撤权、不消费钥匙、不解阻；独立刷新等卡仍可按实际前置分别决定。",
+        "K6": "包恢复/包编辑均为单张资源卡（package-recovery/package-edit）。列 facts.target、effect 中目标 blocked 的 dispatchKey/reportVersion/blockedSummary、理由和 retry/remove（恢复适用）；完整展示 effect.planChanges 每包 before/after、order、scopeChanges，及 authority.required 的覆盖/缺项与 permissionClaims（或 changes）的实际增撤及值界。按实际原 ID/选项、前置与资源冲突处理。确认一次原子同批提交获准资源完整新值、补权和仅解除绑定目标 blocked；编辑不解阻，移出旁包不等于解其受阻。取消不提交资源、不授撤权、不消费钥匙、不解阻；独立刷新等卡仍可按实际前置分别决定。",
         "K7": "pendingDecisions/staleDecisions 重验列表按 ID 去重，逐卡列用途和范围；所属卡的 readiness/blockers、暂不能确认及前置阻碍置前，失效与可答分开。同 ID 冲突不拼，失效只提原卡仍合法的安全取消或重签，不造选项。blockedPackages/ref 无决定 ID 只是受阻事实。",
         "K8": "逐项列实际 choices 原 n/label/desc、顺序和后果，不默认第1项或队首。只把明确答复对应的实际展示卡 ID/原序号交 decide；唯一已完整展示且语境明确的确认直接用该 ID。多卡指向不明、历史答复无匹配或漏呈先问清，不能拿最新 ID 替旧答。机器能证明签发和决定，不证明人已读。",
-        "K9": "history-only 旧任务只读查原事实，不登记旧决定、不续派、不原地迁移；核实旧写者停写后另名开任务并重新授权。坏新卡不降级，新协议投影损坏按原入口重签，未知版本用支持版本核验。人工门/技术取舍用审阅规则；现行额度、换模型等按实际回执与原选项，不套审阅推荐。新协议归档先预检，再用专门布尔 --confirm，不伪造决定卡。",
+        "K9": "history-only 旧任务只读查原事实，不登记旧决定、不续派、不原地迁移；核实旧写者停写后另名开任务并重新授权。坏新卡不降级，新协议投影损坏按原入口重签，未知版本用支持版本核验。人工门/技术取舍用审阅规则；现行额度、换模型等按实际回执与原选项，不套审阅推荐。新协议归档先完整披露本次预览，由用户明确同意后用 --confirm --preview-token <本次凭据>，不伪造决定卡。",
         "K10": "首段讲决定事项、影响和取舍；完整句用纯文本、不整句反引号，粗体小标题、平铺单层短条目，少标题与二级嵌套。短路径/枚举/模型/摘要用行内代码，多行原文用安全字面块（引用或围栏）。空分段不单列。机器 ID/指纹/grant/binding 仅工具消费，不在卡尾堆砌；刷新旧/新 SHA 属业务事实，完整性优先于短。"
       },
       "examples": [

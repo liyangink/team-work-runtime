@@ -82,14 +82,15 @@
       "summary": "只读预览或列可信快照；明确确认才恢复原始字节。",
       "parameterNotes": {
         "--path": "报告实际登记的项目内相对文件路径，按路径选版本；不能恢复目录或覆盖符号链接/越界目标。",
-        "--list": "只读列核验结果，无值开关；若同时指定 --source，兼容原行为以 list 为准，建议分开调用。",
-        "--source": "仅在用户明确选历史版本时，从 --list 返回的 versions[].source 复制精确 reportId@ver；建议总是使用带版本的完整值。",
-        "--confirm": "无值；预览实际版本、覆盖风险且收到用户确认、权限/停写齐备后执行；不与 --list 同用。"
+        "--list": "只读列有效及坏版本；与 --source、--confirm、--preview-token 互斥。",
+        "--source": "显式历史源必须从核验列表复制准确 reportId@正整数版；省略才选择当前有效版。",
+        "--confirm": "无值开关，只有与本次只读预览返回的 --preview-token 同时提供才执行；实际授权和停写独立重验。",
+        "--preview-token": "刚取得的公开预览凭据，确认实际版本、真实盘面、路径、普通权限及风险后带回；不是授权。"
       },
       "branchNotes": [
-        "不带 --confirm 时 RESTORE_CONFIRM_REQUIRED，仅预览；不取写锁，不耗钥匙。",
-        "指定历史源以准确 reportId@ver；默认当前有效基线，坏源不回退。历史恢复不登记新版或改变门。",
-        "--list 只读，其候选经快照校验。--list 与 --source 共用仍列表；与 --confirm 互斥。"
+        "默认只读预览，返回 previewToken、实际目标字节摘要、mode、结果普通权限及当前基线差异；不耗权。",
+        "--list 与选源/确认互斥；当前版不可恢复不退回历史。",
+        "确认按同一影响及守卫重算；过期/不同目标/权限位变化均须重新预览。成功保留普通权限；替换或批次失败且确未提交自动还原前像，无法确证仅本任务 restore.pending 暂停全部写。"
       ],
       "examples": [
         {
@@ -135,15 +136,19 @@
             "docs/a.md",
             "--source",
             "deliver-d1-000001@1",
-            "--confirm"
+            "--confirm",
+            "--preview-token",
+            "pv1-fixture-preview"
           ],
           "preconditions": [
             "list 实际返回该可用历史项，用户明确选定；已核对写者停写及需保留的修改；恢复并不把历史版本设为基线。"
           ],
           "bind": {
             "demo-task": "实际任务名（示例夹具为 demo-task）",
-            "deliver-d1-000001@1": "所选 versions[].source 的实际 reportId@ver"
-          }
+            "deliver-d1-000001@1": "所选 versions[].source 的实际 reportId@ver",
+            "pv1-fixture-preview": "previewToken"
+          },
+          "description": "；preview-token 从同目标实际预览取得。"
         },
         {
           "id": "E-restore-confirm",
@@ -155,19 +160,22 @@
             "docs/a.md",
             "--source",
             "deliver-d1-000001@1",
-            "--confirm"
+            "--confirm",
+            "--preview-token",
+            "pv1-fixture-preview"
           ],
           "preconditions": [
             "已有可信当前快照，完整预览后用户确实授权覆盖且权利/停写齐备；绑定实际 source。"
           ],
           "bind": {
-            "deliver-d1-000001@1": "实际预览 source"
-          }
+            "deliver-d1-000001@1": "实际预览 source",
+            "pv1-fixture-preview": "previewToken"
+          },
+          "description": "；preview-token 从同目标实际预览取得。"
         }
       ],
       "notes": [
-        "恢复会覆盖工作区文件或重建缺失目标；先核对需保留的修改及旧写者，不能将恢复当物理停写。写入回执 restored、digest、fromReport（默认）或 source（显式）、可选 baselineMismatch；需要登记异于基线的字节时，成员依法重交或 Lead 经用户确认刷新。",
-        "先查 --list 的 versions[].authority（实际恢复范围及欠权）；Human 可用现有 intent --access 授予 Lead 的 restore 项，精确 path、kind、mode=current 或 history（历史模式还须 source=实际 reportId@ver），可限 uses。恢复成功不换材料版；若无快照又无候选且原验收卡不可恢复，按原 H 准备 refresh-artifacts --retake。归档后不可 restore。"
+        "归档后不能 restore。成员可只读查版本和预览；覆盖属于有恢复权限且实际停写并获本次确认的调用者。Human 在 intent --access 授具体 path、kind、mode/current 或 history 与 source。恢复不改变登记材料版。"
       ],
       "seeAlso": [
         "tw help gate",
@@ -267,10 +275,11 @@
       "parameterNotes": {
         "--wave": "从 tw status 或 wait-inflight 回执取得实际未结波 waveId（wvN），不是派单 key。",
         "--reason": "非空的真实作废原因。",
-        "--user-direction": "未授退役钥匙时，使用真实用户原话并在 fields.retire 精确认领实际 {wave,reason}；不能只说继续。"
+        "--user-direction": "真实原话及 fields.retire={wave,reason,unmapped?}。缺映射的已交单仅在部分交付波退役中按 {key,agent,basis} 补真实原收单者，需要独立 mapAgent 权；确未发由 Human 逐单 {key,neverSent:true,basis} 举证。"
       },
       "branchNotes": [
-        "仅 Lead 持该波实际退役钥匙或得到 Human 对该次退役的明确授权时，才作废未结波；整波生效（不是单个 key）：受影响包回退至上一条有效完整清单，历史报告、原映射及工作区文件保留；不是恢复文件字节。已结波拒绝；此前已作废的波幂等。"
+        "仅 Lead 持该波实际退役钥匙或得到 Human 对该次退役的明确授权时，才作废未结波；整波生效（不是单个 key）：受影响包回退至上一条有效完整清单，历史报告、原映射及工作区文件保留；不是恢复文件字节。已结波拒绝；此前已作废的波幂等。",
+        "只在退役时核整波可写单，包括已交/blocked；已发未报告先走普通 agent-map；缺实际接收者或未发证据一律拒绝整批。没 ACK、不在线不是从未发出证明。已发退役后仍须实际 release-writer；后来有可信活动则原未发证明失效。"
       ],
       "examples": [
         {
@@ -450,12 +459,13 @@
     "archive": {
       "summary": "先查归档影响再确认归档；活动历史清理不可由 restore 撤销。",
       "parameterNotes": {
-        "--confirm": "无值布尔开关（默认 false）。仅真实用户在看过完整预检影响后明确同意不可逆清理，且 Lead 核实适宜归档时提供；不能带 true/false，不是决定卡 ID、指纹或既有人工门批准。"
+        "--confirm": "无值；必须连同刚取得的实际 --preview-token。只有用户确知本次清理影响且实际同意后执行。",
+        "--preview-token": "只读预览返回的凭据，匹配当前实例、来路、归档目标、形态、有效材料版本及实际守卫。"
       },
       "branchNotes": [
-        "省略 --confirm：活动任务只读预检。ok:false / ARCHIVE_CONFIRM_REQUIRED 表示等待实际确认，返回 form（completed 或 partial）、kept、cleaned，说明后果；不建归档、不删除或修索引。用户不同意则不调用确认，没有额外待决卡需清。",
-        "已完成任务 form=completed；实际未完成或按用户方向停止的任务为 partial（不得称任务完成）。用户实际知悉不可逆清理并同意后执行 --confirm，若拟归档状态/影响变化先重核真实用户方向及在途/旧写者；锁内拒绝在途或不能证明已作废旧写者停写的归档。归档授权记录实际 form 与有效制品版本；不得视同验收完成。",
-        "执行保留有效制品字节的归档副本、精简 manifest（含评审摘要）、decisions.json、journal-summary.jsonl；递归清理活动 reports/、snapshots/、会话映射与运行状态。原工程文件保留。活动版本历史不可再 restore，不能继续原任务。"
+        "默认只读预览，返回形态、逐文件 kind/报告版/摘要、保留清单、将清理的活动历史和 previewToken。不建归档、不删除工程文件。",
+        "确认前在任务锁内重算并比较同一凭据、权限及停写；过期/不符重新预览；保留可信快照副本并核发布清单后清活动目录。",
+        "已授权未发布仅在原凭据及其他事实不变时续用原批次；双根并存或未知异常须保全人工核对。"
       ],
       "examples": [
         {
@@ -478,13 +488,16 @@
             "archive",
             "--task",
             "demo-task",
-            "--confirm"
+            "--confirm",
+            "--preview-token",
+            "pv1-fixture-preview"
           ],
           "preconditions": [
             "仅隔离夹具：实际已经完整呈现本次预检并获真实用户同意清理，核实适宜归档；执行不可逆清理，不能代替现有验收批准。"
           ],
           "bind": {
-            "demo-task": "实际任务名（示例夹具为 demo-task）"
+            "demo-task": "实际任务名（示例夹具为 demo-task）",
+            "pv1-fixture-preview": "previewToken"
           }
         }
       ],
@@ -903,7 +916,7 @@
         "when": {
           "command": "archive"
         },
-        "fix": "完整呈现 tw archive --task <实际任务> 的 form、kept、cleaned 及活动历史不可 restore、工程文件不删除；核适宜归档/旧写者。仅用户实际知悉且明确同意后传无值 --confirm；取消则不执行，不需要决定卡凭证。",
+        "fix": "完整呈现 tw archive --task <实际任务> 的 form、kept、cleaned 及活动历史不可 restore、工程文件不删除；核适宜归档/旧写者。仅用户明确同意本次实际预览后传 --confirm --preview-token <刚取得的凭据>；取消则不执行，旧凭据不可复用到变化后的目标。",
         "example": "E-archive-preview"
       }
     ],
@@ -985,6 +998,76 @@
           "command": "restore"
         },
         "fix": "仅预览未写；完整呈现差异、真实版本及权限/停写条件。现盘一致则停止；确需覆盖且真实确认后使用已核 source 和 --confirm。"
+      }
+    ],
+    "PREVIEW_STALE": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "保留现盘与已生效事实；重新只读预览当前目标、源版、普通权限、实际授权及停写条件，由用户确认本次实际影响后使用新凭据。"
+      },
+      {
+        "when": {
+          "command": "archive"
+        },
+        "fix": "保留现盘与已生效事实；重新只读预览当前目标、源版、普通权限、实际授权及停写条件，由用户确认本次实际影响后使用新凭据。"
+      }
+    ],
+    "RESTORE_MODE_UNSUPPORTED": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "目标含特殊权限位，不自动覆盖或剥除；由维护者核实际文件权限及合法恢复途径。"
+      }
+    ],
+    "RESTORE_PENDING": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "由维护者在实际停写及持锁条件下核原提交批次、唯一 restore.pending 和前后字节/普通权限；证据一致后才解除暂停，不继续确认或派发。"
+      }
+    ],
+    "RESTORE_PREIMAGE_INVALID": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "真实前像校验失败，保留现盘，不进行覆盖；核同目录前像及文件身份，无法确证时由维护者处置。"
+      }
+    ],
+    "RESTORE_ROLLED_BACK": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "原恢复批次未提交，已核真实前像回退；保留原报告版，查当前目标后重新预览，旧凭据不可用于变化后的文件。"
+      }
+    ],
+    "RESTORE_VERIFY_FAILED": [
+      {
+        "when": {
+          "command": "restore"
+        },
+        "fix": "不能确认恢复后像；保留原恢复批次事实，核实际字节、普通权限和唯一暂停定位记录，不盲重试或回退。"
+      }
+    ],
+    "RETIRE_EVIDENCE_INVALID": [
+      {
+        "when": {
+          "command": "retire"
+        },
+        "fix": "核所点实际波、reason 及逐 key 原投递记录；补映射与未发声明不能冲突，不使用未知对象或已报告单的未发声明。"
+      }
+    ],
+    "RETIRE_EVIDENCE_REQUIRED": [
+      {
+        "when": {
+          "command": "retire"
+        },
+        "fix": "按缺项核原投递器实际接收者：未结已发先 agent-map，部分波已交单按原投递记录补空映射；确未发由 Human 在真实 quote 中逐单确认未转发且无待送项。查 tw help retire。"
       }
     ]
   }

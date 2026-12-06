@@ -17,17 +17,18 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
   const global = {}, values = {}, flags = {}, issues = []
   const messages = []
   let command, helpInOption = false, helpInValue = false, legacy = [], helpWords = []
-  const issue = (rule, message, details = {}) => { issues.push({ rule, ...details }); messages.push(message) }
-  const error = () => ({ kind: "error", command, code: "USAGE", issues, message: messages.join("；"), global })
+  const issue = (rule, message, details = {}) => { issues.push({ rule, at:details.flag??details.path??"argv", message,...details }); messages.push(message) }
+  const error = () => ({ kind: "error", command, code: "USAGE", issues, message: messages.join("；"), global,values,flags })
   if (!Array.isArray(argv) || !argv.length) {
     issue("unknown-command", "需要命令；运行 tw help 查看入口")
     return error()
   }
   for (let i = 0; i < argv.length; ) {
     const token = argv[i]
+    if(typeof token!=="string"){issue("json-shape","argv 每项必须为字符串",{path:"argv["+i+"]"});i++;continue}
     if (allowGlobal && typeof token === "string" && token.startsWith("--") && known(GLOBAL_SPECS, token.slice(2))) {
       const name = token.slice(2)
-      if (i + 1 >= argv.length) { issue("missing-value", token + " 缺少值", { flag: token }); i++; continue }
+      if (i + 1 >= argv.length || typeof argv[i+1]!=="string" || argv[i+1].startsWith("--") || helpFlag(argv[i+1]) || !argv[i+1].trim()) { issue("missing-value", token + " 缺少值", { flag: token }); i++; continue }
       // 原终端只取第一次声明；多重根选择不作为新的全局防御议题。
       if (!known(global, name)) global[name] = argv[i + 1]
       else issue("duplicate-flag", token + " 只能指定一次", { flag: token })
@@ -61,7 +62,9 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
       continue
     }
     const next = argv[i + 1]
-    if (i + 1 >= argv.length || !spec.paired && typeof next === "string" && next.startsWith("--") && known(spec.flags, next.slice(2))) {
+    // 复合路径槽的冒号属于实际值；合法的 --help:kind 不是帮助旗标，也不是另一个参数。
+    const typedPath=entry.type==="path:kind"&&typeof next==="string"&&/^--[^:]+:[^:]+$/.test(next)
+    if (i + 1 >= argv.length || typeof next!=="string" || (next.startsWith("--")||helpFlag(next))&&!(helpFlag(next)&&entry.literalHelp)&&!typedPath) {
       issue("missing-value", token + " 缺少参数值", { flag: token }); i++; continue
     }
     if (helpFlag(next)) {
@@ -88,18 +91,25 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
       return error()
     }
     if (helpInOption) {
+      if(Object.keys(values).length||Object.keys(flags).length){issue("help-slot","帮助只能独立查询；不与业务槽混用");return error()}
       return { kind: "help", query: { kind: "command", command }, global }
     }
   }
   if (classifyOnly) return { kind: "command", command, values, flags, global }
-  if (issues.length) return error()
   for (const [name, message] of legacy) issue("legacy-flag", message, { flag: "--" + name })
   const has = (name) => known(values, name) || known(flags, name)
   for (const [name, spec] of Object.entries(COMMAND_SPECS[command].flags)) {
-    if (!has(name)) continue
-    if (spec.pairedWith && !has(spec.pairedWith)) issue(command === "intent" ? "gap-answer-pair" : command==="review"?"review-verdict":"plan-recovery-mode", "--" + name + " 必须与 --" + spec.pairedWith + " 成对使用", { flag: "--" + spec.pairedWith })
+    if (!has(name)) {if(spec.required&&!["deliver","review"].includes(command))issue("missing-value","缺少 --"+name,{flag:"--"+name});continue}
+    if(spec.arity){for(const v of spec.repeatable?values[name]:[values[name]]){
+      if(typeof v!=="string"||spec.nonBlank!==false&&!v.trim())issue("missing-value","--"+name+" 不接受显式空白值",{flag:"--"+name});
+      else if(spec.enum&&!spec.enum.includes(v))issue("json-shape","--"+name+" 取值不合法",{flag:"--"+name,expected:spec.enum.join("|")});
+      else if(spec.type==="number"&&!/^[1-9][0-9]*$/.test(v))issue("decision-choice","选项须为正整数",{flag:"--"+name});
+      else if(spec.type==="reportId@ver"&&!/^[^@\s]+@[1-9][0-9]*$/.test(v))issue("restore-source","恢复源须为 reportId@正整数版",{flag:"--"+name});
+      else if(spec.type.startsWith("JSON")){try {const x=JSON.parse(v);if(spec.type==="JSON object"&&(!x||typeof x!=="object"||Array.isArray(x))||spec.type!=="JSON object"&&!Array.isArray(x)||spec.type==="JSON string[]"&&x.some(p=>typeof p!=="string"))issue("json-shape","--"+name+" JSON 形状不合法",{flag:"--"+name,expected:spec.type})}catch{issue("json-syntax","--"+name+" 不是合法 JSON",{flag:"--"+name,expected:spec.type})}}
+    }}
+    if (spec.pairedWith && !has(spec.pairedWith)) issue(spec.rule==="preview-token"?spec.rule:command === "intent" ? "gap-answer-pair" : command==="review"?"review-verdict":"plan-recovery-mode", "--" + name + " 必须与 --" + spec.pairedWith + " 成对使用", { flag: "--" + spec.pairedWith })
     if (!spec.businessCondition) for (const other of spec.forbiddenWith ?? []) if (has(other)) {
-      issue(command === "roles" ? "roles-mode" : command==="review"?"review-verdict":command==="plan"?"plan-shape":"paths-mode", "--" + name + " 不能与 --" + other + " 同时使用", { flag: "--" + name })
+      issue(spec.rule==="restore-mode"?spec.rule:command === "roles" ? "roles-mode" : command==="review"?"review-verdict":command==="plan"?"plan-shape":"paths-mode", "--" + name + " 不能与 --" + other + " 同时使用", { flag: "--" + name })
     }
   }
   // 缺整项的领域必填条件仍由原业务错误与报告聚合处理。
@@ -108,13 +118,18 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
   for (const [name, spec] of Object.entries(COMMAND_SPECS[command].flags)) {
     if (spec.nonBlankWhen && Object.entries(spec.nonBlankWhen).every(([flag, value]) => values[flag] === value) && (typeof values[name] !== "string" || !values[name].trim())) issue("route-basis", "skip 必须给出非空白 --" + name + " <跳过依据>", { flag: "--" + name })
   }
+  if(command==="roles"){const seen=new Set();for(const role of [...(values.set??[]).map(v=>v.split("=",1)[0]),...(values.clear??[])]){if(seen.has(role))issue("roles-mode","同一角色不能重复 set/clear 或混用",{flag:"--set",subject:role});seen.add(role)}}
   if (command === "deliver" && has("paths-json")) {
     let parsed
     try { parsed = JSON.parse(values["paths-json"]) } catch { issue("json-syntax", "--paths-json 不是合法 JSON", { flag: "--paths-json", expected: "string[]" }) }
-    if (!issues.length) {
+    if (parsed!==undefined) {
       if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string")) issue("json-shape", "--paths-json 必须是完整 JSON 字符串数组", { flag: "--paths-json", expected: "string[]" })
       else values["paths-json"] = parsed
     }
+  }
+  // 成员输入可局部解码；把全部独立槽错误交锁内 collector，仍可核对其余合法路径。
+  if(issues.length&&['deliver','review'].includes(command)){
+    if(!issues.some(i=>['--task','--key','--project-root'].includes(i.flag))&&values.task&&values.key&&typeof values.task==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.task)&&typeof values.key==='string'&&values.key.trim())return {kind:'command',command,values,flags,global,issues, message:messages.join('；')}
   }
   return issues.length ? error() : { kind: "command", command, values, flags, global }
 }

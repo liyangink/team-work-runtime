@@ -1,4 +1,5 @@
-import { COMMAND_SPECS, HELP_TOPICS, publicParameters, commandUsage, GLOBAL_SPECS, EXPERT_FORMS } from "./contract.mjs"
+import { COMMAND_SPECS, HELP_TOPICS, publicParameters, commandUsage, GLOBAL_SPECS, EXPERT_FORMS,FINDING_SPEC,EXPLICIT_DECISION_KINDS } from "./contract.mjs"
+import { ACCESS_SPEC } from "../domain/access.mjs"
 import { loadHelpGroup, COMMAND_GROUPS, DEFAULT_PACKAGE_ROOT, nativeDescription } from "./content.mjs"
 import { resolveLeadGeneralRules, resolveLeadRules, splitDecisionRules, CONFIRMATION_FACTS_HINT, inspectClarityHelp } from "../rules.mjs"
 
@@ -34,7 +35,7 @@ function commandHelp(command, options) {
   return {
     ok: true, command, complete: group.complete && shared.complete,
     diagnostics: [...group.diagnostics, ...shared.diagnostics],
-    usage: commandUsage(command),...(spec.positionals?{positionals:spec.positionals,aliases:command==="status"?["run"]:[]}:{}),...(command==="review"?{expertForms:EXPERT_FORMS}:{}), summary: detail?.summary ?? "静态命令说明暂缺，以下为实际参数规格。", parameters,
+    usage: commandUsage(command),...(spec.positionals?{positionals:spec.positionals,aliases:command==="status"?["run"]:[]}:{}),...(command==="review"?{expertForms:EXPERT_FORMS,findingSpec:FINDING_SPEC}:{}),...(command==="decide"?{explicitDecisionKinds:EXPLICIT_DECISION_KINDS}:{}),...(["open","intent"].includes(command)?{accessSpec:ACCESS_SPEC}:{}), summary: detail?.summary ?? "静态命令说明暂缺，以下为实际参数规格。", parameters,
     branchNotes: detail?.branchNotes ?? [], examples: detail?.examples ?? [], notes: detail?.notes ?? [], seeAlso: detail?.seeAlso ?? ["tw help"],
   }
 }

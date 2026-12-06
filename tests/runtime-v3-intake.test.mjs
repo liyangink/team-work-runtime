@@ -273,7 +273,7 @@ test("历史增量报告只供查阅；旧 key 不能交付或评审，也不能
   for (const cmd of ["run", "gate"]) {
     const result = await raw([cmd, "--task", name])
     assert.equal(result.status, "history-only")
-    assert.deepEqual(result.waves, [])
+    assert.equal(result.waves?.length??0,0)
     assert.deepEqual(result.artifacts, entries)
     assert.deepEqual(result.reports.map(r => r.reportId).sort(), reports.map(r => r.reportId).sort())
   }
@@ -391,7 +391,7 @@ test("I1：收单时重新核验对象，符号链接或非普通文件拒绝且
   await rmdir(target)
   await writeFile(path.join(projectRoot, "sample.md"), "合成内容")
   await symlink("sample.md", target)
-  await assert.rejects(report(), error => error.code === "INTAKE_REJECTED" && /符号链接/.test(error.message))
+  await assert.rejects(report(), error => error.issues?.some(i=>i.rule==="artifact-path"||i.message.includes("符号链接"))===true)
   const after = await reload()
   assert.equal(after.artifacts.items.length, 0)
   assert.deepEqual(after.journal, before.journal)

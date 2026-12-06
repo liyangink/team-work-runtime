@@ -3,7 +3,10 @@ import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import { tw } from "../../runtime-v3/cli.mjs"
+import { tw,executeDispatchCommand } from "../../runtime-v3/cli.mjs"
+import { invocation,withHostInvocation,withDispatchInvocation } from "../../runtime-v3/domain/caller-context.mjs"
+import { project } from "../../runtime-v3/shell/public-view.mjs"
+import {renderFailure} from "../../runtime-v3/help/errors.mjs"
 import { loadTask, withOwnerLock } from "../../runtime-v3/store.mjs"
 import { commitRecipe } from "../../runtime-v3/persistence/commit-recipe.mjs"
 import { authorizeDispatch } from "../../runtime-v3/domain/access.mjs"
@@ -58,8 +61,34 @@ export async function makeProject({ workflow = FIX_WORKFLOW, policy = FIX_POLICY
 
 // 既有业务链夹具的「先准备范围，再推进」简写仅在测试中展开成两次真实调用。
 // --fixture-plan 是夹具标记，绝不进入产品 parser；故旧公开参数仍可直接做反例。
-export async function fixtureTw(argv,options={}){
-  if(argv[0]!=="dispatch-plan"||!argv.includes("--fixture-plan"))return tw(argv,options)
+// 只从本次收到的公开列表取唯一一张卡；多卡测试须显式选 ID，不以队首冒充答复。
+export function decisionView(result,selector){
+ const all=[...(result?.pendingDecisions??[]),...(result?.staleDecisions??[])],matching=selector?all.filter(c=>c.decisionId===selector||c.kind===selector):all
+ if(matching.length===1)return matching[0]
+ if(!selector&&result?.pendingDecisions?.length===1)return result.pendingDecisions[0]
+ if(!selector&&matching.filter(c=>c.prepared).length===1)return matching.find(c=>c.prepared)
+ return undefined
+}
+// 许多旧业务测试同时核停止状态和所示卡，集中在测试层选取上下文；不制造私有 binding/grant。
+export function cardView(result,selector){if(!result)return result;const card=decisionView(result,selector);const context={...result,...(result.receipt?{blockers:result.receipt.blockers}:{}),...(result.registered&&!result.manifest?{manifest:result.registered.map(r=>r.path)}:{})};return card?{...context,...card,blockers:[...(result.receipt?.blockers??[]),...(card.blockers??[])],stale:result.staleDecisions?.some(c=>c.decisionId===card.decisionId)??false,...(card.facts?.question!==undefined?{question:card.facts.question}:{}),...(card.facts?.gate?{gateId:card.facts.gate}:{}),...(card.facts?.routeSelection?{routeSelection:card.facts.routeSelection}:{}),...(card.facts?.modelChange?{requiresFreshSession:card.facts.modelChange}:{}),...(card.facts?.roundLimit?{roundLimit:card.facts.roundLimit}:{}),...(card.facts?.expertWait?{expertWait:card.facts.expertWait}:{}),...(card.facts?.acceptance?{sealClaims:card.facts.acceptance}:{}),...(card.facts?.signers?{signers:card.facts.signers}:{})}:context}
+export const roleModel=(result,role)=>Array.isArray(result.roles)?result.roles.find(r=>r.role===role)?.modelRef:result.roles?.[role]
+export async function fixtureConfirmRecovery(call,argv){const preview=await call(argv.filter(a=>a!=='--fixture-confirm'&&a!=='--confirm'));if(!preview.previewToken)return preview;return call([...argv.filter(a=>a!=='--fixture-confirm'&&a!=='--confirm'),'--confirm','--preview-token',preview.previewToken])}
+// 宿主夹具明确走真正私有推进入口；只把私有工作单给测试投递器，不要求普通 tw 暴露。
+async function fixturePort(argv,options){
+ const inv=invocation();if(!inv?.caller||!['dispatch-plan','dispatch-abort','agent-map'].includes(argv[0]))return tw(argv,options)
+ let r;try{r=await withDispatchInvocation(inv.caller,inv.config,()=>executeDispatchCommand(argv,options))}catch(error){r=renderFailure({command:argv[0],surface:"tw-dispatch",code:error.code??"RUNTIME_ERROR",message:error.message,effect:error.effect??"not-applied"})}const v=project(r,{command:argv[0],surface:'tw-dispatch'});return {...v,...(r.waves?{waves:r.waves}:{}),...(r.inflight?{inflight:r.inflight}:{}),...(r.card?.status&&!v.status?{status:r.card.status}:{})}
+}
+export function nativeFixtureCall(projectRoot,sessionId,parentSession=null,config){return argv=>withHostInvocation({sessionId,parentSession,cwd:projectRoot},config??JSON.parse(process.env.TW_DSH_CONFIG),()=>fixtureTw(argv,{projectRoot}))}
+async function fixtureInvoke(argv,options={}){
+  if(argv.includes('--fixture-confirm'))return fixtureConfirmRecovery(a=>fixturePort(a,options),argv)
+
+  if(argv.includes('--fixture-retire')){
+    const args=argv.filter(a=>a!=='--fixture-retire'),task=args[args.indexOf('--task')+1],wave=args[args.indexOf('--wave')+1],reason=args[args.indexOf('--reason')+1],root=path.join(options.projectRoot,'.team-work/tasks',task),journal=(await readFile(path.join(root,'journal.jsonl'),'utf8')).trim().split('\n').map(JSON.parse),registry=journal.findLast(e=>e.type==='registry-committed')?.detail.registry??{mappings:{}}
+    const rows=journal.filter(e=>e.type==='dispatched'&&e.detail.waveId===wave&&e.detail.role==='owner'&&e.detail.writable?.length&&!registry.mappings[e.detail.key]&&!journal.some(x=>x.type==='dispatch-aborted'&&x.detail.key===e.detail.key)&&e.detail.originSurface!=='NativeBound').filter(e=>!journal.some(x=>x.type==='report-committed'&&x.detail.dispatchKey===e.detail.key)).map(e=>({key:e.detail.key,neverSent:true,basis:'该测试只调用终端 API 生成原单，夹具未转发本单或留待送项'}))
+    if(args.includes('--user-direction'))return fixturePort(args,options)
+    return fixturePort([...args,'--user-direction',JSON.stringify({quote:'测试 Human 核实实际退役及每一缺项 '+rows.map(r=>r.key).join('、'),fields:{retire:{wave,reason,unmapped:rows}}})],options)
+  }
+  if(argv[0]!=='dispatch-plan'||!argv.includes('--fixture-plan'))return fixturePort(argv,options)
   const task=argv[argv.indexOf("--task")+1],ranges=[],advance=[],direction=[]
   for(let i=0;i<argv.length;i++){
     if(argv[i]==="--fixture-plan")ranges.push(argv[++i])
@@ -67,14 +96,20 @@ export async function fixtureTw(argv,options={}){
     else advance.push(argv[i])
   }
   // 完整工作流必须先真实跨边，不能在上阶段预写下阶段范围。
-  const gate=await tw(["gate","--task",task],options)
+  const gate=await fixturePort(["gate","--task",task],options)
   if(gate.passed&&gate.transition?.kind==="advance"){
-    const moved=await tw(advance,options)
+    const moved=await fixturePort(advance,options)
     if(moved.stage===gate.stage||moved.code!=="DISPATCH_INPUT_REQUIRED")return moved
   }
-  const prepared=await tw(["plan","--task",task,...(ranges.length===1&&ranges[0]==="none"?["--no-files"]:ranges.flatMap(w=>["--writable",w])),...direction],options)
+  const prepared=await fixturePort(["plan","--task",task,...(ranges.length===1&&ranges[0]==="none"?["--no-files"]:ranges.flatMap(w=>["--writable",w])),...direction],options)
   if(prepared.ok===false)return prepared
-  return tw(advance,options)
+  return fixturePort(advance,options)
+}
+export async function fixtureTw(argv,options={}){
+ const result=cardView(await fixtureInvoke(argv,options));
+ // 既有领域链路断言需要原权威批次；只从临时工程读取，不是产品回包字段。
+ if(result?.task&&options.projectRoot){try{const journal=JSON.parse('['+(await readFile(path.join(options.projectRoot,'.team-work/tasks',result.task,'journal.jsonl'),'utf8')).trim().split('\n').join(',')+']');const ledger=ids=>journal.findLast(e=>e.type==='decision-issued'&&e.detail.decisionId===ids)?.detail;const card=decisionView(result);if(card)result.ledger=ledger(card.decisionId);if(result.pendingDecisions)result.pendingDecisions=result.pendingDecisions.map(c=>({...c,ledger:ledger(c.decisionId)}));if(result.staleDecisions)result.staleDecisions=result.staleDecisions.map(c=>({...c,ledger:ledger(c.decisionId)}));if(result.waves)result.waves=result.waves.map(w=>({...w,ledger:journal.find(e=>e.type==='dispatched'&&e.detail.key===w.dispatchKey)?.detail}));if(result.inflight)result.inflight=result.inflight.map(w=>({...w,ledger:journal.find(e=>e.type==='dispatched'&&e.detail.key===(w.key??w.dispatchKey))?.detail}));if(result.seal)result.sealRecord=journal.findLast(e=>e.type==='seal-issued'&&e.detail.actualChoice===result.seal.actualChoice)?.detail;if(result.decisionId&&!result.ledger)result.ledger=ledger(result.decisionId)}catch{} }
+ return result
 }
 export function caller(projectRoot) {
   return (argv) => fixtureTw(argv, { projectRoot })
@@ -88,10 +123,10 @@ export function autoCaller(projectRoot) {
     const args = argv[0] === "open" && !argv.includes("--raw-requirement")
       ? [...argv, "--raw-requirement", "测试用户的完整合成需求"] : argv
     const result = await call(args)
-    const card = args[0] === "dispatch-plan" ? result?.card : result
-    const isIntake = (card?.intakeFingerprint && card?.choices?.some(choice=>choice.grant==="accept-intake")) || (card?.kind==="package-edit"&&card.choices?.some(choice=>choice.grant==="edit"))
-    if (isIntake && card?.status === "awaiting-user") {
-      const option = card.choices.find(choice=>["accept-intake","edit"].includes(choice.grant))
+    const card=decisionView(result)
+    const isIntake=card?.kind==="intent"||card?.kind==="package-edit"
+    const option=card?.choices.find(c=>["确认开始","确认包资源变更"].includes(c.label))
+    if(isIntake&&option&&result.status==="awaiting-user"){
       const confirmed = await call(["decide", "--task", result.task, "--choice", String(option.n), "--decision-id", card.decisionId])
       // 并发推进时另一测试调用可能已经确认同一张卡；重推导由 Runtime 保证。
       if (confirmed.ok === false && confirmed.code !== "DECISION_STALE") throw new Error("模拟确认失败：" + JSON.stringify(confirmed))
@@ -126,11 +161,12 @@ export async function openTask(projectRoot, name, options = {}) {
 export async function prepareIntake(projectRoot, name, writable = []) {
   const call = caller(projectRoot)
   const result = await call(["dispatch-plan", "--task", name, ...writable.flatMap((item) => ["--fixture-plan", item])])
-  if (result.stop !== "awaiting-user" || !result.card?.intakeFingerprint) throw new Error("未得到意图确认卡：" + JSON.stringify(result))
-  const choice = result.card.choices.find((item) => item.grant === "accept-intake")
-  const confirmed = await call(["decide", "--task", name, "--choice", String(choice.n), "--decision-id", result.card.decisionId])
+  const card=decisionView(result,"intent")
+  if(result.stop!=="awaiting-user"||!card)throw new Error("未得到意图确认卡："+JSON.stringify(result))
+  const choice=card.choices.find(item=>item.label==="确认开始")
+  const confirmed=await call(["decide","--task",name,"--choice",String(choice.n),"--decision-id",card.decisionId])
   if (!confirmed.ok) throw new Error("确认意图卡失败：" + JSON.stringify(confirmed))
-  return result.card
+  return card
 }
 
 // 仅在首次签卡前构造历史只读夹具，不能用来取得新协议执行权限。
@@ -178,8 +214,8 @@ export async function seedDispatch(projectRoot,name,detail){
   }
   if(!task.journal.some(e=>e.type==="grant-issued")){
     const r=await raw(["dispatch-plan",...args,...(!task.packages?.length?(writable.length?writable:["none"]).flatMap(w=>["--fixture-plan",w]):[])])
-    if(!r.card?.choices?.some(c=>c.grant==="accept-intake"))throw Error("收单种子缺合法确认卡："+JSON.stringify(r))
-    const option=r.card.choices.find(c=>c.grant==="accept-intake");const d=await raw(["decide",...args,"--decision-id",r.card.decisionId,"--choice",String(option.n)]);if(!d.ok)throw Error(JSON.stringify(d))
+    const card=decisionView(r,"intent");if(!card?.choices.some(c=>c.label==="确认开始"))throw Error("收单种子缺合法确认卡："+JSON.stringify(r))
+    const option=card.choices.find(c=>c.label==="确认开始");const d=await raw(["decide",...args,"--decision-id",card.decisionId,"--choice",String(option.n)]);if(!d.ok)throw Error(JSON.stringify(d))
     task=await load()
   }
   return withOwnerLock(path.join(task.root,"locks","task.lock"),async()=>{

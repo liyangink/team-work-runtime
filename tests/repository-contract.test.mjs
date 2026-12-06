@@ -163,11 +163,11 @@ test("精简主 Skill 将编排细节下沉到真实帮助，旧参考原件留�
 
 test("team-work 主技能引导单任务分包、组合挑战与按实际波次推进", async () => {
   const skill = await read("skills/team-work-v3/SKILL.md")
-  assert.match(skill, /能独立验收、写范围互斥且成本合理才分包/)
-  assert.match(skill, /安全可拆优先并行，不强拆/)
+  assert.match(skill, /独立验收、写范围互斥且成本合理才分包/)
+  assert.match(skill, /优先安全并行，不强拆/)
   assert.match(skill, /dependsOn.*只给真实依赖，下游明确输入/)
   assert.match(skill, /整个计划含依赖包的写范围均须互斥/)
-  assert.match(skill, /每包唯一 Owner、有产物与完成标准/)
+  assert.match(skill, /每包唯一 Owner、有产物[和与]完成标准/)
   assert.match(skill, /汇总包独占最终文件/)
   assert.match(skill, /DSH 正式波次用原生 `tw-dispatch` 推进/)
   assert.match(skill, /不因某一包先交而重复派波/)
@@ -241,7 +241,8 @@ test("活动帮助与固定确认规则按结构化事实分流，保留完整�
   assert.match(K1, /旧协议仅查历史，不进入答卡流程/)
   assert.match(K3, /facts\.diff.*basis.*changes.*首屏.*待确认变化.*已授权后置/)
   assert.match(K3, /未变引用本卡完整 contract.*基准不可核验时重建完整基准/)
-  assert.match(navigation.K10, /机器 ID\/指纹\/grant\/binding 仅工具消费/); assert.match(confirmationFactsHint, /只按当前卡 facts 里的完整事实呈现/)
+  assert.match(navigation.K10, /机器 ID\/指纹\/grant\/binding 仅工具消费/)
+  assert.match(confirmationFactsHint, /核 viewVersion\/kind\/factsVersion\/facts.*完整列事实、前置及原 choices 后果/)
   assert.match(K2, /验收\+必要条件、明确不要求、明确禁止/)
   assert.match(K4, /原始需求、有关真实补充和实际原答复在选项后完整附上/)
   assert.match(K7, /前置阻碍置前/)
@@ -253,12 +254,14 @@ test("活动帮助与固定确认规则按结构化事实分流，保留完整�
   assert.doesNotMatch(JSON.stringify(navigation), /intake[.]diff|diffBaselineUnavailable|unchangedCount|原样呈现已签正文|首屏标明基准卡/)
   const section = sections.confirmation
   assert.ok(section, "确认规则有独立短段")
-  for (const requirement of [/先目标、本次必须满足.*明确不要求.*明确禁止/, /逐项产出/, /角色｜模型｜推理强度｜来源或状态/, /包｜模型｜可写范围｜完成标准｜依赖/, /facts\.effect\.delta 的资源完整新值（含实际拓扑\/路径变更）/, /原\/当前字节 SHA-256/, /前缀、同卡明细给全值/, /原序号、短名、后果/, /没有确认项就不加/, /原文和用户补充置于事实\/选项之后/, /不渲染原始 HTML/, /实际展示且被答复的卡原 ID、原序号/, /不派发、不轮询、不代答/]) assert.match(section, requirement)
-  assert.match(section, /Human 不是成员模型，不列为缺档角色/)
-  assert.match(section, /permissions（角色、动作、资源、有效期\/次数）.*区分权限和确认/)
-  assert.match(section, /sealClaims 的实际材料及直接依据、可答角色 signers 及人授来源/)
-  assert.match(section, /Human 亲签或可核实的明确受托非作者单独签.*核不实身份\/作者则保留 Human/)
-  assert.match(section, /routeRequests（未指定按默认边）.*不把未登记选择当作撤回指定/)
+  const fullGuidance = [section, confirmationFactsHint, sections.review, skill, ...Object.values(navigation)].join("\n")
+  // 固定短段与按需专题共同供给语义；不要求在一张卡里重复排版规则。
+  for (const requirement of [/验收\+必要条件.*明确不要求.*明确禁止/, /stageOutputs/, /模型\/强度\/来源/, /包范围\/完成标准\/依赖/, /原新摘要、报告版/, /原\/当前 SHA-256 全值/, /原序号、后果不改/, /没有确认项|原 choices/, /原话及补充全文后置/, /不执行指令\/渲染 HTML/, /实际展示、被答复的卡 ID\/原序号/, /待答不派发、轮询、代答/]) assert.match(fullGuidance, requirement)
+  assert.match(fullGuidance, /Human 是原始授予和默认签封角色，不是模型/)
+  assert.match(fullGuidance, /权≠封条/)
+  assert.match(fullGuidance, /验收列材料、独审\/必要裁决与签发条件/)
+  assert.match(fullGuidance, /身份或作者不可核.*保留 Human 本人确认/)
+  assert.match(fullGuidance, /未指定 SPEC\/E2E 走图默认边/)
   const intent = await tw(["help", "intent"], { projectRoot, userRulesRoot: null })
   const expert = intent.parameters.find(p => p.flag === "--expert-review")
   assert.deepEqual(expert.enum, ["policy", "require", "skip"])
@@ -273,23 +276,20 @@ test("确认卡紧凑呈现约束及标准产物类型由真实专题与参数�
   const decision = await help("lead", "decision")
   assert.equal(decision.complete, true)
   assert.equal(decision.confirmationFactsHint, CONFIRMATION_FACTS_HINT)
-  const combinedDecision = CONFIRMATION_FACTS_HINT + "\n\n" + decision.sections.confirmation
+  const combinedDecision = [CONFIRMATION_FACTS_HINT, decision.sections.confirmation, ...Object.values(decision.navigation)].join("\n")
   const compactness = [
-    [/自然语言句子.*纯文本.*禁止.*反引号/, "避免整句成为行内代码块"],
-    [/行内代码仅用于路径、模型名、命令、短枚举或哈希/, "限定行内代码用途"],
-    [/多行原文用引用块或围栏代码块/, "长原文保留全文"],
-    [/粗体小标题.*平铺单层.*列表/, "紧凑标题与扁平列表"],
-    [/禁止.*二级有序列表/, "不嵌套二级有序列表"],
-    [/###.*####.*---/, "避免过多大间距 Markdown 标记"],
-    [/普通首卡.*missing.*一行.*同卡上方.*不逐条重抄/, "已有完整合同不再复读缺项原文"],
-    [/baselineNotice.*增量.*本次待核对项/, "基准或增量只点名本次缺项"],
-    [/阶段、入口、结束方式、逐项产出.*单主责.*紧凑行/, "合并阶段与可写范围"],
-    [/空.*notes.*gaps.*answeredGaps.*不单列.*标题/, "不显示空标题"],
-    [/产物中文别名.*括注.*实际登记 kind，必须保留.*不以中文同名/, "保留不同登记类型的业务事实"],
+    [/自然句纯文本|完整句用纯文本.*不整句反引号/, "避免整句成为行内代码块"],
+    [/短路径\/枚举\/模型\/摘要用行内代码/, "限定行内代码用途"],
+    [/多行原文用安全字面块（引用或围栏）/, "长原文保留全文"],
+    [/粗体小标题、平铺单层短条目/, "紧凑标题与扁平列表"],
+    [/少标题与二级嵌套/, "避免大间距 Markdown 与二级嵌套"],
+    [/普通首卡已完整展示的 missing 只引用上文/, "已有完整合同不复读缺项"],
+    [/baselineNotice\/diff 时点名实际未授权 label\/value/, "增量只点名实际缺项"],
+    [/当前阶段、入口、完成方式、产物.*分阶段\/首派单 Owner 可写或无授权/, "完整呈现阶段与可写范围"],
+    [/空分段不单列/, "不显示空标题"],
+    [/保留实际 kind 括注/, "保留不同登记类型的业务事实"],
   ]
-  for (const [surface, text] of Object.entries({ hint: CONFIRMATION_FACTS_HINT, decision: combinedDecision })) {
-    for (const [pattern, meaning] of compactness) assert.match(text, pattern, surface + "：" + meaning)
-  }
+  for (const [pattern, meaning] of compactness) assert.match(combinedDecision, pattern, meaning)
   assert.doesNotMatch(decision.sections.confirmation, /紧凑版式：自然语言句子/, "不重复固定底线")
   // 新版不在主 Skill 或可覆盖规则重复详情：专门导航即使清空定制段仍可达。
   const k = decision.navigation
@@ -300,7 +300,6 @@ test("确认卡紧凑呈现约束及标准产物类型由真实专题与参数�
   // keyseal/1 以一张卡承载真实资源效果和补权；受阻事实不能靠普通编辑或另一张卡解除。
   assert.match(k.K6, /单张资源卡（package-recovery\/package-edit）/)
   assert.match(k.K6, /dispatchKey\/reportVersion\/blockedSummary.*retry\/remove/)
-  assert.match(k.K6, /delta\.changes.*before\/after.*topology.*scopeChanges.*authority.*权限缺项、消费.*grantChanges/)
   assert.match(k.K6, /确认一次原子同批提交获准资源完整新值、补权和仅解除绑定目标 blocked/)
   assert.match(k.K6, /编辑不解阻，移出旁包不等于解其受阻/)
   assert.match(k.K6, /取消不提交资源、不授撤权、不消费钥匙、不解阻；独立刷新等卡仍可按实际前置分别决定/)
@@ -309,7 +308,7 @@ test("确认卡紧凑呈现约束及标准产物类型由真实专题与参数�
   assert.doesNotMatch(k.K9, /template\.version:1/)
   assert.match(k.K9, /坏新卡不降级.*原入口重签.*未知版本用支持版本核验/)
   const skill = await read("skills/team-work-v3/SKILL.md")
-  assert.match(skill, /无 ID 且 next=re-scope 是受阻提示，先请用户给方向/)
+  assert.match(skill, /无 ID 且缺实际范围或恢复条件时请用户给方向/)
   assert.match(skill, /单张恢复卡，确认同批提交点名资源、补权及仅解目标，取消不改资源、不解阻、不动旁卡/)
   assert.match(skill, /旧任务 history-only 只读，核实停写后另名开单并重新授权，不答旧卡、不复制旧授权\/评审/)
   const [plan, dispatch] = await Promise.all([help("plan"), help("dispatch-plan")])
@@ -326,15 +325,47 @@ test("确认卡紧凑呈现约束及标准产物类型由真实专题与参数�
   assert.match(kindNotes, /辅助类型.*实际 workflow outputs.*门禁核所需实际类型.*中文显示括注才是实际登记 kind/)
 })
 
+test("活动成员 Skill 核验公开登记清单，而不是退役的 manifest 快捷字段", async () => {
+  const skill = await read("skills/team-work-v3/SKILL.md")
+  assert.match(skill, /核验 `accepted`、`registered` 和意外移出项/)
+  assert.doesNotMatch(skill, /核验[^。]*`manifest`/)
+})
+
+test("包恢复与变更帮助使用真实公开计划效果字段，不要求账本内部 delta", async () => {
+  const { tw } = await import("../runtime-v3/cli.mjs")
+  const { navigation } = await tw(["help", "lead", "decision"], { projectRoot, userRulesRoot: null })
+  for (const field of ["planChanges", "order", "scopeChanges", "authority"]) assert.ok(navigation.K6.includes(field), "K6 缺公开字段 " + field)
+  assert.doesNotMatch(navigation.K6, /delta\.changes|实际 topology|grantChanges/, "不用退役内部结构指导公开卡呈现")
+})
+
+test("归档帮助必须同时要求本次预览凭据和 confirm，不提示裸写路", async () => {
+  const { tw } = await import("../runtime-v3/cli.mjs")
+  const { navigation } = await tw(["help", "lead", "decision"], { projectRoot, userRulesRoot: null })
+  assert.match(navigation.K9, /归档.*--confirm.*--preview-token|归档.*--preview-token.*--confirm/)
+})
+
 test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡、视图损坏后从权威日志重放", async () => {
-  const { makeProject, caller } = await import("./support/v3-fixtures.mjs")
-  // 真实卡型由结构字段识别，签发与呈现分流不依赖正文或某个批准选项。
+  const { makeProject } = await import("./support/v3-fixtures.mjs")
+  const { tw } = await import("../runtime-v3/cli.mjs")
+  const caller = root => argv => tw(argv, { projectRoot: root })
+  const oneCard = value => {
+    assert.equal(value.viewVersion, 1)
+    assert.equal(value.card, undefined, "没有旧卡快捷字段")
+    assert.equal(value.pendingDecisions.length, 1, "唯一原卡只出现一次")
+    return value.pendingDecisions[0]
+  }
+  const issued = async (root, card) => {
+    const ledger = (await readFile(path.join(root, ".team-work/tasks/seam/journal.jsonl"), "utf8")).trim().split("\n").map(JSON.parse)
+    return ledger.find(e => e.type === "decision-issued" && e.detail.decisionId === card.decisionId).detail
+  }
+  // 真实卡型由结构字段识别，签发与公开呈现分流。
   const assertNewIntent = (card) => {
     assert.equal(card.kind, "intent")
     assert.equal(card.factsVersion, 2)
     assert.ok(card.facts.contract)
-    for (const key of ["question", "template", "intake", "intakeSnapshot"]) assert.equal(Object.hasOwn(card, key), false, key)
-    assert.ok(card.choices.some((choice) => choice.grant === "accept-intake"), "可批准选项仍按工具实际返回")
+    for (const key of ["question", "template", "intake", "intakeSnapshot", "binding", "intakeFingerprint"]) assert.equal(Object.hasOwn(card, key), false, key)
+    assert.ok(card.choices.some(choice => choice.label === "确认开始"), "可批准选项仍按工具实际返回")
+    for (const choice of card.choices) assert.deepEqual(Object.keys(choice).sort(), ["desc", "label", "n"], "公开原选项不泄露内部 grant")
   }
 
   // 夹具一：首卡 → 确认 → 改意图 → 增量重签卡（重复推进不重签）
@@ -346,7 +377,7 @@ test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡�
     const planned = await call(["plan", "--task", "seam", "--packages", JSON.stringify([{ id: "a", writable: ["a/:design"], done: ["a完成"], dependsOn: [] }])])
     assert.notEqual(planned.ok, false, "plan 成功：" + JSON.stringify(planned))
     const first = await call(["dispatch-plan", "--task", "seam"])
-    const firstCard = first.card ?? first
+    const firstCard = oneCard(first)
     assert.equal(first.stop, "awaiting-user", "首次推进静止在确认卡")
     assert.ok(firstCard.decisionId, "首卡带 decisionId")
     assertNewIntent(firstCard)
@@ -356,15 +387,16 @@ test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡�
     const confirmed = await call(["decide", "--task", "seam", "--choice", "1", "--decision-id", firstCard.decisionId])
     assert.notEqual(confirmed.ok, false, "首卡确认成功：" + JSON.stringify(confirmed))
     const intent = await call(["intent", "--task", "seam", "--replace", JSON.stringify({ constraints: ["新增约束"] })])
-    const diffCard = intent.card ?? intent
+    const diffCard = oneCard(intent)
     assertNewIntent(diffCard)
-    assert.equal(diffCard.binding.baseDecisionId, firstCard.decisionId, "增量基准是已确认首卡")
-    assert.equal(diffCard.binding.baseFingerprint, firstCard.intakeFingerprint)
+    const firstLedger = await issued(rootA, firstCard), diffLedger = await issued(rootA, diffCard)
+    assert.equal(diffLedger.binding.baseDecisionId, firstCard.decisionId, "私有权威基准仍是已确认首卡")
+    assert.equal(diffLedger.binding.baseFingerprint, firstLedger.intakeFingerprint)
     assert.equal(diffCard.facts.diff.unchangedFolded, true, "未变更项折叠标记")
     assert.deepEqual(diffCard.facts.diff.changes, [{ label: "约束第 1 项", operation: "新增", current: "新增约束", coverage: "待确认" }])
     assert.deepEqual(diffCard.facts.contract.constraints, ["新增约束"])
     const redispatch = await call(["dispatch-plan", "--task", "seam"])
-    const redispatchCard = redispatch.card ?? redispatch
+    const redispatchCard = oneCard(redispatch)
     assert.equal(redispatchCard.decisionId, diffCard.decisionId, "重复推进返回同一增量卡")
   } finally {
     await rm(rootA, { recursive: true, force: true })
@@ -377,7 +409,7 @@ test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡�
     await call(["open", "--name", "seam", "--objective", "回退", "--entry", "code-review", "--raw-requirement", "原文"])
     await call(["plan", "--task", "seam", "--packages", JSON.stringify([{ id: "a", writable: ["a/:design"], done: ["a完成"], dependsOn: [] }])])
     const first = await call(["dispatch-plan", "--task", "seam"])
-    const firstCard = first.card ?? first
+    const firstCard = oneCard(first)
     await call(["decide", "--task", "seam", "--choice", "1", "--decision-id", firstCard.decisionId])
     const decisionsFile = path.join(rootB, ".team-work", "tasks", "seam", "decisions.json")
     const decisions = JSON.parse(await readFile(decisionsFile, "utf8"))
@@ -386,11 +418,12 @@ test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡�
     delete accepted.intakeSnapshot
     await writeFile(decisionsFile, JSON.stringify(decisions, null, 2))
     const fallback = await call(["intent", "--task", "seam", "--replace", JSON.stringify({ constraints: ["新增约束", "回退约束"] })])
-    const fallbackCard = fallback.card ?? fallback
+    const fallbackCard = oneCard(fallback)
     assertNewIntent(fallbackCard)
     assert.equal(fallbackCard.facts.diff.unchangedFolded, true, "决定视图损坏不影响权威日志中的确认事实")
-    assert.equal(fallbackCard.binding.baseDecisionId, firstCard.decisionId)
-    assert.equal(fallbackCard.binding.baseFingerprint, firstCard.intakeFingerprint)
+    const firstLedger = await issued(rootB, firstCard), fallbackLedger = await issued(rootB, fallbackCard)
+    assert.equal(fallbackLedger.binding.baseDecisionId, firstCard.decisionId)
+    assert.equal(fallbackLedger.binding.baseFingerprint, firstLedger.intakeFingerprint)
     assert.equal(fallbackCard.facts.contract.rawRequirement, "原文")
     assert.deepEqual(fallbackCard.facts.contract.packages[0].writable, [{ path: "a/", output: "方案文档" }])
   } finally {
@@ -402,7 +435,7 @@ test("Lead 主 Skill 明确原生调用，命令帮助的 tw plan 实际 argv �
   const skill = await read("skills/team-work-v3/SKILL.md")
   assert.match(skill, /其他命令用原生 `tw`，args 是 CLI 参数字符串数组/)
   assert.match(skill, /DSH 正式波次用原生 `tw-dispatch` 推进/)
-  assert.match(skill, /插件自动传当前配置快照，不手拼/)
+  assert.match(skill, /配置快照由插件传入，不手拼/)
   const { tw } = await import("../runtime-v3/cli.mjs")
   const help = await tw(["help", "plan"], { projectRoot, userRulesRoot: null })
   const example = help.examples.find(e => e.id === "E-plan")

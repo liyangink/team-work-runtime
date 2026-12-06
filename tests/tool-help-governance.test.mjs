@@ -1,3 +1,4 @@
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 批准稿 §9.3 的组合门禁。分组的状态例复用已交付的真实入口回归，
 // 本文件补跨组一致性、原始字节、实际选边与发布资源检查；不再复制一套业务夹具。
 import test, { before, after } from "node:test"
@@ -109,7 +110,7 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
   const f = await fixture(t), data = groups(), top = good(await f.call(["help"]))
   const source = await read("runtime-v3/cli.mjs")
   const actions = source.split("switch (cmd) {").at(-1).split("\n      default:")[0]
-  const cases = [...actions.matchAll(/case "([a-z-]+)":([\s\S]*?)(?=\n\s*case "|$)/g)]
+  const cases = [...actions.matchAll(/case ["']([a-z-]+)["']:([\s\S]*?)(?=\n\s*case ["']|$)/g)]
   const commands = Object.keys(COMMAND_SPECS)
   assert.equal(commands.length, 21)
   assert.deepEqual([...KNOWN_COMMANDS].sort(), commands.slice().sort())
@@ -130,7 +131,9 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
     if(top.commands[cmd])assert.equal(help.summary,top.commands[cmd],cmd+" 摘要");else assert.ok(top.operations.commands.includes(cmd))
     assert.deepEqual(help.examples, detail.examples, cmd + " 例库")
     // 用真实执行入口的读取项反向核对，捕获只在 parser 登记却从未被 handler 消费的字段。
-    const reads = new Set([...action.matchAll(/(?:\bargs|\bflags)(?:\.([\w-]+)|\["([\w-]+)"\])|\brepeated\("([\w-]+)"\)/g)].map(m => m[1] ?? m[2] ?? m[3]))
+    const member=source.slice(source.indexOf("function memberSubmission("),source.indexOf("function localMemberProblems("));
+    const body=action+(cmd==="deliver"?member.slice(member.indexOf("if(parsed.command"),member.indexOf("\n  return {payload:{summary:")):cmd==="review"?member.slice(member.indexOf("\n  return {payload:{summary:")):"");
+    const reads = new Set([...body.matchAll(/(?:\bargs|\bflags)(?:\.([\w-]+)|\[["']([\w-]+)["']\])|\b(?:repeated|json)\(["']([\w-]+)["']/g)].map(m=>m[1]??m[2]??m[3]))
     if (/\bdirection\b/.test(action)) reads.add("user-direction")
     if (/\breplace\b/.test(action)) reads.add("replace")
     if (action.includes("...expertParams")) { reads.add("expert-review"); reads.add("expert-stage") }
@@ -150,7 +153,7 @@ test("G1：实际业务 switch、单参数源、三组与帮助渲染严格对�
   }
   assert.deepEqual(rejected.sort(),["agent-map --model-hint"])
   assert.deepEqual(keys(COMMAND_SPECS.route.flags), ["basis", "decision", "route", "task", "user-direction"], "keyseal/1 的明确选路来源；不恢复其他已撤回参数")
-  assert.deepEqual(keys(COMMAND_SPECS.archive.flags), ["confirm", "task"])
+  assert.deepEqual(keys(COMMAND_SPECS.archive.flags),["confirm","preview-token","task"])
   assert.equal(COMMAND_SPECS.archive.flags.confirm.arity, 0)
   assert.deepEqual(keys(data.native.tw.parameterDescriptions), [...NATIVE_PARAMETER_KEYS.tw].sort())
   assert.deepEqual(keys(data.native["tw-dispatch"].parameterDescriptions), [...NATIVE_PARAMETER_KEYS["tw-dispatch"]].sort())
@@ -191,8 +194,10 @@ test("G2：全部帮助入口在空项目、坏索引只读项目和原生配置
   // 原生和终端全局根优先级、字面 -h/--help、真实子进程环境剔除由独立回归验证。
   await regression(t, ["runtime-v3-dsh.test.mjs"], "细分帮助、主题帮助与安全边界|原生 tw 配置快照抛错时", ["细分帮助、主题帮助与安全边界", "原生 tw 配置快照抛错时"])
   assert.equal(parseCommand(["--project-root", "examples/demo-project", "help", "plan"]).global["project-root"], "examples/demo-project")
-  const literal = parseCommand(["open", "--name", name, "--objective", "--project-root"])
-  assert.equal(literal.values.objective, "--project-root"); assert.deepEqual(literal.global, {})
+  const missing = parseCommand(["open","--name",name,"--objective","--project-root","examples/demo-project"])
+  assert.equal(missing.kind,"error");assert.ok(missing.issues.some(i=>i.flag==="--objective"&&i.rule==="missing-value"));assert.equal(missing.global["project-root"],"examples/demo-project")
+  const literal=parseCommand(["open","--name",name,"--objective","字面 --project-root"])
+  assert.equal(literal.values.objective,"字面 --project-root");assert.deepEqual(literal.global,{})
   // 真实子进程验证优先级；三根都由本夹具创建，不读取任何实际项目或真实配置。
   const roots = await Promise.all(["cwd", "env", "explicit"].map(async part => {
     const dir = path.join(f.root, part); await mkdir(dir); return dir
@@ -200,20 +205,20 @@ test("G2：全部帮助入口在空项目、坏索引只读项目和原生配置
   const [cwd, envRoot, explicit] = roots
   const cli = path.join(repo, "bin/tw.mjs")
   const native = twToolDefinition({ configSnapshot: () => config })
-  const context = { agent: { session: { header: { cwd } } } }
+  const context={agent:{id:"fixture-root-lead",session:{header:{id:"fixture-root-lead",cwd}}}}
   try {
-    for (const [selected, flags, environmentRoot] of [[explicit, ["--project-root", explicit], envRoot], [envRoot, [], envRoot], [cwd, [], undefined]]) {
-      if (environmentRoot === undefined) delete process.env.TW_PROJECT_ROOT
-      else process.env.TW_PROJECT_ROOT = environmentRoot
-      const terminalArgs = ["open", "--name", "terminal-root", "--objective", "合成优先级", "--raw-requirement", "--project-root", ...flags]
-      const { stdout } = await exec(process.execPath, [cli, ...terminalArgs], { cwd, env: process.env })
-      good(JSON.parse(stdout))
-      good(await native.execute({ args: terminalArgs.map(arg => arg === "terminal-root" ? "native-root" : arg) }, context))
-      for (const task of ["terminal-root", "native-root"]) {
-        const intent = JSON.parse(await readFile(path.join(selected, ".team-work/tasks", task, "intent.json"), "utf8"))
-        assert.equal(intent.rawRequirement, "--project-root")
-      }
-      // 同名任务在每个根只各开一次，选错已用过的根会直接 TASK_EXISTS。
+    for(const [part,selected,flags,environmentRoot] of [["explicit",explicit,["--project-root",explicit],envRoot],["env",envRoot,[],envRoot],["cwd",cwd,[],undefined]]) {
+      if(environmentRoot===undefined)delete process.env.TW_PROJECT_ROOT
+      else process.env.TW_PROJECT_ROOT=environmentRoot
+      const terminalArgs=["open","--name","terminal-root","--objective","合成优先级","--raw-requirement","字面 --project-root"]
+      const {stdout}=await exec(process.execPath,[cli,...terminalArgs,...flags],{cwd,env:process.env});good(JSON.parse(stdout))
+      const terminal=JSON.parse(await readFile(path.join(selected,".team-work/tasks/terminal-root/intent.json"),"utf8"));assert.equal(terminal.rawRequirement,"字面 --project-root")
+      const nativeName="native-root-"+part,nativeArgs=terminalArgs.map(arg=>arg==="terminal-root"?nativeName:arg),before=await tree(f.root)
+      if(flags.length){refused(await native.execute({args:[...nativeArgs,...flags]},context),"USAGE");assert.deepEqual(await tree(f.root),before,"原生根覆写零写")}
+      good(await native.execute({args:nativeArgs},context))
+      const intent=JSON.parse(await readFile(path.join(cwd,".team-work/tasks",nativeName,"intent.json"),"utf8"));assert.equal(intent.rawRequirement,"字面 --project-root")
+      for(const other of [envRoot,explicit])await assert.rejects(access(path.join(other,".team-work/tasks",nativeName)),{code:"ENOENT"})
+      // 终端按三种根优先级写入；原生始终只认真实 header.cwd，根覆写与环境不改变来路。
     }
   } finally { delete process.env.TW_PROJECT_ROOT }
 })
@@ -249,7 +254,8 @@ test("G3：54 个仍适用批准例原样对账、1 个退役例按新协议替�
     const args=[...value],command=args[0]
     if(["run","gate"].includes(command))return [command==="run"?"status":"gate",args[2]]
     if(command==="dispatch-plan"&&args.includes("--writable")){const i=args.indexOf("--writable"),range=args[i+1];if(range==="none")return ["plan","--task",args[2],"--no-files"];args[0]="plan";args.splice(i,2,"--path",range.slice(0,range.lastIndexOf(":")));return args}
-    if(command==="restore"&&args.includes("--source"))return [...args,"--confirm"]
+    if(command==="restore"&&args.includes("--source"))return [...args.filter(x=>x!=="--confirm"),"--confirm","--preview-token","pv1-fixture-preview"]
+    if(command==="archive"&&args.includes("--confirm"))return [...args,"--preview-token","pv1-fixture-preview"]
     if(command==="deliver"){
       const next=[];for(let i=0;i<args.length;i++){const token=args[i];if(token==="--paths")next.push(...args[++i].split(",").flatMap(path=>["--path",path]));else if(token==="--paths-json")next.push(...JSON.parse(args[++i]).flatMap(path=>["--path",path]));else if(token==="--checks")next.push(...JSON.parse(args[++i]).flatMap(check=>["--"+check.result+"-check",check.name]));else next.push(token)}
       if(args.includes("blocked"))next.push("--no-checks");return next
@@ -311,7 +317,7 @@ test("G4：P0 真缺陷、历史任务只读与冻结正文回归", async t => {
   for (const command of ["run", "gate"]) {
     const history = good(await legacy.task(command))
     assert.equal(history.status, "history-only")
-    assert.deepEqual(history.waves, [])
+    assert.equal(history.waves?.length??0,0)
     assert.match(history.note, /停写.*另开.*重新授权/)
   }
   for (const [command, ...argv] of [
@@ -362,12 +368,16 @@ test("G5 隔离真实宿主：生产原生工具 schema 与 task/note 实际传�
   const cases=[{label:"仅任务名",params:{task:name}},{label:"标签",params:{task:name,note:"示例"}}]
   const rejected=[{task:name,writables:[]},{task:name,writables:"none"},{task:name,userDirection:{}},{task:name,note:3}]
   const f = await fixture(t)
-  const context = {agent:{session:{header:{cwd:f.projectRoot}}}}
+  const context={agent:{id:"fixture-g5-lead",session:{header:{id:"fixture-g5-lead",cwd:f.projectRoot}}}}
+  const unbound={agent:{session:{header:{cwd:f.projectRoot}}}}
   const twCalls = [], dispatchCalls = []
   const twDef = twToolDefinition({configSnapshot:()=>config, async runTw(_exe,args,cwd,snapshot) {
     assert.equal(cwd,f.projectRoot); assert.deepEqual(snapshot,config); twCalls.push(args); return f.call(args)
   }})
-  const stopped = {ok:true,task:name,stage:"design",stop:"awaiting-user",waves:[],card:{ok:true,status:"awaiting-user",next:"decide"}}
+  const {project}=await import("../runtime-v3/shell/public-view.mjs")
+  const stopped={ok:true,task:name,stage:"design",status:"awaiting-user",stop:"awaiting-user",waves:[],pendingDecisions:[{decisionId:"dec-g5-fixture",kind:"human-gate",question:"合成待验收材料",choices:[{n:1,label:"accept",desc:"接受"}],readiness:"确认时重验"}],receipt:{effect:"observed",blockers:[],exit:{kind:"WAIT_USER",message:"等待用户实际答复"}}}
+  const {attachReceipt}=await import("../runtime-v3/help/errors.mjs")
+  const publicStopped=project(attachReceipt(stopped,{command:"dispatch-plan",surface:"tw-dispatch",effect:"observed"}),{command:"dispatch-plan",surface:"tw-dispatch"})
   const dispatchDef = twDispatchDefinition({}, {configSnapshot:()=>config, async runTw(args,cwd,snapshot) {
     assert.equal(cwd,f.projectRoot); assert.deepEqual(snapshot,config); dispatchCalls.push(args); return stopped
   }, precheckDirectedSubagent:()=>assert.fail("静止夹具不预检成员"), startDirectedSubagent:()=>assert.fail("静止夹具不创建成员")})
@@ -377,6 +387,9 @@ test("G5 隔离真实宿主：生产原生工具 schema 与 task/note 实际传�
     const params = {args:["help","plan"]}
     valid(twDef.parameters,params,"合法 tw args")
     invalid(twDef.parameters,{args:["help",{}]},"tw args 项须为字符串")
+    invalid(twDef.parameters,{args:["help"],actor:"fake"},"额外属性不合法")
+    assert.equal((await twDef.execute({args:["open","--name","unbound-fixture","--objective","禁止写入"]},unbound)).code,"AUTH_ACTOR_INVALID")
+    assert.equal((await twDef.execute({args:["help"],actor:"fake"},context)).code,"USAGE");assert.deepEqual(twCalls,[],"无身份或非法属性不进入 CLI")
     const result = await twDef.execute(params,context)
     assert.equal(result.command,"plan")
     valid(twDef.output.schema,result,"真实 CLI 帮助输出")
@@ -384,8 +397,10 @@ test("G5 隔离真实宿主：生产原生工具 schema 与 task/note 实际传�
   })
   await t.test("生产 tw-dispatch 输出 schema 与实际停止回执可校验", () => {
     assertObjectJsonSchema(dispatchDef.output.schema)
-    valid(dispatchDef.output.schema,stopped,"等待用户卡")
-    invalid(dispatchDef.output.schema,{...stopped,nextAction:"complete"},"已废弃 nextAction 不能通过")
+    valid(dispatchDef.output.schema,publicStopped,"公开等待用户卡")
+    assert.deepEqual(publicStopped,JSON.parse(JSON.stringify(publicStopped)),"生产投影无损 JSON")
+    assert.equal(publicStopped.card,undefined);assert.equal(publicStopped.receipt.disposition,"WAIT_USER")
+    invalid(dispatchDef.output.schema,{...publicStopped,nextAction:"complete"},"已废弃 nextAction 不能通过")
   })
   await t.test("完整生产 tw-dispatch 入参 schema 可由宿主接受且无损传参", async sub => {
     // 不以删关键字、复制假 schema 或调用绑定绕过真实宿主验收。
@@ -394,18 +409,20 @@ test("G5 隔离真实宿主：生产原生工具 schema 与 task/note 实际传�
       assert.deepEqual(dispatchCalls,[],"未通过宿主 schema 的工具不应进入绑定")
       throw error
     }
-    const base = ["dispatch-plan","--task",name,"--json","--managed-by","dsh-dispatch"]
+    const base=["dispatch-plan","--task",name,"--json"]
+    const noIdentity=await dispatchDef.execute({task:name},unbound);assert.equal(noIdentity.code,"AUTH_ACTOR_INVALID");assert.deepEqual(dispatchCalls,[],"无实际身份不得进入推进")
     for(const {label,params} of cases){
       const original = structuredClone(params)
       valid(dispatchDef.parameters,params,label)
       const result = await dispatchDef.execute(params,context)
       assert.equal(result.stop,"awaiting-user",label)
-      valid(dispatchDef.output.schema,result,label + " 回执")
+      valid(dispatchDef.output.schema,result,label+" 回执")
+      assert.deepEqual(result,publicStopped);assert.deepEqual(result,JSON.parse(JSON.stringify(result)),"实际原生返回无损 JSON")
       assert.deepEqual(dispatchCalls.at(-1),base,label + " CLI 语义不变")
       assert.deepEqual(params,original,label + " 输入未被改写")
     }
     assert.equal(dispatchCalls.length,cases.length)
-    for(const params of rejected){if(!validateJsonSchemaValue(dispatchDef.parameters,params).length){const r=await dispatchDef.execute(params,context);assert.equal(r.code,"USAGE")}}
+    for(const params of rejected){invalid(dispatchDef.parameters,params,"退役字段或错误类型");const r=await dispatchDef.execute(params,context);assert.equal(r.code,"USAGE");assert.equal(r.receipt.effect,"not-applied")}
     assert.equal(dispatchCalls.length,cases.length,"原生旧字段不会抵达 CLI")
     sub.diagnostic("生产 schema 通过；仅 task 及 task/note 实际传参，退役字段与错误类型拒绝，均符合合同")
   })
@@ -516,8 +533,8 @@ test("G7：审查、现行授权与确认新鲜度保留，未指定走默认边
     good(await p.task("roles", "--resolve"))
     const advance = (...args) => p.task("dispatch-plan", ...args, "--json")
     good(await p.task("plan","--writable","docs/a.md:"+relevant.outputs[0]));const first=good(await advance())
-    assert.equal(first.stop, "awaiting-user"); const card = first.card
-    const accept = card.choices.find(c => c.grant === "accept-intake"); assert.ok(accept)
+    assert.equal(first.stop, "awaiting-user"); const card = cardView(first)
+    const accept = card.choices.find(c => c.label==="确认开始"); assert.ok(accept)
     good(await p.task("decide", "--decision-id", card.decisionId, "--choice", String(accept.n)))
     const owner = good(await advance()).waves[0]; assert.equal(owner.role,"owner")
     await p.put("docs/a.md", "合成路线证据")
@@ -531,20 +548,20 @@ test("G7：审查、现行授权与确认新鲜度保留，未指定走默认边
     if (latest !== null) {
       const waiting = good(await advance())
       assert.equal(waiting.stop,"awaiting-user")
-      assert.equal(waiting.card.next,"route")
-      assert.equal(waiting.card.decisionId, undefined)
-      assert.ok(good(await p.task("gate")).blockers.some(b => b.route === route), "已指定但未落实，不得走默认边")
+      assert.equal(waiting.route,route);assert.equal(waiting.receipt.disposition,"WAIT_USER")
+      assert.equal(cardView(waiting).decisionId, undefined)
+      assert.ok(good(await p.task("gate")).receipt.blockers.some(b=>b.route===route), "已指定但未落实，不得走默认边")
       const routeArgs = taskArgs("route", "--route", route)
       refused(await p.call([...routeArgs,"--decision","skip","--basis"," "]), "USAGE")
       await p.put("docs/applicability.md", "合成夹具无可运行端到端入口。")
       const prepareChoice = decision => p.call([...routeArgs,"--decision",decision,...(decision === "skip" ? ["--basis","docs/applicability.md"] : [])])
       const set = async decision => {
         const before = await routeRows()
-        const candidate = good(await prepareChoice(decision))
+        const candidate=decisionView(good(await prepareChoice(decision)),"route-choice")
         assert.equal(candidate.kind,"route-choice")
-        assert.equal(candidate.routeSelection.choice,decision)
+        assert.equal(candidate.facts.routeSelection.choice,decision)
         assert.deepEqual(await routeRows(), before, "只准备，不登记实际选择")
-        const confirm = candidate.choices.find(c => c.grant === "record-route"); assert.ok(confirm)
+        const confirm = candidate.choices.find(c=>c.n===1); assert.ok(confirm)
         good(await p.task("decide", "--decision-id",candidate.decisionId,"--choice",String(confirm.n)))
         assert.equal(good(await p.task("run")).stage,entry,"登记选择不推进阶段")
       }
@@ -566,7 +583,7 @@ test("G7：审查、现行授权与确认新鲜度保留，未指定走默认边
     }
     const gate = good(await p.task("gate"))
     assert.equal(gate.passed,true,json(gate))
-    assert.ok(!gate.blockers.some(b=>b.route === route))
+    assert.ok(!gate.receipt.blockers.some(b=>b.route===route))
     const result = good(await advance())
     assert.equal(result.stage,target,json(result))
     assert.equal(good(await p.task("run")).stage,target)

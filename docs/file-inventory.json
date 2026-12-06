@@ -1276,7 +1276,11 @@
     "runtime-v3/persistence/store-error.mjs",
     "runtime-v3/persistence/transactions.mjs",
     "runtime-v3/persistence/commit-recipe.mjs",
+    "runtime-v3/recovery-operations.mjs",
+    "runtime-v3/report-validation.mjs",
     "runtime-v3/rules.mjs",
+    "runtime-v3/shell/",
+    "runtime-v3/shell/public-view.mjs",
     "runtime-v3/store.mjs",
     "runtime-v3/twr-framework-architecture-design.md",
     "runtime-v3/waves.mjs",
@@ -1366,6 +1370,7 @@
     "docs/twr-core-auth-gate-design.md",
     "docs/twr-closeout-design.md",
     "docs/twr-post-blind-three-task-roadmap.md",
+    "docs/twr-shell-refactor-design.md",
     "docs/twr-ux-simplify-design.md"
   ],
   "sharedBuild": [

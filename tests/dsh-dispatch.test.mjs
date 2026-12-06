@@ -31,14 +31,18 @@ import {
   renderSleepConfirmGuide,
 } from "../dsh/sleep-confirm.js"
 import { Config, readDshConfigSnapshot, decisionTableText, systemPromptSection } from "../dsh/settings.js"
-import { twToolDefinition } from "../dsh/tw-tool.js"
+import { twToolDefinition as productionTwToolDefinition,runTw,resolveTwExecutable } from "../dsh/tw-tool.js"
 import { createMemberMessageGuard } from "../dsh/member-message-guard.js"
 import { coldSessionReceived } from "../dsh/subagent-session.js"
 import * as hostPlugin from "../dsh/index.js"
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 import { inspectDispatchInflight } from "../runtime-v3/cli.mjs"
 // 对账替身只改变私有读 seam；真正 CLI 接缝仍使用生产冻结正文核验。
+function hostExec(exec){if(exec?.agent?.id&&exec.agent.session?.header&&exec.agent.session.header.id===undefined)exec.agent.session.header.id=exec.agent.id;return exec}
+function twToolDefinition(deps={}){const tool=productionTwToolDefinition(deps);return {...tool,execute:(params,exec)=>tool.execute(params,hostExec(exec))}}
 function twDispatchDefinition(ctx,deps={}){
-  return productionDispatchDefinition(ctx,{...deps,...(deps.runTw&&!deps.inspectDispatch?{inspectDispatch:(task,cwd,snapshot)=>deps.runTw(["run","--task",task],cwd,snapshot)}:{})})
+  const tool=productionDispatchDefinition(ctx,{...deps,...(deps.runTw&&!deps.inspectDispatch?{inspectDispatch:(task,cwd,snapshot)=>deps.runTw(["run","--task",task],cwd,snapshot)}:{})})
+  return {...tool,execute:(params,exec)=>tool.execute(params,hostExec(exec))}
 }
 
 const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex")
@@ -50,7 +54,7 @@ let EXEC
 before(async () => {
   EXEC_ROOT = await mkdtemp(path.join(os.tmpdir(), "twr-dispatch-exec-"))
   await mkdir(path.join(EXEC_ROOT, ".team-work/tasks/demo-t/locks"), { recursive: true })
-  EXEC = { agent: { id: "parent-agent-1", session: { header: { cwd: EXEC_ROOT } } } }
+  EXEC = { agent: { id: "parent-agent-1", session: { header: { id:"parent-agent-1",cwd: EXEC_ROOT } } } }
 })
 
 test("插件 Config 根 object，空配置启动，热读取保留原始三档形状及 profile", () => {
@@ -126,8 +130,8 @@ test("真实 tw 子进程收到宿主调用快照，不读取旧配置", async (
 })
 
 for (const [name, execute] of [
-  ["tw", () => twToolDefinition().execute({ args: ["run", "--task", "demo-t"] }, EXEC)],
-  ["tw-dispatch", () => twDispatchDefinition({}).execute({ task: "demo-t" }, EXEC)],
+  ["终端适配", () => runTw(resolveTwExecutable(),["run","--task","demo-t"],EXEC_ROOT,{})],
+  ["终端帮助适配", () => runTw(resolveTwExecutable(),["help"],EXEC_ROOT,{})],
 ]) {
   for (const stream of ["stdout", "stderr"]) {
     test(`${name}：${stream} 跨分块时完整保留中文回执`, async (t) => {
@@ -146,7 +150,7 @@ for (const [name, execute] of [
       })
       syncBuiltinESMExports()
       try {
-        const {receipt,...actual}=await execute();assert.deepEqual(actual,card);if(receipt)assert.ok(receipt.exit)
+        const {receipt,...actual}=await execute();assert.deepEqual(actual,card);if(receipt)assert.ok(receipt.disposition)
       } finally {
         spawnMock.mock.restore()
         syncBuiltinESMExports()
@@ -221,7 +225,7 @@ function ownerWave(overrides = {}) {
   const key = overrides.dispatchKey ?? "d1-abc123"
   const continuation = overrides.continuation ?? false
   const prompt = withKeyHeader(overrides.prompt ?? "派单全文 PROMPT", key, continuation ? "续派" : "派单", continuation ? "——你在原上下文基础上继续" : "")
-  const base = {
+  const base = { hostControlled:true,briefVersion:1,
     dispatchKey: key,
     waveId: "wv1",
     kind: "produce",
@@ -462,8 +466,8 @@ test("规则字段变化不改变业务正文收单与冷提醒；live 与 await
   assert.equal(h.followups.length, 1)
   const stop = { ok: true, stop: "awaiting-user", card: { status: "awaiting-user", presentation: { requiredGuidance: "公共与专项" } } }
   const waiting = twDispatchDefinition(h.ctx, { runTw: async () => stop })
-  const {receipt,...observed}=await waiting.execute({task:"demo-t"},EXEC);assert.deepEqual(observed,stop);assert.equal(receipt.exit.kind,"WAIT_USER")
-  assert.equal(JSON.parse(waiting.output.render({}, stop)[0].text).card.presentation.requiredGuidance, "公共与专项")
+  const {receipt,...observed}=await waiting.execute({task:"demo-t"},EXEC);assert.equal(observed.stop,stop.stop);assert.equal(observed.card,undefined);assert.equal(receipt.disposition,"WAIT_USER")
+  assert.equal(observed.presentation.requiredGuidance,"公共与专项")
   assert.equal(h.started.length, 1)
   assert.equal(h.followups.length, 1)
 })
@@ -509,7 +513,7 @@ test("真实 CLI 接缝：成员单块冻结正文与 Lead 派发短规则均按
   assert.equal((await twToolDefinition({configSnapshot}).execute({args:["plan","--task","clarity-seam","--path","AUDIT.md"]},exec)).ok,true)
   const first = await tool.execute({ task: "clarity-seam" }, exec)
   assert.equal(first.stop, "awaiting-user")
-  const confirmed = await twToolDefinition({ configSnapshot }).execute({ args: ["decide", "--task", "clarity-seam", "--choice", "1", "--decision-id", first.card.decisionId] }, exec)
+  const confirmed = await twToolDefinition({ configSnapshot }).execute({ args: ["decide", "--task", "clarity-seam", "--choice", "1", "--decision-id", decisionView(first)?.decisionId] }, exec)
   assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
   const result = await tool.execute({ task: "clarity-seam" }, exec)
   assert.equal(result.dispatched[0].ok, true, JSON.stringify(result))
@@ -576,12 +580,12 @@ test("参数校验：task 缺失 / writables 形状非法 / cwd 无法解析，�
   const cliCalls = []
   const { tool } = makeTool({ runTw: async (args) => { cliCalls.push(args); throw new Error("不应调用 CLI") } })
   const exec = EXEC
-  assert.equal((await tool.execute({}, exec)).code, "TW_DISPATCH_TASK_REQUIRED")
-  assert.equal((await tool.execute({ task: "" }, exec)).code, "TW_DISPATCH_TASK_REQUIRED")
+  assert.equal((await tool.execute({}, exec)).code, "USAGE")
+  assert.equal((await tool.execute({ task: "" }, exec)).code, "USAGE")
   assert.equal((await tool.execute({ task: "t", writables: "R.md:doc" }, exec)).code, "USAGE")
   assert.equal((await tool.execute({ task: "t", writables: [{ path: "R.md" }] }, exec)).code, "USAGE")
   const noCwd = await tool.execute({ task: "t" }, { agent: { id: "p" } })
-  assert.equal(noCwd.code, "TW_DISPATCH_CWD_UNRESOLVED")
+  assert.equal(noCwd.code, "AUTH_ACTOR_INVALID")
   for(const params of [{task:"t",writables:[]},{task:"t",writables:"none"},{task:"t",userDirection:{}},{task:"t",extra:1}])assert.equal((await tool.execute(params,exec)).code,"USAGE");
   assert.equal(cliCalls.length, 0)
 })
@@ -595,7 +599,7 @@ test("透传：awaiting-user / completed / blocked / archived 卡原样返回，
     const { runTw, calls } = makeRunTw(card)
     const { tool, started } = makeTool({ runTw })
     const out = await tool.execute({ task: "demo-t" }, EXEC)
-    const {receipt,...actual}=out;assert.deepEqual(actual,card,"原卡保持不变 "+card.stop);assert.ok(receipt.exit.kind)
+    const {receipt,...actual}=out;assert.equal(actual.stop,card.stop);assert.equal(actual.card,undefined);assert.ok(receipt.disposition)
     assert.deepEqual(calls.map((c) => c.cmd), ["dispatch-plan"])
     assert.equal(started.length, 0, card.stop + " 卡不得创建子代理")
   }
@@ -606,7 +610,7 @@ test("透传：CLI 拒绝卡（ok:false 含 fix 指引）与防御性空波计�
   {
     const { runTw } = makeRunTw(rejected)
     const { tool } = makeTool({ runTw })
-    const {receipt,...actual}=await tool.execute({task:"ghost"},EXEC);assert.deepEqual(actual,rejected);assert.equal(receipt.effect,"not-applied")
+    const {receipt,...actual}=await tool.execute({task:"ghost"},EXEC);assert.equal(actual.code,rejected.code);assert.equal(actual.message,rejected.message);assert.equal(actual.fix,rejected.fix);assert.equal(receipt.effect,"unknown")
   }
   {
     const { runTw } = makeRunTw({ ok: true, task: "demo-t", stage: "finish", stop: null, waves: [] })
@@ -624,7 +628,7 @@ test("三步集成：真实创建核心 + agent-map 登记；先登记后创建�
   const { tool, started } = makeTool({ runTw })
   const out = await tool.execute({ task: "demo-t", note: "接口改造" }, EXEC)
 
-  assert.deepEqual(calls[0].args, ["dispatch-plan", "--task", "demo-t", "--json", "--managed-by", "dsh-dispatch"])
+  assert.deepEqual(calls[0].args, ["dispatch-plan", "--task", "demo-t", "--json"])
   assert.equal(calls[0].cwd, EXEC_ROOT)
   const fixedId = deterministicSessionId("demo-t", "d1-abc123")
   const mapCall = calls.find((call) => call.cmd === "agent-map")
@@ -636,7 +640,7 @@ test("三步集成：真实创建核心 + agent-map 登记；先登记后创建�
   assert.equal(spec.request.prompt[0].text, wave.prompt, "冻结正文原样转发")
   assert.deepEqual(spec.request.agentOptions, { provider: "p-a", model: "m-j1" }, "target 直取 modelRef（effort 走直接选择）")
 
-  const {receipt,...actual}=out;assert.equal(receipt.exit.kind,"WAIT_MEMBER")
+  const {receipt,viewVersion,...actual}=out;assert.equal(viewVersion,1);assert.equal(receipt.disposition,"WAIT_MEMBER")
   assert.deepEqual(actual, {
     ok: true,
     task: "demo-t",
@@ -646,6 +650,7 @@ test("三步集成：真实创建核心 + agent-map 登记；先登记后创建�
     dispatched: [{
       ok: true,
       key: "d1-abc123",
+      role:"owner",package:null,
       label: "IMPL·owner · 接口改造 #demo-t",
       waveId: "wv1",
       sessionId: fixedId,
@@ -676,7 +681,7 @@ test("writables 省略时 dispatch-plan 不带 --writable 参数", async () => {
   const { runTw, calls } = makeRunTw(planCard([ownerWave()]))
   const { tool } = makeTool({ runTw })
   await tool.execute({ task: "demo-t" }, EXEC)
-  assert.deepEqual(calls[0].args, ["dispatch-plan", "--task", "demo-t", "--json", "--managed-by", "dsh-dispatch"])
+  assert.deepEqual(calls[0].args, ["dispatch-plan", "--task", "demo-t", "--json"])
 })
 
 test("多包波：两张派单逐张串行「登记→重验→创建」，结果逐项返回", async () => {
@@ -924,7 +929,7 @@ function inflightItem(overrides = {}) {
   const continuation = overrides.continuation ?? false
   const prompt = withKeyHeader(overrides.prompt ?? "原派单全文", key, continuation ? "续派" : "派单", continuation ? "——你在原上下文基础上继续" : "")
   const base = {
-    key, waveId: "wv1", role: "owner", tier: "junior", round: 1, kind: "produce", continuation: false,
+    key, waveId: "wv1", role: "owner", tier: "junior", round: 1, kind: "produce", continuation: false,hostControlled:true,briefVersion:1,managedBy:"dsh-dispatch",
     modelRef: { provider: "p-a", modelName: "m-j1" }, registered: false,
     ...overrides,
     prompt,
@@ -1826,16 +1831,16 @@ test("原生 tw 与 tw-dispatch：完整首卡停止且不创建成员，按展�
   assert.equal((await tool.execute({args:["plan","--task","native-intake","--path","R.md"]},context)).ok,true)
   const first = await dispatch.execute({ task: "native-intake" }, context)
   assert.equal(first.stop, "awaiting-user")
-  assert.deepEqual(first.waves, [])
-  assert.equal(first.card.kind, "intent")
-  assert.equal(first.card.factsVersion, 2)
-  assert.equal(first.card.facts.contract.rawRequirement, "用户完整原文")
-  assert.deepEqual(first.card.facts.contract.singleOwner.writable, [{ path: "R.md", output: "代码审查报告" }])
-  assert.equal(first.card.question, undefined)
+  assert.equal(first.waves,undefined)
+  assert.equal(cardView(first).kind, "intent")
+  assert.equal(cardView(first).factsVersion, 2)
+  assert.equal(cardView(first).facts.contract.rawRequirement, "用户完整原文")
+  assert.deepEqual(cardView(first).facts.contract.singleOwner.writable, [{ path: "R.md", output: "代码审查报告" }])
+  assert.equal(cardView(first).question, undefined)
   const read = await tool.execute({ args: ["run", "--task", "native-intake"] }, context)
-  for (const field of ["decisionId", "kind", "factsVersion", "facts", "choices", "binding", "intakeFingerprint"]) assert.deepEqual(read[field], first.card[field], field + " 跨工具签发事实一致")
+  for (const field of ["decisionId", "kind", "factsVersion", "facts", "choices"]) assert.deepEqual(decisionView(read)[field],decisionView(first)[field],field + " 跨工具签发事实一致")
   assert.equal(h.started.length, 0)
-  const response = await tool.execute({ args: ["decide", "--task", "native-intake", "--choice", "1", "--decision-id", first.card.decisionId] }, context)
+  const response = await tool.execute({ args: ["decide", "--task", "native-intake", "--choice", "1", "--decision-id", decisionView(first)?.decisionId] }, context)
   assert.equal(response.ok, true)
   const next = await dispatch.execute({ task: "native-intake" }, context)
   assert.equal(next.dispatched?.length, 1, JSON.stringify(next))
@@ -1914,7 +1919,7 @@ test("原生 tw 只缓存正式同 key 的成功登记；失败、旧 key 与异
     card = { accepted: true, idempotent: true, reportId: command + "-" + m.binding.key }
     await report("another-task", m.binding.key)
     assert.equal((await m.fire()).isError, true)
-    assert.equal(await report(m.binding.task, m.binding.key), card)
+    assert.equal((await report(m.binding.task,m.binding.key)).reportId,card.reportId)
     assert.equal((await m.fire()).value.messageId, "原生回执", "报告登记后同 Step 也直接放行")
   }
 })
@@ -1959,7 +1964,7 @@ test("插件装配：只在成员实际收单后提示，冷恢复重建当前�
   const params = { task }
   const intent = await dispatch(params)
   assert.equal(intent.stop, "awaiting-user")
-  assert.equal((await call(["decide", "--task", task, "--choice", "1", "--decision-id", intent.card.decisionId])).ok, true)
+  assert.equal((await call(["decide", "--task", task, "--choice", "1", "--decision-id", cardView(intent).decisionId])).ok, true)
   const plan = await dispatch(params)
   const item = plan.dispatched[0]
   assert.equal(item.ok, true)
@@ -2007,11 +2012,11 @@ test("插件装配：只在成员实际收单后提示，冷恢复重建当前�
 
 test("tw-dispatch 拒绝旧范围与方向字段且不消费原卡",async()=>{
   let calls=0
-  const card={ok:true,stop:"awaiting-user",waves:[],card:{decisionId:"dec-example",question:"# 冻结正文"}}
+  const card={ok:true,stop:"awaiting-user",waves:[],card:{decisionId:"dec-example",kind:"human-gate",question:"# 冻结正文",choices:[{n:1,label:"accept",desc:"确认"}]}}
   const def=twDispatchDefinition({}, {runTw:async()=>{calls++;return card}})
   const rejected=await def.execute({task:"demo-t",userDirection:{quote:"合成方向",fields:{}},writables:[]},EXEC)
   assert.equal(rejected.code,"USAGE");assert.equal(calls,0)
-  const actual=await def.execute({task:"demo-t"},EXEC);assert.equal(actual.card.question,card.card.question);assert.equal(actual.receipt.exit.kind,"WAIT_USER")
+  const actual=await def.execute({task:"demo-t"},EXEC);assert.equal(cardView(actual).question,card.card.question);assert.equal(actual.receipt.disposition,"WAIT_USER")
 })
 
 // —— 宿主直接对账专项（收编自 dsh-binding 包验证矩阵：Ghost Wave、并发屏障、崩溃窗口、收单核验）——
@@ -2023,7 +2028,7 @@ const bPrompt = "# 派单（key: " + bKey + "）\n\n冻结正文"
 const bFull = "# 续派全量变体（key: " + bKey + "）——原会话上下文不可用时的自足派单\n\n完整正文"
 const bIncremental = "# 续派（key: " + bKey + "）——你在原上下文基础上继续\n\n增量正文"
 function bindingWave(extra = {}) {
-  const value = { dispatchKey: bKey, waveId: "wv2", role: "owner", kind: "produce", round: 1, continuation: false, managedBy: "dsh-dispatch", prompt: bPrompt, promptFrozen: true, promptDigest: sha(bPrompt), modelRef: { provider: "provider-example", modelName: "model-example" }, ...extra }
+  const value = { hostControlled:true,briefVersion:1,dispatchKey: bKey, waveId: "wv2", role: "owner", kind: "produce", round: 1, continuation: false, managedBy: "dsh-dispatch", prompt: bPrompt, promptFrozen: true, promptDigest: sha(bPrompt), modelRef: { provider: "provider-example", modelName: "model-example" }, ...extra }
   return value
 }
 const bindingInbox = (...texts) => ({ type: "agent/inbox/spliced", data: { inserted: [{ content: texts.map((text) => ({ type: "text", text })) }] } })
@@ -2058,7 +2063,7 @@ async function makeBindingFixture({ item = bindingWave(), registered = false, fi
       startActivation: async (spec) => {
         starts.push(spec)
         if (blockStart) await blockStart()
-        const session = { header: { id: spec.childId, parentSession: bParent }, events: [bindingInbox("Agent example sent a message:", spec.prompt[0].text, "宿主引导")] }
+        const session = { header: { id: spec.childId, parentSession: bParent,cwd:root }, events: [bindingInbox("Agent example sent a message:", spec.prompt[0].text, "宿主引导")] }
         live.set(spec.childId, session); persisted(session)
         return { childId: spec.childId, messageId: "message-example" }
       },
@@ -2102,7 +2107,7 @@ async function makeBindingFixture({ item = bindingWave(), registered = false, fi
   }
   const exec = { agent: { id: bParent, session: { header: { cwd: root } } } }
   const dispatch = twDispatchDefinition(ctx, { runTw })
-  return { root, id, ctx, mappings, live, stored, starts, sends, calls, exec, dispatch, runTw, get sessionReads() { return sessionReads }, setStatus: (v) => { state = v }, setSession: (events, { cold = false, inherited = 0, parentId = bParent } = {}) => { const s = { header: { id, parentSession: parentId }, inheritedEventCount: inherited, events }; persisted(s); if (!cold) live.set(id, s) } }
+  return { root, id, ctx, mappings, live, stored, starts, sends, calls, exec, dispatch, runTw, get sessionReads() { return sessionReads }, setStatus: (v) => { state = v }, setSession: (events, { cold = false, inherited = 0, parentId = bParent } = {}) => { const s = { header: { id, parentSession: parentId,cwd:root }, inheritedEventCount: inherited, events }; persisted(s); if (!cold) live.set(id, s) } }
 }
 
 test("首次登记只创建一次并复核收单，wait-children 仅证明宿主收单", async () => {
@@ -2240,7 +2245,7 @@ test("混合在途项中未确认收单不被健康项掩盖，可靠旧轮信�
     const out = await twDispatchDefinition(f.ctx, { runTw }).execute({ task: "demo" }, f.exec)
     assert.equal(out.inflight[0].action, "wait")
     assert.equal(out.nextAction, mode === "prior" ? "wait-prior-turn" : "recover")
-    assert.equal(out.receipt.effect,mode==="prior"?"observed":"partial");assert.equal(out.receipt.exit.kind,mode==="prior"?"WAIT_MEMBER":"RECOVER")
+    assert.equal(out.receipt.effect,mode==="prior"?"observed":"partial");assert.equal(out.receipt.disposition,mode==="prior"?"WAIT_MEMBER":"RECOVER")
     if (mode === "prior") assert.equal(out.inflight[1].action, "wait-prior-turn")
     else assert.equal(out.inflight[1].code, "TW_SUB_ACTIVITY_UNVERIFIED")
     assert.equal(f.sends.length, 0)
@@ -2325,12 +2330,12 @@ test("人工门保留全部待决、失效和阻塞包，不保留多卡单项�
   const plan = { ok: true, stop: "awaiting-user", decisionId: "card-a", card: { decisionId: "card-a", question: "单卡别名", choices: [1], pendingDecisions: pending, staleDecisions: stale, blockedPackages: blocked } }
   const tool = twDispatchDefinition({}, { runTw: async () => plan })
   const out = await tool.execute({ task: "demo" }, f.exec)
-  assert.deepEqual(out.pendingDecisions, pending)
-  assert.deepEqual(out.staleDecisions, stale)
+  assert.deepEqual(out.pendingDecisions.map(c=>c.decisionId),pending.map(c=>c.decisionId))
+  assert.deepEqual(out.staleDecisions.map(c=>c.decisionId),stale.map(c=>c.decisionId))
   assert.deepEqual(out.blockedPackages, blocked)
   assert.equal(out.needsDecisionId, true)
   assert.equal(out.decisionId, undefined)
-  assert.equal(out.card.decisionId, undefined)
+  assert.equal(decisionView(out)?.decisionId, undefined)
   assert.ok(TW_DISPATCH_OUTPUT_SCHEMA.properties.nextAction.enum.includes("wait-prior-turn"))
 })
 
@@ -2344,12 +2349,14 @@ test("结构化恢复、候选与失效刷新多卡在 DSH 原样透传，移除
   const plan = { ok: true, stop: "awaiting-user", waves: [], card: { ...recovery, pendingDecisions: [recovery, intake], staleDecisions: [refresh] } }
   const tool = twDispatchDefinition(h.ctx, { runTw: async () => structuredClone(plan) })
   const out = await tool.execute({ task: "demo" }, f.exec)
-  assert.deepEqual(out.pendingDecisions, plan.card.pendingDecisions)
-  assert.deepEqual(out.staleDecisions, plan.card.staleDecisions)
+  assert.deepEqual(out.pendingDecisions.map(c=>c.decisionId),plan.card.pendingDecisions.map(c=>c.decisionId))
+  assert.deepEqual(out.staleDecisions.map(c=>c.decisionId),plan.card.staleDecisions.map(c=>c.decisionId))
+  assert.deepEqual(out.pendingDecisions[0].choices,choices.map(({n,label,desc})=>({n,label,desc})))
+  assert.equal(out.pendingDecisions[1].facts.contract.rawRequirement,intake.facts.contract.rawRequirement)
   assert.equal(out.needsDecisionId, true)
   for (const field of ["decisionId", "question", "choices", "factsVersion", "facts", "binding"]) {
     assert.equal(out[field], undefined, field)
-    assert.equal(out.card[field], undefined, field)
+    assert.equal(out.card, undefined, field)
   }
   assert.equal(h.started.length, 0, "静止卡不会创建成员")
 })
@@ -2365,7 +2372,7 @@ test("真实 CoreRuntime CLI 与绑定接缝：首卡、用户确认、锁内重
   assert.equal((await tw.execute({args:["plan","--task","seam-example","--path","AUDIT.md"]},f.exec)).ok,true)
   const first = await dispatch.execute({ task: "seam-example" }, f.exec)
   assert.equal(first.stop, "awaiting-user", JSON.stringify(first))
-  const confirmed = await tw.execute({ args: ["decide", "--task", "seam-example", "--choice", "1", "--decision-id", first.card.decisionId] }, f.exec)
+  const confirmed = await tw.execute({ args: ["decide", "--task", "seam-example", "--choice", "1", "--decision-id", decisionView(first)?.decisionId] }, f.exec)
   assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
   const out = await dispatch.execute({ task: "seam-example" }, f.exec)
   assert.equal(f.starts.length, 1, JSON.stringify(out))
@@ -2529,12 +2536,13 @@ test("已有 Owner 先交付时，锁内重验不得创建未投递的下一波"
   const opened = await call(["open", "--name", "ghost-example", "--objective", "验证对账不会推进下一波", "--entry", "implementation", "--raw-requirement", "虚构需求"])
   assert.equal(opened.ok, true, JSON.stringify(opened))
   let armed = false, submitted = false, before, firstKey
+  const {executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const actor={sessionId:exec.agent.id,parentSession:null,cwd:root};const privateCall=args=>withDispatchInvocation(actor,snapshot,()=>executeDispatchCommand(args,{projectRoot:root}));
   const cli = async (args) => {
-    const out = await call(args)
+    const out = await (args[0]==='dispatch-plan'?privateCall(args):call(args))
     if (armed && !submitted && args[0] === "dispatch-plan" && out.stop === null && out.waves?.length) {
       submitted = true
       firstKey = out.waves[0].dispatchKey ?? out.waves[0].key
-      const delivered = await call(["deliver", "--task", "ghost-example", "--key", firstKey, "--outcome", "delivered", "--summary", "原 Owner 已提交交付。", "--paths", "artifact.md"])
+      const child=deterministicSessionId('ghost-example',firstKey);assert.equal((await privateCall(['agent-map','--task','ghost-example','--key',firstKey,'--agent',child])).ok,true);const delivered=await tw.execute({args:['deliver','--task','ghost-example','--key',firstKey,'--outcome','delivered','--summary','原 Owner 已提交交付。','--paths','artifact.md']},{agent:{id:child,session:{header:{id:child,parentSession:actor.sessionId,cwd:root}}}})
       assert.equal(delivered.accepted, true, JSON.stringify(delivered))
       before = await call(["run", "--task", "ghost-example"])
     }
@@ -2542,11 +2550,11 @@ test("已有 Owner 先交付时，锁内重验不得创建未投递的下一波"
   }
   let starts = 0
   const ctx = { sessions: { get: () => undefined }, sessionPersistence: { stat: async () => undefined }, subagents: { startActivation: async () => { starts++; throw Error("不可达") } } }
-  const dispatch = twDispatchDefinition(ctx, { runTw: cli,inspectDispatch:(name,projectRoot)=>inspectDispatchInflight({name,projectRoot}),configSnapshot: () => snapshot })
+  const dispatch = twDispatchDefinition(ctx, { runTw: cli,inspectDispatch:(name,projectRoot)=>withDispatchInvocation(actor,snapshot,()=>inspectDispatchInflight({name,projectRoot})),configSnapshot: () => snapshot })
   assert.equal((await call(["plan","--task","ghost-example","--path","artifact.md"])).ok,true)
   const card = await dispatch.execute({ task: "ghost-example" }, exec)
   assert.equal(card.stop, "awaiting-user", JSON.stringify(card))
-  const decision = await call(["decide", "--task", "ghost-example", "--choice", "1", "--decision-id", card.card.decisionId])
+  const decision = await call(["decide", "--task", "ghost-example", "--choice", "1", "--decision-id", cardView(card).decisionId])
   assert.equal(decision.ok, true, JSON.stringify(decision))
   armed = true
   const out = await dispatch.execute({ task: "ghost-example" }, exec)
@@ -2578,7 +2586,7 @@ test("端到端死门 1 修复（真实 CLI + tw-dispatch）：未注册 provide
   assert.equal((await tw.execute({args:["plan","--task","dead1-e2e","--path","AUDIT.md"]},f.exec)).ok,true)
   const first = await dispatch.execute({ task: "dead1-e2e" }, f.exec)
   assert.equal(first.stop, "awaiting-user")
-  assert.equal((await tw.execute({ args: ["decide", "--task", "dead1-e2e", "--choice", "1", "--decision-id", first.card.decisionId] }, f.exec)).ok, true)
+  assert.equal((await tw.execute({ args: ["decide", "--task", "dead1-e2e", "--choice", "1", "--decision-id", decisionView(first)?.decisionId] }, f.exec)).ok, true)
 
   // 1) 未注册 provider 预检失败：0 次子会话创建、0 条映射写入、自动结清
   const failOut = await dispatch.execute({ task: "dead1-e2e" }, f.exec)
@@ -2611,7 +2619,7 @@ test("端到端死门 2 修复（真实 CLI + tw-dispatch）：作废拦截、�
   const dispatch = twDispatchDefinition(f.ctx, { configSnapshot: () => snapshot })
   assert.equal((await tw.execute({args:["plan","--task","dead2-e2e","--path","AUDIT.md"]},f.exec)).ok,true)
   const card = await dispatch.execute({ task: "dead2-e2e" }, f.exec)
-  await tw.execute({ args: ["decide", "--task", "dead2-e2e", "--choice", "1", "--decision-id", card.card.decisionId] }, f.exec)
+  await tw.execute({ args: ["decide", "--task", "dead2-e2e", "--choice", "1", "--decision-id", cardView(card).decisionId] }, f.exec)
   const w1 = await dispatch.execute({ task: "dead2-e2e" }, f.exec)
   assert.equal(w1.nextAction, "wait-children")
   const oldKey = w1.dispatched[0].key
@@ -2630,7 +2638,7 @@ test("端到端死门 2 修复（真实 CLI + tw-dispatch）：作废拦截、�
   const revoke = ["release-writer", "--task", "dead2-e2e", "--key", oldKey, "--revoke", "--reason", "发现旧成员活动"]
   const rel = await tw.execute({ args: release }, f.exec)
   assert.equal(rel.ok, true, JSON.stringify(rel))
-  const next = await tw.execute({ args: ["dispatch-plan", "--task", "dead2-e2e", "--managed-by", "dsh-dispatch", "--json"] }, f.exec)
+  const {executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const next=await withDispatchInvocation({sessionId:bParent,parentSession:null,cwd:f.root},snapshot,()=>executeDispatchCommand(['dispatch-plan','--task','dead2-e2e','--json'],{projectRoot:f.root}))
   assert.equal(next.stop, null, JSON.stringify(next))
   const newKey = next.waves[0].dispatchKey
   assert.equal((await tw.execute({ args: revoke }, f.exec)).ok, true)
@@ -2658,12 +2666,12 @@ async function prepareSessionResetE2E(task) {
   const f = await makeBindingFixture()
   const snapshot = { entryId: "team-work-dsh", profile: "profile-example", tiers: { junior: { provider: "provider-example", model: "model-basic" }, senior: { provider: "provider-example", model: "model-standard" }, expert: { provider: "provider-example", model: "model-advanced" } } }
   const tw = twToolDefinition({ configSnapshot: () => snapshot })
-  const call = (args) => tw.execute({ args }, f.exec)
+  const publicTw=await import('../runtime-v3/cli.mjs');const call=async args=>{if(args[0]==='dispatch-plan'||args[0]==='agent-map')return publicTw.tw(args,{projectRoot:f.root});if(['deliver','review'].includes(args[0])){const key=args[args.indexOf('--key')+1],registry=JSON.parse(await readFile(path.join(f.root,'.team-work/tasks',task,'agents.json'),'utf8')),id=registry.mappings[key];return tw.execute({args},{agent:{id,session:{header:{id,parentSession:bParent,cwd:f.root}}}})}return tw.execute({args},f.exec)}
   assert.equal((await call(["open", "--name", task, "--objective", "验证 session-reset 端到端", "--entry", "code-review", "--raw-requirement", "虚构需求"])).ok, true)
   const dispatch = twDispatchDefinition(f.ctx, { configSnapshot: () => snapshot })
   assert.equal((await call(["plan","--task",task,"--path","R.md"])).ok,true)
   const c1 = await dispatch.execute({ task }, f.exec)
-  assert.equal((await call(["decide", "--task", task, "--choice", "1", "--decision-id", c1.card.decisionId])).ok, true)
+  assert.equal((await call(["decide", "--task", task, "--choice", "1", "--decision-id", cardView(c1).decisionId])).ok, true)
 
   const o1 = await dispatch.execute({ task }, f.exec)
   assert.equal(o1.nextAction, "wait-children")
@@ -2679,8 +2687,8 @@ async function prepareSessionResetE2E(task) {
   ])).ok, true)
   const freshCard = await dispatch.execute({ task }, f.exec)
   assert.equal(freshCard.stop, "awaiting-user")
-  assert.equal(freshCard.card.code, "REQUIRES_FRESH_SESSION")
-  assert.equal((await call(["decide", "--task", task, "--choice", "2", "--decision-id", freshCard.card.decisionId])).ok, true)
+  assert.equal(freshCard.code, "REQUIRES_FRESH_SESSION")
+  assert.equal((await call(["decide", "--task", task, "--choice", "2", "--decision-id", cardView(freshCard).decisionId])).ok, true)
   return { f, call, dispatch, oldSessionId: o1.dispatched[0].sessionId }
 }
 
@@ -2708,7 +2716,7 @@ test("端到端终端 session-reset 登记非确定性新会话后，DSH 按原�
   assert.notEqual(id, deterministicSessionId(task, item.dispatchKey))
   assert.notEqual(id, oldSessionId)
   assert.equal((await call(["agent-map", "--task", task, "--key", item.dispatchKey, "--agent", id])).ok, true)
-  const session = { header: { id, parentSession: bParent }, inheritedEventCount: 0, events: [bindingInbox(item.promptFull)] }
+  const session = { header: { id, parentSession: bParent,cwd:f.root }, inheritedEventCount: 0, events: [bindingInbox(item.prompt)] }
   f.live.set(id, session)
   f.stored.set(id, structuredClone(session))
   const starts = f.starts.length, sends = f.sends.length
@@ -2809,8 +2817,43 @@ test("治理 P1-9：原生仅转送任务名，路径语法属于 plan",async()=
   const {parseCommand}=await import("../runtime-v3/help/parse.mjs")
   const calls=[];const def=twDispatchDefinition({}, {runTw:async args=>{calls.push(args);return {ok:true,stop:"completed"}}})
   assert.equal((await def.execute({task:"sample-task",note:"说明"},EXEC)).ok,true)
-  assert.deepEqual(calls[0],["dispatch-plan","--task","sample-task","--json","--managed-by","dsh-dispatch"])
+  assert.deepEqual(calls[0],["dispatch-plan","--task","sample-task","--json"])
   for(const writables of [null,false,"",[],"none",[{path:"docs/a:b.md",kind:"doc"}]])assert.equal((await def.execute({task:"sample-task",writables},EXEC)).code,"USAGE")
   assert.equal(calls.length,1)
   assert.equal(parseCommand(["plan","--task","sample-task","--path","docs/a:b.md"]).kind,"command")
 })
+
+
+test('外壳 N/W：原生未绑定拒写、公开 tw 不推进、受控单终端不可取正文，外部终端原接收者不可证时零创建和补投',async()=>{
+ const {makeProject}=await import('./support/v3-fixtures.mjs'),{tw,executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withHostInvocation,withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const root=await makeProject(),name='native-origin',a=['--task',name],conf={entryId:'team-work-dsh',profile:'fixture-profile',tiers:{junior:{provider:'sample',model:'j'},senior:{provider:'sample',model:'s'},expert:{provider:'sample',model:'e'}}},parent={sessionId:'parent',parentSession:null,cwd:root},exec={agent:{id:'parent',session:{header:{id:'parent',cwd:root}}}},native=productionTwToolDefinition({configSnapshot:()=>conf}),terminal=(argv)=>tw(argv,{projectRoot:root}),bound=(argv)=>withHostInvocation(parent,conf,()=>tw(argv,{projectRoot:root})),privateCall=argv=>withDispatchInvocation(parent,conf,()=>executeDispatchCommand(argv,{projectRoot:root}));
+ const open=['open','--name',name,'--entry','code-review','--objective','o','--raw-requirement','r','--expert-review','skip'];assert.equal((await native.execute({args:open},{agent:{id:'parent',session:{header:{cwd:root}}}})).code,'AUTH_ACTOR_INVALID');assert.equal((await native.execute({args:open,actor:{role:'Lead'}},exec)).ok,false);assert.equal((await native.execute({args:open},exec)).ok,true);assert.equal((await native.execute({args:['dispatch-plan',...a]},exec)).code,'AUTH_ACTOR_INVALID');assert.equal((await native.execute({args:['dispatch-plan','--help']},exec)).ok,true);assert.equal((await bound(['plan',...a,'--path','a.md'])).ok,true);let p=await privateCall(['dispatch-plan',...a,'--json']),id=p.pendingDecisions?.find(c=>c.kind==='intent')?.decisionId??p.card?.decisionId;assert.ok(id,JSON.stringify(p));assert.equal((await bound(['decide',...a,'--decision-id',id,'--choice','1'])).ok,true);p=await privateCall(['dispatch-plan',...a,'--json']);assert.equal(p.waves.length,1,JSON.stringify(p));const key=p.waves[0].dispatchKey;assert.equal(p.waves[0].hostControlled,true);const exported=await terminal(['dispatch-plan',...a,'--json']);assert.ok(exported.inflight.some(r=>r.key===key));assert.ok(!exported.inflight.some(r=>r.prompt||r.promptFull));assert.equal((await terminal(['dispatch-abort',...a,'--key',key])).code,'ABORT_NOT_ELIGIBLE');assert.equal((await terminal(['deliver',...a,'--key',key,'--summary','冒充','--outcome','blocked'])).ok,false);
+ const other='terminal-origin',b=['--task',other];let r=await terminal(['open','--name',other,'--entry','code-review','--objective','o','--raw-requirement','r','--expert-review','skip']);assert.equal(r.ok,true);assert.equal((await terminal(['plan',...b,'--path','b.md'])).ok,true);r=await terminal(['dispatch-plan',...b]);assert.equal((await terminal(['decide',...b,'--decision-id',r.pendingDecisions[0].decisionId,'--choice','1'])).ok,true);r=await terminal(['dispatch-plan',...b]);const terminalKey=r.waves[0].dispatchKey;assert.equal((await terminal(['agent-map',...b,'--key',terminalKey,'--agent','external-session'])).ok,true);let starts=0,followups=0;const dispatch=productionDispatchDefinition({}, {configSnapshot:()=>conf,getService:n=>({sessions:{get:()=>null},sessionPersistence:{stat:async()=>undefined},subagents:{followup:async()=>{followups++;throw Error('不应补投')}}})[n],startDirectedSubagent:async()=>{starts++;throw Error('不应创建')}});const denied=await dispatch.execute({task:other},exec);assert.ok(denied.inflight?.some(i=>i.code==='TW_DISPATCH_EXTERNAL_TARGET'),JSON.stringify(denied));assert.equal(starts,0);assert.equal(followups,0);
+});
+
+
+test('外壳 N/L：原生长原话待决、status 与帮助均为无损 JSON',async()=>{
+  const {makeProject}=await import('./support/v3-fixtures.mjs'),{tw}=await import('../runtime-v3/cli.mjs')
+  const root=await makeProject(),task='fixture-lossless-views',a=['--task',task],config=JSON.parse(process.env.TW_DSH_CONFIG)
+  const exec={agent:{id:'fixture-json-lead',session:{header:{id:'fixture-json-lead',cwd:root}}}}
+  const native=productionTwToolDefinition({configSnapshot:()=>config}),dispatch=productionDispatchDefinition({}, {configSnapshot:()=>config,precheckDirectedSubagent:()=>assert.fail('待决不预检'),startDirectedSubagent:()=>assert.fail('待决不创建')})
+  const raw=('合法用户原话 🎯'+String.fromCharCode(10,34,92)).repeat(7000)+'完整尾部'
+  const check=(def,params,result)=>{assert.deepEqual(result,JSON.parse(def.output.render(params,result)[0].text));return result}
+  const call=async argv=>check(native,{args:argv},await native.execute({args:argv},exec))
+  assert.equal((await call(['open','--name',task,'--entry','code-review','--objective','合成','--raw-requirement',raw,'--expert-review','skip'])).ok,true)
+  assert.equal((await call(['plan',...a,'--path','a.md'])).ok,true)
+  const stopping=check(dispatch,{task},await dispatch.execute({task},exec));assert.equal(stopping.stop,'awaiting-user')
+  assert.equal(stopping.pendingDecisions[0].facts.contract.rawRequirement,raw);assert.ok(JSON.stringify(stopping).length>49985)
+  const access=stopping.pendingDecisions[0].facts.contract.access;for(const key of ['items','exclude','successors'])assert.ok(!Object.hasOwn(access,key)||access[key]!==undefined)
+  const status=await call(['status',...a]),terminal=await tw(['status',...a],{projectRoot:root})
+  assert.deepEqual(status.pendingDecisions,terminal.pendingDecisions);assert.deepEqual(terminal,JSON.parse(JSON.stringify(terminal)))
+  assert.equal(status.pendingDecisions[0].facts.contract.rawRequirement,raw);assert.equal((await call(['help','plan'])).ok,true)
+  assert.equal((await call(['gate',...a])).receipt.disposition,'STOP')
+});
+
+test('外壳 N：原生基础登记 schema 与真实成功、拒绝及精确重放回执一致',async()=>{
+ const {makeProject}=await import('./support/v3-fixtures.mjs'),{executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const root=await makeProject(),task='native-report-schema',parent={sessionId:'report-lead',parentSession:null,cwd:root},config=JSON.parse(process.env.TW_DSH_CONFIG),native=productionTwToolDefinition({configSnapshot:()=>config}),a=['--task',task];const exec=(id=parent.sessionId,child=false)=>({agent:{id,session:{header:{id,cwd:root,...(child?{parentSession:parent.sessionId}:{})}}}}),call=(argv,who=exec())=>native.execute({args:argv},who),privateCall=argv=>withDispatchInvocation(parent,config,()=>executeDispatchCommand(argv,{projectRoot:root}));
+ const schema=native.output.schema;for(const [field,type] of Object.entries({accepted:'boolean',reportId:'string',ver:'integer'})){assert.equal(schema.properties[field].type,type);assert.ok(!(schema.required??[]).includes(field))}
+ assert.equal((await call(['open','--name',task,'--objective','合成报告','--entry','code-review','--raw-requirement','真实合成','--expert-review','skip'])).ok,true);assert.equal((await call(['plan',...a,'--path','a.md'])).ok,true);let plan=await privateCall(['dispatch-plan',...a]);const card=plan.pendingDecisions.find(c=>c.kind==='intent');assert.equal((await call(['decide',...a,'--decision-id',card.decisionId,'--choice','1'])).ok,true);
+ const checkReceipt=(r,expected)=>{assert.equal(r.receipt.effect,expected);const decoded=JSON.parse(native.output.render({},r)[0].text);assert.deepEqual(decoded,r);if(expected==='not-applied'){assert.equal(r.ok,false);assert.equal(r.reportId,undefined);assert.equal(r.ver,undefined);assert.notEqual(r.accepted,true)}else{assert.equal(typeof r.accepted,'boolean');assert.equal(r.accepted,true);assert.equal(typeof r.reportId,'string');assert.ok(Number.isInteger(r.ver))}}
+ for(const role of ['owner','challenger']){plan=await privateCall(['dispatch-plan',...a]);const w=plan.waves[0];assert.equal(w.role,role);const id=w.deterministicTargetId??deterministicSessionId(task,w.dispatchKey);const mapped=await privateCall(['agent-map',...a,'--key',w.dispatchKey,'--agent',id]);assert.equal(mapped.ok,true,JSON.stringify(mapped));const who=exec(id,true);if(role==='owner')await writeFile(path.join(root,'a.md'),'真实登记字节');const argv=role==='owner'?['deliver',...a,'--key',w.dispatchKey,'--summary','实际交付','--outcome','delivered','--path','a.md']:['review',...a,'--key',w.dispatchKey,'--summary','实际独审','--recommendation','accept'];const before=await readFile(path.join(root,'.team-work/tasks',task,'journal.jsonl'));checkReceipt(await call(argv,exec('other-session',true)),'not-applied');assert.deepEqual(await readFile(path.join(root,'.team-work/tasks',task,'journal.jsonl')),before);const accepted=await call(argv,who);checkReceipt(accepted,'committed');const committed=await readFile(path.join(root,'.team-work/tasks',task,'journal.jsonl')),replay=await call(argv,who);checkReceipt(replay,'replayed');assert.equal(replay.reportId,accepted.reportId);assert.equal(replay.ver,accepted.ver);assert.deepEqual(await readFile(path.join(root,'.team-work/tasks',task,'journal.jsonl')),committed)}
+});

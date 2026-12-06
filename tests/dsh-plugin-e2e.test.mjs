@@ -1,6 +1,7 @@
 // 显式选定新版隔离宿主，验证真实 Cordis 生命周期；不读取用户的宿主或 profile。
 import assert from "node:assert/strict"
-import { readFile, mkdtemp, rm, mkdir, writeFile } from "node:fs/promises"
+import { readFile, mkdtemp, rm, mkdir, writeFile, realpath } from "node:fs/promises"
+import { createHash } from "node:crypto"
 import os from "node:os"
 import { createRequire } from "node:module"
 import path from "node:path"
@@ -317,3 +318,374 @@ test("隔离宿主 PTC：原生 SDK 软提示未调用发送，下一 Step 仅�
   await run(ordinary, 1)
   assert.equal(received.length, 2, "相同父级但无正式映射的普通委派不拦截")
 })
+
+// 真实宿主：只把模型推理替换为脚本。Session、AgentLoop、SubagentRuntime、spawn、
+// JSONL、工具执行器及生产插件均取隔离发行包，不替换映射、收单或签封。
+async function realProbeHost(t, { spill = false } = {}) {
+  const ctx = await hostContext(t)
+  if (!ctx) return null
+  const require = createRequire(path.join(process.env.DSH_TEST_HOST, "package.json"))
+  const load = async name => import(pathToFileURL(require.resolve("@deepseek-ai/" + name)).href)
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "twr-real-shell-")))
+  const cwd = path.join(root, "project")
+  await mkdir(cwd)
+  const fibers = []
+  const mount = async (plugin, config = {}) => {
+    const f = ctx.plugin(plugin, config)
+    fibers.push(f)
+    await f.ready
+    return f
+  }
+  let modelRequests = 0, releaseSteps
+  const scriptDone = new Promise(resolve => { releaseSteps = resolve })
+  t.after(async () => {
+    releaseSteps()
+    try {
+      for (const f of fibers.reverse()) await f.dispose()
+      assert.equal(modelRequests, 0, "未发起任何模型请求")
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+  const { SystemPrompt } = await load("dsh-system-prompt")
+  const { SkillRegistry } = await load("dsh-skill")
+  const { ToolsService } = await load("dsh-tools")
+  const { SessionStore } = await load("dsh-session")
+  const { SessionProjectionRegistry } = await load("dsh-session-projection")
+  const { AgentRegistry } = await load("dsh-agent")
+  const { AgentLoop } = await load("dsh-agent-loop")
+  const { LlmRuntime, LlmAdapter } = await load("dsh-llm")
+  const { SandboxedFileSystem } = await load("dsh-fs-sandbox")
+  const { WorkingDirectoryService } = await load("dsh-working-directory")
+  const { SubagentRuntime } = await load("dsh-subagent")
+  const persistence = await load("dsh-session-persistence-jsonl")
+  const { SandboxPolicyService } = await load("dsh-sandbox-policy")
+  await mount(SystemPrompt)
+  await mount(SkillRegistry)
+  await mount(ToolsService)
+  await mount(await load("dsh-tool-executor-native"))
+  await mount(SessionStore)
+  await mount(SessionProjectionRegistry)
+  await mount(SandboxPolicyService, { mode: "read-only", workspaceRoot: cwd })
+  await mount(persistence.default ?? persistence, { root: path.join(root, "sessions"), compression: "none" })
+  await mount(AgentRegistry)
+  await mount(LlmRuntime)
+  class ProbeAdapter extends LlmAdapter {
+    stream() { modelRequests++; throw new Error("测试禁止模型请求") }
+  }
+  const route = { provider: "fixture-probe", model: "fixture-model" }
+  const offAdapter = ctx.llm.registerAdapter([route.provider], new ProbeAdapter())
+  t.after(() => offAdapter())
+  await mount(SandboxedFileSystem)
+  await mount(WorkingDirectoryService, { defaultDirectory: cwd })
+  await mount(AgentLoop)
+  await mount(SubagentRuntime)
+  await mount(await load("dsh-subagent-spawn-in-process"))
+  // 用户消息照常入队并为 JSONL 持久化；在宿主准备模型请求之前暂停，以下脚本从真实 Agent 调用注册工具。
+  const offPreStep = ctx.on("agent/pre-step", async ({ signal }) => {
+    if (!signal.aborted) await new Promise(resolve => {
+      const done = () => { signal.removeEventListener("abort", done); resolve() }
+      signal.addEventListener("abort", done, { once: true })
+      scriptDone.then(done)
+    })
+    return { kind: "reject" }
+  })
+  t.after(() => offPreStep())
+  const runtimePlugin = await import("../dsh/index.js")
+  const installed = await mount(runtimePlugin, { tiers: { junior: route, senior: route, expert: route } })
+  assert.deepEqual(ctx.tools.definitions().map(d => d.name).sort(), ["tw", "tw-dispatch"])
+  if (spill) {
+    const { LocalSpillStore } = await load("dsh-spill-local")
+    await mount(LocalSpillStore, { root: path.join(root, "spill"), cleanupPeriodDays: 0 })
+    // 与批准设计 §4 的真实发行配置一致；不在 TWR 内设置长度门槛。
+    await mount(await load("dsh-spill-policy"), { maxInlineTokens: 12_500 })
+  }
+  const handle = await ctx.agents.create({ sessionId: "probe-parent", meta: { cwd }, agentOptions: route })
+  let sequence = 0
+  const invoke = async (agent, name, params) => {
+    const def = ctx.tools.get(name, agent)
+    assert.ok(def, "实际注册工具 " + name)
+    const result = await ctx.tools.execute({ calls: [{ type: "tool-call", id: "probe-call-" + (++sequence), name, arguments: JSON.stringify(params) }], signal: new AbortController().signal, agent })
+    assert.equal(result.results.length, 1)
+    return result.results[0].result
+  }
+  const call = async (agent, args, name = "tw") => {
+    const params = name === "tw" ? { args } : args
+    const result = await invoke(agent, name, params)
+    assert.equal(result.isError, false, JSON.stringify(result.content))
+    return JSON.parse(result.content.map(b => b.text).join(""))
+  }
+  const good = value => { assert.equal(value.ok, true, JSON.stringify(value)); return value }
+  const cold = async id => {
+    const session = ctx.sessions.get(id)
+    if (session) assert.equal(await ctx.sessions.flush(session), true)
+    const reader = await ctx.sessionPersistence.open(id, "read")
+    try { return { header: reader.header, ...await reader.read() } } finally { await reader.close() }
+  }
+  return { ctx, root, cwd, installed, parent: handle.agent, route, invoke, call, good, cold, modelRequests: () => modelRequests }
+}
+
+// L：真正生产工具的长正文在宿主截断之前完整可逆；再通过原生执行器、真实 token meter 和 spill backend 做单块精确边界。
+test("L：真实宿主 49,984/49,985 UTF-16 单元边界，TWR 长原话不拒绝不删减", { timeout: 60_000 }, async t => {
+  const h = await realProbeHost(t, { spill: true })
+  if (!h) return
+  const { ctx, parent, invoke, call, good, cwd } = h
+  const { estimateContent } = await import(pathToFileURL(createRequire(path.join(process.env.DSH_TEST_HOST, "package.json")).resolve("@deepseek-ai/dsh-token-meter/estimate")).href)
+  const recoverText = async result => {
+    const displayed = result.content.map(b => b.text).join("")
+    const locator = displayed.match(/Full formatted result stored at: (.+?)\. Use read with offset\/limit/)
+    assert.ok(locator, "真实宿主给出外置全文位置")
+    assert.ok(path.resolve(locator[1]).startsWith(path.join(h.root, "spill") + path.sep))
+    return (await readFile(locator[1], "utf8"))
+  }
+  const boundaryName = "shell_length_boundary"
+  let boundaryText = ""
+  const off = ctx.tools.register({ name: boundaryName, description: "合成长度边界", parameters: { type: "object", properties: {}, additionalProperties: false },
+    execute: async () => boundaryText, output: { schema: { type: "string" }, render: (_p, value) => [{ type: "text", text: value }] } })
+  try {
+    for (const [length, tokens] of [[49_984, 12_500], [49_985, 12_501]]) {
+      const marker = "终点😀"
+      boundaryText = "中".repeat(length - marker.length) + marker
+      assert.equal(boundaryText.length, length)
+      assert.equal(estimateContent([{ type: "text", text: boundaryText }]), tokens)
+      const result = await invoke(parent, boundaryName, {})
+      assert.equal(result.isError, false)
+      if (length === 49_984) assert.deepEqual(result.content, [{ type: "text", text: boundaryText }], "等于限额仍完整内联")
+      else {
+        assert.notEqual(result.content.map(b => b.text).join(""), boundaryText, "多一个 UTF-16 单元触发宿主外置")
+        assert.equal(await recoverText(result), boundaryText)
+      }
+      t.diagnostic("真实 DSH 长度：UTF-16=" + length + " UTF-8=" + Buffer.byteLength(boundaryText) + " tokens=" + tokens + (length === 49_984 ? " 完整内联" : " 外置全文核对相等"))
+    }
+  } finally { off() }
+  const text = "长原话：" + "中😀\\\"\n".repeat(10_000) + "原话尾部不可丢失"
+  const name = "length-probe"
+  const args = (...rest) => ["--task", name, ...rest]
+  good(await call(parent, ["open", "--name", name, "--objective", "长度边界", "--entry", "code-review", "--raw-requirement", "短原话"]))
+  good(await call(parent, ["plan", ...args("--path", "result.md")]))
+  // 直接调用实际已注册的业务定义，只为观察宿主 post-execute 前的同一生产渲染；随后真实执行器再读同一张卡。
+  const exec = { agent: parent, signal: new AbortController().signal }
+  const tw = ctx.tools.get("tw", parent), dispatch = ctx.tools.get("tw-dispatch", parent)
+  const updated = await tw.execute({ args: ["intent", ...args("--raw-requirement", text)] }, exec)
+  good(updated)
+  const pending = good(await dispatch.execute({ task: name }, exec))
+  assert.equal(pending.stop, "awaiting-user")
+  const cards = pending.pendingDecisions.filter(c => c.kind === "intent")
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].facts.contract.rawRequirement, text)
+  const modelBlock = dispatch.output.render({ task: name }, pending)
+  assert.equal(modelBlock.length, 1)
+  assert.ok(modelBlock[0].text.length > 49_985)
+  const renderedCard = JSON.parse(modelBlock[0].text).pendingDecisions.find(c => c.kind === "intent")
+  assert.equal(renderedCard.decisionId, cards[0].decisionId)
+  assert.equal(renderedCard.facts.contract.rawRequirement, text, "最终生产 JSON 保留完整原话")
+  const journal = path.join(cwd, ".team-work/tasks", name, "journal.jsonl")
+  const before = await readFile(journal)
+  const status = { args: ["status", name] }
+  const raw = good(await tw.execute(status, exec)), rawBlock = tw.output.render(status, raw)[0].text
+  assert.equal(raw.pendingDecisions.find(c => c.kind === "intent").facts.contract.rawRequirement, text)
+  t.diagnostic("生产长卡交给宿主前：UTF-16=" + rawBlock.length + " UTF-8=" + Buffer.byteLength(rawBlock) + "，原话尾部完整")
+  const spilled = await invoke(parent, "tw", status)
+  assert.equal(spilled.isError, false, JSON.stringify(spilled.content).slice(0, 2000))
+  assert.equal(await recoverText(spilled), rawBlock)
+  assert.deepEqual(await readFile(journal), before, "宿主展示变化不改变原卡")
+  await h.installed.dispose()
+  assert.equal(ctx.tools.get("tw"), undefined)
+  assert.equal(ctx.tools.get("tw-dispatch"), undefined)
+})
+
+// D：本地脚本扮演合成 Human 和成员，真正的配发、宿主 inbox、持久化与工具执行仍使用发行版。
+async function runDelegatedProbe(t, { revoke = false } = {}) {
+  const h = await realProbeHost(t)
+  if (!h) return
+  const { ctx, cwd, parent, call, good, cold, modelRequests } = h
+  const name = "delegated-probe", file = "review.md", material = "已核验的合成审查材料"
+  const args = (...rest) => ["--task", name, ...rest]
+  const lead = argv => call(parent, argv)
+  const advance = () => call(parent, { task: name }, "tw-dispatch")
+  const journalFile = path.join(cwd, ".team-work/tasks", name, "journal.jsonl")
+  const ledger = async () => (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
+  const choose = (card, label) => {
+    const option = card.choices.find(c => c.label === label)
+    assert.ok(option, "合成 Human 只能答实际所示选项 " + label)
+    return String(option.n)
+  }
+  const cardOf = (value, kind) => {
+    good(value)
+    const cards = value.pendingDecisions.filter(c => c.kind === kind)
+    assert.equal(cards.length, 1, JSON.stringify(value))
+    assert.equal(value.card, undefined, "只使用公开原卡列表")
+    return cards[0]
+  }
+  const decide = (who, card, label, delegated = false) => call(who, ["decide", ...args("--decision-id", card.decisionId, "--choice", choose(card, label), ...(delegated ? ["--delegated"] : []))])
+  const confirm = card => decide(parent, card, "确认开始")
+  const initial = { presets: [{ name: "stage-work" }] } // 故意不授推进边权；封条不能附带此权。
+  for (const [tool, params] of [["tw", { args: ["help"], extra: true }], ["tw", { args: [123] }], ["tw-dispatch", { task: name, extra: true }]]) {
+    const rejected = await h.invoke(parent, tool, params)
+    if (!rejected.isError) {
+      const value = JSON.parse(rejected.content.map(b => b.text).join(""))
+      assert.equal(value.ok, false, "真实入口拒绝非声明输入")
+      assert.equal(value.receipt.effect, "not-applied")
+    }
+  }
+  good(await lead(["open", "--name", name, "--objective", "实际独立材料签封", "--entry", "code-review", "--expert-review", "skip", "--raw-requirement", "合成 Human 要求独立审查并另行签封", "--access", JSON.stringify(initial)]))
+  good(await lead(["plan", ...args("--path", file)]))
+  good(await confirm(cardOf(await advance(), "intent")))
+  const receive = async role => {
+    const batch = good(await advance())
+    assert.equal(batch.failures ?? 0, 0, JSON.stringify(batch))
+    const rows = batch.dispatched.filter(r => r.role === role)
+    assert.equal(rows.length, 1, JSON.stringify(batch))
+    const item = rows[0]
+    assert.equal(item.receiptVerified, true, JSON.stringify(item))
+    const agent = ctx.agents.get(item.sessionId)
+    assert.ok(agent, "真实宿主子 Agent 在场")
+    const received = await cold(item.sessionId)
+    assert.equal(received.header.parentSession, parent.id)
+    assert.equal(received.header.cwd, cwd)
+    const frozen = (await ledger()).find(e => e.type === "dispatched" && e.detail.key === item.key).detail
+    assert.equal(createHash("sha256").update(frozen.prompt).digest("hex"), frozen.promptDigest)
+    assert.equal(await coldSessionReceived(ctx.sessionPersistence, item.sessionId, undefined, [frozen.prompt], item.key).then(r => r.currentReceived), true, "本轮原冻结派单真实持久化")
+    // 读取宿主写入的原业务消息，既不伪造 header，也不代成员写收单事件。
+    assert.ok(received.events.some(e => e.type === "agent/inbox/spliced" && e.data.inserted?.some(m => m.content.some(b => b.type === "text" && b.text === frozen.prompt))))
+    return { agent, item }
+  }
+  const owner = await receive("owner")
+  await writeFile(path.join(cwd, file), material)
+  const delivery = good(await call(owner.agent, ["deliver", ...args("--key", owner.item.key, "--outcome", "delivered", "--summary", "合成材料已交", "--path", file, "--no-checks")]))
+  assert.equal(delivery.accepted, true)
+  const reviewer = await receive("challenger")
+  assert.notEqual(reviewer.agent.id, owner.agent.id)
+  const review = good(await call(reviewer.agent, ["review", ...args("--key", reviewer.item.key, "--recommendation", "accept", "--summary", "非作者独立核验")]))
+  assert.equal(review.accepted, true)
+  let card = cardOf(await advance(), "human-gate")
+  // 普通工作权并不授签封。没有 signSeal、没有本人真实选择均不会发封条。
+  const noGrant = await decide(reviewer.agent, card, "accept", true)
+  assert.equal(noGrant.ok, false, JSON.stringify(noGrant))
+  assert.equal((await ledger()).filter(e => e.type === "seal-issued").length, 0)
+  const grantItem = { holder: "Challenger", verb: "signSeal", bindingRef: reviewer.agent.id, gate: card.facts.gate, uses: 1, subjects: [{ path: file, kind: "code-review", package: null }] }
+  const spec = { ...initial, items: [grantItem] }
+  // 在已知实际接收者、非作者及材料后，真实签发一张授权变更卡并由合成 Human 确认。
+  const grantCard = cardOf(await lead(["intent", ...args("--access", JSON.stringify(spec))]), "intent")
+  good(await confirm(grantCard))
+  const grantJournal = await ledger()
+  const grantDecisions = grantJournal.filter(e => e.type === "decided" && e.detail.decisionId === grantCard.decisionId)
+  assert.equal(grantDecisions.length, 1, "此次真实人授选择唯一")
+  const grantDecision = grantDecisions[0]
+  assert.equal(grantDecision.detail.choice, grantCard.choices.find(c => c.label === "确认开始").label)
+  assert.equal(grantDecision.detail.grant, "accept-intake")
+  const originGrants = grantJournal.filter(e => e.type === "grant-issued" && e.detail.issuerProof?.kind === "humanChoice" && e.detail.issuerProof.choiceRef === grantCard.decisionId && e.detail.items.some(k => k.item.verb === "signSeal"))
+  assert.equal(originGrants.length, 1, "本次真实 Human 原选择只签发一个含 signSeal 的批次")
+  const originGrant = originGrants[0]
+  assert.equal(originGrant.commit.id, grantDecision.commit.id, "人授选择与钥匙签发同批")
+  assert.equal(originGrant.detail.issuer.role, "Human")
+  assert.equal(originGrant.detail.issuerProof.choice, grantDecision.detail.choice)
+  const taskInstance = grantJournal[0].detail.taskInstance
+  assert.equal(originGrant.detail.issuer.taskInstance, taskInstance)
+  const signingRows = originGrant.detail.items.filter(k => k.item.verb === "signSeal")
+  assert.equal(signingRows.length, 1, "仅签发点名的一把签封钥匙")
+  const signingKey = signingRows[0]
+  assert.deepEqual(signingKey.holder, { taskInstance, role: "Challenger", bindingRef: reviewer.agent.id })
+  assert.equal(signingKey.parentKeyRef, undefined, "签封钥匙来自 Human 原授予而不是另一普通工作权派生")
+  assert.equal(signingKey.item.validity.uses, 1)
+  const materialReport = grantJournal.find(e => e.type === "report-committed" && e.detail.reportId === delivery.reportId && e.detail.ver === delivery.ver)
+  assert.ok(materialReport, "按原交付回执精确冷读材料报告版本")
+  const expectedSubject = { path: file, kind: "code-review", package: null, ownerLife: materialReport.detail.packageLife, stageEntrySeq: materialReport.detail.stageEntrySeq }
+  assert.deepEqual(signingKey.item.resource, { taskInstance, type: "gate", address: ["code-review", grantItem.gate], life: String(expectedSubject.stageEntrySeq) })
+  assert.deepEqual(signingKey.item.scope, { task: taskInstance, purpose: "stage-acceptance", subjects: [expectedSubject] }, "授权仅覆盖点名门及原材料范围")
+  const usesOf = events => events.filter(e => e.type === "key-used" && e.detail.keys.includes(signingKey.keyId))
+  assert.equal(usesOf(grantJournal).length, 0, "真实人授签发不消费签封权")
+  const sent = good(await advance())
+  card = cardOf(sent, "human-gate")
+  assert.equal(sent.delegatedDecision?.decisionId, card.decisionId)
+  assert.equal(sent.delegatedDecision?.status, "received", JSON.stringify(sent))
+  const signer = card.facts.signers.find(s => s.role === "Challenger")
+  assert.equal(signer.sessionId, reviewer.agent.id)
+  assert.equal(card.facts.acceptance.material[0].path, file)
+  assert.equal(card.facts.acceptance.material[0].baseline.reportId, delivery.reportId)
+  const received = await cold(reviewer.agent.id)
+  const messages = received.events.filter(e => e.type === "agent/inbox/spliced").flatMap(e => e.data.inserted ?? [])
+  const original = messages.flatMap(m => m.content ?? []).filter(b => b.type === "text" && b.text.startsWith("受 Human 明确委派的独立签封选择") && b.text.includes(card.decisionId))
+  assert.equal(original.length, 1, "宿主实际只向所授非作者传同一张原卡")
+  const actualCard = JSON.parse(original[0].text.slice(original[0].text.indexOf("\n") + 1))
+  assert.deepEqual(actualCard, card, "受托者所收与当前公开原卡的事实、原序号及后果相同")
+  if (revoke) {
+    // 授权范围由真实 Human 变更卡撤回，原卡虽确曾送达，也不因此保有签发权。
+    const events = await ledger()
+    good(await confirm(cardOf(await lead(["intent", ...args("--access", JSON.stringify(initial))]), "intent")))
+    const withdrawn = await ledger()
+    const revocations = withdrawn.slice(events.length).filter(e => e.type === "key-revoked" && e.detail.keyId === signingKey.keyId)
+    assert.equal(revocations.length, 1, "撤回的是当前确切签封钥匙")
+    const denied = await decide(reviewer.agent, actualCard, "accept", true)
+    assert.equal(denied.ok, false, JSON.stringify(denied))
+    const afterDenial = await ledger()
+    assert.equal(afterDenial.filter(e => e.type === "seal-issued").length, 0)
+    assert.equal(usesOf(withdrawn).length, 0)
+    assert.equal(usesOf(afterDenial).length, 0, "已注销的确切钥匙没有使用增量")
+    assert.deepEqual(afterDenial, withdrawn, "拒签不改变日志")
+    t.diagnostic("真实非作者已收原卡、确切 Human 签封钥匙已撤回：封条和用权增量均为 0；模型请求数 0。")
+    return
+  }
+  const beforeSign = await readFile(journalFile)
+  assert.equal((await ledger()).filter(e => e.type === "seal-issued").length, 0, "真实送达仍未签发")
+  assert.equal((await decide(owner.agent, card, "accept", true)).ok, false, "作者无权签此门")
+  const stranger = await ctx.agents.create({ sessionId: "probe-other-parent", meta: { cwd }, agentOptions: h.route })
+  assert.equal((await decide(stranger.agent, card, "accept", true)).ok, false, "其他真实会话无权签此门")
+  const nonAccept = card.choices.find(c => c.label !== "accept")
+  assert.ok(nonAccept, "人工门实际存在非 accept 选项")
+  assert.equal((await decide(reviewer.agent, card, nonAccept.label, true)).ok, false, "受托权只许独立接受")
+  await writeFile(path.join(cwd, file), "变动后的另一版材料")
+  assert.equal((await decide(reviewer.agent, card, "accept", true)).ok, false, "原卡不能为变动字节签封")
+  await writeFile(path.join(cwd, file), material)
+  assert.deepEqual(await readFile(journalFile), beforeSign, "负例未提交签发或用权事实")
+  const signed = good(await decide(reviewer.agent, actualCard, "accept", true))
+  assert.equal(signed.signedBy.role, "Challenger")
+  assert.equal(signed.signedBy.sessionId, reviewer.agent.id)
+  const journal = await ledger(), seals = journal.filter(e => e.type === "seal-issued")
+  assert.equal(seals.length, 1)
+  const seal = seals[0]
+  assert.equal(seal.detail.signedBy.bindingRef, reviewer.agent.id)
+  assert.equal(seal.detail.signedBy.proof, "host-bound")
+  assert.equal(seal.detail.source.kind, "delegatedChoice")
+  assert.equal(seal.detail.source.humanGrantRef, originGrant.detail.batchId, "封条引用实际 Human 原授批次")
+  assert.equal(seal.detail.source.signingKeyRef, signingKey.keyId, "封条使用的是该批真实具名签封钥匙")
+  assert.equal(seal.detail.source.choiceRef, actualCard.decisionId)
+  assert.equal(seal.detail.subject.gateOrRequest, grantItem.gate)
+  assert.equal(seal.detail.subject.taskInstance, taskInstance)
+  assert.equal(seal.detail.subject.stageEntry, expectedSubject.stageEntrySeq)
+  assert.equal(seal.detail.material.length, 1)
+  const sealed = seal.detail.material[0]
+  assert.deepEqual({ path: sealed.path, kind: sealed.kind, package: sealed.package ?? null, ownerLife: sealed.ownerLife, stageEntrySeq: sealed.stageEntrySeq }, expectedSubject)
+  assert.equal(sealed.baseline.reportId, delivery.reportId)
+  assert.equal(sealed.baseline.ver, delivery.ver)
+  assert.equal(sealed.bytesDigest, createHash("sha256").update(material).digest("hex"))
+  assert.ok(sealed.authorRefs.some(a => a.role === "Owner" && a.bindingRef === owner.agent.id && a.proof === "host-bound"), "原材料作者为实际 Owner 而非 signer")
+  const batch = journal.filter(e => e.commit?.id === seal.commit.id)
+  const signChoices = batch.filter(e => e.type === "decided" && e.detail.decisionId === actualCard.decisionId)
+  assert.equal(signChoices.length, 1)
+  assert.equal(signChoices[0].detail.choice, "accept")
+  assert.equal(signChoices[0].detail.sealId, seal.detail.sealId)
+  assert.deepEqual(signChoices[0].detail.signedBy, seal.detail.signedBy)
+  const signUses = batch.filter(e => e.type === "key-used" && e.detail.verb === "signSeal")
+  assert.equal(signUses.length, 1)
+  assert.deepEqual(signUses[0].detail.keys, [signingKey.keyId])
+  assert.equal(signUses[0].detail.operationRef, seal.detail.sealId)
+  assert.deepEqual(signUses[0].detail.resource, signingKey.item.resource)
+  assert.deepEqual(usesOf(journal), signUses, "原钥匙的一次预算仅随原封条实际消费一次")
+  const replay = good(await decide(reviewer.agent, actualCard, "accept", true))
+  assert.equal(replay.replay, true)
+  const replayed = await ledger()
+  assert.deepEqual(replayed.filter(e => e.type === "seal-issued"), seals)
+  assert.deepEqual(replayed.filter(e => e.type === "key-used"), journal.filter(e => e.type === "key-used"), "重放不新增任何用权事实")
+  assert.deepEqual(usesOf(replayed), signUses)
+  assert.deepEqual(replayed, journal, "原选择重显不重复写入权威批次")
+  const gate = good(await lead(["gate", name]))
+  assert.equal(gate.passed, true)
+  const stopped = await advance()
+  assert.equal(stopped.stop, "awaiting-user", "签封不赋予推进权")
+  assert.ok(stopped.missingKeys.some(k => k.verb === "advance"), JSON.stringify(stopped))
+  assert.equal((await ledger()).filter(e => e.type === "task-completed").length, 0)
+  assert.equal(modelRequests(), 0)
+  t.diagnostic("真实宿主实际父子会话派收、原卡送达、独立本人选择及权威批次冷读通过；模型请求数 0。")
+}
+
+test("D：真实父子会话零模型受托签封，原卡收单、签发权及同批证据冷读核验", { timeout: 60_000 }, t => runDelegatedProbe(t))
+test("D：真实受托会话已收原卡，撤权后仍不得签封", { timeout: 60_000 }, t => runDelegatedProbe(t, { revoke: true }))

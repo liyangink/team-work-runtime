@@ -30,7 +30,7 @@ test("agents.json 只保留 mappings + roles：派发落盘事实只在 journal�
   assert.equal(prepared.ok, true, JSON.stringify(prepared))
   const card = await tw(["dispatch-plan", "--task", "demo-t"], { projectRoot: root })
   assert.equal(card.stop, "awaiting-user")
-  assert.equal((await tw(["decide", "--task", "demo-t", "--choice", "1", "--decision-id", card.card.decisionId], { projectRoot: root })).ok, true)
+  assert.equal((await tw(["decide", "--task", "demo-t", "--choice", "1", "--decision-id", card.pendingDecisions[0].decisionId], { projectRoot: root })).ok, true)
   const plan = await tw(["dispatch-plan", "--task", "demo-t"], { projectRoot: root })
   assert.equal(plan.ok, true)
   assert.equal(plan.stop, null)

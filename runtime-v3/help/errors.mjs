@@ -31,8 +31,12 @@ const fallback = {
   AGENTS_STATE_CORRUPT: "保留账本与会话 ID，从可信备份或经核验的原映射恢复；不能用 roles --resolve 猜造映射。",
   RESTORE_BASELINE_UNAVAILABLE: "先 tw restore --task <任务> --path <文件> --list；核 versions[].authority 并由 Human 明确授予所选恢复权限；无快照又无候选且原验收请求不可恢复，按实际 H 用 refresh-artifacts --retake 准备原范围取证。不能猜恢复源。",
   RESTORE_SOURCE_INVALID: "用 tw restore --task <任务> --path <文件> --list，从 versions 选有效 reportId@ver；坏版不可选。",
+  PREVIEW_STALE:"重新只读预览实际目标、字节/权限或归档清单，再由真实用户确认当前影响。",
+  RESTORE_PENDING:"该任务暂停写入；维护者在实际停写与持锁条件下核对原批次和前后字节/权限，证据一致才移除 restore.pending。",
+  RESTORE_ROLLED_BACK:"原盘已核验恢复；核本次失败原因后重新预览。",
+  RETIRE_EVIDENCE_REQUIRED:"按缺项核对原投递记录；已发未交先登记真实映射，已交单只在本次退役补原映射；确未发由 Human 逐 key 给依据。",
   RESTORE_CONFIRM_REQUIRED:"完整呈现实际所选版本、现盘差异与覆盖风险；确认权限和停写齐备后才接受真实确认，现盘一致则停止。",
-  ARCHIVE_CONFIRM_REQUIRED: "完整呈现归档影响，经真实用户同意后用 tw archive --task <任务> --confirm（无值）；取消则不调用。",
+  ARCHIVE_CONFIRM_REQUIRED: "完整呈现实际预览，经真实用户同意后使用 --confirm --preview-token <刚取得的凭据>；取消则不调用。",
   PLAN_REJECTED: '按原因修正 --packages 数组，例如 [{"id":"alpha","writable":["docs/a.md:design"],"done":["完成方案"],"model":{"provider":"sample-provider","modelName":"sample-model"},"dependsOn":[]}]。相同/祖先路径不能重复授权，model/tier 二选一；未决或在途先走原恢复出口。',
   MODEL_REF_INVALID: '使用 {"provider":"sample-provider","modelName":"sample-model"}，effort/family 可选非空；effort 不设时省略，禁止 none。',
   PLAN_MODEL_UNRESOLVED: "用 tw models 核实际所需档位；补配置或显式提供合法 ModelRef 对象；不猜模型。",
@@ -74,24 +78,24 @@ export function attachReceipt(result,{command,surface='cli',effect:observedEffec
   const rejected=result.ok===false||card.ok===false
   if(rejected&&!blockers.length&&!['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(result.code))blockers.push({code:result.code??card.code,message:result.message??card.message})
   const query=['status','gate'].includes(command),preview=['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(result.code)
-  const known=result.code==='USAGE'||result.code?.startsWith('AUTH_')||result.code?.startsWith('INTAKE_')||result.code?.startsWith('PLAN_')||result.code?.startsWith('DECISION_')||result.code?.startsWith('TASK_')||result.code?.startsWith('RESTORE_')||['WRITER_SAFETY_UNKNOWN','DISPATCH_INPUT_REQUIRED','TW_DISPATCH_TASK_REQUIRED','TW_DISPATCH_CWD_UNRESOLVED','TW_CWD_UNRESOLVED','TW_DSH_CONFIG_UNRESOLVED','TW_SPAWN_FAILED'].includes(result.code)
   const activity=result.issues?.some(i=>['dispatch-retired','dispatch-aborted'].includes(i.rule))
-  let effect=observedEffect??result.receipt?.effect??(preview||query&&!rejected?'observed':result.idempotent||result.replay?'replayed':result.accepted?'committed':rejected&&known?'not-applied':'unknown')
+  let effect=observedEffect??result.receipt?.effect??(preview||query&&!rejected?'observed':result.idempotent||result.replay?'replayed':result.accepted?'committed':'unknown')
   let kind='STOP',message='本次操作结束，不附带后续写入或推进授权。'
   if(query){message=rejected?'未取得可核验查询结果；本次停止。':'查询完成，无任务变更；本次停止'}
+  else if(result.code==='RESTORE_PENDING'||blockers.some(b=>b?.code==='RESTORE_PENDING')){kind='RECOVER';message='该任务存在未解恢复记录；由维护者在停写及持锁条件下核原批次、前后字节和普通权限，不继续确认或派发。'}
   else if(preview){
     if(result.target?.status==='same')message='现盘已是所选原字节，无恢复需要；本次停止。'
     else if(blockers.some(b=>b.code==='WRITER_SAFETY_UNKNOWN'||b.code==='DECISION_PENDING')){kind='RECOVER';message='先核实重叠写者停写及当前资源卡冲突；本次不执行覆盖。'}
     else if(blockers.some(b=>b.code==='AUTH_KEY_REQUIRED')){kind='WAIT_USER';message='向 Human 完整呈现所选源、差异及所缺具体恢复权限，尚未获权不执行。'}
-    else {kind='WAIT_USER';message='完整呈现实际所选源及风险，等待用户确认实际覆盖；尚未执行。'}
+    else {kind='WAIT_USER';message='完整呈现本次预览及风险，尚未执行；用户明确同意后才用 --confirm --preview-token <本次预览凭据>。'}
   }else if(items.length){
     if(result.nextAction==='recover'){kind='RECOVER';message='核对实际逐项回执；保留已确认结果，不重投未知项。'}
     else {kind='WAIT_MEMBER';message=result.nextAction==='wait-prior-turn'?'只等待已核实的旧轮活动及通知；部分条目本轮未送。':'已核收单，等待正式成员通知；收单不等于完成。'}
-  }else if(effect==='unknown'||effect==='partial'){
+  }else if(result.stop==='completed'||result.stop==='archived'||result.status==='completed'||result.status==='archived'){message='任务已结束，本次停止。'}else if(effect==='unknown'||effect==='partial'){
     kind='RECOVER';message=safeUnknown
   }else if(rejected){
-    if(activity&&effect==='committed')blockers.push({code:'WRITER_ACTIVITY_RECORDED',message:'迟到活动已记录；没有接受新报告。'})
-    kind='CORRECT';message=result.fix??card.fix??'纠正本次实际拒绝条件；保留原事实。'
+    if(activity&&effect==='committed'){blockers.push({code:'WRITER_ACTIVITY_RECORDED',message:'迟到活动已记录；没有接受新报告。'});kind='STOP';message='报告未收；由原 Lead 核对已记活动。'}
+    else {kind='CORRECT';message=result.fix??card.fix??'纠正本次实际拒绝条件；保留原事实。'}
   }else if(result.stop==='awaiting-user'||card.status==='awaiting-user'){
     kind='WAIT_USER';message='保持静止，仅等待实际卡片答复或明确的必要用户输入。'
   }else if(result.stop==='wait-inflight'){
@@ -103,12 +107,12 @@ export function attachReceipt(result,{command,surface='cli',effect:observedEffec
   return {...result,receipt:{effect,blockers,exit:{kind,message}}}
 }
 
-export function renderFailure({ command, code = "RUNTIME_ERROR", message, reasons, issues, operation, surface = "cli", ...fields }, options) {
+export function renderFailure({ command, code = "RUNTIME_ERROR", message, reasons, issues, operation, effect, surface = "cli", ...fields }, options) {
   // 来自 CLI 的透传修法不被平台覆盖；否则按实际结构化分支查本组，再查公用组。
   const group = Object.hasOwn(COMMAND_SPECS, command) ? COMMAND_SPECS[command].group : null
   const groups = [...new Set([group, surface === "cli" ? "topics" : "native", ...(surface === "cli" ? [] : ["topics"])].filter(Boolean))]
   const data = groups.map((g) => loadHelpGroup(g, options).data).filter(Boolean)
-  const entries = data.flatMap((d, index) => (Object.hasOwn(d.fixes, code) ? d.fixes[code] : []).map((entry) => ({ ...entry, groupIndex: index, data: d })))
+  const entries = data.flatMap((d,index)=>[...(d.fixes[code]??[]),...(['deliver','review'].includes(command)&&code==='INTAKE_REJECTED'?(d.fixes.USAGE??[]):[])].map(entry=>({...entry,groupIndex:index,data:d})))
   const normalizedIssues = issues?.map((issue) => {
     const info = group && issue.flag?.startsWith("--") ? COMMAND_SPECS[command].flags[issue.flag.slice(2)] : null
     return info && !issue.expected && ["json-syntax", "json-shape"].includes(issue.rule) ? { ...issue, expected: info.type } : issue
@@ -118,11 +122,14 @@ export function renderFailure({ command, code = "RUNTIME_ERROR", message, reason
     const facts = { command, code, rule, operation, surface }
     return entries.filter((entry) => Object.entries(entry.when).every(([k, v]) => facts[k] === v)).sort((a, b) => Object.keys(b.when).length - Object.keys(a.when).length || a.groupIndex - b.groupIndex)[0]
   }).filter(Boolean)
-  const fixes = [...new Set(picked.map((entry) => entry.fix))]
+  const precise=picked.filter(entry=>Object.hasOwn(entry.when,"rule"));const fixes=[...new Set((precise.length?precise:picked).map(entry=>entry.fix))]
   let fix = fields.fix ?? (fixes.length ? fixes.join("\n") : (code === "RELEASE_EVIDENCE_INCOMPLETE" && operation === "revoke" ? "撤销用 --revoke 与非空 --reason；禁止 --quote/--method。" : fallback[code]))
   if (!fix) fix = code === "USAGE" && group ? commandUsage(command) + "；查 tw " + command + " --help。" : code === "USAGE" ? "查 tw help 的已登记命令和主题。" : safeUnknown + (group ? " 查 tw " + command + " --help。" : "")
   if(["status","gate"].includes(command)&&["TASK_NOT_FOUND","RUNTIME_ERROR"].includes(code))fix="核对任务名称及项目根；未读取到可信状态，查询结束。"
-  const selectedExample = ["status","gate"].includes(command)?null:picked.find((entry) => entry.example)
+  if(['deliver','review'].includes(command)&&code==='AUTH_KEY_REQUIRED')fix='本次报告需要当前实际许可；成员不自行扩大权限。若无法依原合同交付，Owner 以 blocked 空清单保留旧版；评审者报告实际阻碍，请原 Lead 核 Human 的许可与合法重派。'
+  // 评审恢复指引由各具体结构化标签选出；静态修法与帮助共源。
+  if(command==='review'&&normalizedIssues?.some(i=>i.rule==='review-bytes'||i.rule==='review-baseline')&&!fixes.length)fix='记录实际材料或派单基线不符；评审者可只读查看 restore 预览/版本。只有获权者经实际确认才能覆盖或刷新，重新独立评审。'
+  const selectedExample = ["status","gate"].includes(command)||command==='review'&&normalizedIssues?.some(i=>i.rule==='review-bytes'||i.rule==='review-baseline')?null:picked.find((entry) => entry.example)
   const example = typeof selectedExample?.example === "string" ? Object.values(selectedExample.data.commands ?? {}).flatMap((d) => d.examples).find((e) => e.id === selectedExample.example) : selectedExample?.example
-  return attachReceipt({ ...fields, ok: false, code, message: String(message ?? "本次操作未能确认成功"), ...(reasons !== undefined ? { reasons } : {}), ...(normalizedIssues?.length ? { issues: normalizedIssues } : {}), ...(operation ? { operation } : {}), fix, ...(example ? { example } : {}) },{command,surface})
+  return attachReceipt({ ...fields, ok: false, code, message: String(message ?? "本次操作未能确认成功"), ...(reasons !== undefined ? { reasons } : {}), ...(normalizedIssues?.length ? { issues: normalizedIssues } : {}), ...(operation ? { operation } : {}), fix, ...(example ? { example } : {}) },{command,surface,effect})
 }

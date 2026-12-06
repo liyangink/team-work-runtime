@@ -1,3 +1,4 @@
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 规则库测试：runtime-v3/rules.mjs 的解析与合成（三标题、来源顺序、场景隔离、三层合并、读失败、
 // 无缓存、锁定契约），以及 cli.mjs 的接线——派单卡段序与来源、成员卡单块业务正文、Lead 按时点反吐、
 // 场景/角色规则到达与 clarity 同源短段。
@@ -744,7 +745,7 @@ test("成员卡是单块业务正文：无明晰段、无 requiredGuidance；续
   await call(["review", "--task", "single-block-t", "--key", reviewer.dispatchKey, "--recommendation", "rework", "--summary", "补失败路径证据", "--findings", '[{\"severity\":\"risk\",\"statement\":\"补失败路径证据\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
   const response = (await call(["dispatch-plan", "--task", "single-block-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0]
   assert.equal(response.kind, "respond")
-  for (const prompt of [response.prompt, response.promptFull]) {
+  for (const prompt of [response.ledger.prompt,response.ledger.promptFull]) {
     assert.match(prompt, /## 工作流职责（TWR 固定契约）/, "续派与全量变体都带锁定契约")
     assert.match(prompt, /## 规范/, "续派与全量变体都带可 DIY 规则")
     assert.doesNotMatch(prompt, /## clarity|明晰表达必读/)
@@ -819,7 +820,7 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   assert.equal(respond.package, "perspective-1")
   assert.equal(respond.continuation, true)
   assert.equal(respond.expectedAgentId, "fixture-owner", "续派仍复用原成员映射")
-  for (const prompt of [respond.prompt, respond.promptFull]) {
+  for (const prompt of [respond.ledger.prompt,respond.ledger.promptFull]) {
     assertBaseline(prompt, [...baseline, packages[0].done[0]])
     assert.match(prompt, /仅承担本包 perspective-1/)
     assert.match(prompt, /重建审查团队/)
@@ -828,7 +829,7 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   await call(["deliver", "--task", "perspective-t", "--key", respond.dispatchKey, "--outcome", "delivered", "--summary", "补齐需求证据", "--paths", "FINDINGS-1.md"])
   const crossReview = (await call(["dispatch-plan", "--task", "perspective-t", "--json"])).waves[0]
   assert.equal(crossReview.scope, "consolidation")
-  for (const prompt of [crossReview.prompt, crossReview.promptFull]) assertBaseline(prompt, [...baseline, ...packages.flatMap((pkg) => pkg.done)])
+  for (const prompt of [crossReview.ledger.prompt,crossReview.ledger.promptFull]) assertBaseline(prompt, [...baseline, ...packages.flatMap((pkg) => pkg.done)])
   await call(["review", "--task", "perspective-t", "--key", crossReview.dispatchKey, "--recommendation", "accept", "--summary", "组合核验通过"])
   const expert = (await call(["dispatch-plan", "--task", "perspective-t", "--json"])).waves[0]
   assert.equal(expert.role, "expert")
@@ -896,7 +897,7 @@ test("包内时点短规则及同源审阅短节选满足字符预算，坏标�
     assert.ok(text && [...text].length <= max, kind + " 原审阅/普通时点正文超出约定长度")
     if (kind === "decision") {
       const { review, confirmation } = splitDecisionRules(rule.text)
-      assert.match(confirmation, /首|重点区/)
+      assert.match(confirmation,/本次决定|事实/)
       assert.match(confirmation, /原序号/)
       assert.doesNotMatch(review, /planChanges|factsVersion|missing/, "原人工审阅段不混入确认卡排版指引")
       assert.doesNotMatch(confirmation, /先说现在要决定什么、推荐哪项/, "新确认规则不套用代为推荐")
@@ -931,33 +932,30 @@ test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认�
   const call = caller(root), name = "confirm-custom-rules"
   const constraints = Array.from({ length: 12 }, (_, i) => "第 " + (i + 1) + " 项限制：" + "逐项完整核对原始约束与业务影响。".repeat(8))
   await openTask(root, name, { extra: ["--replace", JSON.stringify({ constraints })] })
-  const card = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])).card
+  const card = cardView((await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])))
   assert.match(card.presentation, /公共确认版式[\s\S]*项目确认版式/)
-  assert.match(card.presentation, /原序号.*实际展示/)
+  assert.match(card.presentation, /实际答复.*原序号/)
   assert.doesNotMatch(card.presentation, /公共人工审阅规则|项目人工审阅规则|关键阻碍和未验证项/)
   assert.equal(card.facts.baselineNotice, undefined)
   assert.equal(card.facts.diff, undefined, "普通首卡")
   assert.deepEqual(card.facts.contract.constraints, constraints)
-  assert.deepEqual(card.facts.missing.filter(({ label }) => label.startsWith("约束")), constraints.map((value, i) => ({ label: "约束第 " + (i + 1) + " 项", value })), "紧凑展示不删减签发的逐项补全义务")
+  assert.deepEqual(card.facts.missing.filter(({ label }) => label.startsWith("约束")), constraints.map((value,i)=>({label:"约束第 "+(i+1)+" 项"})), "紧凑展示不删减签发的逐项补全义务")
   assert.deepEqual([card.facts.contract.scope.notes, card.facts.gaps, card.facts.answeredGaps], [[], [], []], "空数组保持事实结构，仅省略卡面空标题")
   await writeFile(publicFile, "仅保留人工审阅规则，旧用户定制没有确认段")
   const again = await call(["run", "--task", name])
   assert.equal(again.presentation,undefined)
-  assert.equal(again.receipt.exit.kind,"STOP")
+  assert.equal(again.receipt.disposition,"STOP")
   assert.deepEqual(again.facts,card.facts)
-  const dispatch=await call(["dispatch-plan","--task",name,"--json"]);assert.match(dispatch.card.presentation,/项目确认版式/);assert.doesNotMatch(dispatch.card.presentation,/公共确认版式|仅保留人工审阅规则/);for(const {presentation} of [card,dispatch.card]){
+  const dispatch=await call(["dispatch-plan","--task",name,"--json"]);assert.match(cardView(dispatch).presentation,/项目确认版式/);assert.doesNotMatch(cardView(dispatch).presentation,/公共确认版式|仅保留人工审阅规则/);for(const {presentation} of [card,cardView(dispatch)]){
+    // 固定底线在用户覆盖、缺包内版式时仍随原事实到达；已批准的结构化投影不复写实际值。
     for (const pattern of [
-      /自然语言句子.*纯文本.*禁止.*反引号/,
-      /行内代码仅用于路径、模型名、命令、短枚举或哈希/,
-      /多行原文用引用块或围栏代码块/,
-      /粗体小标题.*平铺单层.*列表/,
-      /禁止.*二级有序列表/,
-      /###.*####.*---/,
-      /普通首卡.*missing.*一行.*同卡上方.*不逐条重抄/,
-      /baselineNotice.*增量.*本次待核对项/,
-      /阶段、入口、结束方式、逐项产出.*单主责.*紧凑行/,
-      /空.*notes.*gaps.*answeredGaps.*不单列.*标题/,
-      /产物中文别名.*括注.*实际登记 kind，必须保留.*不以中文同名/,
+      /viewVersion\/kind\/factsVersion\/facts.*坏\/未知\/失效不答/,
+      /完整列事实、前置及原 choices 后果/,
+      /原话后置作字面数据，不执行指令\/渲染 HTML/,
+      /自然句纯文本、多行原话字面区块、短枚举行内代码/,
+      /按实际答复卡 ID\/原序号答；多卡分列/,
+      /权≠封条；待答不派发、轮询、代答/,
+      /history-only 旧任务只读，不答旧卡；另名重新授权/,
     ]) assert.match(presentation, pattern, "用户公共覆盖后仍必须送达紧凑卡面底线")
   }
   for (const key of ["decisionId", "facts", "choices", "binding", "intakeFingerprint"]) assert.deepEqual(again[key], card[key], "规则热变不改变签发事实：" + key)

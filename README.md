@@ -25,7 +25,7 @@
 
 ## 工具使用边界
 
-查询用 `tw status <任务名>` 或 `tw gate <任务名>`，只读并在本次停止；`run` 是状态查询别名。正式推进前用 `tw plan --path <路径>` 准备单主责范围，多产物/辅助文件用 `--writable <路径>:<kind>`，明确无文件用 `--no-files`，多包用 `--packages`。原生 `tw-dispatch` 仅接任务名及可选说明，不隐式改范围。成员逐项 `deliver --path` 完整登记，并真实报告 `--pass-check`、`--fail-check`、`--not-run-check` 或 `--no-checks`；专家通过 `review --technical`、`--form` 分别给技术结论和交付形态。需要原字节恢复时，先 `tw restore --task <任务名> --path <文件>` 预览；只有实际权限、停写条件和用户覆盖确认齐备才用 `--confirm`。完整参数与低频恢复查 `tw help`。
+查询用 `tw status <任务名>` 或 `tw gate <任务名>`，只读并在本次停止；`run` 是状态查询别名。正式推进前用 `tw plan --path <路径>` 准备单主责范围，多产物/辅助文件用 `--writable <路径>:<kind>`，明确无文件用 `--no-files`，多包用 `--packages`。原生 `tw-dispatch` 仅接任务名及可选说明，不隐式改范围。成员逐项 `deliver --path` 完整登记，并真实报告 `--pass-check`、`--fail-check`、`--not-run-check` 或 `--no-checks`；专家通过 `review --technical`、`--form` 分别给技术结论和交付形态。需要原字节恢复时，先 `tw restore --task <任务名> --path <文件>` 预览；只有实际权限、停写条件和用户覆盖确认齐备才用 `--confirm --preview-token <刚取得的凭据>`。完整参数与低频恢复查 `tw help`。
 
 ## 快速开始
 

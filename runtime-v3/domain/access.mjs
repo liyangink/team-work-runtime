@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto"
 import { actorRef, resourceRef, stageResource, fileResource, reportResource, resourceContains, permissionItem, grantBatch, authorize, projectKeys, packageLives, taskInstanceOf, sameResource, itemScopeKey, PROTOCOL } from "./keyseal.mjs"
 import { digestValue } from "./digests.mjs"
 import { parseWritableEntry } from "../help/contract.mjs"
-import { comparableWritablePath, normalizeProjectPath, writableIncludes, writableMatch } from "./writable.mjs"
+import { comparableWritablePath, normalizeProjectPath, writableIncludes, writableMatch , validWritableSpec, writablePathsOverlap } from "./writable.mjs"
 import { routeDefinitionProblem } from "./transition.mjs"
 import { contractRequirements } from "./evidence.mjs"
 import { materialScope, materialBaseline, ownerScopeForDispatch } from "./owner-scope.mjs"
 import { normalizeModelRef } from "../dsh-map.mjs"
 
-const fail=(code,message)=>Object.assign(new Error(message),{code})
+const fail=(code,message)=>Object.assign(new Error(message),{code,effect:"not-applied"})
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
 const stage=(v)=>v.journal.findLast(e=>e.type==="stage-advanced")?.detail.to??v.scope.entry
 const entry=(v)=>v.journal.findLast(e=>e.type==="task-opened"||e.type==="stage-advanced")?.seq??1
@@ -27,15 +27,73 @@ const decls=(view,snapshot,pkg)=>{
   return range.filter(x=>x!=="none").map(x=>{const w=parseWritableEntry(x);return {...w,path:comparableWritablePath(w.path)}})
 }
 function slotHolder(view,role,pkg){return role==="Lead"?lead(view):actorRef(taskInstanceOf(view),role,role==="Owner"?ownerSlot(pkg):role.toLowerCase()+":slot")}
+// 权限请求静态契约：允许的动作、持有人及各层业务字段由帮助和准入共同使用。
+const roleHolders=['Lead','Owner','Challenger','Expert']
+const verbSpec=(holders,fields)=>({holders,fields:fields.split(' ').filter(Boolean)})
+export const ACCESS_SPEC=Object.freeze({keys:['presets','items','exclude','revoke','revokeSeals','successors'],successorKeys:['from','to','outcome','packages','writable','access'],verbs:{dispatch:verbSpec(['Lead'],'package'),arrangeReview:verbSpec(['Lead'],'role'),submit:verbSpec(roleHolders.slice(1),'package role'),publishVersion:verbSpec(['Owner','Lead'],'package baselineVersion fromDigest toDigest'),register:verbSpec(['Owner','Lead'],'package path kind effects fromDigest toDigest baselineVersion'),unlist:verbSpec(['Owner','Lead'],'package path kind fromDigest toDigest baselineVersion'),mapAgent:verbSpec(['Lead'],'package role'),abort:verbSpec(['Lead'],'package role'),retire:verbSpec(['Lead'],'package role'),recordRoute:verbSpec(['Lead'],'choices'),advance:verbSpec(['Lead'],'outcome'),refresh:verbSpec(['Lead'],'package fromDigest toDigest baselineVersion'),restore:verbSpec(['Lead'],'path kind mode source fromDigest toDigest baselineVersion'),recover:verbSpec(['Lead'],'package blockedRef action'),changeContract:verbSpec(['Lead'],'field before after'),archive:verbSpec(['Lead'],'form'),releaseWriter:verbSpec(['Lead'],'sessionId'),signSeal:verbSpec(['Lead','Challenger','Expert'],'bindingRef gate subjects purpose')}})
+const nonBlank=v=>typeof v==='string'&&v.trim().length>0
+const object=v=>v&&typeof v==='object'&&!Array.isArray(v)
+const positive=v=>Number.isSafeInteger(v)&&v>0
+const choices=(v,allowed)=>Array.isArray(v)&&v.length>0&&new Set(v).size===v.length&&v.every(x=>allowed.includes(x))
+function rowProblems(row,at,{exclude=false}={}){
+  const out=[],add=(field,message)=>out.push({rule:'access-item',at:at+(field?'.'+field:''),message})
+  if(!object(row)){add('','权限项须为对象。');return out}
+  const spec=ACCESS_SPEC.verbs[row.verb]
+  if(!spec||!spec.holders.includes(row.holder))add('verb','未知动作或持有人不适用。')
+  for(const key of Object.keys(row))if(!['holder','verb','uses','until',...(spec?.fields??[])].includes(key))add(key,'此动作不接受该字段。')
+  if(row.package!==undefined&&row.package!==null&&!nonBlank(row.package))add('package','包名须为非空字面名称或 null。')
+  if(row.uses!==undefined&&row.uses!==null&&!positive(row.uses))add('uses','次数须为正整数或 null。')
+  if(row.until!==undefined&&row.until!=='resource-end'&&!positive(row.until))add('until','期限须为 resource-end 或正整数。')
+  for(const key of ['role','kind','gate','bindingRef','source','sessionId','blockedRef'])if(row[key]!==undefined&&!nonBlank(row[key]))add(key,'须为非空字符串。')
+  for(const key of ['fromDigest','toDigest'])if(row[key]!==undefined&&row[key]!==null&&!/^[a-f0-9]{64}$/.test(row[key]))add(key,'须为实际 SHA-256 或 null。')
+  if(row.baselineVersion!==undefined&&row.baselineVersion!==null&&(!object(row.baselineVersion)||!nonBlank(row.baselineVersion.reportId)||!positive(row.baselineVersion.ver)||Object.keys(row.baselineVersion).some(k=>!['reportId','ver'].includes(k))))add('baselineVersion','须为实际 {reportId,ver} 或 null。')
+  if(row.path!==undefined&&normalizeProjectPath(row.path,{allowDirectory:row.verb!=='restore'})===null)add('path','须为合法项目内文件或允许的目录路径。')
+  if(!exclude){
+    if(['register','unlist','restore'].includes(row.verb)&&(!nonBlank(row.path)||!nonBlank(row.kind)))add('path','此动作需真实 path 与 kind。')
+    if(['mapAgent','abort','retire'].includes(row.verb)&&!['owner','challenger','expert'].includes(row.role)||row.verb==='arrangeReview'&&!['challenger','expert'].includes(row.role)||row.verb==='submit'&&row.holder!=='Owner'&&row.role!==row.holder?.toLowerCase())add('role','角色与动作不匹配。')
+    if(row.verb==='recover'&&(!nonBlank(row.blockedRef)||!['retry','remove'].includes(row.action)))add('blockedRef','恢复需实际 blocked 版本及 retry/remove。')
+    if(row.verb==='archive'&&!['partial','completed'].includes(row.form))add('form','归档形态须为 partial/completed。')
+    if(row.verb==='advance'&&!nonBlank(row.outcome))add('outcome','须点名实际前向边。')
+    if(row.verb==='changeContract'&&(!Array.isArray(row.field)||!row.field.length||!row.field.every(nonBlank)||!Object.hasOwn(row,'after')))add('field','须点名合同槽和实际新值。')
+    if(row.verb==='releaseWriter'&&!nonBlank(row.sessionId))add('sessionId','须点名实际旧写者会话。')
+    if(row.verb==='signSeal'&&(!nonBlank(row.bindingRef)||!nonBlank(row.gate)))add('gate','签封需真实受托者会话及验收门。')
+  }
+  if(row.effects!==undefined&&!choices(row.effects,['add','replace','keep']))add('effects','登记值界只接受 add/replace/keep 唯一集合。')
+  if(row.choices!==undefined&&!choices(row.choices,['run','skip']))add('choices','选路值界只接受 run/skip 唯一集合。')
+  if(row.mode!==undefined&&!['current','history'].includes(row.mode)||row.mode==='history'&&!/^[^@\s]+@[1-9][0-9]*$/.test(row.source??''))add('mode','恢复模式及历史 reportId@ver 不合法。')
+  if(row.purpose!==undefined&&row.purpose!=='stage-acceptance')add('purpose','当前委派只用于阶段验收。')
+  if(row.subjects!==undefined&&(!Array.isArray(row.subjects)||!row.subjects.length||row.subjects.some(x=>!object(x)||normalizeProjectPath(x.path,{allowDirectory:true})===null||!nonBlank(x.kind)||Object.keys(x).some(k=>!['path','kind','package','stageEntrySeq'].includes(k)))))add('subjects','须列实际标的路径、kind 与包。')
+  return out
+}
+const accessError=issues=>Object.assign(fail('AUTH_ITEM_INVALID',issues.map(x=>x.at+'：'+x.message).join('；')),{issues})
 export function normalizeAccess(spec){
   if(spec===undefined)return structuredClone(DEFAULT_ACCESS)
-  if(!spec||typeof spec!=="object"||Array.isArray(spec)||Object.keys(spec).some(k=>!["presets","items","exclude","revoke","revokeSeals","successors"].includes(k)))throw fail("USAGE","--access 只接受 {presets,items,exclude,revoke,revokeSeals}。")
+  if(!object(spec))throw accessError([{rule:'access-item',at:'access',message:'权限集须为对象。'}])
+  const issues=[];for(const k of Object.keys(spec))if(!ACCESS_SPEC.keys.includes(k))issues.push({rule:'access-item',at:'access.'+k,message:'未知权限集字段。'})
   const {presets=[],items=[],exclude=[],revoke=[],revokeSeals=[],successors=[]}=spec
-  if([presets,items,exclude,revoke,revokeSeals,successors].some(r=>!Array.isArray(r)))throw fail("USAGE","权限集各字段均为数组。")
-  for(const p of presets)if(!p||typeof p!=="object"||!['stage-work','stage-progress'].includes(p.name)||Object.keys(p).some(k=>!['name','package','uses'].includes(k))||p.uses!==undefined&&(!Number.isSafeInteger(p.uses)||p.uses<1))throw fail("USAGE","未知权限预设或次数；可用 stage-work / stage-progress，支持限定 package 和 uses。")
-  for(const row of [...items,...exclude])if(!row||typeof row!=="object"||Array.isArray(row)||!['Lead','Owner','Challenger','Expert'].includes(row.holder)||typeof row.verb!=="string"||Object.keys(row).some(k=>!['holder','verb','package','role','path','kind','outcome','gate','uses','until','bindingRef','effects','fromDigest','toDigest','baselineVersion','choices','blockedRef','action','field','before','after','source','mode','sessionId','form','decisionId','subjects','purpose'].includes(k)))throw fail("USAGE","权限单项须指定 holder、verb 及该动作实际地址；不接受任意选择表达式。")
-  if([...revoke,...revokeSeals].some(v=>typeof v!=="string"||!v.trim()))throw fail("USAGE","撤回须点名实际钥匙或封条 ID。")
+  for(const key of ACCESS_SPEC.keys)if(spec[key]!==undefined&&!Array.isArray(spec[key]))issues.push({rule:'access-item',at:'access.'+key,message:'须为数组。'})
+  if(Array.isArray(presets))for(const [i,p] of presets.entries())if(!object(p)||!['stage-work','stage-progress'].includes(p.name)||Object.keys(p).some(k=>!['name','package','uses'].includes(k))||p.uses!==undefined&&!positive(p.uses)||p.package!==undefined&&p.package!==null&&!nonBlank(p.package))issues.push({rule:'access-item',at:'access.presets['+i+']',message:'未知预设、包名或次数。'})
+  if(Array.isArray(items))for(const [i,row] of items.entries())issues.push(...rowProblems(row,'access.items['+i+']'))
+  if(Array.isArray(exclude))for(const [i,row] of exclude.entries())issues.push(...rowProblems(row,'access.exclude['+i+']',{exclude:true}))
+  for(const key of ['revoke','revokeSeals'])if(Array.isArray(spec[key])&&spec[key].some(v=>!nonBlank(v)))issues.push({rule:'access-item',at:'access.'+key,message:'须指向实际原权源或封条。'})
+  if(Array.isArray(items)){for(let i=0;i<items.length;i++)for(let j=0;j<i;j++){const {uses:u,until:t,...left}=items[i]??{}, {uses:v,until:w,...right}=items[j]??{};if(same(left,right)&&(!same(u??null,v??null)||!same(t??'resource-end',w??'resource-end')))issues.push({rule:'access-item',at:'access.items['+i+']',message:'同一具体项次数或期限互相矛盾。'})}}
+  if(issues.length)throw accessError(issues)
   return {presets,items,exclude,revoke,revokeSeals,successors}
+}
+export function validateAccessRequest(view,snapshot,{prepared=false}={}){
+  const spec=normalizeAccess(snapshot.intent.access),issues=[],here=stage(view),edges=edgesOf(view,snapshot),ids=snapshot.packages?.length?snapshot.packages.map(p=>p.id):[null]
+  for(const group of ['items','exclude','presets'])for(const [i,row] of spec[group].entries()){const at='access.'+group+'['+i+']',add=message=>issues.push({rule:'access-item',at,message})
+    if(prepared&&row.package!==undefined&&!ids.includes(row.package))add('包不在本次实际计划。')
+    if(row.verb==='advance'&&!edges.includes(row.outcome))add('所点后继不是本阶段合法边。')
+    if(row.verb==='recordRoute'&&!view.workflow.stages.find(s=>s.id===here)?.route?.feature)add('当前阶段无实际路线分叉。')
+    if(row.verb==='signSeal'&&!view.workflow.gates?.some(g=>g.stage===here&&g.gateId===row.gate)&&!(view.scope.completion?.stage===here&&row.gate==='scoped-final-'+here))add('所点人工门不属于当前阶段。')
+  }
+  if((spec.revoke??[]).length&&!view.journal.some(e=>['grant-issued','grant-derived'].includes(e.type)))issues.push({rule:'access-item',at:'access.revoke',message:'尚无实际钥匙可撤回。'})
+  if((spec.revokeSeals??[]).length&&!view.journal.some(e=>e.type==='seal-issued'))issues.push({rule:'access-item',at:'access.revokeSeals',message:'尚无实际封条可撤回。'})
+  try{validateSuccessors(view,snapshot)}catch(error){issues.push(...(error.issues??[{rule:'access-item',at:'access.successors',message:error.message}]))}
+  if(!issues.length&&prepared)try{const candidate={...view,proposedResources:true};const rows=expandAccess(candidate,snapshot);grantEffects(candidate,rows,effectiveAccessSpec(candidate,snapshot))}catch(error){issues.push({rule:'access-item',at:'access.items',message:error.message})}
+  if(issues.length)throw accessError(issues)
+  return spec
 }
 function edgesOf(view,snapshot){
   const here=stage(view),def=view.workflow.stages.find(s=>s.id===here)
@@ -176,6 +234,7 @@ export function authorityView(view){
 }
 // 授权集变更的唯一效果选择器。准备卡、锁内重验及实际日志使用相同增撤集合。
 export function grantEffects(view,rows,spec){
+  spec=resolveAccessSelections(view,spec??{})
   const keys=projectKeys(authorityView(view)),previous=view.journal.findLast(e=>e.type==='access-set'&&e.detail?.stageEntrySeq===entry(view))?.detail?.items??[]
   const add=rows.filter(row=>!previous.some(old=>same(old,row))),remove=previous.filter(row=>!rows.some(current=>same(current,row)))
   const revoke=keys.filter(key=>key.state!=='revoked'&&(!key.parentKeyRef&&remove.some(r=>same(r,{holder:key.holder,item:key.item}))||spec?.revoke?.includes(key.keyId)))
@@ -333,22 +392,69 @@ export function materialReplacement(view,pkg,files,previousReport){
 export function advanceOperation(view,transition,passed){return {kind:'advance',actor:lead(view),target:stageResource(view,'edge',[transition.outcome]),gatePassed:passed,scope:{edge:{from:stage(view),to:transition.edge?.to??null,outcome:transition.outcome}}}}
 
 // 后继范围是首次沿具体边进入的完整值，不是任意后续阶段的通配权限。
+// 与现阶段授权共用动作/写界谓词。后继还没有 ResourceRef，不构造假实例。
+function successorKnownProblems(view,row,spec){
+ const issues=[],stageId=row.to,stageDef=view.workflow.stages.find(s=>s.id===stageId),ids=row.packages?.map(p=>p.id)??[null],range=p=>(row.packages?.find(x=>x.id===p)?.writable??row.writable??[]).filter(w=>w!=='none').map(parseWritableEntry)
+ const outcomes=(view.workflow.terminalStages??[]).includes(stageId)?["complete"]:(view.workflow.edges??[]).filter(e=>e.from===stageId).map(e=>e.outcome)
+ for(const group of ['presets','items','exclude'])for(const [i,item] of spec[group].entries()){const add=m=>issues.push({rule:'access-item',at:'access.successor.'+group+'['+i+']',message:m}),pid=item.package??null
+   if(item.package!==undefined&&!ids.includes(item.package))add('目标阶段计划并无所点包。')
+   if(['dispatch','publishVersion','refresh','register','unlist','recover'].includes(item.verb)&&!ids.includes(pid))add('目标阶段须点名实际包。')
+   if(item.verb==='advance'&&item.outcome!==undefined&&!outcomes.includes(item.outcome))add('目标阶段无所点合法边。')
+   if(item.verb==='recordRoute'&&!stageDef?.route?.feature)add('目标阶段无路线分叉。')
+   if(['register','unlist'].includes(item.verb)&&item.path&&item.kind&&!writableIncludes(range(pid),[{path:item.path,artifactKind:item.kind}]))add('目标阶段写界不包含所点路径及制品种类。')
+   if(item.verb==='signSeal'&&item.gate&&!view.workflow.gates?.some(g=>g.stage===stageId&&g.gateId===item.gate))add('目标阶段无所点人工门。')
+ }
+ if((spec.revoke??[]).length||(spec.revokeSeals??[]).length)issues.push({rule:'access-item',at:'access.successor.revoke',message:'后继未形成实际权源或封条，不能预撤回。'})
+ return issues
+}
+function successorRanges(row,issues,at){
+ const packs=row.packages;if(packs!==undefined&&(!Array.isArray(packs)||!packs.length||row.writable!==undefined)){issues.push({rule:'access-item',at,message:'后继多包须给完整非空计划，不能再填单包写界。'});return false}
+ const declarations=packs??[{id:null,writable:row.writable}],paths=[];let valid=true
+ for(const [i,p] of declarations.entries()){const here=at+(packs?'.packages['+i+']':'.writable'),bad=message=>{issues.push({rule:'access-item',at:here,message});valid=false}
+  if(packs&&(!object(p)||Object.keys(p).some(k=>!['id','model','writable','done','dependsOn'].includes(k))||!nonBlank(p.id)||!p.model||!Array.isArray(p.done)||!p.done.length||!p.done.every(nonBlank)||!Array.isArray(p.dependsOn)||!p.dependsOn.every(nonBlank))){bad('后继包须有唯一名称、完整模型、完成条件和依赖。');continue}
+  if(!Array.isArray(p.writable)||!p.writable.length||p.writable.some(w=>w!=='none'&&!validWritableSpec(w))||p.writable.includes('none')&&p.writable.length!==1){bad('后继写界须为合法路径:kind 或唯一 none。');continue}
+  if(packs)try{normalizeModelRef(p.model)}catch(e){bad(e.message)}
+  for(const w of p.writable.filter(w=>w!=='none')){const rel=parseWritableEntry(w).path;for(const prev of paths)if(writablePathsOverlap(rel,prev.path))bad('后继写界重复或重叠：'+prev.path+' 与 '+rel);paths.push({path:rel})}
+ }
+ if(packs&&valid){const ids=new Set(packs.map(p=>p.id));if(ids.size!==packs.length||packs.some(p=>new Set(p.dependsOn).size!==p.dependsOn.length||p.dependsOn.some(d=>!ids.has(d)||d===p.id))){issues.push({rule:'access-item',at,message:'后继包依赖必须点名唯一实际旁包。'});return false}const done=new Set();while(done.size<packs.length){const ready=packs.filter(p=>!done.has(p.id)&&p.dependsOn.every(d=>done.has(d)));if(!ready.length){issues.push({rule:'access-item',at,message:'后继包依赖成环。'});return false}ready.forEach(p=>done.add(p.id))}}
+ return valid
+}
 export function validateSuccessors(view,snapshot){
-  const rows=normalizeAccess(snapshot.intent.access).successors??[],seen=new Set()
-  for(const row of rows){
-    if(!row||typeof row!=='object'||!view.workflow.edges?.some(e=>e.from===row.from&&e.to===row.to&&e.outcome===row.outcome)||seen.has(row.to)||view.scope.completion?.mode==='through-stage')throw fail('AUTH_ITEM_INVALID','后继授权必须指向全流程中真实唯一的前向边及目标首次进入。')
-    seen.add(row.to)
-    const packs=row.packages
-    if(packs!==undefined){
-      if(!Array.isArray(packs)||!packs.length||row.writable!==undefined||packs.some(p=>!p.id||!p.model||!Array.isArray(p.writable)||!p.writable.length||!Array.isArray(p.done)||!p.done.length||!Array.isArray(p.dependsOn)))throw fail('AUTH_ITEM_INVALID','后继多包须冻结完整包、模型、写界、完成条件及依赖。')
-      for(const p of packs)normalizeModelRef(p.model)
-    }else if(!Array.isArray(row.writable)||!row.writable.length||row.writable.some(w=>typeof w!=='string'||w!=='none'&&w.lastIndexOf(':')<=0))throw fail('AUTH_ITEM_INVALID','后继单包须有该阶段实际可写清单或明确 none。')
-    if(row.access!==undefined&&normalizeAccess(row.access).successors?.length)throw fail('AUTH_ITEM_INVALID','后继权限不嵌套再次授权；各边应在同一批准集分别声明。')
-  }
-  return rows
+ const rows=normalizeAccess(snapshot.intent.access).successors??[],seen=new Set(),issues=[]
+ for(const [i,row] of rows.entries()){const at='access.successors['+i+']',edges=view.workflow.edges??[]
+  if(!object(row)||Object.keys(row).some(k=>!ACCESS_SPEC.successorKeys.includes(k))||edges.filter(e=>e.from===row.from&&e.to===row.to&&e.outcome===row.outcome).length!==1||!view.workflow.stages.some(s=>s.id===row.to)||seen.has(row.to)||view.scope.completion?.mode==='through-stage'){issues.push({rule:'access-item',at,message:'后继授权必须指向全流程中真实唯一的前向边及目标首次进入。'});continue}
+  seen.add(row.to);const rangesValid=successorRanges(row,issues,at)
+  try{const spec=normalizeAccess(row.access);if(spec.successors?.length)issues.push({rule:'access-item',at:at+'.access.successors',message:'后继权限不嵌套再次授权。'});if(rangesValid)issues.push(...successorKnownProblems(view,row,spec).map(x=>({...x,at:at+'.access'+x.at.slice('access.successor'.length)})))}catch(error){issues.push(...(error.issues??[{rule:'access-item',at:at+'.access',message:error.message}]).map(x=>({...x,at:x.at.startsWith('access.')?at+'.'+x.at:x.at})))}
+ }
+ if(issues.length)throw accessError(issues)
+ return rows
 }
 export function successorActivation(view,transition,snapshot,source){
   const candidate=validateSuccessors(view,snapshot).find(r=>r.from===transition.stage&&r.to===transition.edge.to&&r.outcome===transition.outcome)
   if(!candidate||view.journal.some(e=>e.type==='stage-advanced'&&e.detail.to===candidate.to)||view.scope.entry===candidate.to)return null
   return {source,from:candidate.from,to:candidate.to,outcome:candidate.outcome,access:candidate.access??structuredClone(DEFAULT_ACCESS),packages:candidate.packages??[],writable:candidate.writable??null,snapshot:{...snapshot,packages:candidate.packages??[],...(!candidate.packages?{writableByStage:{...snapshot.writableByStage,[candidate.to]:candidate.writable}}:{})}}
+}
+
+const publicActor=h=>({role:h.role,...(h.proof==='host-bound'||h.role!=='Owner'&&!h.bindingRef.endsWith(':slot')&&h.bindingRef!=='lead'?{sessionId:h.bindingRef}:{})})
+const targetOf=r=>({type:r.type,address:[...r.address],life:r.life})
+const boundsOf=s=>{const {task,subjects,...rest}=s??{};return {...rest,...(subjects?{subjects:subjects.map(v=>({path:v.path,kind:v.kind,package:v.package??null,stageInstance:v.stageEntrySeq,packageInstance:v.ownerLife}))}:{})}}
+const validityOf=v=>({start:v.start,until:v.until,uses:v.uses,invalidIf:(v.invalidIf??[]).map(x=>({target:targetOf(x.resource),version:x.version}))})
+const claimRow=(op,row)=>({op,holder:publicActor(row.holder),verb:row.item.verb,target:targetOf(row.item.resource),bounds:boundsOf(row.item.scope),validity:validityOf(row.item.validity)})
+function revokedCandidates(view){return projectKeys(authorityView(view)).filter(k=>k.state!=='revoked')}
+function sealCandidates(view){const revoked=new Set(view.journal.filter(e=>e.type==='seal-revoked').map(e=>e.detail.sealId));return view.journal.filter(e=>e.type==='seal-issued'&&!revoked.has(e.detail.sealId)).map(e=>e.detail)}
+const candidateChoice=(type,digest,i)=>type+':'+digest+':'+(i+1)
+function selectedRef(type,selection,candidates,field){if(typeof selection!=='string')throw fail('AUTH_ITEM_INVALID','须点实际原权源。');if(!selection.startsWith(type+':'))return selection;const fingerprint=digestValue(candidates);const i=candidates.findIndex((_,i)=>candidateChoice(type,fingerprint,i)===selection);if(i<0)throw fail('AUTH_ITEM_INVALID','所选原权源版本已变化或不存在；重新取实际候选。');return candidates[i][field]}
+export function resolveAccessSelections(view,spec){try{return {...spec,revoke:(spec.revoke??[]).map(s=>selectedRef('revoke',s,revokedCandidates(view),'keyId')),revokeSeals:(spec.revokeSeals??[]).map(s=>selectedRef('revokeSeal',s,sealCandidates(view),'sealId'))}}catch(error){error.card={permissionCandidates:currentPermissionClaims(view).filter(r=>(spec.revoke??[]).length&&r.op==='revoke'||(spec.revokeSeals??[]).length&&r.op==='revokeSeal')};throw error}}
+export function currentPermissionClaims(view){const keys=revokedCandidates(view),seals=sealCandidates(view),keyDigest=digestValue(keys),sealDigest=digestValue(seals);return [...keys.map((k,i)=>({...claimRow('revoke',k),selection:candidateChoice('revoke',keyDigest,i),remaining:k.remaining??null,source:{issued:k.issueSeq??view.journal.find(e=>['grant-issued','grant-derived'].includes(e.type)&&e.detail.items?.some(r=>r.keyId===k.keyId))?.seq,delegated:Boolean(k.parentKeyRef)}})),...seals.map((seal,i)=>({op:'revokeSeal',selection:candidateChoice('revokeSeal',sealDigest,i),gate:seal.subject.gateOrRequest,signedBy:publicActor(seal.signedBy),material:seal.material.map(m=>({path:m.path,kind:m.kind,package:m.package,reportId:m.baseline.reportId,ver:m.baseline.ver,bytesDigest:m.bytesDigest}))}))]}
+export function permissionClaimRows(view,grants){
+ const all=currentPermissionClaims(view),keys=revokedCandidates(view),seals=sealCandidates(view),out=[]
+ for(const op of ['add','remove'])for(const row of grants[op]??[])out.push(claimRow(op,row))
+ for(const row of grants.revoke??[]){const i=keys.findIndex(x=>x.keyId===row.keyId);if(i>=0)out.push(all[i])}
+ for(const id of grants.revokeSeals??[]){const i=seals.findIndex(s=>s.sealId===id);if(i>=0)out.push(all[keys.length+i])}
+ return out
+}
+export function matchPermissionClaims(expected,claims){
+ if(!expected.length)return claims===undefined||Array.isArray(claims)&&!claims.length
+ if(!Array.isArray(claims)||claims.length!==expected.length)return false
+ const pool=[...expected];for(const value of claims){const i=pool.findIndex(row=>same(value,row)||row.selection&&same(value,{op:row.op,selection:row.selection}));if(i<0)return false;pool.splice(i,1)}return !pool.length
 }

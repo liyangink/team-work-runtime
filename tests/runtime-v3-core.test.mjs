@@ -1,3 +1,4 @@
+import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 核心回归：策略和路径等纯函数，以及 keyseal/1 实际签发、收单、波次和门禁。
 // 规约映射：§2 I5/I6/I7、§3 E2E-14；批准设计 §8（技术就绪与签封分开）、§11（历史只读）。
 
@@ -81,12 +82,12 @@ async function acceptStage(f) {
   await f.review(expert)
   const result = await f.advance()
   assert.equal(result.stop, "awaiting-user")
-  assert.equal(result.card.kind, "human-gate")
-  assert.equal((await f.choose(result.card)).ok, true)
+  assert.equal(cardView(result).kind, "human-gate")
+  assert.equal((await f.choose(cardView(result))).ok, true)
   const gate = await f.gate()
   assert.equal(gate.passed, true)
   assert.equal(gate.seal.signedBy.role, "Human")
-  return { owner, challenger, expert, card: result.card, seal: gate.seal }
+  return { owner, challenger, expert, card: cardView(result), seal: gate.seal }
 }
 
 test("技术裁决四态：策略原值、任务默认、阶段显式覆盖及回策略优先级同源", () => {
@@ -141,9 +142,9 @@ for (const required of [false, true]) {
     assert.equal(reviewed.seal, null, "技术意见不能代签")
     const pending = await f.advance()
     assert.equal(pending.stop, "awaiting-user")
-    assert.equal(pending.card.kind, "human-gate")
+    assert.equal(cardView(pending).kind, "human-gate")
     assert.deepEqual(pending.waves, [])
-    assert.equal((await f.choose(pending.card)).ok, true)
+    assert.equal((await f.choose(cardView(pending))).ok, true)
     assert.equal((await f.gate()).seal.signedBy.role, "Human")
     assert.equal((await f.gate()).passed, true)
     const done = await f.advance()
@@ -164,7 +165,7 @@ for (const setting of ["skip", "require"]) {
     const result = await f.advance()
     assert.equal(result.stop, "awaiting-user")
     assert.deepEqual(result.waves, [])
-    assert.match(result.card.question, /challenger|挑战者|评审/)
+    assert.match(cardView(result).question, /challenger|挑战者|评审/)
   })
 }
 
@@ -177,7 +178,7 @@ test("首轮 Expert 建议升级，不能直接越过技术裁决", async t => {
   const result = await f.advance()
   assert.equal(result.stop, "awaiting-user")
   assert.deepEqual(result.waves, [])
-  assert.match(result.card.question, /expert|裁决/)
+  assert.match(cardView(result).question, /expert|裁决/)
 })
 
 test("I6/三轮收敛：结构化必修意见按实际包计轮，耗尽只点名返工包", async t => {
@@ -199,7 +200,7 @@ test("I6/三轮收敛：结构化必修意见按实际包计轮，耗尽只点�
   const exhausted = await f.advance()
   assert.equal(exhausted.stop, "awaiting-user")
   assert.deepEqual(exhausted.waves, [])
-  assert.deepEqual(exhausted.card.roundLimit.exhausted.map(item => item.package), ["a"])
+  assert.deepEqual(cardView(exhausted).roundLimit.exhausted.map(item => item.package), ["a"])
 })
 
 test("波组 DAG 分层及聚合裁决新鲜度：依赖交付经独审和裁决后解锁，汇总材料仍要独审", async t => {
@@ -232,13 +233,13 @@ test("人工门新鲜度：裁决义务实际变更后独立复评和签封不�
   await f.review(await wave(f, "challenger"))
   const fresh = await f.advance()
   assert.equal(fresh.stop, "awaiting-user")
-  assert.equal(fresh.card.kind, "human-gate")
-  assert.notEqual(fresh.card.decisionId, accepted.card.decisionId)
+  assert.equal(cardView(fresh).kind, "human-gate")
+  assert.notEqual(cardView(fresh).decisionId, cardView(accepted).decisionId)
   assert.equal((await f.gate()).passed, false, "即使材料字节未变，仍需本次合同对应的封条")
-  assert.equal((await f.choose(fresh.card)).ok, true)
+  assert.equal((await f.choose(cardView(fresh))).ok, true)
   const gate = await f.gate()
   assert.equal(gate.passed, true)
-  assert.notEqual(gate.seal.sealId, accepted.seal.sealId)
+  assert.notEqual(gate.sealRecord?.sealId, accepted.sealRecord?.sealId)
   assert.deepEqual(await readFile(path.join(f.root, "R.md")), beforeBytes)
 })
 
@@ -252,7 +253,7 @@ test("人工门新鲜度：磁盘暂偏离时不放行，恢复可信同版字�
   assertNotReady(stale)
   assert.ok(stale.blockers.some(b => /磁盘内容与登记摘要不一致/.test(b.requirement)))
   assert.equal((await f.advance()).stop, "blocked")
-  const receipt = await f.call("restore","--confirm", "--path", "R.md")
+  const receipt = await f.call("restore","--fixture-confirm", "--path", "R.md")
   assert.equal(receipt.ok, true, JSON.stringify(receipt))
   assert.deepEqual(await readFile(material), original)
   const restored = await f.gate()
@@ -296,9 +297,9 @@ test("裁决新鲜度：Challenger 合法发布新版 accept 后，旧 Expert �
   await f.review(expert)
   const reviewed = await f.advance()
   assert.equal(reviewed.stop, "awaiting-user")
-  assert.equal(reviewed.card.kind, "human-gate")
-  assert.notEqual(reviewed.card.decisionId, previous.card.decisionId)
-  assert.equal((await f.choose(reviewed.card)).ok, true)
+  assert.equal(cardView(reviewed).kind, "human-gate")
+  assert.notEqual(cardView(reviewed).decisionId, cardView(previous).decisionId)
+  assert.equal((await f.choose(cardView(reviewed))).ok, true)
   assert.equal((await f.gate()).passed, true)
 })
 

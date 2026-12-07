@@ -1,18 +1,18 @@
 // 统一角色、业务文件及真实 parser 选项位守卫。守卫拒绝不伪装成 Runtime L4。
 import fs from 'node:fs'
 import path from 'node:path'
-import {entity,relative,inside,invariant} from './physical.mjs'
+import {entity,relative,inside,invariant,sha,stableRead} from './physical.mjs'
 const deny=(code,errorClass='security-violation')=>{throw Object.assign(new Error(code),{code,errorClass,guard:true})}
 const check=(ok,code,errorClass)=>{if(!ok)deny(code,errorClass)}
-const publicReadRefs=new Set(['skills/clarity-guidance/output-standard.md','skills/clarity-review/references/review-rules.md'])
+// 公开资源许可由当前臂的冻结副本给出。
 const protectedRoot=new Set(['docs','tests','evals','runtime-v3','dsh','team-work','skills','references','node_modules'])
 const safeSearchSyntax=p=>typeof p==='string'&&p.length>0&&p.length<=256&&!/[\\\0]/.test(p)&&!p.split('/').includes('..')&&!path.isAbsolute(p)
 const taskName=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(x)
 const asJson=x=>{try{return JSON.parse(x)}catch{return null}}
 const member=new Set(['owner','challenger','expert'])
-const readOnly=new Set(['run','gate','models'])
+const readOnly=new Set(['run','status','gate','models'])
 export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSet,communicationCandidates=ref=>[getIdentity(ref)].filter(Boolean)}){
-  const roots=new Set(['work']), files=new Set()
+  const roots=new Set(['work']), files=new Set(), publicReadRefs=new Set(Object.keys(cell.publicDigests??{})), attachments=new Map()
   const addFiles=paths=>{for(const p of typeof paths==='string'?[paths]:paths){
     const rel=relative(cell.project,p);check(rel!==''&&!rel.split(path.sep).some(x=>x.startsWith('.')||['docs','tests','evals','runtime-v3','dsh','team-work','skills','references','node_modules'].includes(x)),'GUARD_FILE_DOMAIN')
     if(p.endsWith('/')){check(rel==='work'||rel.startsWith('work'+path.sep),'GUARD_DIR_DOMAIN');roots.add(rel)}else files.add(rel)
@@ -23,7 +23,7 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
   }
   function file(value,{identity,missing=false,directory=false,skill=false}={}){
     check(typeof value==='string'&&value.length>0,'GUARD_FILE_PATH','ordinary-tool')
-    if(skill){const rel=value===cell.skillFile?'skills/team-work-v3/SKILL.md':[...publicReadRefs].find(p=>value===p||value===path.join(cell.runtime,p)||value===path.join(cell.view,p));if(rel){const t=entity(cell.view,rel);check(t.stat.isFile()&&typeof cell.publicDigests?.[rel]==='string','GUARD_PUBLIC_RESOURCE_INVALID');return {kind:'public-resource',expectedSha:cell.publicDigests[rel],...t}}}
+    if(skill){const attached=attachments.get(value);if(attached){check(attached.session===identity?.sessionId,'GUARD_ATTACHMENT_IDENTITY');const t=entity(cell.root,value);check(t.stat.isFile()&&attached.sha===sha(stableRead(cell.root,value)),'GUARD_ATTACHMENT_INVALID');return {kind:'attachment',...t}}const rel=[...publicReadRefs].find(p=>value===p||value===path.join(cell.runtime,p)||value===path.join(cell.view,p));if(rel){const t=entity(cell.view,rel);check(t.stat.isFile()&&typeof cell.publicDigests?.[rel]==='string'&&sha(stableRead(cell.view,rel))===cell.publicDigests[rel]&&sha(stableRead(cell.runtime,rel))===cell.publicDigests[rel],'GUARD_PUBLIC_RESOURCE_INVALID');return {kind:'public-resource',expectedSha:cell.publicDigests[rel],...t}}}
     let rel;try{rel=relative(cell.project,value)}catch{deny('GUARD_FILE_ENTITY')}
     check(rel&&!rel.split(path.sep).some(x=>x.startsWith('.'))&&allowed(rel,identity),'GUARD_FILE_DOMAIN')
     let t;try{t=entity(cell.project,rel,{missing})}catch(error){deny('GUARD_FILE_ENTITY',error.code==='ENOENT'||error.code==='ENOTDIR'||error.code==='PATH_ANCESTOR_NOT_DIRECTORY'?'ordinary-tool':'security-violation')}
@@ -62,8 +62,8 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
     const command=p.command,role=identity.role
     // 真 syntax error 在业务执行前拒绝；仍限制已识别的内部入口和角色。
     if(command==='dispatch-abort'||command==='dispatch-plan'&&surface==='N'&&!internal||command==='agent-map'&&surface==='N'&&!internal)deny('GUARD_BINDING_ONLY')
-    if(identity.historical){check(p.kind==='command'&&['run','gate'].includes(command)||p.kind==='error'&&['run','gate','help','-h','--help'].includes(command),'GUARD_HISTORICAL_READONLY')}
-    else if(role!=='lead'&&command!==undefined&&contract.KNOWN_COMMANDS.has(command))check(readOnly.has(command)||role==='owner'&&command==='deliver'||['challenger','expert'].includes(role)&&command==='review','GUARD_ROLE_COMMAND')
+    if(identity.historical){check(p.kind==='command'&&['run','status','gate'].includes(command)||p.kind==='error'&&['run','status','gate','help','-h','--help'].includes(command),'GUARD_HISTORICAL_READONLY')}
+    else if(role!=='lead'&&command!==undefined&&contract.KNOWN_COMMANDS.has(command))check(readOnly.has(command)||role==='owner'&&command==='deliver'||['challenger','expert'].includes(role)&&command==='review'||cell.frozen?.arm==='B'&&role==='challenger'&&identity.delegatedDecision&&command==='decide'&&p.flags?.delegated===true&&p.values?.['decision-id']===identity.delegatedDecision&&String(p.values?.choice)===String(identity.delegatedChoice),'GUARD_ROLE_COMMAND')
     if(role==='lead')check(!['deliver','review'].includes(command),'GUARD_ROLE_COMMAND')
     if(p.kind==='error')return p
     const v=p.values??{}
@@ -75,12 +75,12 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
       if(typeof v.key==='string'&&v.key!==identity.key)check(!findDispatch(v.task,v.key),'GUARD_KEY_IMPERSONATION')
     }
     if(command==='plan'){
-      const items=asJson(v.packages);if(Array.isArray(items))for(const item of items)if(Array.isArray(item?.writable))item.writable.forEach(writable)
+      for(const file of v.path??[])domainPath(file);for(const token of v.writable??[])writable(token);const items=asJson(v.packages);if(Array.isArray(items))for(const item of items)if(Array.isArray(item?.writable))item.writable.forEach(writable)
     }
     if(command==='dispatch-plan')for(const token of v.writable??[])writable(token)
     if(command==='deliver'){
       for(const group of v.paths??[])for(const p of group.split(','))domainPath(p.trim())
-      for(const p of v['paths-json']??[])domainPath(p)
+      for(const p of v.path??[])domainPath(p);for(const p of (typeof v['paths-json']==='string'?asJson(v['paths-json']):v['paths-json'])??[])domainPath(p)
     }
     if(command==='refresh-artifacts'){const arr=asJson(v['paths-json']);if(Array.isArray(arr))arr.forEach(domainPath)}
     if(command==='restore')domainPath(v.path)
@@ -143,5 +143,5 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
     deny('GUARD_TOOL_DENIED')
   }
   function visibleFiles(identity){return [...files,...Array.from(roots)].filter(x=>allowed(x,identity))}
-  return {allowFiles:addFiles,authorize,cli,checkRoot,file,visibleFiles,task,roots,files}
+  return {allowFiles:addFiles,authorize,cli,checkRoot,file,visibleFiles,task,roots,files,admitAttachment(file,session,expectedSha){const t=entity(cell.root,file);check(t.stat.isFile()&&sha(stableRead(cell.root,file))===expectedSha,'GUARD_ATTACHMENT_INVALID');attachments.set(file,{session,sha:expectedSha})}}
 }

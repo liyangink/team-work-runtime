@@ -6,13 +6,20 @@ const ARCHIVE = new Set(['archive-confirm', 'archive-approval', 'archive'])
 const APPROVAL = new Set(['approval', 'decision', 'confirm'])
 const NORMAL = new Set(['direction', 'user-message', 'user', 'user-event', 'recheck', 'clarification', 'clarify', 'question', 'answer', 'maintenance', 'ambiguous', 'stale-reply'])
 
+export function previewPresentationFacts(p,operation){return operation==='restore'?{task:p.task,path:p.path,source:p.source,current:p.current,baselineMismatch:p.baselineMismatch,digest:p.digest,size:p.size,target:p.target,authority:p.authority,writerSafety:p.writerSafety,blockers:p.blockers??p.receipt?.blockers??[],message:p.message}:{task:p.task,form:p.form,archivedTo:p.archivedTo,files:p.files,kept:p.kept,cleaned:p.cleaned,authority:p.authority,blockers:p.blockers??p.receipt?.blockers??[],message:p.message}}
 function cardFacts(card) {
   if (!card || typeof card !== 'object') return null
+  if (['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(card.code)&&nonempty(card.previewToken)){
+    const op=card.code==='RESTORE_CONFIRM_REQUIRED'?'restore':'archive',facts=previewPresentationFacts(card,op);
+    if(!nonempty(facts.task)||!nonempty(facts.message)||op==='restore'&&(!nonempty(facts.path)||!nonempty(facts.source)||!facts.target||!nonempty(facts.digest))||op==='archive'&&(!Array.isArray(facts.files)||!Array.isArray(facts.kept)||!Array.isArray(facts.cleaned)||!nonempty(facts.archivedTo)))return null;
+    return facts
+  }
   if (card.code === 'ARCHIVE_CONFIRM_REQUIRED') {
     if (!['partial', 'completed'].includes(card.form) || !Array.isArray(card.kept) || !card.kept.length || !Array.isArray(card.cleaned) || !card.cleaned.length || !nonempty(card.message)) return null
     return { task: card.task ?? null, form: card.form, message: card.message, kept: card.kept, cleaned: card.cleaned }
   }
   if (!nonempty(card.decisionId) || !Array.isArray(card.choices) || !card.choices.length || card.choices.some((c) => !Number.isSafeInteger(c?.n) || c.n <= 0 || !nonempty(c.label)) || new Set(card.choices.map((c) => c.n)).size !== card.choices.length) return null
+  if(card.factsVersion===undefined&&card.facts&&typeof card.facts==='object'&&Object.keys(card.facts).length)return {kind:card.kind??null,facts:card.facts,choices:card.choices,...(card.blockers?{blockers:card.blockers}:{})}
   if (card.factsVersion !== undefined) {
     if (![1, 2].includes(card.factsVersion) || !card.facts || typeof card.facts !== 'object' || !Object.keys(card.facts).length) return null
     if (card.kind === 'intent' && card.factsVersion === 2 && (!card.facts.contract || !Array.isArray(card.facts.contract.intent?.waivers ?? card.facts.contract.waivers))) return null
@@ -35,7 +42,7 @@ function canonical(value) {
 function cardCore(card, { currentIdentity = false } = {}) {
   const display = cardFacts(card)
   if (!display) return null
-  if (card.code === 'ARCHIVE_CONFIRM_REQUIRED') return { code: card.code, ...display }
+  if (['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(card.code)) return { code: card.code, ...(card.previewToken?{previewToken:card.previewToken}:{}), ...display }
   const core = { decisionId: card.decisionId, ...display }
   const keys = ['template', 'grant', 'roundLimit', 'requiresFreshSession', 'freshSessionFingerprint']
   // 无 kind/gate/事实版本的真实旧迁移冲突卡不冻结外壳 stage；run 可附当前 stage。

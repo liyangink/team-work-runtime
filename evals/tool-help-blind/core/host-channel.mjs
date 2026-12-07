@@ -1,9 +1,3 @@
-// 仅可信宿主进程与其启动器之间的固定管道；不向模型注册，不承载任意命令。
-import fs from 'node:fs'
-import {createInterface} from 'node:readline'
-import {randomUUID} from 'node:crypto'
-export function hostChannel(){
-  const pending=new Map(),input=fs.createReadStream(null,{fd:4,autoClose:false}),output=fs.createWriteStream(null,{fd:3,autoClose:false}),lines=createInterface({input,crlfDelay:Infinity});let closed=false;output.on('error',e=>{for(const p of pending.values())p.reject(e);pending.clear()})
-  lines.on('line',line=>{try{const r=JSON.parse(line),p=pending.get(r.id);if(!p)return;pending.delete(r.id);if(r.ok)p.resolve(r.value);else p.reject(Object.assign(new Error(r.code??'HOST_CHANNEL_REJECTED'),{code:r.code}))}catch{for(const p of pending.values())p.reject(new Error('HOST_CHANNEL_INVALID'));pending.clear()}})
-  return {call(method,payload){if(closed)return Promise.reject(new Error('HOST_CHANNEL_CLOSED'));const id=randomUUID();return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});try{output.write(JSON.stringify({id,method,payload})+'\n')}catch(e){pending.delete(id);reject(e)}})},close(){closed=true;lines.close();input.destroy();output.end();for(const p of pending.values())p.reject(new Error('HOST_CHANNEL_CLOSED'));pending.clear()}}
-}
+// 同进程真实宿主调用等待边界，异常与超时不能变成已收单。
+export const defer=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});promise.catch(()=>{});return {promise,resolve,reject}}
+export async function limited(promise,ms=15000){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('HOST_WAIT_TIMEOUT'),{code:'HOST_WAIT_TIMEOUT'})),ms)})])}finally{clearTimeout(timer)}}

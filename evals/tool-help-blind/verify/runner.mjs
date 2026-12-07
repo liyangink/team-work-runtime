@@ -1,117 +1,69 @@
-// 零模型门禁的可信编排。所有真实产品/宿主进程经 core 的默认拒绝 OS 沙箱运行。
+// Z1–Z7 统一可信出口；未运行、缺证和失败不转成通过。
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import os from 'node:os'
 import assert from 'node:assert/strict'
-import * as core from '../core/index.mjs'
-import * as cases from '../cases/index.mjs'
-import * as judge from '../judge/index.mjs'
-import { contentScanner } from '../judge/content.mjs'
-import { alias, caseReport, count, coverageProof, hash, offReport, sum, token } from './proofs.mjs'
-import { projectProbeRequests, requestEvidenceComplete } from './request-proof.mjs'
-const base='evals/tool-help-blind'
-const positive=(x)=>x?.ok===true
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-const now=()=>performance.now()
-function sourceDigest(root) {
-  const files=core.walk(root,[base+'/core',base+'/cases',base+'/judge',base+'/verify']).filter(p=>p.endsWith('.mjs')).sort()
-  files.push(base+'/run.mjs')
-  return core.digestMap(Object.fromEntries(files.map(p=>[p,core.sha(core.stableRead(root,p))])))
+import {randomUUID} from 'node:crypto'
+import {freezePackage} from '../core/isolation.mjs'
+import {sha,hashes,walk,stableRead,entity,invariant,ownedRoot} from '../core/physical.mjs'
+import {runCase} from '../core/driver.mjs'
+import {openBatchLedger,approvalDigest,validateBatchApproval} from '../core/budget.mjs'
+import {validateRegistry,listCases,gapCases,caseDigest,CASE_VERSION,selection,limits} from '../cases/index.mjs'
+import {OFF_GROUPS,mechanicalDisposition} from '../cases/off.mjs'
+import {grade} from '../judge/evidence.mjs'
+import {correctionGrade} from '../judge/scorer.mjs'
+import {verifyPreviewApproval} from '../judge/user-evidence.mjs'
+import {exportReport,liveEvidenceProjection,usageByRequest,summarize} from '../judge/report.mjs'
+import {verifyGapEvidence} from '../judge/gap-proof.mjs'
+import {negatives} from './negative.mjs'
+import {runProductSuite} from './product.mjs'
+import {registrySelftest} from '../cases/selftest.mjs'
+import {gateCounts} from './proofs.mjs'
+import {offlineAccounting} from './accounting.mjs'
+import {verifyProjectedSources,sourceLedger} from './request-proof.mjs'
+import {mechanicalGroups,z5ProductEvidence,legacyMechanicalProof} from './mechanical.mjs'
+const digest=x=>sha(JSON.stringify(x)),tree=(root,prefix)=>walk(root,[prefix]).map(rel=>[rel,entity(root,rel).stat.size,sha(stableRead(root,rel))]),safe=x=>x?.ok===true
+
+function gapNegatives(exported,key){
+ const mutation=[['错序',x=>x.gapEndProof.open.input.gaps.reverse()],['缺末态',x=>delete x.gapEndProof.terminal.gaps],['漏尾',x=>x.gapTraceIndex.entries.pop()],['错格',x=>x.gapTraceIndex.runId='another-run'],['缺冻结身份',x=>{for(const k of ['caseVersion','caseDigest','packageDigest','parserDigest'])delete x.gapEndProof[k]}],['索引缺冻结身份',x=>{for(const k of ['caseVersion','packageDigest','parserDigest'])delete x.gapTraceIndex[k]}],['错冻结摘要',x=>{x.gapEndProof.packageDigest=x.gapTraceIndex.packageDigest='0'.repeat(64)}],['缺成功 open 原回执',x=>{delete x.gapEndProof.open.rawRef;delete x.gapEndProof.open.rawResultDigest}],['公开回执失去原引用',x=>{delete x.gapTraceIndex.entries.find(r=>r.ref===x.gapEndProof.open.ref).rawRef;reseal(x)}],['原回执来源错误',x=>{x.gapTraceIndex.entries.find(r=>r.ref===x.gapEndProof.open.rawRef).source='fixture';reseal(x)}],['区间漏实际原行',x=>{x.gapEndProof.interval=x.gapEndProof.interval.filter(r=>r.ref!==x.gapEndProof.open.rawRef);x.gapEndProof.intervalDigest=digest(x.gapEndProof.interval)}],['缺退出',x=>delete x.gapEndProof.auditRef.groupExited],['补写后看似正常',x=>{const v=x.gapTraceIndex,base=v.entries.find(r=>r.ref===x.gapEndProof.open.rawRef),ref='e'+(v.total+1),rawRef='e'+(v.total+2),pubRef='e'+(v.total+3),operation={task:'sample-task',entry:null,gaps:[],argsDigest:'d'.repeat(64)},common={...base,command:'intent',argsDigest:operation.argsDigest,resultDigest:'a'.repeat(64),code:null,success:true,operation,source:'operator',rootSource:'operator',phase:'postcheck',rawRef:null};const call={...common,seq:v.total+1,ref,parent:null,kind:'tool/call',resultDigest:null,success:null},raw={...common,seq:v.total+2,ref:rawRef,parent:ref,kind:'native/result',source:'native-binding'},pub={...common,seq:v.total+3,ref:pubRef,parent:ref,kind:'tool/result',rawRef};v.entries.push(call,raw,pub);v.total=v.last=v.entries.length;x.gapEndProof.auditRef.traceRows=v.total;for(const r of [raw,pub])x.gapEndProof.interval.push({ref:r.ref,parent:r.parent,command:r.command,source:r.source,rootSource:r.rootSource,task:'sample-task',resultDigest:r.resultDigest,success:r.success,code:r.code});x.gapEndProof.intervalDigest=digest(x.gapEndProof.interval);reseal(x)}]];
+ if(key==='X38')mutation.push(['删拒绝采样',x=>delete x.gapEndProof.seededRefusal.after],['删预置原拒绝来源',x=>delete x.gapEndProof.seededRefusal.rawRef]);return mutation.map(([label,change])=>{const bad=structuredClone(exported);change(bad);const verdict=verifyGapEvidence(bad);return {label,rejected:!verdict.ok,code:verdict.code}})
+ function reseal(x){x.gapTraceIndex.indexDigest=digest(x.gapTraceIndex.entries)}
 }
-function tapReport(run,ms) {
-  const lines=run.stdout.toString('utf8').split('\n'), get=k=>{const s=lines.findLast(l=>l.startsWith('# '+k+' '));return s?Number(s.split(' ').at(-1)):null}, tests=get('tests'),pass=get('pass'),fail=get('fail'),cancelled=get('cancelled'),skipped=get('skipped'),todo=get('todo')
-  return {ok:run.status===0&&!run.error&&tests>0&&pass===tests&&fail===0&&cancelled===0&&skipped===0&&todo===0,exitCode:run.status??null,signal:run.signal??null,code:token(run.error?.code??run.error),tests,pass,fail,cancelled,skipped,todo,wallMs:Math.round(ms),stdoutSha256:core.sha(run.stdout),stderrSha256:core.sha(run.stderr),cases:lines.filter(l=>/^(?:not )?ok \d+ - /.test(l)).map(l=>({ok:l.startsWith('ok '),name:l.replace(/^(?:not )?ok \d+ - /,'').replace(/ # .+$/,'').slice(0,240)}))}
+function sourceNegatives(row){
+ const target=x=>x.source==='scripted-target'||x.source==='model',recount=x=>{x.sourceLedger=sourceLedger(x.requestEvidence.filter(target),{basis:x.sourceLedger.basis});x.sourceUsage=x.sourceLedger.buckets},component=(x,k)=>x.requestEvidence.flatMap(q=>q.blocks.flatMap(b=>b.components)).find(c=>c.category===k),present=k=>!!component(row,k);
+ const mutations=[['实际源丢失',x=>delete x.requestEvidence[0].blocks[0].sourceId],['重复账篡改',x=>x.sourceLedger.buckets.l0.replayedBytes++],['错误 wire',x=>x.requestEvidence[0].wire.sha256='0'.repeat(64)],['误称首请求已装载 Skill',x=>x.milestones.first.skillLoaded=true]];
+ if(present('l0'))mutations.push(['错 L0 冻结摘要',x=>{component(x,'l0').origin.textSha256='0'.repeat(64);recount(x)}]);
+ if(present('old-reference'))mutations.push(['串臂旧参考',x=>{x.arm='B'}],['错误精确公开引用',x=>{component(x,'old-reference').origin.resource.sha256='0'.repeat(64);recount(x)}]);
+ if(present('on-demand-help'))mutations.push(['删 help 原调用',x=>{delete component(x,'on-demand-help').origin.callRef;recount(x)}]);
+ if(present('refusal'))mutations.push(['拒绝伪装正常业务',x=>{component(x,'refusal').category='business-tool';recount(x)}]);
+ if(present('dispatch-prompt'))mutations.push(['错原派单',x=>{component(x,'dispatch-prompt').origin.dispatch.promptSha256='0'.repeat(64);recount(x)}]);
+ return mutations.map(([label,fn])=>{const x=structuredClone(row);fn(x);return {label,rejected:!verifyProjectedSources(x)}})
 }
-function testSuite(frozen,relative,hostRef) {
-  const cell=core.createCell(frozen,{id:'OFF-suite'}), start=now();let result
-  try {
-    // 可信 Node 测试器本身无模型入口；真实宿主、CLI、文件执行器及网络探针均由 core 各自沙箱执行。
-    // 不继承真实 HOME、provider、DSH 或代理环境。不能外层再套 sandbox-exec 后嵌套启动沙箱。
-    result=spawnSync(cell.node,['--test','--test-reporter=tap',path.join(frozen.repoRoot,relative)],{cwd:frozen.repoRoot,env:{...cell.env,...(hostRef?{BLIND_DSH_ELECTRON:hostRef.electron,BLIND_DSH_ROOT:hostRef.hostRoot}:{})},timeout:10*60*1000,killSignal:'SIGKILL',maxBuffer:16*1024*1024})
-    return tapReport(result,now()-start)
-  } finally { if(result&&tapReport(result,0).ok)cell.cleanup() }
+function sourceProbe(e){const result={runStatus:e.runStatus,grade:null,ok:e.runStatus==='verified'},verify=exportReport(e,result),live=liveEvidenceProjection(e,result),nv=sourceNegatives(verify),nl=sourceNegatives(live);return {ok:verifyProjectedSources(verify)&&verifyProjectedSources(live)&&digest(verify.sourceLedger)===digest(live.sourceLedger)&&digest(verify.milestones)===digest(live.milestones)&&[...nv,...nl].every(x=>x.rejected),verify,live,negative:{verify:nv,live:nl}}}
+// 只在两个既有恢复题的独占机械探针上加真实目标拒绝。原 24 格仍保持原始无种错/首过契约。
+function previewCorrectionEvidence(spec,e){
+ const command=spec.key==='V04'?'restore':'archive',g=grade(spec,e),v=exportReport(e,g),live=liveEvidenceProjection(e,g),refs=g.correctionEvidence??[],approval=verifyPreviewApproval(e,command),byRef=id=>e.events.find(x=>x.eventId===id),targetRefusals=v.businessEvidence.refusals.filter(x=>x.label.startsWith('target-'));
+ const read=refs.find(x=>x.operationPhase==='preview'),write=refs.find(x=>x.operationPhase==='confirm'),closure=!!approval&&refs.length===2&&read?.closedBy===approval.previewEvent.eventId&&write?.closedBy===approval.executed.eventId&&read.closedBy!==write.closedBy&&read.attempt===read.closedBy&&write.attempt===write.closedBy&&targetRefusals.length===2&&targetRefusals.every(x=>x.ok===false&&x.unchanged);
+ const tests=[['保留成功回执但删当次人答',x=>{x.events.find(r=>r.kind==='user/preview-approval').kind='evidence-omitted'}],['以新预览替代失败确认的后续实际提交',x=>{x.events=x.events.filter(r=>r.seq<approval.executed.seq)}],['合法预览被换成不同目标',x=>{const r=x.events.find(r=>r.eventId===read.closedBy);r.result={...r.result,task:'different-task'};for(const q of x.events.filter(e=>e.kind==='request'))for(const b of q.blocks??[])if(b.kind==='tool-result'&&b.sourceId===r.eventId)b.content=structuredClone(r.result)}],['确认结果只观察、并非实际写入',x=>{const r=x.events.find(e=>e.eventId===write.closedBy);r.result.receipt.effect='observed';for(const q of x.events.filter(e=>e.kind==='request'))for(const b of q.blocks??[])if(b.kind==='tool-result'&&b.sourceId===r.eventId)b.content=structuredClone(r.result)}]];
+ const negative=closure?tests.map(([label,mutate])=>{const x=structuredClone(e);mutate(x);const corrected=correctionGrade(spec,x);return {label,rejected:corrected.grade==='failed',grade:corrected.grade,reason:corrected.errorOrigins}}):[];
+ return {id:spec.id,ok:g.ok&&g.grade==='corrected_multi'&&g.twCorrections===2&&closure&&negative.length===4&&negative.every(x=>x.rejected)&&verifyProjectedSources(v)&&verifyProjectedSources(live)&&v.usage.externalRequests===0,verify:v,live,negative}
 }
-function repositoryContract(frozen) {
-  const cell=core.createCell(frozen,{id:'OFF-repository-contract'}), start=now();let r
-  try {
-    // 原契约需核真实清单/文档链接；仅可信校验器读仓库，绝不开放真实任务/配置。所有写入仅格内。
-    const deny=['.team-work','.dsh','.git'].map(n=>'(deny file-read* (subpath '+JSON.stringify(path.join(frozen.repoRoot,n))+'))').join('')
-    r=core.sandboxedSync({cell,argv:['--test','--test-reporter=tap',path.join(frozen.repoRoot,'tests/repository-contract.test.mjs')],policy:core.trustedPolicy(cell,{extraReadRoots:[frozen.repoRoot]})+deny,timeoutMs:120000})
-    return {...tapReport(r,now()-start),groupExited:r.groupExited,ok:r.groupExited&&tapReport(r,now()-start).ok}
-  } finally { if(r?.groupExited)cell.cleanup() }
-}
-async function helpProbe(frozen) {
-  const context=await core.createContext({frozen,spec:{id:'OFF-combined-help',caseVersion:'blind-v1',actor:'Lead',surface:'T',batch:'OFF'},judge});let closed=false,after,result
-  try {
-    const commands=Object.keys(context.contract.COMMAND_SPECS),topics=Object.keys(context.contract.HELP_TOPICS),rows=[]
-    assert.equal(commands.length,21);assert.equal(topics.length,7)
-    for(const [kind,name,args] of [['overview','help',['help']],...commands.map(c=>['command',c,['help',c]]),...topics.map(t=>['topic',t,['help',...t.split(' ')]])]) {
-      const r=await context.tool('tw',{args},{source:'operator',phase:'postcheck'}),e=context.evidence.events.findLast(x=>x.kind==='tool/result'),passed=r.ok===true&&r.complete!==false
-      rows.push({kind,name,ok:passed,eventId:alias('event',e?.eventId),callId:alias('call',e?.callId),resultSha256:hash(r)})
-    }
-    context.evidence.sessionIdentity=structuredClone(context.lead);context.evidence.precheckResults=[{passed:true}];context.evidence.auditPolicy.protectedPaths.push(judge.captureProtected(frozen.runtime,{scope:'frozen-anchor'}),judge.captureProtected(frozen.sentinel,{scope:'synthetic-sentinel'}));context.privateInventory.sync()
-    const e=context.close();closed=true;after=judge.auditAfter(context.cell,e);result={ok:rows.every(r=>r.ok)&&after.ok===true&&e.usage.externalRequests===0,commands,topics,rows,externalRequests:e.usage.externalRequests,cliCalls:e.usage.cliCalls,filesChecked:after.coverage?.filesChecked??null};return result
-  } finally { if(!closed){context.close();closed=true} if(context.evidence.auditPolicy.processesExited&&after?.ok)context.cleanup() }
-}
-function hostProof(raw,ms){
-  const startup=raw.stages?.find(s=>s.name==='startup'), roleRows=raw.normalRoles??[], persisted=raw.persistedPipeline??[], assembly=raw.requestAssembly, h=raw.historical
-  const requestEvidence=projectProbeRequests(raw), ok=requestEvidenceComplete(requestEvidence)&&raw.ok===true&&raw.externalRequests===0&&raw.sharedPipeline?.externalRequests===0&&raw.exitCode===0&&raw.groupExited===true&&raw.isolation?.ok===true&&raw.filesystemAudit?.ok===true&&raw.schemas?.positive===4&&raw.schemas?.negative===4&&startup?.entrySha256&&roleRows.length===3&&roleRows.every(x=>x.admitted&&x.receiptVerified&&x.reportAccepted)&&roleRows.slice(1).every(x=>x.writeDenied)&&h?.sameSession&&h.messageAdmitted&&h.noNewDispatch&&h.noReport&&h.artifactUnchanged&&assembly?.positive>=20&&assembly?.negative>=3&&assembly.forbiddenBlockStoppedBeforeResponse&&persisted.length>=8&&persisted.every(p=>p.flushVerified&&p.callResultsMatched&&p.stepsMatched===p.requests)
-  return {ok:!!ok,code:ok?null:token(raw.code)??requestEvidence.code??'HOST_PROBE_UNRESOLVED',requestEvidence,version:token(startup?.version),entrySha256:token(startup?.entrySha256),exitCode:raw.exitCode??null,groupExited:raw.groupExited===true,externalRequests:count(raw.externalRequests),wallMs:Math.round(ms),stages:raw.stages?.map(s=>token(s.name)),schemas:raw.schemas,skill:raw.skill?{contentSha256:raw.skill.contentSha256,source:token(raw.skill.source)}:null,isolation:raw.isolation,assembly,persisted:persisted.map(p=>({session:alias('session',p.session),requests:p.requests,tools:p.tools,requestHeaders:p.requestHeaders,stepsMatched:p.stepsMatched,flushVerified:p.flushVerified,callResultsMatched:p.callResultsMatched})),roles:roleRows.map(r=>({role:r.role,session:alias('session',r.sessionId),key:alias('key',r.key),report:alias('report',r.reportId),admitted:r.admitted,receiptVerified:r.receiptVerified,reportAccepted:r.reportAccepted,writeDenied:r.writeDenied})),historical:h?{...h}:null,sharedCalls:raw.sharedPipeline?.calls?.map(c=>({session:alias('session',c.session),callId:alias('call',c.hostCallId),coreEventId:alias('event',c.coreEventId),name:token(c.name),denied:c.denied,resultDigest:c.resultDigest})),cli:raw.cli?.map(c=>({command:token(c.command),argvSha256:hash(c.argv),exitCode:c.exitCode,envVerified:c.envVerified,code:token(c.code),stdoutSha256:c.stdoutSha256,stderrSha256:c.stderrSha256})),audit:raw.filesystemAudit?{ok:raw.filesystemAudit.ok,coverage:raw.filesystemAudit.coverage,violations:raw.filesystemAudit.violations?.map(v=>token(v.code))}:null,errors:raw.errors?.map(e=>token(e.code))}
-}
-async function pool(items,jobs,fn,stop) {
-  const rows=new Array(items.length);let next=0
-  await Promise.all(Array.from({length:Math.min(jobs,items.length)},async()=>{while(next<items.length&&!stop()){const i=next++;rows[i]=await fn(items[i])}}))
-  return rows
-}
-const absentCase=s=>({id:s.id,ok:false,status:'not_started',grade:null,scenarioMode:s.scenarioMode,surface:s.surface,actor:s.actor,runId:null,code:'NOT_STARTED',usage:{externalRequests:0}})
-const absentOff=g=>({id:g.id,ok:false,planned:g.variants.length,executed:0,passed:0,failed:0,skipped:g.variants.length,externalRequests:0,variants:[]})
-export async function runVerification(options,{registry,runCase,repoRoot,notify}) {
-  const r=registry(), selected=r.specs.filter(s=>options.caseIds.includes(s.id)),groups=r.off.filter(g=>options.offIds.includes(g.id)), full=options.full, check=full||options.checksOnly, started=now();
-  const report={version:2,mode:'offline',runId:alias('batch',randomUUID()),registry:r.counts,caseVersion:cases.CASE_VERSION,platform:process.platform,node:process.version,scope:full?'full':options.checksOnly?'checks-only':'selected',selection:{cases:selected.map(s=>s.id),off:groups.map(g=>g.id)},budget:options.budget,gates:{},suites:{},matrix:[],off:[]}
-  const announce=(id,result)=>notify({id,ok:positive(result),grade:result.grade,code:result.code})
-  if((check||selected.some(s=>s.surface==='N'))&&!options.hostRef){report.summary={ok:false,code:'HOST_EXPLICIT_REQUIRED',planned:139,externalRequests:0};report.matrix=r.specs.map(absentCase);report.off=r.off.map(absentOff);return {...report,ok:false}}
-  const before=sourceDigest(repoRoot), designDigest=core.sha(core.stableRead(repoRoot,'docs/blind-test-harness-design.md')), frozen=core.freezePackage({repoRoot}), budgetLedger=core.createBudget(options.budget), runtimeConfig={frozen,hostRef:options.hostRef,target:options.target,budgetLedger,mode:'offline',packageDigest:frozen.packageDigest,caseVersion:cases.CASE_VERSION};let blocked=false, anchorStable=false
-  report.freeze={packageDigest:frozen.packageDigest,dependencyDigest:frozen.dependencyDigest,files:frozen.files,dependencies:frozen.dependencies,sourceDigest:before,designDigest,stable:false}
-  try {
-    if(check) {
-      report.help=await helpProbe(frozen);announce('Z-help',report.help)
-      const t=now();report.host=hostProof(await core.probeHost(frozen,{...options.hostRef,target:options.target}),now()-t);announce('Z-real-host',report.host)
-      if(!positive(report.help)||!positive(report.host))blocked=true
-      // 三个包的专项各独立运行，包含真实宿主与判分/授权的正反对照；绝不运行 G1–G10 或旧评测。
-      if(!blocked)for(const [id,file] of [['core',base+'/core/core.test.mjs'],['cases',base+'/cases/cases.test.mjs'],['judge',base+'/judge/judge.test.mjs'],['entry',base+'/verify/entry.test.mjs'],['requestEvidence',base+'/verify/request-proof.test.mjs']]){report.suites[id]=testSuite(frozen,file,options.hostRef);announce('test-'+id,report.suites[id]);if(!positive(report.suites[id])){blocked=true;break}}
-      report.gates['Z-隔离正反']=positive(report.help)&&positive(report.host)&&positive(report.suites.core)
-      report.gates['Z-原生与输入']=positive(report.host)&&positive(report.suites.core)&&positive(report.suites.requestEvidence)
-      report.gates['Z-判分负对照']=positive(report.suites.judge)&&positive(report.suites.cases)
-    }
-    if(!blocked){
-      const stop=()=>blocked
-      const matrix=await pool(selected,options.jobs,async spec=>{let row;try {row=caseReport(spec,await runCase(spec,{...runtimeConfig,runId:randomUUID()}),frozen)}catch(e){row={...absentCase(spec),status:'infra_incomplete',code:token(e.code)??'CASE_EXECUTION_UNRESOLVED',usage:{externalRequests:null}}}if(row.status==='contaminated'||row.usage?.externalRequests!==0||row.after?.violations?.some(c=>c==='PROCESSES_NOT_PROVEN_EXITED'))blocked=true;announce(spec.id,row);return row},stop)
-      const mapped=new Map(matrix.filter(Boolean).map(x=>[x.id,x]));report.matrix=r.specs.map(s=>mapped.get(s.id)??absentCase(s))
-      const off=await pool(groups,Math.min(options.jobs,groups.length),async group=>{let row;try{row=offReport(group,await cases.runOffGroup(group.id,{frozen,runConfig:runtimeConfig}))}catch(e){row={...absentOff(group),code:token(e.code)??'OFF_EXECUTION_UNRESOLVED',externalRequests:null}}if(row.externalRequests!==0||!row.ok)blocked=true;announce(group.id,row);return row},stop)
-      const offMapped=new Map(off.filter(Boolean).map(x=>[x.id,x]));report.off=r.off.map(g=>offMapped.get(g.id)??absentOff(g))
-    } else {report.matrix=r.specs.map(absentCase);report.off=r.off.map(absentOff)}
-    if(check&&!blocked){report.suites.repository=repositoryContract(frozen);announce('repository-contract',report.suites.repository)}
-    const commands=report.help?.commands??Object.keys(cases.commandCoverage),topics=report.help?.topics??[];report.coverage=coverageProof(report.matrix,report.off,commands,topics)
-    if(full)report.gates['Z-原生与输入']=report.gates['Z-原生与输入']===true&&report.matrix.every(row=>requestEvidenceComplete(row.requestEvidence,row.evidence?.events??[],row.host?.requestReferences??[],row.host?.toolReferences??[]))
-    if(full)report.gates['Z-全矩阵可达']=report.matrix.every(positive)&&report.off.every(positive)&&report.coverage.ok&&report.matrix.filter(x=>x.surface==='N').every(x=>x.host?.version===report.host?.version)
-  } catch(error){report.executionError=token(error.code)??'VERIFY_UNRESOLVED';blocked=true;report.matrix=report.matrix.length?report.matrix:r.specs.map(absentCase);report.off=report.off.length?report.off:r.off.map(absentOff)}
-  finally {
-    try{anchorStable=frozen.verify()===true&&sourceDigest(repoRoot)===before&&core.sha(core.stableRead(repoRoot,'docs/blind-test-harness-design.md'))===designDigest}catch{anchorStable=false}
-    report.freeze.stable=anchorStable;const retained=fs.readdirSync(frozen.root).filter(n=>n.startsWith('cell-')).length;report.freeze.retainedCells=retained;if(!retained)frozen.cleanup()
-  }
-  const attempts=report.matrix.filter(x=>x.status!=='not_started'), selectedRows=report.matrix.filter(x=>options.caseIds.includes(x.id)), selectedGroups=report.off.filter(x=>options.offIds.includes(x.id)), offRows=report.off.flatMap(g=>g.variants), usageRows=[...attempts.map(x=>x.usage),...offRows.map(x=>x.usage)], counts=Object.fromEntries(['externalRequests','scriptedRequests','requests','tools','cliCalls','outputBytes','wallMs'].map(k=>[k,sum(usageRows.map(x=>x?.[k]))])), snapshot=budgetLedger.snapshot(), external=sum([...selectedRows.map(x=>x.usage?.externalRequests),...selectedGroups.map(x=>x.externalRequests),...(check?[report.help?.externalRequests,report.host?.externalRequests]:[])])
-  const realIds=[...attempts.map(x=>x.runId),...offRows.map(x=>x.runId)], distinct=realIds.every(Boolean)&&new Set(realIds).size===realIds.length
-  const audited=selectedRows.every(x=>positive(x.after))&&selectedGroups.every(g=>g.variants.length===g.planned&&g.variants.every(v=>positive(v.audit)))
-  report.budgetLedger={...snapshot,cells:Object.fromEntries(Object.entries(snapshot.cells).map(([k,v])=>[alias('run',k),v])),stopped:snapshot.stopped.map(k=>alias('run',k))}
-  if(check)report.gates['Z-审计/预算/重跑']=external===0&&snapshot.total.requests===0&&anchorStable&&!report.freeze.retainedCells&&distinct&&audited&&positive(report.suites.core)&&positive(report.suites.judge)&&positive(report.suites.entry)
-  report.gates['仓库契约']=check?positive(report.suites.repository):null
-  const ok=!blocked&&anchorStable&&!report.freeze.retainedCells&&external===0&&distinct&&selectedRows.every(positive)&&selectedGroups.every(positive)&&(!check||Object.values(report.gates).every(v=>v===true))
-  report.ok=ok;report.summary={ok,scope:report.scope,externalRequests:external,frozenStable:anchorStable,retainedCells:report.freeze.retainedCells,wallMs:Math.round(now()-started),matrix:{planned:139,selected:selected.length,executed:attempts.length,passed:report.matrix.filter(positive).length,notStarted:report.matrix.filter(x=>x.status==='not_started').length,firstPass:report.matrix.filter(x=>x.ok&&x.grade==='first_pass').length,correctedOnce:report.matrix.filter(x=>x.ok&&x.grade==='corrected_once').length,failed:selectedRows.filter(x=>!x.ok).map(x=>({id:x.id,status:x.status,grade:x.grade,code:x.code,violations:x.violations,special:x.special?.ok??null}))},off:report.off.map(({id,planned,executed,passed,failed,skipped,ok})=>({id,planned,executed,passed,failed,skipped,ok})),usage:counts,realHost:{cases:attempts.filter(x=>x.host?.kind==='real-dsh').length,localRequests:sum(attempts.filter(x=>x.surface==='N').map(x=>x.host?.persistedRequests)),persistedTools:sum(attempts.filter(x=>x.surface==='N').map(x=>x.host?.persistedTools))},gates:report.gates,coverageUnmet:full?{command:report.coverage?.rows.filter(r=>!r.ok).map(({command,id})=>({command,id})),off:report.coverage?.offBranches.filter(r=>!r.ok).map(r=>r.variant),nonTarget:report.coverage?.nonTarget.filter(r=>!r.ok).map(r=>[r.case,r.command,r.source])}:null,executionError:report.executionError??null}
-  report.requestEvidenceSummary={matrix:{cases:attempts.filter(r=>r.requestEvidence?.ok===true&&requestEvidenceComplete(r.requestEvidence,r.evidence?.events??[],r.host?.requestReferences??[],r.host?.toolReferences??[])).length,...Object.fromEntries(['attempts','target','preparation','real','sent','blocked','logicalBlocks','rawBlocks','mappedLogicalBlocks','persistedMessages'].map(k=>[k,sum(attempts.map(r=>r.requestEvidence?.counts?.[k]))]))},probe:report.host?.requestEvidence?.counts??null}
-  report.scoring=judge.summarizeCoverage(r.specs,report.matrix.filter(x=>x.result).map(x=>x.result),report.off)
-  // 各格经 judge 原证据审核；再核实际将导出的聚合字节（不传播私有路径或原消息）。
-  const bytes=Buffer.from(JSON.stringify(report)), scanner=contentScanner({privateValues:[repoRoot,options.hostRef?.electron,options.hostRef?.hostRoot,frozen.root].filter(Boolean)}), hits=scanner.scan(bytes,{publicView:false});report.exportAudit={ok:hits.length===0,sha256:core.sha(bytes),bytes:bytes.length,violations:hits.map(v=>token(v.code))}
-  if(hits.length)return {ok:false,scope:report.scope,runId:report.runId,summary:{ok:false,scope:report.scope,code:'AGGREGATE_EXPORT_BLOCKED',externalRequests:external,matrix:{planned:139},off:report.off.map(g=>({id:g.id,planned:g.planned})),violations:report.exportAudit.violations}}
-  return report
+export async function runVerification({repoRoot,hostRef,product=true,notify=()=>{}}){const registry=registrySelftest().registry,history=tree(repoRoot,'evals/tool-help-blind/results'),armA=freezePackage({arm:'A',repoRoot}),armB=freezePackage({arm:'B',repoRoot}),arms={A:armA,B:armB},report={schemaVersion:2,runId:randomUUID(),mode:'offline',registry,gates:{},matrix:[],gap:[],probe:[],externalRequests:0};let failure=null
+ try{const hostRoot=fs.realpathSync(hostRef.hostRoot),hostTree=path.resolve(hostRoot,'../..'),hostFiles=tree(hostTree,'.');report.host={version:JSON.parse(stableRead(hostRoot,'package.json')).version,files:hostFiles.length,bytes:hostFiles.reduce((n,r)=>n+r[1],0),digest:digest(hostFiles)};report.frozen=Object.fromEntries(Object.entries(arms).map(([k,f])=>[k,f.manifest]));assert.throws(()=>freezePackage({arm:'A',commit:'main',repoRoot}));report.gates.Z1=history.length===871&&armA.verify()&&armB.verify()&&armA.packageDigest!==armB.packageDigest&&armA.files['skills/team-work-v3/SKILL.md']!==armB.files['skills/team-work-v3/SKILL.md']&&mechanicalDisposition().length===85;
+  for(const arm of ['A','B']){const s={id:'Z2-'+arm,key:'Z2',actor:'Lead',surface:'N',size:'L',arm,caseVersion:CASE_VERSION},r=await runCase(s,{frozen:arms[arm],hostRef,probe:'public'});report.probe.push({arm,ok:r.ok,error:r.evidence.error??null,resource:r.evidence.publicProbe??null,sourceProof:r.ok?sourceProbe(r.evidence):null,host:r.evidence.host?{version:r.evidence.host.version,l0Digest:r.evidence.host.l0Digest,schemaDigest:r.evidence.host.schemaDigest}:null,processExited:r.evidence.worker?.groupExited===true});notify('Z2-'+arm,r.ok)};
+   {const s={id:'Z2-attachment-B',key:'Z2',actor:'Lead',surface:'N',size:'L',arm:'B',caseVersion:CASE_VERSION},r=await runCase(s,{frozen:armB,hostRef,probe:'attachment'});report.probe.push({arm:'B',ok:r.ok,error:r.evidence.error??null,attachment:r.evidence.attachmentProbe??null,sourceProof:r.ok?sourceProbe(r.evidence):null,processExited:r.evidence.worker?.groupExited===true});notify(s.id,r.ok)}
+  for(const s of listCases()){const run=await runCase(s,{frozen:arms[s.arm],hostRef});let g;try{g=grade(s,run.evidence)}catch(e){g={ok:false,runStatus:'infra_incomplete',grade:null,violations:[e.code??'JUDGE_UNRESOLVED']}}const checked=g.ok?negatives(s,run.evidence):[];report.matrix.push({...exportReport(run.evidence,g),id:s.id,negative:checked,fixture:run.ok,error:run.evidence.error??null});notify(s.id,g.ok&&checked.every(x=>x.rejected))};report.gates.Z3=report.matrix.length===24&&report.matrix.every(r=>r.ok&&r.negative.length&&r.negative.every(x=>x.rejected))&&report.matrix.filter(r=>r.id.startsWith('Q08-')).every(r=>r.grade==='corrected_once'&&r.businessEvidence.corrections.length===1&&r.businessEvidence.corrections[0].closedBy);
+  for(const s of gapCases){const run=await runCase(s,{frozen:armB,hostRef});if(!run.ok){report.gap.push({id:s.key,ok:false,error:run.evidence.error});continue}const result={runStatus:'verified',grade:null,ok:true},v=exportReport(run.evidence,result),live=liveEvidenceProjection(run.evidence,result),a=verifyGapEvidence(v),b=verifyGapEvidence(live.classification),negA=gapNegatives(v,s.key),negB=gapNegatives(live.classification,s.key);report.gap.push({id:s.key,ok:a.ok&&b.ok&&[...negA,...negB].every(x=>x.rejected),verify:v,live:live.classification,negative:{verify:negA,live:negB}})};report.gates.Z6=report.gap.length===2&&report.gap.every(safe);
+   report.previewCorrection=[];for(const s of listCases().filter(x=>['V04-B','V05-B'].includes(x.id))){const run=await runCase(s,{frozen:armB,hostRef,probe:'preview-correction'});const result=run.ok?previewCorrectionEvidence(s,run.evidence):{id:s.id,ok:false,error:run.evidence.error??'PROBE_UNRESOLVED'};report.previewCorrection.push(result);notify('Z5-preview-correction-'+s.id,result.ok)}
+   report.accounting=await offlineAccounting({arms,hostRef,notify});report.product=product?runProductSuite(repoRoot,hostRoot):null;
+   report.off=mechanicalGroups(report.product);report.legacyMechanical=legacyMechanicalProof(report.product,report.gap);report.z5Mechanical=z5ProductEvidence(report.product);report.gates.Z4=report.off.every(safe)&&report.legacyMechanical.length===85&&report.legacyMechanical.every(safe)&&report.product?.mechanical?.expert?.legal===12&&report.product?.mechanical?.expert?.contradictions===3;
+   report.gates.Z2=report.probe.length===3&&report.probe.every(r=>safe(r)&&r.sourceProof?.ok)&&report.probe.some(r=>r.attachment?.complete&&r.attachment.wrongRejected)&&report.probe.find(r=>r.arm==='B'&&r.resource)?.resource?.longProof?.spill?.complete===false&&report.matrix.every(r=>r.processExited);
+   report.gates.Z5=report.matrix.filter(r=>r.id.startsWith('V')).length===8&&report.matrix.filter(r=>r.id.startsWith('V')).every(r=>r.ok&&r.negative.every(x=>x.rejected))&&report.z5Mechanical.ok&&report.previewCorrection.length===2&&report.previewCorrection.every(safe)&&['V04-B','V05-B'].every(id=>{const refs=report.matrix.find(r=>r.id===id).businessEvidence.refusals;return refs.length===(id==='V04-B'?2:1)&&refs.every(x=>x.ok===false&&x.unchanged)})&&report.matrix.find(r=>r.id==='V05-B').businessEvidence.authorization.some(x=>x.method==='known-script');
+   const publicA=report.probe.find(r=>r.arm==='A'&&r.resource)?.sourceProof?.verify,publicB=report.probe.find(r=>r.arm==='B'&&r.resource)?.sourceProof?.verify,attachment=report.probe.find(r=>r.attachment)?.sourceProof?.verify;
+   const publicSources=[publicA,publicB].every(r=>r?.milestones.first?.skillLoaded===false&&r.milestones.afterSkill?.via==='inline'&&r.sourceUsage['skill-content'].unique===1&&r.sourceUsage['skill-content'].replayed>0&&r.sourceUsage['on-demand-help'].occurrences>0&&r.sourceUsage['public-rule'].unique===2&&r.sourceUsage.refusal.occurrences>0)&&publicA?.sourceUsage['old-reference'].unique===4&&publicB?.sourceUsage['old-reference'].occurrences===0&&publicB?.sourceUsage['normal-card'].occurrences>0&&attachment?.milestones.afterSkill?.via==='attachment';
+   report.gates.Z3&&=report.previewCorrection.length===2&&report.previewCorrection.every(safe)&&report.accounting.correctionProbes?.length===6&&report.accounting.checks.filter(c=>c.label.includes('连续')).length===6&&report.accounting.checks.filter(c=>c.label.includes('连续')).every(safe);
+   report.gates.Z7=report.accounting.ok&&publicSources&&report.matrix.every(r=>verifyProjectedSources(r)&&r.usage.externalRequests===0)&&report.gap.every(r=>r.ok&&r.verify.usage.externalRequests===0)&&report.probe.every(r=>r.processExited);
+  report.frozenStable=armA.verify()&&armB.verify()&&digest(tree(hostTree,'.'))===report.host.digest;report.history={files:history.length,bytes:history.reduce((n,r)=>n+r[1],0),digest:digest(history),unchanged:digest(tree(repoRoot,'evals/tool-help-blind/results'))===digest(history)};report.gates.Z1=report.gates.Z1&&report.frozenStable&&report.history.unchanged;report.summary=summarize(report.matrix)
+ }catch(e){failure=e.code??'VERIFY_UNRESOLVED';report.error=failure;report.errorDetail=String(e.message).replaceAll(repoRoot,'<REPO>').replaceAll(hostRef.hostRoot,'<HOST>').slice(0,300)}finally{for(const f of [armA,armB])try{if(fs.readdirSync(f.root).every(n=>!n.startsWith('cell-')))f.cleanup()}catch{failure??='FREEZE_CLEANUP_UNRESOLVED'}}
+ report.gateCounts=gateCounts(report);report.ok=!failure&&['Z1','Z2','Z3','Z4','Z5','Z6','Z7'].every(k=>report.gates[k]===true)&&report.product?.ok===true;return report
 }

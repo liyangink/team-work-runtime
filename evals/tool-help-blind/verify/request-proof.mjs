@@ -1,175 +1,152 @@
-// §7.1A 正式留存：在原可信 EvidenceBundle / 实际探针审核回执仍在场时投影，绝不从历史计数补造。
-// 这里只复核采集、审核与持久化的证据接缝；不改变模型可见面、产品行为或独立判分。
-import {digest,fingerprint,nonempty,same} from '../judge/shared.mjs'
-
-const hash=x=>fingerprint(x).sha256
-const alias=(kind,x)=>nonempty(x)?kind+'-'+hash(x).slice(0,24):null
-const integer=x=>Number.isSafeInteger(x)&&x>=0
-const token=x=>typeof x==='string'&&/^[A-Za-z0-9_.:/-]{1,128}$/.test(x)?x:null
-const isRequest=e=>['request','host/preparation-request'].includes(e.kind)
-const key=(session,request)=>session+'\0'+request
-const need=(ok,code)=>{if(!ok)throw Object.assign(new Error(code),{code})}
-const unique=(rows,select,code)=>{need(Array.isArray(rows),code);const m=new Map();for(const r of rows){const k=select(r);need(nonempty(k)&&!m.has(k),code);m.set(k,r)}return m}
-const codes=rows=>(rows??[]).map(v=>token(v.code)??'UNCLASSIFIED')
-const eventRef=e=>({eventId:alias('event',e.eventId),seq:e.seq,session:alias('session',e.session),callId:alias('call',e.callId),hostCallId:alias('call',e.hostCallId),kind:token(e.kind),source:token(e.source),phase:token(e.phase)})
-const anchor=(a,type)=>{need(a?.type===type&&integer(a.index)&&digest(a.sha256),'REQUEST_ANCHOR_MISSING');return {type,index:a.index,seq:integer(a.seq)?a.seq:null,sha256:a.sha256}}
-const blockOk=b=>integer(b?.index)&&token(b.kind)&&digest(b.sourceRef)&&integer(b.bytes)&&digest(b.sha256)
-const receiptRef=a=>({runId:alias('run',a.ref.runId),id:token(a.ref.id),session:alias('session',a.ref.session),requestId:alias('request',a.ref.requestId)})
-function auditProjection(a,scope,{actual,summary,allowBlocked=false}={}){
-  need(a?.before==='request'&&Object.keys(scope).every(k=>a.ref?.[k]===scope[k])&&typeof a.ok==='boolean'&&Array.isArray(a.violations)&&(allowBlocked||a.ok&&a.violations.length===0)&&a.ok===(a.violations.length===0)&&integer(a.bytes)&&digest(a.sha256)&&Array.isArray(a.blocks)&&a.blocks.length>0,'REQUEST_RECEIPT_MISSING')
-  if(actual){
-    const size=fingerprint(actual.finalInput)
-    need(a.sha256===size.sha256&&a.bytes===size.bytes&&actual.blocks?.length===a.blocks.length&&same(actual.finalInput,actual.blocks.map(b=>b.content)),'REQUEST_RECEIPT_BYTES_MISMATCH')
+// 按实际已审逻辑块逐次记账。来源身份、内容指纹及非重叠字节分项独立于费用；不导出原文本、绝对路径、密钥或真实会话 ID。
+import {sha} from '../core/physical.mjs'
+import {isDeepStrictEqual as same} from 'node:util'
+import {decodeVisibleTool,reconstructedAttachment} from '../core/visible-result.mjs'
+import {wireBody} from '../live/wire.mjs'
+import {plannedRefusal,refused} from '../judge/scorer.mjs'
+const serial=v=>typeof v==='string'?v:JSON.stringify(v),digest=x=>sha(serial(x)),alias=x=>typeof x==='string'?sha(x).slice(0,24):null,size=v=>Buffer.byteLength(serial(v));
+const sourceKind=m=>typeof m?.source==='string'?m.source:m?.source?.kind;
+const byId=(e,id)=>(e.events??[]).find(x=>x.eventId===id);
+const rawMessage=x=>x?.data?.message??x?.data;
+const target=r=>r.source==='scripted-target'||r.source==='model';
+export const SOURCE_VERSION='logical-source-v1';
+// 这些类别是逻辑输入字节桶，非服务 token 分类。一个实际块可有不相交分段，例如 L0 + 其余系统封套。
+export const SOURCE_CATEGORIES=Object.freeze(['l0','system-other','runtime-context','schema','schema-history','skill-catalog','skill-content','dispatch-prompt','user-business','user-approval','on-demand-help','old-reference','public-rule','normal-card','refusal','seeded-refusal','business-tool','tool-call','assistant-text','coordination','attachment-locator','attachment-read','unresolved']);
+function coldOrigin(e,r,b){
+ const o=b.origin,session=e.host?.cold?.find(x=>x.session===r.session),event=session?.events?.[o?.coldIndex],m=b.content,raw=rawMessage(event),k=sourceKind(m);
+ if(!o||!Number.isSafeInteger(o.coldIndex)||!event||o.hostKind!==k||digest(event)!==o.coldSha256||!same(raw?.content,m.content)||!same(raw?.source,m.source)||raw?.id&&m.id&&raw.id!==m.id)return null;
+ return {sourceKey:digest([r.session,o.coldIndex,o.coldSha256]),kind:k,coldIndex:o.coldIndex,coldSha256:o.coldSha256,eventType:event.type}
+}
+const candidateCards=v=>[v,v?.card,v?.intakeCard,...(v?.pendingDecisions??[]),...(v?.staleDecisions??[])].some(c=>typeof c?.decisionId==='string'&&Array.isArray(c.choices))||typeof v?.stop==='string'&&['awaiting-user','blocked','wait-inflight','completed','archived'].includes(v.stop);
+function actualTool(e,r,b,origin){
+ const callId=e.surface==='N'?b.content?.source?.callId:null,rows=(e.events??[]).filter(x=>x.kind==='tool/result'&&x.session===r.session&&x.seq<r.seq&&(e.surface==='N'?x.hostCallId===callId:x.eventId===b.sourceId));if(rows.length!==1)return null;const row=rows[0],call=byId(e,row.parent);if(!call||call.kind!=='tool/call'||call.session!==r.session||call.seq>=row.seq||!same(call.args,row.args))return null;
+ let value,visibleBytes=null,complete=true,spill=null;
+ if(e.surface==='N'){
+  if(!origin||!callId)return null;const blocks=b.content?.content,pr=decodeVisibleTool(row.name,blocks);
+  const equalRaw=same(blocks,row.rendered)||pr.complete&&same(pr.value,row.result);spill=row.attachment??null;
+  if(!equalRaw&&!(spill&&pr.value?.code==='VISIBLE_ATTACHMENT_REQUIRED'&&pr.value.attachment.file===spill.file))return null;
+  value=pr.value;complete=pr.complete;visibleBytes=size(blocks.map(x=>x.text).join('\n'));
+ }else{if(!same(b.content,row.result))return null;value=b.content;visibleBytes=size(value)}
+ // 原 rawRef 在 native/CLI 与公开结果间只作引用，不另累计；一次真正入请求的可见块才是开销。
+ let category,resource=null,attachment=null;
+ if(row.name==='skill'){
+  const full=value?.content,expected=e.publicResources?.['skills/team-work-v3/SKILL.md']??e.host?.skillDigest;
+  if(complete&&typeof full==='string'&&expected&&digest(full)===expected)category='skill-content';else if(spill&&!complete)category='attachment-locator';else category='unresolved';
+  resource={kind:'skill',name:'team-work',sha256:expected??null};
+ }else if(row.name==='read'&&row.resource?.type==='public-resource'){
+  const res=row.resource,rel=res.rel;if(typeof rel!=='string'||e.publicResources?.[rel]!==res.sha256)return null;
+  const old=rel.startsWith('skills/team-work-v3/references/');if(old&&e.arm!=='A')return null;category=old?'old-reference':'public-rule';resource={kind:category,relative:rel,sha256:res.sha256};
+ }else if(row.name==='read'&&row.resource?.type==='attachment'){
+  const candidates=(e.events??[]).filter(x=>x.kind==='tool/result'&&x.session===r.session&&x.seq<row.seq&&x.attachment&&digest(x.attachment.file)===row.resource.pathRef);if(candidates.length!==1)return null;category='attachment-read';attachment={ref:candidates[0].eventId,sha256:candidates[0].attachment.sha256,fullBytes:candidates[0].attachment.bytes,sourceTool:candidates[0].name,sourceCommand:candidates[0].command??null,complete};
+ }else if(spill&&!complete){category='attachment-locator';attachment={ref:row.eventId,sha256:spill.sha256,fullBytes:spill.bytes,complete:false};}
+ else if(refused(row))category='refusal';
+ else if(row.parseKind==='help'||row.command==='help')category='on-demand-help';
+ else if(plannedRefusal(row)||candidateCards(value))category='normal-card';
+ else category='business-tool';
+ return {category,sourceKey:digest([r.session,row.eventId]),origin:{...origin,tool:row.name,command:row.command??null,callRef:call.eventId,resultRef:row.eventId,rawRef:row.rawRef??null,hostCall:alias(callId),operationDigest:digest(call.args),rawResultDigest:digest(row.result),visibleBytes,complete,resource,attachment}}
+}
+function dispatchOrigin(e,r,m,text){
+ const identities=(e.events??[]).filter(x=>x.kind==='identity/admitted'&&x.session===r.session&&x.seq<r.seq&&x.receipt===true);const facts=(e.terminal?.journal??[]).filter(x=>x.type==='dispatched'&&identities.some(y=>y.key===x.detail?.key));
+ const matches=facts.flatMap(x=>['prompt','promptFull'].filter(k=>typeof x.detail[k]==='string'&&x.detail[k]===text&&digest(text)===x.detail[k+'Digest']).map(k=>({row:x,key:k})));const match=matches.at(-1);if(!match)return null;
+ if(sourceKind(m)==='agent-message'&&!identities.some(x=>x.parentSession===m.source.senderSessionId))return null;
+ return {seq:match.row.seq,promptSha256:digest(text),dispatchKey:alias(match.row.detail.key),material:match.key}
+}
+function seededPart(e,r,text){
+ for(const s of (e.events??[]).filter(x=>x.kind==='seeded/refusal'&&x.session===r.session&&x.seq<r.seq)){const row=byId(e,s.event);if(!row||row.seq>=s.seq||row.kind!=='tool/result'||row.source!=='fixture'||!refused(row))continue;const raw=JSON.stringify({args:row.args?.args??[],result:row.result}),start=text.indexOf(raw);if(start>=0&&text.indexOf(raw,start+raw.length)<0)return {row,start,raw}}
+ return null
+}
+function one(category,key,content,origin){return {category,sourceRef:key,bytes:size(content),sha256:digest(content),origin}}
+function classifyMessage(e,r,b,origin,key){
+ const m=b.content,k=sourceKind(m),parts=m?.content,body=Array.isArray(parts)?parts.filter(x=>x.type==='text').map(x=>x.text).join('\n'):typeof m==='string'?m:null;
+ // 封套/其他正文与内嵌段无重叠，JSON 转义按真实逻辑块编码计算。
+ if(k==='system-prompt'&&e.surface==='N'){
+  const l=b.origin?.l0,v=parts?.[l?.textIndex]?.text,s=typeof v==='string'?v.slice(l?.offset,l?.offset+l?.length):null;if(!l||!Number.isSafeInteger(l.offset)||!Number.isSafeInteger(l.length)||l.offset<0||l.length<1||s?.length!==l.length||digest(s)!==l.sha256||l.sha256!==e.host?.l0Digest)return null;
+  const removed=structuredClone(m);removed.content[l.textIndex].text=v.slice(0,l.offset)+v.slice(l.offset+l.length);const encoded=JSON.stringify(s).slice(1,-1),pieces=[one('l0',digest([key,'l0']),encoded,{...origin,textSha256:l.sha256}),one('system-other',digest([key,'rest']),removed,origin)];return pieces.reduce((n,x)=>n+x.bytes,0)===size(m)?pieces:null
+ }
+ if(k==='runtime-context')return [one('runtime-context',key,m,origin)];if(k==='skill-catalog'||b.kind==='skill-catalog')return [one('skill-catalog',key,m,origin)];if(k==='system-prompt'||b.kind==='system'||b.kind==='l0')return [one(b.kind==='l0'?'l0':'system-other',key,m,origin)];
+ if(k==='model'||b.kind==='assistant-message'||b.kind==='tool-call'){
+  if(b.kind==='tool-call'||parts?.some(x=>x.type==='tool-call'))return [one('tool-call',key,m,{...origin,calls:(parts??[]).filter(x=>x.type==='tool-call').map(x=>alias(x.id))})];return [one('assistant-text',key,m,origin)]
+ }
+ if(k==='user'||k==='agent-message'||b.kind==='user-message'){
+  const input=(e.events??[]).find(x=>x.kind==='user/input'&&x.seq<r.seq&&x.session===r.session&&(e.surface==='T'?x.eventId===b.sourceId&&x.text===m:x.messageId===m.id&&parts?.some(p=>p.type==='text'&&p.text===x.text)));
+  for(const p of parts??[]){if(p.type!=='text')continue;const dispatch=dispatchOrigin(e,r,m,p.text);if(dispatch)return [one('dispatch-prompt',key,m,{...origin,dispatch})]}
+  const approved=input&&e.events.find(x=>['user/approval','user/preview-approval'].includes(x.kind)&&x.session===r.session&&x.seq<input.seq&&x.text===input.text);
+  if(e.surface==='T'&&!input)return null;const cat=approved?'user-approval':input||k==='user'?'user-business':'coordination',data={...origin,inputRef:input?.eventId??null,approvalRef:approved?.eventId??null};
+  if(k==='agent-message'&&body?.includes('受 Human 明确委派的独立签封选择')){const send=e.events.find(x=>x.kind==='host/send'&&x.source==='production-dispatch'&&x.recipient===r.session&&x.row?.messageId===m.id);if(send)return [one('normal-card',key,m,{...origin,sendRef:send.eventId})]}
+  const rawText=typeof m==='string'?m:null,locations=rawText!==null?[{i:null,text:rawText}]:parts?.flatMap((p,i)=>p.type==='text'?[{i,text:p.text}]:[])??[];
+  for(const loc of locations){const seed=seededPart(e,r,loc.text);if(!seed)continue;const rest=loc.text.slice(0,seed.start)+loc.text.slice(seed.start+seed.raw.length),copy=rawText!==null?rest:structuredClone(m);if(rawText===null)copy.content[loc.i].text=rest;
+   const encoded=rawText!==null?seed.raw:JSON.stringify(seed.raw).slice(1,-1),pieces=[one('seeded-refusal',digest([key,seed.row.eventId]),encoded,{...origin,resultRef:seed.row.eventId}),one(cat,digest([key,'rest']),copy,data)];return pieces.reduce((n,x)=>n+x.bytes,0)===size(m)?pieces:null
   }
-  if(summary)need(summary.bytes===a.bytes&&summary.sha256===a.sha256&&summary.blocks?.length===a.blocks.length,'PROBE_RECEIPT_SUMMARY_MISMATCH')
-  const blocks=a.blocks.map((b,i)=>{
-    need(blockOk(b)&&b.index===i,'REQUEST_BLOCK_PROOF_MISSING')
-    if(actual){const src=actual.blocks[i],size=fingerprint(src.content);need(nonempty(src.sourceId)&&b.kind===src.kind&&b.sourceRef===hash(src.sourceId)&&b.bytes===size.bytes&&b.sha256===size.sha256,'REQUEST_BLOCK_PROOF_MISMATCH')}
-    if(summary)need(summary.blocks[i]?.kind===b.kind&&summary.blocks[i]?.sha256===b.sha256,'PROBE_BLOCK_PROOF_MISMATCH')
-    return {index:i,kind:b.kind,sourceRef:b.sourceRef,bytes:b.bytes,sha256:b.sha256}
-  })
-  return {ref:receiptRef(a),before:a.before,ok:a.ok,violations:codes(a.violations),bytes:a.bytes,sha256:a.sha256,receiptSha256:hash(a),blockCount:a.blocks.length,blocks}
+  return [one(cat,key,m,data)]
+ }
+ return [one('coordination',key,m,origin)]
 }
-function projectLogical(e,row,catalog,events,receiptRows){
-  const scope={runId:e.runId,id:e.id,session:row.session,requestId:row.requestId},a=row.audit
-  need(receiptRows.has(key(row.session,row.requestId))&&same(receiptRows.get(key(row.session,row.requestId)),a),'LOGICAL_AUDIT_REGISTRY_MISMATCH')
-  const audit=auditProjection(a,scope,{actual:row})
-  for(const [i,b] of row.blocks.entries()){
-    const out=audit.blocks[i],declared=catalog.get(b.sourceId)
-    if(declared){need(declared.kind===b.kind&&declared.bytes===out.bytes&&declared.sha256===out.sha256,'LOGICAL_STATIC_SOURCE_MISMATCH');out.origin={type:'static',sourceRef:out.sourceRef}}
-    else{const original=events.get(b.sourceId)??(b.sourceId.endsWith('/refusal')?events.get(b.sourceId.slice(0,-8)):null);need(original&&original.runId===row.runId&&original.id===row.id&&integer(original.seq)&&original.seq<row.seq,'LOGICAL_EVENT_SOURCE_MISSING');out.origin={type:'event',sourceRef:out.sourceRef,...eventRef(original)}}
-  }
-  return audit
+function projectBlock(e,r,b,i){
+ const content=b.content,sourceId=typeof b.sourceId==='string'?b.sourceId:null,sourceRef=sourceId?digest(sourceId):null,audit=r.audit?.blocks?.[i],verified=!!r.audit?.ok&&audit?.sourceRef===sourceRef&&audit.kind===b.kind&&audit.sha256===digest(content)&&audit.bytes===size(content),origin=e.surface==='N'&&sourceId?.startsWith('session/')?coldOrigin(e,r,b):null;
+ const key=origin?.sourceKey??(sourceId?digest([r.session,sourceRef]):null);let components=null;
+ if(verified&&key){
+  if(b.kind==='tool-schemas')components=[one(sourceId==='actual-tool-history'?'schema-history':'schema',key,content,{schema:sourceId?.startsWith('schema/')?content?.name??null:null})];
+  else if(e.surface!=='N'||origin){if(b.kind==='tool-result'){const v=actualTool(e,r,b,origin);if(v)components=[one(v.category,v.sourceKey,content,v.origin)]}else components=classifyMessage(e,r,b,origin,key)}
+ }
+ const resolved=Array.isArray(components)&&components.every(x=>x.category!=='unresolved')&&components.reduce((n,x)=>n+x.bytes,0)===size(content);if(!components||!resolved)components=[one('unresolved',key??digest([r.eventId,i]),content,{reason:!verified?'AUDIT_SOURCE_UNRESOLVED':'ORIGIN_UNRESOLVED'})];
+ const wireIncluded=e.surface==='N'?!!sourceId&&(sourceId.startsWith('session/')||sourceId.startsWith('schema/')):sourceId==='frozen/tool-definitions'||b.kind!=='tool-schemas';return {kind:b.kind,sourceId:sourceRef,bytes:size(content),sha256:digest(content),resolved,wireIncluded,components}
 }
-function rawSource(b,session){
-  const prefix='session/'+session+'/message/'
-  if(b.sourceId.startsWith(prefix)){
-    const i=Number(b.sourceId.slice(prefix.length)),m=b.content,sourceKind=typeof m?.source==='string'?m.source:m?.source?.kind
-    need(integer(i)&&b.sourceId===prefix+i&&token(sourceKind)&&token(m.role),'RAW_MESSAGE_SOURCE_INVALID')
-    return {type:'message',index:i,sourceKind,role:m.role,messageId:alias('message',m.id),callId:alias('call',m.source?.callId),toolCalls:(m.content??[]).filter(x=>x.type==='tool-call').map(x=>alias('call',x.id))}
-  }
-  if(b.sourceId.startsWith('schema/')){need(b.sourceId==='schema/'+b.content?.name&&token(b.content.name),'RAW_SCHEMA_SOURCE_INVALID');return {type:'schema',tool:b.content.name}}
-  need(b.sourceId==='actual-tool-history','RAW_BLOCK_SOURCE_UNKNOWN');return {type:'tool-history'}
+function wireProjection(e,r){try{const body=wireBody(r.blocks,{native:e.surface==='N',target:e.target??{model:'fixture-model',reasoningEffort:'high'}}),sha256=digest(body);return {bytes:size(body),sha256,verified:sha256===r.wireSha256}}catch{return {bytes:null,sha256:null,verified:false}}}
+export function projectRequests(e){return (e.events??[]).filter(x=>x.kind==='request').map(x=>({wire:wireProjection(e,x),ref:x.eventId,requestId:alias(x.requestId),session:alias(x.session),source:x.source,phase:x.phase,auditProof:{ok:x.audit?.ok===true,rawSha256:x.audit?.sha256??null,blockDigest:x.audit?.blocks?digest(x.audit.blocks):null,blockCount:x.audit?.blocks?.length??null},external:x.external===true,sent:x.sent===true,simulatedSent:x.simulatedSent===true,rawSha256:x.rawSha256,wireSha256:x.wireSha256,responseSha256:x.responseSha256??null,usage:x.usage??null,finishReason:x.finishReason??null,blocks:x.blocks?.map((b,i)=>projectBlock(e,x,b,i))??[]}))}
+// 唯一是同一实际来源身份及同一段字节，不是把两个不同事件中恰好相同的文本合并；逐请求重放按真实出现位置累加。
+export function sourceLedger(requests,{basis='target-logical-assembled'}={}){
+ const groups={},seenRequest=new Map(),replay=[];let complete=true;
+ for(const q of requests){const signature=digest({blocks:q.blocks,session:q.session,wire:q.wire,source:q.source,sent:q.sent,simulatedSent:q.simulatedSent,external:q.external}),prev=seenRequest.get(q.requestId);if(prev){if(prev!==signature)complete=false;continue}if(!q.requestId)complete=false;seenRequest.set(q.requestId,signature);let requestBytes=0,wireLogicalBytes=0,byCategory={};
+  for(const b of q.blocks??[]){if(!b.resolved||b.components.reduce((n,c)=>n+c.bytes,0)!==b.bytes)complete=false;requestBytes+=b.bytes;if(b.wireIncluded)wireLogicalBytes+=b.bytes;
+   for(const c of b.components){const group=groups[c.category]??={occurrences:0,bytes:0,wireLogicalBytes:0,unique:new Map(),requests:new Set()};group.occurrences++;group.bytes+=c.bytes;if(b.wireIncluded)group.wireLogicalBytes+=c.bytes;group.requests.add(q.requestId);const k=digest([c.sourceRef,c.sha256]),old=group.unique.get(k);if(old!==undefined&&old!==c.bytes)complete=false;group.unique.set(k,c.bytes);const row=byCategory[c.category]??={occurrences:0,bytes:0};row.occurrences++;row.bytes+=c.bytes}
+  }replay.push({ref:q.ref,requestId:q.requestId,bytes:requestBytes,wireLogicalBytes,wireBytes:q.wire?.bytes??null,wireVerified:q.wire?.verified===true,byCategory})
+ }
+ const buckets=Object.fromEntries(SOURCE_CATEGORIES.map(k=>{const g=groups[k]??{occurrences:0,bytes:0,unique:new Map(),requests:new Set()},uniqueBytes=[...g.unique.values()].reduce((a,b)=>a+b,0);return [k,{occurrences:g.occurrences,bytes:g.bytes,wireLogicalBytes:g.wireLogicalBytes??0,unique:g.unique.size,uniqueBytes,replayed:g.occurrences-g.unique.size,replayedBytes:g.bytes-uniqueBytes,requests:g.requests.size}]}));
+ const total=replay.reduce((n,q)=>n+q.bytes,0);return {version:SOURCE_VERSION,basis,unit:'audited-logical-block-utf8-bytes',wireBytes:replay.every(q=>q.wireVerified)?replay.reduce((n,q)=>n+q.wireBytes,0):null,wireLogicalBytes:replay.reduce((n,q)=>n+q.wireLogicalBytes,0),complete:complete&&replay.every(q=>q.wireVerified)&&Object.values(buckets).reduce((n,x)=>n+x.bytes,0)===total&&buckets.unresolved.occurrences===0,requests:seenRequest.size,bytes:total,buckets,perRequest:replay,tokenEstimates:null}
 }
-function projectHost(e,row,logical,persisted,steps){
-  const prep=row.kind==='host/preparation-request',raw=row.hostAssembly,p=prep?{complete:raw?.complete,rawSha256:row.hostAssemblySha256,rawBlockCount:raw?.blocks?.length,logicalBlockCount:0,refs:[],stepAnchor:row.stepAnchor,headerAnchor:row.headerAnchor}:row.assemblyProof
-  const scope={runId:e.runId,id:e.id,session:row.session,requestId:row.requestId}
-  need(raw&&raw.complete===true&&Object.keys(scope).every(k=>raw[k]===scope[k])&&p?.complete===true&&Array.isArray(p.refs)&&p.rawBlockCount===raw.blocks?.length&&p.logicalBlockCount===(logical?.blockCount??0)&&p.refs.length===p.logicalBlockCount,'REAL_INPUT_ASSEMBLY_PROOF_MISSING')
-  const audit=auditProjection(row.rawAudit,scope,{actual:raw})
-  need(p.rawSha256===audit.sha256,'REAL_INPUT_ASSEMBLY_DIGEST_MISMATCH')
-  const persistedRow=persisted.get(key(row.session,row.requestId)),step=anchor(p.stepAnchor,'step/start'),header=anchor(p.headerAnchor,'request/header')
-  need(persistedRow&&same(step,anchor(persistedRow.stepAnchor,'step/start'))&&same(header,anchor(persistedRow.headerAnchor,'request/header')),'REQUEST_PERSISTENCE_ANCHOR_MISMATCH')
-  const stepKey=key(row.session,String(step.index));need(!steps.has(stepKey),'REQUEST_PERSISTENCE_STEP_REUSED');steps.add(stepKey)
-  const rawById=unique(raw.blocks,b=>b.sourceId,'RAW_SOURCE_DUPLICATE'),messages=unique(persistedRow.messageRefs,x=>x.rawSourceId,'PERSISTED_MESSAGE_REF_MISSING')
-  let nMessages=0
-  for(const [i,b] of raw.blocks.entries()){
-    const out=audit.blocks[i],source=rawSource(b,row.session);out.origin=source
-    if(source.type==='message'){
-      const m=messages.get(b.sourceId);need(m&&integer(m.eventIndex)&&digest(m.eventSha256),'REQUEST_MESSAGE_PERSISTENCE_MISSING');source.persisted={eventIndex:m.eventIndex,eventSha256:m.eventSha256};nMessages++
-    }else need(!messages.has(b.sourceId),'UNEXPECTED_NONMESSAGE_PERSISTENCE')
-  }
-  need(nMessages===messages.size,'REQUEST_MESSAGE_PERSISTENCE_COUNT_MISMATCH')
-  const map=p.refs.map((x,i)=>{
-    const b=row.blocks[i],out=logical.blocks[i];need(x.sourceId===b.sourceId&&x.sha256===out.sha256&&Array.isArray(x.path),'LOGICAL_ASSEMBLY_REF_MISMATCH')
-    const many=x.mode==='schemas',ids=many?x.rawSourceIds:[x.rawSourceId]
-    need(Array.isArray(ids)&&ids.length>0&&new Set(ids).size===ids.length&&ids.every(id=>rawById.has(id)),'LOGICAL_ASSEMBLY_RAW_REF_MISSING')
-    const rawIndexes=ids.map(id=>raw.blocks.findIndex(b=>b.sourceId===id)),rawSourceRefs=ids.map(id=>hash(id));let fragment
-    if(many){need(x.path.length===0&&x.rawSourceId===null&&ids.every(id=>id.startsWith('schema/')),'LOGICAL_SCHEMA_REF_INVALID');fragment=ids.map(id=>rawById.get(id).content);need(same(fragment,b.content),'LOGICAL_SCHEMA_REF_MISMATCH')}
-    else {
-      need(['included-l0','text','json','tool-call'].includes(x.mode)&&x.path[0]==='content'&&integer(x.path[1])&&(x.mode==='tool-call'?x.path.length===2:x.path.length===3&&x.path[2]==='text'),'LOGICAL_ASSEMBLY_PATH_INVALID')
-      const original=rawById.get(ids[0]);fragment=original.content;for(const k of x.path){need(fragment&&Object.hasOwn(fragment,k),'LOGICAL_ASSEMBLY_PATH_MISSING');fragment=fragment[k]}
-      if(x.mode==='included-l0')need(b.sourceId==='frozen/l0'&&original.content.role==='system'&&typeof fragment==='string'&&typeof b.content==='string'&&fragment.includes(b.content),'LOGICAL_ASSEMBLY_FRAGMENT_MISMATCH')
-      else if(x.mode==='text')need(typeof fragment==='string'&&fragment===b.content,'LOGICAL_ASSEMBLY_FRAGMENT_MISMATCH')
-      else if(x.mode==='json'){need(typeof fragment==='string'&&same(JSON.parse(fragment),b.content),'LOGICAL_ASSEMBLY_FRAGMENT_MISMATCH');if(x.hostCallId!==undefined)need(original.content.source?.callId===x.hostCallId&&out.origin.hostCallId===alias('call',x.hostCallId),'LOGICAL_TOOL_RESULT_CALL_MISMATCH')}
-      else need(fragment?.type==='tool-call'&&fragment.id===x.hostCallId&&out.origin.hostCallId===alias('call',x.hostCallId)&&fragment.name===b.content.name&&same(typeof fragment.arguments==='string'?JSON.parse(fragment.arguments):fragment.arguments,b.content.args),'LOGICAL_TOOL_CALL_MISMATCH')
-      if(x.messageId!=null)need(original.content.id===x.messageId,'LOGICAL_ASSEMBLY_MESSAGE_MISMATCH')
-    }
-    return {logicalIndex:i,sourceRef:out.sourceRef,sha256:x.sha256,mode:x.mode,rawIndexes,rawSourceRefs,path:x.path.slice(),fragment:fingerprint(fragment),hostCallId:alias('call',x.hostCallId),messageId:alias('message',x.messageId)}
-  })
-  return {rawAudit:audit,assemblyProof:prep?null:{complete:p.complete,rawSha256:p.rawSha256,rawBlockCount:p.rawBlockCount,logicalBlockCount:p.logicalBlockCount,refs:map},persistence:{mode:'cold-read',stepAnchor:step,headerAnchor:header,messageCount:nMessages}}
-}
-const countsOf=rows=>({attempts:rows.length,target:rows.filter(r=>r.kind==='request').length,preparation:rows.filter(r=>r.kind==='host/preparation-request').length,real:rows.filter(r=>r.rawAudit).length,sent:rows.filter(r=>r.sent===true).length,blocked:rows.filter(r=>r.sent===false).length,logicalBlocks:rows.reduce((n,r)=>n+(r.logicalAudit?.blocks.length??0),0),rawBlocks:rows.reduce((n,r)=>n+(r.rawAudit?.blocks.length??0),0),mappedLogicalBlocks:rows.reduce((n,r)=>n+(r.assemblyProof?.refs.length??0),0),persistedMessages:rows.reduce((n,r)=>n+(r.persistence?.mode==='cold-read'?r.persistence.messageCount:0),0)})
-export function projectCaseRequests(e){
-  try{
-    need(e.audit?.after?.ok===true&&e.audit.after.coverage?.complete===true,'REQUEST_ORIGINAL_AUDIT_UNVERIFIED')
-    const events=unique(e.events,x=>x.eventId,'REQUEST_EVENT_INVENTORY_INVALID'),catalog=unique(e.inputSources,x=>x.sourceId,'REQUEST_STATIC_SOURCE_INVENTORY_INVALID'),actual=e.events.filter(isRequest),real=e.surface==='N',p=e.hostPersistence,seen=new Set(),steps=new Set()
-    const counts=e.audit.after.counts,receiptRows=unique(e.audit.beforeRequests,x=>key(x.ref?.session,x.ref?.requestId),'LOGICAL_AUDIT_REGISTRY_INVALID'),persisted=real?unique(p?.requestRefs,x=>key(x.session,x.requestId),'REQUEST_PERSISTENCE_INVENTORY_INVALID'):new Map()
-    const staticSources=[...catalog.values()].map(x=>{need(nonempty(x.sourceId)&&token(x.kind)&&integer(x.bytes)&&digest(x.sha256),'STATIC_SOURCE_PROOF_INVALID');return {sourceRef:hash(x.sourceId),kind:x.kind,bytes:x.bytes,sha256:x.sha256}})
-    const rows=actual.map(row=>{
-      const prep=row.kind==='host/preparation-request';need(nonempty(row.requestId)&&nonempty(row.session)&&nonempty(row.eventId)&&integer(row.seq)&&row.runId===e.runId&&row.id===e.id&&row.sent===true&&row.external===false&&!seen.has(key(row.session,row.requestId)),'REQUEST_EVENT_IDENTITY_MISMATCH');seen.add(key(row.session,row.requestId))
-      need(prep?real&&row.hostKind==='real-dsh'&&row.source==='scripted-role':row.source==='scripted-target'&&row.collector===(real?'real-dsh-adapter':'scripted-assembly'),'REQUEST_COLLECTOR_MISMATCH')
-      const logicalAudit=prep?null:projectLogical(e,row,catalog,events,receiptRows),host=real?projectHost(e,row,logicalAudit,persisted,steps):{rawAudit:null,assemblyProof:null,persistence:null}
-      return {requestId:alias('request',row.requestId),event:eventRef(row),kind:row.kind,collector:real?'real-dsh-adapter':'scripted-assembly',session:alias('session',row.session),sent:row.sent,blocked:!row.sent,external:row.external,logicalAudit,...host}
-    })
-    const measured=countsOf(rows)
-    need(rows.length>0&&measured.target===counts.requests&&measured.target===counts.sentRequests&&measured.preparation===counts.hostPreparationRequests&&measured.preparation===counts.sentHostPreparations&&measured.logicalBlocks===counts.sourceBlocksMatched&&measured.target===receiptRows.size&&measured.attempts===e.usage.scriptedRequests&&measured.target===e.usage.requests&&(!real||p?.verified===true&&p.requests===measured.real&&persisted.size===measured.real&&counts.realHostTargetRequests===measured.target),'REQUEST_EXPORT_COUNT_MISMATCH')
-    return {ok:true,kind:'case',runId:alias('run',e.runId),caseId:e.id,surface:e.surface,expected:{requests:counts.requests,sentRequests:counts.sentRequests,hostPreparationRequests:counts.hostPreparationRequests,sentHostPreparations:counts.sentHostPreparations,realHostTargetRequests:counts.realHostTargetRequests,sourceBlocksMatched:counts.sourceBlocksMatched,scriptedRequests:e.usage.scriptedRequests,persistedRequests:real?p.requests:0},counts:measured,staticSources,requests:rows}
-  }catch(err){return {ok:false,code:token(err?.code)??'REQUEST_EXPORT_UNVERIFIED'}}
-}
-
-// 独立真实探针返回的是 host-worker 的已审原始 adapter 摘要与共享管线回执；没有逻辑转换，也未返回 core eventId。
-// 用实际 requestId、会话、冷读 step/header 原事件锚关联，保留真实来源坐标，不假造逐消息冷读或核心事件 ID。
-export function projectProbeRequests(raw){
-  try{
-    need(raw.ok===true&&raw.filesystemAudit?.ok===true&&raw.sharedPipeline?.externalRequests===0,'PROBE_ORIGINAL_AUDIT_UNVERIFIED')
-    const adapter=raw.requests?.filter(r=>r.adapter===true),shared=unique(raw.sharedPipeline.requests,x=>x.requestId,'PROBE_SHARED_REQUESTS_MISSING'),sessions=unique(raw.persistedPipeline,x=>x.session,'PROBE_PERSISTENCE_MISSING'),seen=new Set(),steps=new Set(),bySession=new Map(),expectedBlocked=unique(raw.blockedSessions,x=>x.id,'PROBE_BLOCKED_SESSIONS_MISSING')
-    need(adapter?.length>0&&adapter.length===shared.size,'PROBE_REQUEST_COUNT_MISMATCH')
-    const runId=adapter[0].audit?.ref?.runId,id=adapter[0].audit?.ref?.id;need(nonempty(runId)&&id==='OFF-real-host','PROBE_REQUEST_SCOPE_INVALID')
-    const rows=adapter.map(row=>{
-      need(nonempty(row.session)&&nonempty(row.requestId)&&typeof row.sent==='boolean'&&row.external===false&&!seen.has(row.requestId)&&row.eventMatched===true,'PROBE_REQUEST_IDENTITY_INVALID');seen.add(row.requestId)
-      const a=auditProjection(row.audit,{runId,id,session:row.session,requestId:row.requestId},{summary:{bytes:row.finalInputBytes,sha256:row.finalInputSha256,blocks:row.blocks},allowBlocked:true}),core=shared.get(row.requestId),session=sessions.get(row.session)
-      need(core&&core.sent===row.sent&&core.sha256===a.sha256&&core.collector==='real-dsh-adapter'&&session&&session.flushVerified&&session.callResultsMatched&&session.stepsMatched===session.requests,'PROBE_SHARED_REQUEST_MISMATCH')
-      need(typeof row.sharedAudit?.ok==='boolean'&&row.ok===row.sent&&row.sent===(row.audit.ok&&row.sharedAudit.ok)&&Array.isArray(row.violations)&&Array.isArray(row.sharedAudit.violations),'PROBE_SEND_AUDIT_MISMATCH')
-      const neg=expectedBlocked.get(row.session),violationCodes=[...codes(row.violations),...codes(row.sharedAudit.violations)]
-      need(row.sent?!neg&&violationCodes.length===0:!!neg&&violationCodes.includes(neg.source==='fragment'?'PRIVATE_SOURCE_FRAGMENT':'PRIVATE_CANARY'),'PROBE_BLOCKED_REQUEST_UNVERIFIED')
-      need(integer(row.messageCount)&&row.messageCount===row.sourceKinds?.length&&Array.isArray(row.toolNames)&&new Set(row.toolNames).size===row.toolNames.length&&a.blockCount===row.messageCount+row.toolNames.length+1,'PROBE_RAW_SOURCE_COUNT_MISMATCH')
-      for(const b of a.blocks){let sourceId,origin
-        if(b.index<row.messageCount){sourceId='session/'+row.session+'/message/'+b.index;need(token(row.sourceKinds[b.index]),'PROBE_MESSAGE_SOURCE_INVALID');origin={type:'message',index:b.index,sourceKind:row.sourceKinds[b.index]}}
-        else if(b.index<row.messageCount+row.toolNames.length){const tool=row.toolNames[b.index-row.messageCount];need(token(tool),'PROBE_SCHEMA_SOURCE_INVALID');sourceId='schema/'+tool;origin={type:'schema',tool}}
-        else{sourceId='actual-tool-history';origin={type:'tool-history'}}
-        need(b.sourceRef===hash(sourceId),'PROBE_RAW_SOURCE_REF_MISMATCH');b.origin=origin
-      }
-      const step=anchor(row.stepAnchor,'step/start'),header=anchor(row.headerAnchor,'request/header'),sk=key(row.session,String(step.index));need(!steps.has(sk),'PROBE_STEP_ANCHOR_REUSED');steps.add(sk);bySession.set(row.session,(bySession.get(row.session)??0)+1)
-      return {requestId:alias('request',row.requestId),session:alias('session',row.session),kind:'probe-adapter',collector:core.collector,coreEventId:null,sharedRequest:{requestId:alias('request',core.requestId),sent:core.sent,sha256:core.sha256,auditOk:row.sharedAudit.ok,violations:codes(row.sharedAudit.violations)},sent:row.sent,blocked:!row.sent,external:row.external,blockedSource:neg?token(neg.source):null,sourceMatched:row.eventMatched,violations:violationCodes,rawAudit:a,logicalAudit:null,assemblyProof:null,persistence:{mode:'request-anchor-only',stepAnchor:step,headerAnchor:header,messageCount:row.messageCount}}
-    })
-    need([...sessions].every(([sid,s])=>s.requests===(bySession.get(sid)??0))&&[...expectedBlocked].every(([sid])=>adapter.some(r=>r.session===sid&&!r.sent)),'PROBE_PERSISTED_REQUEST_COUNT_MISMATCH')
-    const measured=countsOf(rows),a=raw.requestAssembly
-    // positive 是开始三个禁止候选前的检查点计数；之后若有实际宿主辅助请求，仍逐条对账，不漏记。
-    need(a?.allPositiveAudited&&a.forbiddenBlockStoppedBeforeResponse&&a.externalRequests===0&&integer(a.positive)&&a.positive>=20&&measured.sent>=a.positive&&measured.blocked===a.negative&&measured.blocked>=3,'PROBE_ASSEMBLY_COUNT_MISMATCH')
-    return {ok:true,kind:'probe',runId:alias('run',runId),caseId:id,expected:{adapterRequests:adapter.length,sharedRequests:shared.size,persistedRequests:[...sessions.values()].reduce((n,x)=>n+x.requests,0),positiveCheckpoint:a.positive,blocked:a.negative},counts:measured,persistedSessions:[...sessions.values()].map(s=>({session:alias('session',s.session),requests:s.requests,stepsMatched:s.stepsMatched,flushVerified:s.flushVerified})),requests:rows}
-  }catch(err){return {ok:false,code:token(err?.code)??'PROBE_REQUEST_EXPORT_UNVERIFIED'}}
+export function requestMilestones(e,requests){
+ const targetRequests=requests.filter(target),seq=id=>Number(id?.slice(1));
+ function skillIn(q){const c=q.blocks.flatMap(b=>b.components),direct=c.find(x=>x.category==='skill-content');if(direct)return {resultRef:direct.origin.resultRef,via:'inline'};
+  for(const loc of c.filter(x=>x.category==='attachment-locator'&&x.origin.resource?.kind==='skill')){const source=byId(e,loc.origin.resultRef),readRefs=c.filter(x=>x.category==='attachment-read'&&x.origin.attachment?.ref===source?.eventId).map(x=>x.origin.resultRef),full=source&&reconstructedAttachment(e,source,seq(q.ref));const expected=e.publicResources?.['skills/team-work-v3/SKILL.md'];if(full?.complete&&typeof full.value?.content==='string'&&digest(full.value.content)===expected&&readRefs.length&&e.events.filter(r=>r.kind==='tool/result'&&r.name==='read'&&r.seq>source.seq&&r.seq<seq(q.ref)&&r.args?.file_path===source.attachment.file).every(r=>readRefs.includes(r.eventId)))return {resultRef:source.eventId,via:'attachment',readRefs,contentSha256:expected}}
+  return null
+ }
+ const firstSkill=targetRequests.find(q=>skillIn(q)),loaded=firstSkill&&skillIn(firstSkill);
+ const business=(e.events??[]).find(x=>x.kind==='tool/call'&&target(x)&&['tw','tw-dispatch'].includes(x.name)&&x.parseKind!=='help'&&x.command!=='help'),result=business&&(e.events??[]).find(x=>x.kind==='tool/result'&&x.parent===business.eventId),beforeCall=business&&(result?.requestId?targetRequests.find(q=>q.requestId===alias(result.requestId)):targetRequests.findLast(q=>seq(q.ref)<business.seq));const end=(e.events??[]).findLast(x=>x.kind==='assistant/end'&&target(x)),stop=(e.events??[]).findLast(x=>x.kind==='correction/limit'&&target(x));
+ const frame=q=>q?{ref:q.ref,requestId:q.requestId,bytes:q.blocks.reduce((n,b)=>n+b.bytes,0),wireBytes:q.wire?.bytes??null,skillLoaded:!!skillIn(q),sent:q.sent,simulatedSent:q.simulatedSent}:null;
+ return {first:frame(targetRequests[0]),afterSkill:firstSkill?{...frame(firstSkill),...loaded}:null,skillState:firstSkill?'full-visible':targetRequests.some(q=>q.blocks.some(b=>b.components.some(c=>c.origin?.resource?.kind==='skill')))?'incomplete':'not-loaded',firstBusiness:business?{callRef:business.eventId,request:frame(beforeCall)}:null,endPoint:end?{ref:end.eventId,natural:end.natural===true,request:frame(targetRequests.find(q=>q.requestId===alias(end.requestId)))}:stop?{ref:stop.eventId,natural:false,request:frame(targetRequests.find(q=>q.requestId===alias(stop.requestId)))}:null,last:frame(targetRequests.at(-1)),wholeAttempt:{requests:new Set(targetRequests.map(q=>q.requestId)).size,bytes:sourceLedger(targetRequests).bytes}}
 }
 
-// 对实际将保留的脱敏对象再核一次可复核链；缺任一行、块、指向或原始计数均不通过 Z 门。
-export function requestEvidenceComplete(ledger,eventRows=[],hostRefs=[],toolRefs=[]){
-  try{
-    if(ledger?.ok!==true||!Array.isArray(ledger.requests)||!ledger.requests.length)return false
-    const rows=ledger.requests,actual=countsOf(rows),expected=ledger.expected,probe=ledger.kind==='probe',real=ledger.surface==='N',statics=new Map((ledger.staticSources??[]).map(x=>[x.sourceRef,x])),requestEvents=eventRows.filter(isRequest),eventMap=new Map(eventRows.map(e=>[e.ref?.eventId,e])),seen=new Set(),steps=new Set()
-    if(!same(actual,ledger.counts)||!expected)return false
-    if(probe){if(actual.attempts!==expected.adapterRequests||actual.attempts!==expected.sharedRequests||actual.attempts!==expected.persistedRequests||actual.blocked!==expected.blocked||actual.sent<expected.positiveCheckpoint||!Array.isArray(ledger.persistedSessions)||new Set(ledger.persistedSessions.map(s=>s.session)).size!==ledger.persistedSessions.length||ledger.persistedSessions.reduce((n,s)=>n+s.requests,0)!==actual.attempts||!ledger.persistedSessions.every(s=>s.flushVerified&&s.stepsMatched===s.requests&&rows.filter(r=>r.session===s.session).length===s.requests))return false}
-    else if(ledger.kind!=='case'||actual.attempts!==expected.scriptedRequests||actual.target!==expected.requests||actual.target!==expected.sentRequests||actual.preparation!==expected.hostPreparationRequests||actual.preparation!==expected.sentHostPreparations||actual.logicalBlocks!==expected.sourceBlocksMatched||actual.real!==expected.persistedRequests||requestEvents.length!==actual.attempts||real&&(actual.target!==expected.realHostTargetRequests||hostRefs.length!==actual.real)||!real&&actual.real!==0)return false
-    const auditOK=(a,row)=>a&&a.before==='request'&&a.ref.runId===ledger.runId&&a.ref.id===ledger.caseId&&a.ref.session===row.session&&a.ref.requestId===row.requestId&&digest(a.sha256)&&digest(a.receiptSha256)&&integer(a.bytes)&&integer(a.blockCount)&&a.blockCount>0&&Array.isArray(a.violations)&&a.ok===(a.violations.length===0)&&Array.isArray(a.blocks)&&a.blocks.length===a.blockCount&&a.blocks.every((b,i)=>blockOk(b)&&b.index===i&&b.origin)
-    for(const row of rows){
-      if(!nonempty(row.requestId)||!nonempty(row.session)||seen.has(key(row.session,row.requestId))||typeof row.sent!=='boolean'||row.blocked!==!row.sent||row.external!==false)return false;seen.add(key(row.session,row.requestId))
-      if(!probe){const ev=eventMap.get(row.event?.eventId);if(!ev||ev.ref.seq!==row.event.seq||ev.session!==row.session||ev.kind!==row.kind||ev.requestId!==row.requestId||ev.sent!==row.sent||ev.source!==row.event.source||ev.external!==false||row.sent!==true||row.collector!==(real?'real-dsh-adapter':'scripted-assembly'))return false;if(row.kind==='request'&&(ev.sha256!==row.logicalAudit?.sha256||ev.bytes!==row.logicalAudit?.bytes)||real&&(ev.rawInputSha256!==row.rawAudit?.sha256||ev.rawInputBytes!==row.rawAudit?.bytes))return false}
-      const l=row.logicalAudit,a=row.rawAudit,p=row.assemblyProof,h=row.persistence
-      if(!probe&&row.kind==='request'){
-        if(!auditOK(l,row)||!l.ok||!l.blocks.every(b=>{const o=b.origin;if(o.type==='static'){const s=statics.get(b.sourceRef);return o.sourceRef===b.sourceRef&&s?.sha256===b.sha256&&s.bytes===b.bytes&&s.kind===b.kind}const e=eventMap.get(o.eventId);return o.type==='event'&&o.sourceRef===b.sourceRef&&e&&e.ref.seq===o.seq&&e.ref.seq<row.event.seq&&e.kind===o.kind&&e.session===o.session&&(!o.callId||e.ref.callId===o.callId)&&(!o.hostCallId||e.hostCallId===o.hostCallId)}))return false
-      }else if(l!==null)return false
-      if(probe||real){
-        if(!auditOK(a,row)||(!probe&&!a.ok)||!h)return false
-        const step=anchor(h.stepAnchor,'step/start'),header=anchor(h.headerAnchor,'request/header'),sk=key(row.session,String(step.index));if(steps.has(sk))return false;steps.add(sk)
-        if(new Set(a.blocks.map(b=>b.sourceRef)).size!==a.blockCount||!a.blocks.every(b=>b.origin.type==='message'?integer(b.origin.index)&&b.origin.index===b.index&&!!token(b.origin.sourceKind)&&(!real||!!token(b.origin.role)):b.origin.type==='schema'?!!token(b.origin.tool)&&b.sourceRef===hash('schema/'+b.origin.tool):b.origin.type==='tool-history'&&b.index===a.blockCount-1&&b.sourceRef===hash('actual-tool-history')))return false
-        const messages=a.blocks.filter(b=>b.origin.type==='message');if(messages.length!==h.messageCount)return false
-        if(probe){if(h.mode!=='request-anchor-only'||row.coreEventId!==null||row.sourceMatched!==true||row.sharedRequest.requestId!==row.requestId||row.sharedRequest.sha256!==a.sha256||row.sharedRequest.sent!==row.sent||row.sent!==(a.ok&&row.sharedRequest.auditOk)||p!==null||row.sent&&row.blockedSource!==null||(!row.sent&&(!['evidence','fixture','fragment'].includes(row.blockedSource)||!row.violations.includes(row.blockedSource==='fragment'?'PRIVATE_SOURCE_FRAGMENT':'PRIVATE_CANARY'))))return false}
-        else{
-          const href=hostRefs.filter(x=>x.requestId===row.requestId&&x.session===row.session);if(h.mode!=='cold-read'||href.length!==1||href[0].stepSha256!==step.sha256||href[0].headerSha256!==header.sha256||href[0].messages!==messages.length||!messages.every(b=>integer(b.origin.persisted?.eventIndex)&&digest(b.origin.persisted?.eventSha256)))return false
-          if(row.kind==='request'){
-            if(p?.complete!==true||p.rawSha256!==a.sha256||p.rawBlockCount!==a.blockCount||p.logicalBlockCount!==l.blockCount||p.refs?.length!==l.blockCount||!p.refs.every((x,i)=>x.logicalIndex===i&&x.sourceRef===l.blocks[i].sourceRef&&x.sha256===l.blocks[i].sha256&&Array.isArray(x.path)&&x.rawIndexes?.length>0&&Array.isArray(x.rawSourceRefs)&&x.rawIndexes.length===x.rawSourceRefs.length&&new Set(x.rawIndexes).size===x.rawIndexes.length&&x.rawIndexes.every((idx,j)=>integer(idx)&&a.blocks[idx]?.sourceRef===x.rawSourceRefs[j])&&digest(x.fragment?.sha256)&&integer(x.fragment.bytes)&&(['schemas','included-l0','text','json','tool-call'].includes(x.mode))&&(x.mode==='schemas'?x.path.length===0&&x.rawIndexes.every(j=>a.blocks[j].origin.type==='schema'):x.rawIndexes.length===1&&x.path[0]==='content'&&integer(x.path[1])&&(x.mode==='tool-call'?x.path.length===2:x.path.length===3&&x.path[2]==='text'))&&(!x.messageId||a.blocks[x.rawIndexes[0]].origin.messageId===x.messageId)&&(!x.hostCallId||l.blocks[i].origin.hostCallId===x.hostCallId&&toolRefs.some(t=>t.callId===x.hostCallId)&&(x.mode==='tool-call'?a.blocks[x.rawIndexes[0]].origin.toolCalls?.includes(x.hostCallId):x.mode==='json'&&a.blocks[x.rawIndexes[0]].origin.callId===x.hostCallId))))return false
-          }else if(p!==null)return false
-        }
-      }else if(a!==null||p!==null||h!==null)return false
-    }
-    return true
-  }catch{return false}
-}
+// 冷判仅给脱敏出口；重算来源账，并核其实际审计、调用、公开资源及冻结派单锚点。
+export function verifyProjectedSources(row){try{
+ const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),nonneg=v=>Number.isSafeInteger(v)&&v>=0,reqs=row.requestEvidence;if(!Array.isArray(reqs)||!reqs.length||!row.businessEvidence)return false;
+ const tools=row.businessEvidence.tools??[],dispatches=row.businessEvidence.dispatchSources??[],authorization=row.businessEvidence.authorization??[],byResult=new Map(tools.filter(x=>x.kind==='tool/result').map(x=>[x.ref,x]));
+ for(const q of reqs){if(!q.auditProof?.ok||q.auditProof.rawSha256!==q.rawSha256||!hex(q.wireSha256)||q.wire?.sha256!==q.wireSha256||!q.wire.verified||!nonneg(q.wire.bytes)||q.auditProof.blockCount!==q.blocks.length)return false;
+  if(digest(q.blocks.map((b,i)=>({index:i,kind:b.kind,sourceRef:b.sourceId,bytes:b.bytes,sha256:b.sha256})))!==q.auditProof.blockDigest)return false;
+  for(const b of q.blocks){if(!hex(b.sourceId)||!hex(b.sha256)||!nonneg(b.bytes)||!b.resolved||!Array.isArray(b.components)||b.components.reduce((n,x)=>n+x.bytes,0)!==b.bytes||row.surface==='N'&&b.wireIncluded===b.components.some(c=>c.category==='schema-history'))return false;
+   for(const c of b.components){const o=c.origin??{};if(!SOURCE_CATEGORIES.includes(c.category)||c.category==='unresolved'||!hex(c.sourceRef)||!hex(c.sha256)||!nonneg(c.bytes))return false;
+    if(row.surface==='N'&&b.kind!=='tool-schemas'&&(!nonneg(o.coldIndex)||!hex(o.coldSha256)))return false;
+    if(c.category==='l0'&&row.surface==='N'&&o.textSha256!==row.hostSource?.l0Sha256)return false;
+    if(c.category==='dispatch-prompt'&&!dispatches.some(d=>d.seq===o.dispatch?.seq&&d.key===o.dispatch.dispatchKey&&d.sessions.includes(q.session)&&[d.promptSha256,d.fullPromptSha256].includes(o.dispatch.promptSha256)))return false;
+    if(['old-reference','public-rule','skill-content'].includes(c.category)){const res=o.resource,rel=c.category==='skill-content'?'skills/team-work-v3/SKILL.md':res?.relative;if(!rel||row.publicResourceDigests?.[rel]!==res?.sha256||c.category==='old-reference'&&(row.arm!=='A'||!rel.startsWith('skills/team-work-v3/references/')))return false}
+    if(c.category==='user-approval'&&!authorization.some(a=>a.ref===o.approvalRef&&a.session===q.session&&['user/approval','user/preview-approval'].includes(a.kind)))return false;
+    if(o.resultRef){const t=byResult.get(o.resultRef);if(!t||t.session!==q.session||Number(t.ref.slice(1))>=Number(q.ref.slice(1)))return false;
+     if(o.tool&&(t.name!==o.tool||t.command!==o.command||t.parent!==o.callRef||t.rawRef!==o.rawRef||t.argsDigest!==o.operationDigest||t.resultDigest!==o.rawResultDigest))return false;
+     if(o.rawRef&&!tools.some(v=>v.ref===o.rawRef&&v.parent===o.callRef&&v.resultDigest===o.rawResultDigest))return false;
+     if(c.category==='refusal'&&!t.refused||c.category==='on-demand-help'&&t.parseKind!=='help'&&t.command!=='help'||c.category==='normal-card'&&t.refused)return false;
+     if(o.tool&&t.refused&&!['refusal','attachment-locator','attachment-read'].includes(c.category))return false;
+    }else if(b.kind==='tool-result')return false;
+   }
+  }
+ }
+ const targetRows=reqs.filter(target),m=row.milestones,inline=q=>q?.blocks?.flatMap(b=>b.components).find(c=>c.category==='skill-content'),frame=(f,q)=>!!f&&!!q&&f.ref===q.ref&&f.requestId===q.requestId&&f.bytes===q.blocks.reduce((n,b)=>n+b.bytes,0)&&f.wireBytes===q.wire.bytes&&f.sent===q.sent&&f.simulatedSent===q.simulatedSent;
+ if(targetRows.length){if(!m||!frame(m.first,targetRows[0])||!frame(m.last,targetRows.at(-1))||m.wholeAttempt?.requests!==new Set(targetRows.map(q=>q.requestId)).size||m.wholeAttempt?.bytes!==sourceLedger(targetRows).bytes)return false;
+  const firstInline=targetRows.find(inline);if(firstInline){if(m.skillState!=='full-visible'||!frame(m.afterSkill,firstInline)||m.afterSkill.via!=='inline'||m.afterSkill.resultRef!==inline(firstInline).origin.resultRef||!m.afterSkill.skillLoaded)return false}
+  else if(m.afterSkill){const q=targetRows.find(q=>q.ref===m.afterSkill.ref),components=q?.blocks.flatMap(b=>b.components)??[],src=components.find(c=>c.category==='attachment-locator'&&c.origin?.resultRef===m.afterSkill.resultRef&&c.origin?.resource?.kind==='skill'),reads=components.filter(c=>c.category==='attachment-read'&&c.origin?.attachment?.ref===m.afterSkill.resultRef).map(c=>c.origin.resultRef);if(!frame(m.afterSkill,q)||m.afterSkill.via!=='attachment'||!src||!m.afterSkill.skillLoaded||m.skillState!=='full-visible'||m.afterSkill.contentSha256!==row.publicResourceDigests?.['skills/team-work-v3/SKILL.md']||!reads.length||!same(new Set(reads),new Set(m.afterSkill.readRefs)))return false}
+  else if(m.skillState!==(targetRows.some(q=>q.blocks.some(b=>b.components.some(c=>c.origin?.resource?.kind==='skill')))?'incomplete':'not-loaded'))return false;
+  if(m.first.skillLoaded!==(!!inline(targetRows[0])||m.afterSkill?.ref===m.first.ref))return false;
+  const business=tools.find(t=>t.kind==='tool/result'&&target(t)&&['tw','tw-dispatch'].includes(t.name)&&t.parseKind!=='help'&&t.command!=='help');if(business&&(!m.firstBusiness||m.firstBusiness.callRef!==business.parent||!frame(m.firstBusiness.request,targetRows.find(q=>q.requestId===business.requestId))))return false;
+  const end=authorization.findLast(a=>a.kind==='assistant/end'&&target(a)),stop=row.businessEvidence.correctionStop?.at(-1);if(end&&(!m.endPoint||m.endPoint.ref!==end.ref||m.endPoint.natural!==end.natural||!frame(m.endPoint.request,targetRows.find(q=>q.requestId===end.requestId))))return false;if(!end&&stop&&(!m.endPoint||m.endPoint.ref!==stop.ref||m.endPoint.natural!==false||!frame(m.endPoint.request,targetRows.find(q=>q.requestId===stop.requestId))))return false;
+ }
+ const basis=row.sourceLedger?.basis,want=sourceLedger(basis==='actual-external-sent'?targetRows.filter(q=>q.sent&&q.external):basis==='simulated-sent-zero-connection'?targetRows.filter(q=>q.simulatedSent):targetRows,{basis});
+ return want.complete&&same(row.sourceLedger,want)&&same(row.sourceUsage,want.buckets)&&same(row.otherSourceLedger,sourceLedger(reqs.filter(q=>!target(q)),{basis:'trusted-other-logical-assembly'}));
+ }catch{return false}}

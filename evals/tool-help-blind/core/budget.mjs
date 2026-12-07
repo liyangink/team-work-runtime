@@ -50,3 +50,54 @@ export function createBudget(config={}, {clock=()=>performance.now(), timers=tru
   }}
   return {open,snapshot:()=>({total:{...total},batches:Object.fromEntries([...batches].map(([k,v])=>[k,{...v}])),cells:Object.fromEntries([...cells].map(([k,v])=>[k,{...v.counts}])),stopped:[...stopped]})}
 }
+
+// 有限批预约账由唯一发送点调用；跨进程不依赖内存中的默认上限。
+// 预约在实际发送前持久化；不明送达状态永不按未发送释放额度。
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { selection, limits, listCases, caseDigest } from '../cases/index.mjs'
+import { sha, entity, stableRead } from './physical.mjs'
+const keyOf=value=>sha(JSON.stringify(value)), safeInt=x=>Number.isSafeInteger(x)&&x>=0
+const completeUsage=u=>u&&safeInt(u.inputTokens)&&safeInt(u.outputTokens)
+const emptySpend=()=>({requests:0,tools:0,wallMs:0,micros:0})
+const addSpend=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,a[k]+(b[k]??0)]))
+const ceiling=(a,b)=>Object.keys(b).every(k=>safeInt(a[k])&&a[k]<=b[k])
+const bodyOfApproval=a=>({version:a.version,mode:a.mode??'live',batch:a.batch,caseDigest:a.caseDigest,ids:a.ids,decisionRef:a.decisionRef,target:a.target,proof:a.proof,batchMicros:a.batchMicros,totalMicros:a.totalMicros})
+export function validateBatchApproval(a){
+ invariant(a&&a.version===1&&['simulation','live'].includes(a.mode??'live')&&Object.hasOwn(selection,a.batch)&&a.caseDigest===caseDigest&&JSON.stringify(a.ids)===JSON.stringify(selection[a.batch])&&typeof a.decisionRef==='string'&&a.decisionRef.length>0,'BATCH_APPROVAL_UNRESOLVED')
+ invariant(a.target&&typeof a.target.route==='string'&&a.target.route.length&&a.target.model==='glm-5.3-flash'&&a.target.effort==='high','BATCH_TARGET_UNRESOLVED')
+ const p=a.proof;invariant(p&&typeof p.reference==='string'&&p.reference.length&&['maxInputTokens','maxOutputTokens','maxMicrosPerInputToken','maxMicrosPerOutputToken'].every(k=>safeInt(p[k]))&&p.maxInputTokens>0&&p.maxOutputTokens>0,'BATCH_PRICE_BOUND_UNRESOLVED')
+ const per=p.maxInputTokens*p.maxMicrosPerInputToken+p.maxOutputTokens*p.maxMicrosPerOutputToken
+ invariant(safeInt(per)&&safeInt(a.batchMicros)&&safeInt(a.totalMicros)&&a.totalMicros>=a.batchMicros&&a.totalMicros<=200_000_000&&a.batchMicros<=(a.batch==='calibration'?50_000_000:150_000_000)&&safeInt(per*limits[a.batch].requests)&&per*limits[a.batch].requests<=a.batchMicros,'BATCH_PRICE_BOUND_EXCEEDED')
+ invariant(a.digest===keyOf(bodyOfApproval(a)),'BATCH_APPROVAL_DIGEST_MISMATCH');return {approval:a,per}
+}
+export const approvalDigest=approval=>keyOf(bodyOfApproval(approval))
+function atomicLedger(root,name,value){const temp=path.join(root,name+'.'+randomUUID());fs.writeFileSync(temp,JSON.stringify(value)+'\n',{flag:'wx',mode:0o600});let fd=fs.openSync(temp,'r+');try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}fs.renameSync(temp,path.join(root,name));fd=fs.openSync(root,'r');try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}}
+export function openBatchLedger(directory,approval,{clock=Date.now}={}){
+ const {per}=validateBatchApproval(approval),root=fs.realpathSync(directory),name='reservations-v2.json',lockPath=path.join(root,'.reservation-lock'),batch=approval.batch,byId=new Map(listCases().map(c=>[c.id,c]))
+ invariant(entity(root).stat.isDirectory(),'LEDGER_DIRECTORY_REQUIRED')
+ function withLedger(action){try{fs.mkdirSync(lockPath,{mode:0o700})}catch(e){throw error(e.code==='EEXIST'?'LEDGER_LOCKED':'LEDGER_UNRESOLVED')}
+  try{let data;try{data=JSON.parse(stableRead(root,name))}catch(e){if(e.code!=='ENOENT')throw e;data={version:2,caseDigest,approvals:{},runs:{},requests:{},hardStop:null}}
+   invariant(data.version===2&&data.caseDigest===caseDigest&&data.approvals&&data.runs&&data.requests,'LEDGER_FORMAT_MISMATCH');const old=data.approvals[batch];invariant(!old||old.digest===approval.digest,'BATCH_APPROVAL_CHANGED')
+   if(!old){if(batch==='remaining'){const prior=data.approvals.calibration,runs=Object.values(data.runs).filter(r=>r.batch==='calibration');invariant(prior&&!data.hardStop&&prior.mode===(approval.mode??'live')&&prior.totalMicros===approval.totalMicros&&JSON.stringify(prior.target)===JSON.stringify(approval.target)&&selection.calibration.every(id=>runs.some(r=>r.id===id&&r.closed&&r.spend.requests>0))&&runs.every(r=>r.closed),'CALIBRATION_NOT_RECONCILED')}data.approvals[batch]=bodyOfApproval(approval);data.approvals[batch].digest=approval.digest}
+   const result=action(data);atomicLedger(root,name,data);return result
+  }finally{fs.rmdirSync(lockPath)}
+ }
+ const activeRun=(d,runId)=>{invariant(!d.hardStop,'LEDGER_HARD_STOP');const r=d.runs[runId];invariant(r&&!r.closed&&r.batch===batch,'LEDGER_RUN_UNRESOLVED');return r}
+ function spent(d,rows){return rows.reduce((sum,r)=>{invariant(safeInt(r.at)&&safeInt(clock())&&clock()>=r.at,'LEDGER_CLOCK_UNRESOLVED');return addSpend(sum,{...r.spend,wallMs:r.closed?r.spend.wallMs:Math.max(r.spend.wallMs,clock()-r.at)})},emptySpend())}
+ function assertCaps(d,run,delta={}){const rows=Object.values(d.runs),spec=byId.get(run.id),caps=limits[spec.size],c=addSpend(spent(d,[run]),delta),b=addSpend(spent(d,rows.filter(r=>r.batch===batch)),delta),all=addSpend(spent(d,rows),delta)
+   invariant(ceiling(c,{requests:caps.requests,tools:caps.tools,wallMs:caps.minutes*60_000,micros:per*caps.requests})&&ceiling(b,{requests:limits[batch].requests,tools:limits[batch].tools,wallMs:limits[batch].minutes*60_000,micros:approval.batchMicros})&&ceiling(all,{requests:limits.total.requests,tools:limits.total.tools,wallMs:limits.total.minutes*60_000,micros:approval.totalMicros}),'LEDGER_CAP_EXCEEDED')}
+ withLedger(()=>null)
+ return {
+   start({id,runId}){return withLedger(d=>{invariant(!d.hardStop&&selection[batch].includes(id)&&typeof runId==='string'&&runId&&!Object.hasOwn(d.runs,runId),'LEDGER_RUN_UNRESOLVED');invariant(!Object.values(d.runs).some(r=>!r.closed||r.id===id&&r.spend.requests>0),'LEDGER_RERUN_OR_INFLIGHT');const r={id,runId,batch,at:clock(),closed:false,spend:emptySpend()};d.runs[runId]=r;assertCaps(d,r);return structuredClone(r)})},
+   chargeTool(runId,count=1){return withLedger(d=>{const r=activeRun(d,runId);invariant(safeInt(count),'LEDGER_CHARGE_INVALID');assertCaps(d,r,{tools:count});r.spend.tools+=count;return r.spend.tools})},
+   reserve({runId,requestId,route,wireDigest,inputBound,outputBound}){return withLedger(d=>{const r=activeRun(d,runId);invariant(typeof requestId==='string'&&requestId&&!Object.hasOwn(d.requests,requestId)&&route===approval.target.route&&typeof wireDigest==='string'&&/^[a-f0-9]{64}$/.test(wireDigest)&&safeInt(inputBound)&&inputBound<=approval.proof.maxInputTokens&&safeInt(outputBound)&&outputBound>0&&outputBound<=approval.proof.maxOutputTokens,'LEDGER_REQUEST_INVALID');assertCaps(d,r,{requests:1,micros:per});r.spend.requests++;r.spend.micros+=per;const q={runId,requestId,batch,wireDigest,state:'reserved',maxMicros:per,inputBound,outputBound,usage:null};d.requests[requestId]=q;return {...q}})},
+   sent(requestId){return withLedger(d=>{const q=d.requests[requestId];invariant(q?.state==='reserved'&&q.batch===batch,'LEDGER_SEND_NOT_RESERVED');assertCaps(d,activeRun(d,q.runId));q.state='sent';return {...q}})},
+   settle(requestId,usage){return withLedger(d=>{const q=d.requests[requestId];invariant(q&&q.batch===batch&&['sent','settled','unknown'].includes(q.state),'LEDGER_SETTLE_UNRESOLVED');if(q.state==='settled'||q.state==='unknown'){invariant(keyOf(q.usage)===keyOf(usage??null),'LEDGER_USAGE_CONFLICT');return {...q}}const r=d.runs[q.runId];q.usage=usage??null;if(!completeUsage(usage)||usage.inputTokens>q.inputBound||usage.outputTokens>q.outputBound){q.state='unknown';d.hardStop='USAGE_UNRESOLVED';return {...q}}const p=approval.proof,cost=usage.inputTokens*p.maxMicrosPerInputToken+usage.outputTokens*p.maxMicrosPerOutputToken;invariant(safeInt(cost)&&cost<=q.maxMicros,'LEDGER_ACTUAL_OVER_BOUND');r.spend.micros-=q.maxMicros-cost;q.state='settled';q.actualUpperMicros=cost;return {...q}})},
+   // 仅能取消明确还没有打开发送许可的预约；崩溃后的 reserved 也保留，须另人工核账。
+   closeRun(runId){return withLedger(d=>{const r=d.runs[runId];invariant(r&&r.batch===batch,'LEDGER_RUN_UNRESOLVED');if(!r.closed){r.spend.wallMs=Math.max(r.spend.wallMs,clock()-r.at);r.closed=true;try{assertCaps(d,r)}catch(e){d.hardStop??=e.code??'LEDGER_CAP_EXCEEDED'}if(Object.values(d.requests).some(q=>q.runId===runId&&['reserved','sent'].includes(q.state)))d.hardStop='UNRECONCILED_RESERVATION'}return structuredClone(r)})},
+   stop(reason){return withLedger(d=>{invariant(typeof reason==='string'&&reason.length,'LEDGER_STOP_INVALID');d.hardStop??=reason;return d.hardStop})},
+   snapshot(){return withLedger(d=>structuredClone(d))}
+ }
+}

@@ -17,7 +17,7 @@ export function createPrivateInventory(cell,policy){
   const frozen=cell.frozen,publicCorpus=Object.keys(frozen.files).filter(p=>Object.hasOwn(cell.publicDigests??{},p)||p.startsWith('runtime-v3/help/')||p.startsWith('team-work/rules/')).map(p=>stableRead(cell.runtime,p).toString('utf8')).join('\n')
   const specific=new Set(['runtime-v3/cli.mjs','dsh/tw-dispatch.js','runtime-v3/help/parse.mjs'])
   for(const relPath of Object.keys(frozen.files)){
-    if(relPath==='skills/team-work-v3/SKILL.md'||relPath.startsWith('team-work/rules/')||relPath.startsWith('skills/clarity-'))continue
+    if(Object.hasOwn(cell.publicDigests??{},relPath)||relPath.startsWith('team-work/rules/'))continue
     const relative=rel(cell.root,path.join(cell.runtime,relPath)),allowed=[relative]
     if(relPath.startsWith('skills/'))allowed.push('project/.dsh/'+relPath)
     const bytes=stableRead(cell.runtime,relPath);registerDigest(relative,bytes,allowed,'frozen-package')

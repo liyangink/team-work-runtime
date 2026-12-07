@@ -1,32 +1,14 @@
-// 实机必须有独立冷读证据。N 核宿主原事件，T 核实际可信终端逐事件写盘/冷读，不互相冒充。
-import fs from 'node:fs'
-import path from 'node:path'
-import {invariant,sha} from './physical.mjs'
-const json=JSON.stringify,digest=x=>sha(typeof x==='string'?x:json(x)),equal=(a,b)=>json(a)===json(b)
-const content=e=>e.finalInput??e.rawResult??e.result??e.content??e.text??e.args
-const targetRows=evidence=>evidence.events.filter(e=>e.persistedRequired===true||e.phase==='drive'&&((e.source==='model'&&['request','assistant/message','tool/call','tool/result'].includes(e.kind))||e.visibleToModel===true&&['user/message','assistant/message','tool/call','tool/result'].includes(e.kind)||e.source==='scripted-role'&&['user/message','assistant/message'].includes(e.kind))&&!(e.kind==='request'&&e.sent===false))
-function rowFor(e,sessionSeq){return {eventId:e.eventId,runId:e.runId,id:e.id,session:e.session,kind:e.kind,sessionSeq,requestId:e.requestId,callId:e.callId,sha256:digest(content(e))}}
-export function proveNativeLive(context,proofs){
-  const {evidence,cell,host}=context,controlled=new Map(),rows=[],used=new Set();for(const e of targetRows(evidence)){
-    let persisted=proofs.find(p=>p.header.id===e.session),events=persisted?.events??[],indexes=[];
-    if(e.hostKind==='controlled-host'&&e.source==='scripted-role'){
-      if(!controlled.has(e.session)){const session=host.stored.get(e.session);invariant(session?.header?.id===e.session,'LIVE_CONTROLLED_SESSION_UNVERIFIED');const file=path.join(cell.evidence,'controlled-'+sha(e.session)+'.jsonl'),raw=session.events.map(json).join('\n')+'\n';fs.writeFileSync(file,raw,{flag:'wx',mode:0o600});const cold=fs.readFileSync(file,'utf8');invariant(cold===raw,'LIVE_CONTROLLED_COLD_READ_MISMATCH');controlled.set(e.session,cold.trim().split('\n').map(JSON.parse))}
-      events=controlled.get(e.session);const x=events[e.eventSeq-1];invariant(x?.type===e.kind&&equal(x.data,e.content),'LIVE_CONTROLLED_EVENT_MISMATCH');indexes=[e.eventSeq-1]
-    }else if(e.source==='scripted-role'&&['user/message','assistant/message'].includes(e.kind)){
-      // 其他脚本角色也要用实际宿主会话事件对账，不能用真实目标会话替代其收单事实。
-      indexes=events.map((x,i)=>({x,i})).filter(({x,i})=>x.type===e.kind&&(e.hostEventIndex===undefined||e.hostEventIndex===i)&&(e.hostEventSha256===undefined||e.hostEventSha256===digest(x))&&(equal(x.data,e.content)||equal(x.data?.content??x.data?.message?.content,e.content)||equal(x.data,e.data))).map(x=>x.i)
-    }else
-    if(e.kind==='request'){const ref=evidence.hostPersistence?.requestRefs?.find(x=>x.requestId===e.requestId&&x.session===e.session)??evidence.hostPersistence?.requestEvidence?.find(x=>x.requestId===e.requestId&&x.session===e.session);const anchor=e.assemblyProof?.stepAnchor;invariant(anchor&&events[anchor.index]&&digest(events[anchor.index])===anchor.sha256&&evidence.hostPersistence?.verified,'LIVE_NATIVE_REQUEST_COLD_READ_UNVERIFIED');indexes=[anchor.index]}
-    else if(e.kind==='assistant/message'){indexes=events.map((x,i)=>({x,i})).filter(({x,i})=>x.type==='assistant/message'&&i===e.hostEventIndex&&digest(x)===e.hostEventSha256&&(x.data?.message??x.data).content?.[e.hostMessageIndex]?.text===e.text).map(x=>x.i)}
-    else if(e.kind==='turn/end'){indexes=events.map((x,i)=>({x,i})).filter(({x,i})=>x.type==='turn/end'&&i===e.hostEventIndex&&digest(x)===e.hostEventSha256&&equal(x.data??null,e.hostEndData)).map(x=>x.i)}
-    else if(e.kind==='tool/call'){indexes=events.map((x,i)=>({x,i})).filter(({x})=>x.type==='tool/call'&&x.data?.callId===e.hostCallId&&x.data?.name===e.name&&equal(typeof x.data.arguments==='string'?JSON.parse(x.data.arguments):x.data.arguments??x.data.args,e.args)).map(x=>x.i)}
-    else {indexes=events.map((x,i)=>({x,i})).filter(({x})=>{const m=x.data?.message??x.data;let actual;try{actual=JSON.parse(m?.content?.[0]?.text)}catch{}return x.type==='tool/result'&&(m?.source?.callId??x.data?.callId)===e.hostCallId&&equal(actual,e.kind==='tool/withheld'?e.content:e.result)}).map(x=>x.i)}
-    invariant(indexes.length===1&&!used.has(e.session+'/'+indexes[0]),'LIVE_NATIVE_COLD_READ_MISMATCH');used.add(e.session+'/'+indexes[0]);rows.push(rowFor(e,indexes[0]))
-  }
-  evidence.persistedEvents=rows;evidence.controlledPersistence={sessions:controlled.size,events:rows.filter(r=>controlled.has(r.session)).length};evidence.auditPolicy.flushVerified=true
-}
-export function proveTerminalLive(context){
-  const {cell,evidence}=context,selected=targetRows(evidence),file=path.join(cell.evidence,'terminal-live-events.jsonl')
-  fs.writeFileSync(file,selected.map(e=>json({eventId:e.eventId,seq:e.seq,kind:e.kind,session:e.session,content:content(e)})).join('\n')+'\n',{flag:'wx',mode:0o600})
-  const raw=fs.readFileSync(file,'utf8').trim(),cold=raw?raw.split('\n').map(JSON.parse):[];invariant(cold.length===selected.length&&cold.every((r,i)=>r.eventId===selected[i].eventId&&r.seq===selected[i].seq&&r.session===selected[i].session&&r.kind===selected[i].kind&&equal(r.content,content(selected[i]))),'LIVE_TERMINAL_COLD_READ_MISMATCH');evidence.persistedEvents=cold.map((r,i)=>rowFor(selected[i],r.seq));evidence.auditPolicy.flushVerified=true;evidence.terminalPersistence={verified:true,events:cold.length,sha256:sha(raw)}
+// 由已封实际输入、真实宿主锚点及回执因果重算；离线与未来 live 共用输入边界。
+import {sha} from './physical.mjs'
+import {isDeepStrictEqual as same} from 'node:util'
+import {wireBody} from '../live/wire.mjs'
+import {ref} from '../judge/user-evidence.mjs'
+import {replayedTool} from './visible-result.mjs'
+import {validCorrectionStop} from '../judge/scorer.mjs'
+const digest=x=>sha(typeof x==='string'?x:JSON.stringify(x)),rows=(e,k)=>e.events.filter(x=>x.kind===k),targets=(e,c)=>rows(e,'tool/result').filter(x=>x.source==='scripted-target'&&(!c||x.command===c))
+export function observedRequests(e,spec){
+ const requests=rows(e,'request'),target=targets(e),seen=new Set();if(!requests.length||!target.length)return false;
+ for(const r of requests){if((e.mode!=='live'&&(r.external!==false||r.sent!==false)||e.mode==='live'&&r.sent===true&&r.external!==true)||!r.requestId||seen.has(r.requestId)||!r.wireSha256||!r.rawSha256||!r.audit?.ok||r.audit.sha256!==digest(r.blocks.map(b=>b.content))||r.audit.sha256!==r.rawSha256||r.wireSha256!==digest(wireBody(r.blocks,{native:e.surface==='N',target:e.target??{model:'fixture-model',reasoningEffort:'high'}}))||r.audit.blocks?.length!==r.blocks.length||!r.audit.blocks.every((b,i)=>b.sha256===digest(r.blocks[i].content)&&b.sourceRef===digest(r.blocks[i].sourceId)&&b.kind===r.blocks[i].kind))return false;seen.add(r.requestId);if(e.surface==='N'){const s=e.host?.cold?.find(x=>x.session===r.session);if(!r.audit?.ok||!s||!r.stepAnchor||!r.headerAnchor||digest(s.events[r.stepAnchor.index])!==r.stepAnchor.sha256||digest(s.events[r.headerAnchor.index])!==r.headerAnchor.sha256)return false}}
+ if(e.accounting){const booked=e.accounting,paid=requests.filter(q=>booked.mode==='simulation'?q.simulatedSent:q.external&&q.sent);if(booked.hardStop&&!(booked.hardStop==='TW_CORRECTION_LIMIT'&&spec&&validCorrectionStop(spec,e))||booked.run.runId!==e.runId||booked.run.spend.requests!==booked.requests.length||booked.run.spend.tools!==rows(e,'tool/call').filter(x=>x.source==='scripted-target').length||paid.length!==booked.requests.length||!paid.every(q=>booked.requests.some(b=>b.requestId===q.requestId&&b.wireDigest===q.wireSha256&&same(b.usage,q.usage)&&b.state==='settled')))return false}
+ return target.every(r=>{const req=requests.find(x=>x.requestId===r.requestId&&x.session===r.session&&x.seq<r.seq),call=ref(e,r.parent),raw=r.rawRef&&ref(e,r.rawRef);return !!req&&!!call&&!!replayedTool(e,r)&&same(call.args,r.args)&&call.session===r.session&&(!['tw','tw-dispatch'].includes(r.name)||raw&&raw.parent===call.eventId&&same(raw.result,r.result))})
 }

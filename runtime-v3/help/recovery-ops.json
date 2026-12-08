@@ -194,14 +194,15 @@
     "rules": {
       "summary": "只读当前 Lead 合并规则。",
       "notes": [
-        "可选 decision|dispatch|progress；正常业务回执不重复返回通用规则。"
+        "实际时点自动反吐规则；仅排查规则源时读取对应 decision|dispatch|progress，不例行读取全量 general。"
       ],
       "examples": [
         {
           "id": "rules-example",
           "args": [
             "rules",
-            "lead"
+            "lead",
+            "dispatch"
           ],
           "preconditions": []
         }

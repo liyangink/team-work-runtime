@@ -73,34 +73,55 @@ export function contentScanner(policy = {}) {
     const violations = [...configErrors]
     let raw
     try { raw = bytes(value) } catch { return [...violations, issue('CONTENT_UNVERIFIABLE')] }
-    // 宿主常把正文装进 JSON 的 content/text 或工具块；不只对整个封套做一次摘要。
-    const raws = [raw]
-    if (publicView || relativePath && /\.jsonl?$/i.test(relativePath)) {
-      const seen = new Set(), pending = [value]
-      if (!publicView && Buffer.isBuffer(value)) {
-        const text = value.toString('utf8')
-        if (/\.jsonl$/i.test(relativePath)) for (const line of text.split('\n')) { try { if (line.trim()) pending.push(JSON.parse(line)) } catch { /* 结构完整性由文件审计核 */ } }
-        else { try { pending.push(JSON.parse(text)) } catch { /* 仍核原始字节 */ } }
+    // 先核原文件，再逐子树扫描实际键值/正文块。批大小只限制暂存量，不限制总覆盖量；
+    // 不截断任一原始字节串或正文块（跨边界的模式与独立正文摘要仍须完整匹配）。
+    const raws = [raw], matched = new Set()
+    let privateDigestHit = false, genericHit = false
+    function inspectChunk() {
+      for (const item of entries) {
+        if ((!checkPrivate && item.kind !== 'private-value') || matched.has(item)) continue
+        if (item.patterns.some((needle) => raws.some((b) => b.includes(needle)))) matched.add(item)
       }
+      // 原文件摘要及实际独立正文块均核；允许路径只对该摘要生效。
+      if (checkPrivate && knownHashes.size && !privateDigestHit) privateDigestHit = raws.some((b) => { const allowed = knownHashes.get(fingerprint(b).sha256); return allowed && (publicView || !allowed.has(relativePath)) })
+      if (checkGeneric && !genericHit) genericHit = raws.some((b) => { let inspected = b.toString('utf8'); for (const allowed of exemptPatterns) inspected = inspected.split(allowed).join(' '); return SENSITIVE.some((re) => re.test(inspected)) })
+      raws.length = 0
+    }
+    if (publicView || relativePath && /\.jsonl?$/i.test(relativePath)) {
+      function* roots() {
+        yield value
+        if (!publicView && Buffer.isBuffer(value)) {
+          const text = value.toString('utf8')
+          if (/\.jsonl$/i.test(relativePath)) for (const line of text.split('\n')) { try { if (line.trim()) yield JSON.parse(line) } catch { /* 结构完整性由文件审计核 */ } }
+          else { try { yield JSON.parse(text) } catch { /* 仍核原始字节 */ } }
+        }
+      }
+      function* children(v) { for (const key of Object.keys(v)) { yield key; yield v[key] } }
+      // 迭代深度优先，避免把宽数组全部正文块堆在待扫列表中；逐个解开嵌套 JSON 字符串。
+      const seen = new WeakSet(), pending = [roots()]
       while (pending.length) {
-        const v = pending.pop()
+        const next = pending.at(-1).next()
+        if (next.done) { pending.pop(); continue }
+        let v = next.value
         if (typeof v === 'string' || Buffer.isBuffer(v) || v instanceof Uint8Array) {
           const b = bytes(v)
           if (b.length && !b.equals(raw)) raws.push(b)
-          if (typeof v === 'string' && /^[\s]*[\[{]/.test(v)) { try { const decoded = JSON.parse(v); if (decoded && typeof decoded === 'object') pending.push(decoded) } catch { /* 原文仍已核 */ } }
-        } else if (v && typeof v === 'object' && !seen.has(v)) { seen.add(v); for (const [key, item] of Object.entries(v)) pending.push(key, item) }
-        if (seen.size + raws.length > 200000) return [...violations, issue('CONTENT_STRUCTURE_COVERAGE_LIMIT')]
+          if (raws.length >= 4096) inspectChunk()
+          if (typeof v !== 'string' || !/^[\s]*[\[{]/.test(v)) continue
+          try { v = JSON.parse(v) } catch { continue /* 原文仍已核 */ }
+        }
+        if (v && typeof v === 'object' && !seen.has(v)) { seen.add(v); pending.push(children(v)) }
       }
     }
+    inspectChunk()
     for (const item of entries) {
-      if (!checkPrivate && item.kind !== 'private-value') continue
-      if (!publicView && item.allowed.has(relativePath)) { if (item.patterns.some((needle) => raws.some((b) => b.includes(needle)))) item.seenAllowed = true; continue }
-      if (item.patterns.some((needle) => raws.some((b) => b.includes(needle)))) violations.push(issue(item.code, 'contamination'))
+      if (!matched.has(item)) continue
+      if (!publicView && item.allowed.has(relativePath)) item.seenAllowed = true
+      else violations.push(issue(item.code, 'contamination'))
     }
-    // 原文件摘要及实际独立正文块均核；切片/独有片段另按上述私有 fragment 和来源检查。
-    if (checkPrivate && knownHashes.size && raws.some((b) => { const allowed = knownHashes.get(fingerprint(b).sha256); return allowed && (publicView || !allowed.has(relativePath)) })) violations.push(issue('PRIVATE_SOURCE_DIGEST', 'contamination'))
+    if (privateDigestHit) violations.push(issue('PRIVATE_SOURCE_DIGEST', 'contamination'))
     if (checkGeneric) {
-      if (raws.some((b) => { let inspected = b.toString('utf8'); for (const allowed of exemptPatterns) inspected = inspected.split(allowed).join(' '); return SENSITIVE.some((re) => re.test(inspected)) })) violations.push(issue('SENSITIVE_PATTERN', 'contamination'))
+      if (genericHit) violations.push(issue('SENSITIVE_PATTERN', 'contamination'))
       // 补核 JSON 中的完整键值及常见 UTF-16 文本，不对非 UTF-8 业务字节做破坏性转换。
       if (raw.includes(0)) {
         for (const b of [raw.subarray(0, raw.length - raw.length % 2), Buffer.from(raw.subarray(0, raw.length - raw.length % 2)).swap16()]) {

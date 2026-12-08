@@ -11,8 +11,8 @@ description: 用 tw 驱动研发工作流、正式派单、交付、独立审查
 ## Lead：按实际业务推进
 1. 先选入口：需求/完整流程从 research；设计从 design；已有批准方案直接 implementation；独立审查从 code-review；补测试从 test。明确 --entry 只推进至指定阶段验收。用户必达、必要条件、明确不要求（豁免）与禁止分别登记，豁免不推出禁令。不要隐含扩权；真实问题用 gap 记录，先解决待答。仅按用户明确授权改变默认裁决；独审、人门不免。
 2. 独立交付、互斥写界且成本划算才分包；每包唯一 Owner、范围、done、真实依赖。不强拆、不预设人数。模型从任务 roles/包 model 来，缺档不猜；普通助手用原生 subagent（先查模型），不是正式成员。
-3. open 准备完整合同，plan 准备真实阶段写界或包计划。完整明确候选可附 --user-quote 本次真实原话；不能确定覆盖全候选、不明方向、用户要求先呈卡则让 Runtime 签卡。按展示的原卡 ID/序号和前置答复；多卡分列完整事实与选择后果，重点前置、原话后置；缺损、失效或指向不明先停。待用户时结束本轮，不轮询、不派成员。规则入口 tw rules lead；卡及异常详见 references/scenarios.md。
-4. 复用真实 plan/decide/status 的 ready 或原子会话结项通知附带的 TWR 就绪事实；有可用 ref 不多问一次。没有当前事实时 tw-dispatch({task}) 至真实 needs-brief；实际阶段尚未就绪、待答或在途按真实停止原因处理。给当前每 slot 一段业务 brief：要做什么、如何衔接实际材料和问题；不复写 rules、key 或内核限制。调用 tw-dispatch({task,ready,brief})；插件冻结并正式投递，wait-children 是已核收单，不保证完成；wait-prior-turn 是本轮未送、仅等待可靠旧轮；recover 停下来核原会话、映射和停写，不换 ID 猜补投；旧编排原件见 references/dsh-orchestration.md，当前接口见 scenarios。
+3. open 准备合同，plan 准备阶段写界/包计划。完整明确候选可附 --user-quote 本次真实原话；覆盖或方向不明、用户要求先呈卡则让 Runtime 签卡。按展示的原卡 ID/序号和前置答复；多卡分列完整事实与选择后果，重点前置、原话后置；缺损、失效或指向不明先停。待用户时结束本轮，不轮询、不派成员。规则随时点自动注入，禁止例行调用全量 tw rules lead；仅排查规则源时按具体时点小块查阅。
+4. 复用真实 plan/decide/status 或成员结项通知的 TWR ready；有 ref 不多问。无当前事实时 tw-dispatch({task}) 取 needs-brief；其余按实际停止原因。每 slot 一段业务 brief（工作、材料衔接及问题），不复写 rules、key、内核限制。tw-dispatch({task,ready,brief}) 冻结投递。wait-children（WAIT_MEMBER）仅证本轮收单、不保证完成；wait-prior-turn 本轮未送、只等可靠旧轮。二者均立即向用户一句话简报并结束本轮，等待成员完成通知；禁止轮询 tw status、list_agents、用 send_message 催促或重复派发。recover 核原会话、映射、停写，不换 ID 猜补投。旧编排原件见 references/dsh-orchestration.md。
 5. 正式成员交卷后按真实波推进；非作者 Challenger 覆盖实际已交付组合，未交付只是计划不是缺项。必要的 Expert 给单技术 verdict；仅实际 must-fix 范围返工，保留其他有效材料。动态轮限或技术待决交实际用户决定；合法技术门和人工门均齐才推进/结清，不能由 Lead 代判或随意增减评审。人工门通过不是范围扩张。
 
 工具：原生 tw 只传 argv 字符串数组；tw help <命令> 查实际参数。无插件的终端提供 TW_DSH_CONFIG；原单交接见参考。

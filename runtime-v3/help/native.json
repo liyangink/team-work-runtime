@@ -13,7 +13,7 @@
     }
   },
   "tw-dispatch": {
-    "description": "单次推进或恢复。复用真实 ready，按各 slot 写简短 brief；无 ready 时可取得 needs-brief。待答停止。",
+    "description": "单次推进或恢复。复用真实 ready，按各 slot 写 brief；无 ready 可取 needs-brief。待答停止。wait-children / wait-prior-turn（WAIT_MEMBER）：立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。",
     "parameterDescriptions": {
       "task": "任务名",
       "ready": "当前实际 ready.ref",
@@ -21,7 +21,7 @@
       "note": "可选展示标签"
     },
     "outputDescriptions": {
-      "nextAction": "needs-brief / wait-children / wait-prior-turn / recover / complete",
+      "nextAction": "needs-brief / wait-children / wait-prior-turn / recover / complete；WAIT_MEMBER 结束本轮等成员完成通知",
       "pendingDecisions": "真实待用户答复卡",
       "dispatched": "已投递逐项回执",
       "ready": "当前就绪事实"

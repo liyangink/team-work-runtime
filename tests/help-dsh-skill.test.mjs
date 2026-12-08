@@ -67,19 +67,21 @@ test("总览和实际派发 help 无规则读取；缺资源可诊断",async t=>
  const f=await fixture(t),overview=await tw(['help'],f.options);assert.equal(overview.complete,true);assert.ok(bytes(overview)<=1600)
  assert.deepEqual(Object.keys(overview.commands).sort(),[...KNOWN_COMMANDS].filter(n=>n!=='dispatch-abort').sort())
  for(const args of [['-h'],['--help'],['help','-h'],['help','--help']])assert.deepEqual(await tw(args,f.options),overview)
- const dispatch=await tw(['help','tw-dispatch'],f.options);assert.ok(bytes(dispatch)<=1800);assert.deepEqual(Object.keys(dispatch.parameters),['task','ready','brief','note']);assert.match(dispatch.notes.join(' '),/wait-children/);assert.match(dispatch.notes.join(' '),/wait-prior-turn/);assert.deepEqual(f.ruleReads,[]);assert.deepEqual(f.dirReads,[]);assert.deepEqual(await readdir(f.projectRoot),[])
+ const dispatch=await tw(['help','tw-dispatch'],f.options);assert.ok(bytes(dispatch)<=1800);assert.deepEqual(Object.keys(dispatch.parameters),['task','ready','brief','note']);assert.match(dispatch.notes.join(' '),/wait-children/);assert.match(dispatch.notes.join(' '),/wait-prior-turn/);assert.match(dispatch.notes.join(' '),/立即向用户一句话简报并结束本轮/);for(const word of ['WAIT_MEMBER','tw status','list_agents','send_message','重复派发'])assert.ok(dispatch.notes.join(' ').includes(word),word);assert.deepEqual(f.ruleReads,[]);assert.deepEqual(f.dirReads,[]);assert.deepEqual(await readdir(f.projectRoot),[])
  const fixturePath=path.join(f.packageRoot,'runtime-v3/help/topics.json');await writeFile(fixturePath,'损坏');const degraded=await tw(['help','tw-dispatch'],f.options);assert.equal(degraded.complete,false);assert.ok(degraded.diagnostics?.length)
 })
 test("Lead 合并规则只由显式 rules 取得，保留项目增量及固定接口指路",async t=>{
  const f=await fixture(t,{rules:true}),base=await tw(['rules','lead'],f.options);assert.equal(base.ok,true);assert.match(base.leadRule,/lease\/1/)
  const lead=path.join(f.projectRoot,'.team-work/rules/lead');await mkdir(lead,{recursive:true});await writeFile(path.join(lead,'README.md'),'项目追加：保留原用户选择。');const merged=await tw(['rules','lead'],f.options);assert.ok(merged.leadRule.includes('项目追加：保留原用户选择。'));assert.ok(merged.leadRule.includes(base.leadRule))
  const point=await tw(['rules','lead','dispatch'],f.options);assert.match(point.leadRule,/lease\/1/);assert.match(point.leadRule,/不复述派单/)
+ const help=await tw(['help','rules'],f.options);assert.match(help.notes.join(' '),/仅排查规则源/);assert.deepEqual(help.examples[0].args,['rules','lead','dispatch'])
  const overview=await tw(['help'],f.options);assert.ok(!JSON.stringify(overview).includes('项目追加'));assert.equal((await tw(['help','lead'],f.options)).ok,false)
 })
 test("原生参数、系统段和实际套件预算",async()=>{
  const regular=twToolDefinition(),dispatch=twDispatchDefinition({});assert.deepEqual(Object.keys(regular.parameters.properties),['args']);assert.deepEqual(Object.keys(dispatch.parameters.properties),['task','ready','brief','note']);assert.equal(dispatch.parameters.additionalProperties,false)
  assert.ok(Buffer.byteLength(decisionTableText())<=600);assert.equal(systemPromptSection({},{}).text(),decisionTableText());assert.match(decisionTableText(),/原卡原序号/);assert.match(decisionTableText(),/待答静止/);assert.match(decisionTableText(),/不得继续委派/)
  assert.match(dispatch.description,/brief/);assert.match(dispatch.description,/待答停止/)
+ for(const description of [dispatch.description,nativeDescription('tw-dispatch',{readStaticFn(){throw Error('合成资源缺失')}}).description]){assert.match(description,/wait-children.*wait-prior-turn.*WAIT_MEMBER/);assert.match(description,/立即向用户一句话简报并结束本轮/);for(const word of ['tw status','list_agents','send_message','重复派发'])assert.ok(description.includes(word),word)}
 })
 test("公共 CLI 和原生真实错参取得对应修法，平台错误目录覆盖实际 TW_* 发射码", async t => {
   const root = await temp(t)
@@ -122,6 +124,7 @@ test("公共 CLI 和原生真实错参取得对应修法，平台错误目录覆
 
 test("主 Skill 不超过 4500 B，入口/角色/授权/实际 ready 与低频引用自足",async()=>{
  const text=await readFile(path.join(repo,'skills/team-work-v3/SKILL.md'),'utf8');assert.ok(Buffer.byteLength(text)<=4500);for(const word of ['research','design','implementation','code-review','test','Lead','Owner','Challenger','Expert','ready','brief','deliver','review','--user-quote','待用户','不轮询','指向不明','references/dsh-orchestration.md'])assert.ok(text.includes(word),word);assert.doesNotMatch(text,/--user-direction|--access|--technical|permissionClaims/)
+ assert.match(text,/wait-children（WAIT_MEMBER）/);assert.match(text,/wait-prior-turn/);assert.match(text,/立即向用户一句话简报并结束本轮/);for(const word of ['tw status','list_agents','send_message','重复派发'])assert.ok(text.includes(word),word);assert.match(text,/禁止例行调用全量 tw rules lead/);assert.match(text,/仅排查规则源时按具体时点/);assert.doesNotMatch(text,/规则入口 tw rules lead/);
  assert.equal(Buffer.byteLength(await readFile(path.join(repo,'skills/team-work-v3/references/dsh-orchestration.md'),'utf8')),28909)
 })
 

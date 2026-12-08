@@ -639,6 +639,7 @@ test("三步集成：真实创建核心 + agent-map 登记；先登记后创建�
   assert.deepEqual(spec.request.agentOptions, { provider: "p-a", model: "m-j1" }, "target 直取 modelRef（effort 走直接选择）")
 
   const {receipt,viewVersion,...actual}=out;assert.equal(viewVersion,2);assert.equal(receipt.disposition,"WAIT_MEMBER")
+  assert.match(receipt.message,/收单不等于.*完成/);assert.match(receipt.message,/立即向用户一句话简报并结束本轮，等待成员完成通知/);for(const word of ["tw status","list_agents","send_message","重复派发"])assert.ok(receipt.message.includes(word),word)
   assert.equal(actual.stop,null);assert.equal(actual.nextAction,"wait-children");assert.equal(actual.dispatched.length,1)
   assert.equal(actual.dispatched[0].key,wave.dispatchKey);assert.equal(actual.dispatched[0].sessionId,fixedId);assert.equal(actual.dispatched[0].receiptVerified,true)
   for(const privateField of ['prompt','promptFull','promptDigest','modelRef','label','provider','effort'])assert.ok(!Object.hasOwn(actual.dispatched[0],privateField))
@@ -818,6 +819,7 @@ test("活会话未见本轮正文但有可靠旧轮活动与通知标记时只�
   const out = await tool.execute({ task: "demo-t" }, EXEC)
   assert.equal(out.nextAction, "wait-prior-turn")
   assert.equal(out.stop, "wait-inflight")
+  assert.equal(out.receipt.disposition,"WAIT_MEMBER");assert.match(out.receipt.message,/本轮未送/);assert.match(out.receipt.message,/立即向用户一句话简报并结束本轮，等待成员完成通知/);for(const word of ["tw status","list_agents","send_message","重复派发"])assert.ok(out.receipt.message.includes(word),word)
   assert.equal(started.length + followups.length, 0)
   const item = out.dispatched[0]
   assert.equal(item.ok, true)
@@ -2755,7 +2757,8 @@ test("健康批 N=1/2/8 公共等待说明只出现一次，不随 N 线性重�
     assert.equal(out.dispatched.length, n, "N=" + n)
     const rendered = tool.output.render({}, out)[0].text
     const sharedWaitCount = rendered.split("收单不等于成员活动、完成或通知可达").length - 1
-    assert.equal(sharedWaitCount,0,"普通成功回执不重复解释；nextAction 是唯一等待提示")
+    assert.equal(sharedWaitCount,1,"聚合等待回执必须明确解释一次，不能隐藏或逐项重复")
+    assert.equal(rendered.split("立即向用户一句话简报并结束本轮，等待成员完成通知").length-1,1,"停轮指令也仅在批汇总出现一次")
     for (let i = 0; i < n; i += 1) {
       const item = out.dispatched[i]
       assert.equal(item.ok, true)

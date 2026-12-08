@@ -233,7 +233,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
         const base = { key,label,role:initial.role,package:initial.package??null,...waveFields }
         const errorCard = (code, message, extra = {}) => ({ ok: false, ...base, ...extra, code, message })
         if (!key) return errorCard("TW_DISPATCH_KEY_MISSING", "派单缺少 key；未登记或投递，请核对波次事实。")
-        const reported = (mapping) => ({ ok: true, ...base, action: "reported", ...(typeof mapping?.agentId === "string" && mapping.agentId ? { sessionId: mapping.agentId } : {}), message: "该 key 已有有效报告，未创建或发送；重新推进以检查后续波。" })
+        const reported = (mapping) => ({ ok: true, ...base, action: "reported", ...(typeof mapping?.agentId === "string" && mapping.agentId ? { sessionId: mapping.agentId } : {}), message: "该 key 已有有效报告，未创建或发送。" })
         const mappingFailure = (mapping, id) => errorCard(mapping?.code ?? "TW_DISPATCH_REGISTER_FAILED", (mapping?.message ?? "映射状态无法确认") + "；保留原会话与映射，核对后重试。", { sessionId: id, ...(mapping?.agentId ? { mappedAgentId: mapping.agentId } : {}), ...(mapping?.fix ? { fix: mapping.fix } : {}) })
         const checkMapping = (mapping, id) => mapping?.ok === true && mapping.status === "active" && mapping.agentId === id && typeof mapping.idempotent === "boolean"
         let currentId = typeof initial?.mappedAgentId === "string" && initial.mappedAgentId ? initial.mappedAgentId : typeof initial?.expectedAgentId === "string" && initial.expectedAgentId ? initial.expectedAgentId : null
@@ -489,13 +489,15 @@ export function twDispatchDefinition(ctx, deps = {}) {
         ok: true, task: plan.task ?? task, stage: plan.stage,
         ...(isInflight || nextAction === "wait-prior-turn" ? { stop: "wait-inflight" } : { stop: null }),
         nextAction, ...(isInflight ? { inflight: items } : { dispatched: items }), ...leadRule,
-        ...(failures ? { failures, note: "有条目需要核对；其他条目的结果保留，不得重投未知项。" } : nextAction === "wait-children" ? { note: "已核实本轮宿主收单；收单不等于成员活动、完成或通知可达，请等待正式结项通知。" } : nextAction === "recover" ? { note: "本波已报告或没有可证明的等待条件；请重新推进或按条目核对。" } : {}),
+        ...(failures ? { failures, note: "有条目需要核对；其他条目的结果保留，不得重投未知项。" } : nextAction === "recover" ? { note: "本波已报告或没有可证明的等待条件；请重新推进或按条目核对。" } : {}),
       }
       const localCommitted=plan.receipt?.effect==='committed'||isDispatchPlan
       const newReceipt=items.some(i=>i.aborted===true||i.ok===true&&i.receiptVerified===true&&!i.reused&&!i.priorActivityConfirmed)
       const registered=items.some(i=>i.registered===true)
       const effect=nextAction==='recover'?(localCommitted||newReceipt||registered?'partial':'unknown'):
         nextAction==='wait-prior-turn'?(localCommitted||newReceipt?'partial':'observed'):localCommitted||newReceipt?'committed':'observed'
+      // 两种等待出口的固定停轮指令由 WAIT_MEMBER 回执统一生成并公开，而非正常派单会裁掉的 note。
+      // Lead 必须一句话简报用户后立即结束本轮等成员完成通知，不再查询、催促或重复派发。
       const receipt=attachReceipt(result,{command:'dispatch-plan',surface:'tw-dispatch',effect})
       const view=project(receipt,{command:"dispatch-plan",surface:"tw-dispatch"})
       if(nextAction==="wait-children")sleepConfirm.noteDispatch(exec,receipt)

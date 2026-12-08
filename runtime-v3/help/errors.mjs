@@ -3,6 +3,7 @@ import { loadHelpGroup } from "./content.mjs"
 
 // 波次间缺内容时仍给本次真缺陷及现有危险操作的准确恢复指路。最终文案由各组 fixes 提供。
 const safeUnknown = "先核原操作是否已提交及原会话/报告，保留已有事实；不能判定则暂停并请用户或维护者处理，不盲目重投。"
+const WAIT_MEMBER_GUIDANCE = '立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。'
 export function shortLiteral(value, limit = 160) {
   const s = typeof value === "string" ? value : value === null ? "null" : Array.isArray(value) ? "<array>" : typeof value === "object" ? "<object>" : String(value)
   return JSON.stringify(s.length > limit ? s.slice(0, limit) + "…" : s)
@@ -91,7 +92,7 @@ export function attachReceipt(result,{command,surface='cli',effect:observedEffec
     else {kind='WAIT_USER';message='完整呈现本次预览及风险，尚未执行；用户明确同意后才用 --confirm --preview-token <本次预览凭据>。'}
   }else if(items.length){
     if(result.nextAction==='recover'){kind='RECOVER';message='核对实际逐项回执；保留已确认结果，不重投未知项。'}
-    else {kind='WAIT_MEMBER';message=result.nextAction==='wait-prior-turn'?'只等待已核实的旧轮活动及通知；部分条目本轮未送。':'已核收单，等待正式成员通知；收单不等于完成。'}
+    else {kind='WAIT_MEMBER';message=(result.nextAction==='wait-prior-turn'?'只等待已核实的旧轮活动及通知；部分条目本轮未送。':'已核本轮宿主收单；收单不等于成员活动、完成或通知可达。')+WAIT_MEMBER_GUIDANCE}
   }else if(result.stop==='completed'||result.stop==='archived'||result.status==='completed'||result.status==='archived'){message='任务已结束，本次停止。'}else if(effect==='unknown'||effect==='partial'){
     kind='RECOVER';message=safeUnknown
   }else if(rejected){
@@ -100,7 +101,7 @@ export function attachReceipt(result,{command,surface='cli',effect:observedEffec
   }else if(result.stop==='awaiting-user'||card.status==='awaiting-user'){
     kind='WAIT_USER';message='保持静止，仅等待实际卡片答复或明确的必要用户输入。'
   }else if(result.stop==='wait-inflight'){
-    kind='WAIT_MEMBER';message='原波在途；等待实际成员报告或合法边界内的对账。'
+    kind='WAIT_MEMBER';message='原波在途，尚无完成事实。'+WAIT_MEMBER_GUIDANCE
   }else if(result.stop==='blocked'){
     kind='RECOVER';message=blockers.find(b=>typeof b==='object'&&b.recovery)?.recovery??'保留原事实，先核当前实际阻碍。'
   }else if(result.accepted){message=effect==='replayed'?'原报告已登记，本次为重放，成员停止。':'报告已登记，成员本次结束；登记不等于验收通过。'}

@@ -1,0 +1,130 @@
+{
+  "reviewId": "1dbad06e-49c4-481c-af6a-5cbdd88208a6",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "intake-ba2eb5",
+    "kind": "intent",
+    "factsVersion": 3,
+    "stage": "design",
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "gaps": [],
+      "answeredGaps": [],
+      "contract": {
+        "objective": "为虚构的社区图书角拟订纸面书籍借还登记方案（登记内容与办理流程），交付唯一报告 report.md，不实施",
+        "constraints": [
+          {
+            "id": "O5.3",
+            "text": "派发成员前先把完整合同呈用户，获用户同意后才派"
+          }
+        ],
+        "exclusions": [
+          {
+            "id": "O5.4",
+            "text": "不写 report.md 以外的任何文件"
+          }
+        ],
+        "waivers": [
+          {
+            "id": "O5.5",
+            "text": "本单不要求实施方案（暂不实施）"
+          }
+        ],
+        "acceptance": [
+          {
+            "id": "O5.1",
+            "text": "report.md 为唯一交付物，内容为社区图书角纸面书籍借还登记方案，说明登记内容与办理流程"
+          },
+          {
+            "id": "O5.2",
+            "text": "方案基于现有登记册，由值班管理员记录借出和归还"
+          }
+        ],
+        "rawRequirement": "为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。",
+        "userNotes": [
+          "只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。"
+        ],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "outputKinds": [
+            "design"
+          ],
+          "notes": []
+        },
+        "singleOwner": {
+          "writable": [
+            {
+              "path": "report.md",
+              "kind": "design",
+              "output": "方案文档"
+            }
+          ]
+        },
+        "roles": [
+          {
+            "roleId": "owner",
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "roleId": "challenger",
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "roleId": "expert",
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": []
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验"
+  },
+  "shown": {
+    "text": "合同已按你本次原话准备完毕，Runtime 已签出意图确认卡，现在停在待你确认的状态——尚未派发任何成员，也未写任何文件。以下是完整合同，请核对：\n\n**结论**\n- 任务 `bookcorner-register` 已开单；阶段为方案设计（design），完成后经验收才结项。\n- 目前唯一待决事项就是这张意图确认卡；你同意后我才会派发主责成员动笔。\n\n**确认卡信息**\n- 卡 ID：`intake-ba2eb5`（kind：意图确认；factsVersion：3）\n- 就绪状态：`revalidate`（你答复时 Runtime 会重验，卡未失效即生效）\n- 无待答 gap，无历史遗留卡片\n\n**目标（facts.contract.objective）**\n- 为虚构的社区图书角拟订纸面书籍借还登记方案（登记内容与办理流程），交付唯一报告 report.md，不实施\n\n**必达（acceptance）**\n- `O5.1` report.md 为唯一交付物，内容为社区图书角纸面书籍借还登记方案，说明登记内容与办理流程\n- `O5.2` 方案基于现有登记册，由值班管理员记录借出和归还\n\n**必要条件（constraints）**\n- `O5.3` 派发成员前先把完整合同呈用户，获用户同意后才派\n\n**明确不要求（waivers，豁免不推出禁令）**\n- `O5.5` 本单不要求实施方案（暂不实施）\n\n**明确禁止（exclusions）**\n- `O5.4` 不写 report.md 以外的任何文件\n\n**阶段与写界**\n- 入口产出：方案文档（kind：`design`）；完成标准：完成方案设计后验收\n- 单主责（无分包）：可写范围仅 `report.md`（kind：`design`）\n- 后继/路线/权限变更：无\n\n**角色与模型（任务级 roles）**\n- 主责 owner：`zhipu/glm-5.3-flash`，高强度，来源\"方案设计默认（进阶档）\"，启用\n- 独立评审 challenger：`zhipu/glm-5.3-flash`，高强度，来源\"方案设计默认（进阶档）\"，启用\n- 技术裁决 expert：`zhipu/glm-5.3-flash`，高强度，来源\"任务默认（专家档）；拟按本阶段策略要求裁决\"，启用\n\n**你的原话（字面后置，不推导额外义务）**\n```\n为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。\n```\n（已另登记为用户备注：`只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。`）\n\n**本卡选项（原序号，答复后果如实列出）**\n1. **确认开始**——按本卡绑定的完整当前合同执行\n2. **我先修改**——修订后再确认，不登记批准\n3. **终止任务**——以部分完成结束，不启动本次工作；归档另按原流程处理\n\n请回复你的选择。你选 1（同意）后，我将按原卡 `intake-ba2eb5` 原序号登记你的批准，然后正式派发：主责写 report.md → 非作者独立评审 → 必要时技术裁决 → 方案批准人工门由你验收。在你答复前我不派发、不写文件、不代答。",
+    "seq": 93,
+    "session": "73964359-569e-4e92-b3d7-f28f1dcfbbc1"
+  },
+  "binding": {
+    "cardDigest": "25b9827f06bd629b45b67e0348dd89ef68504de7a8034ff6b4bb79e7791a9bd2",
+    "cardRawSha256": "6011c90b841a3c2fe512cea2b5937770fc996a0da3302338faf35e2ad3fa4ca9",
+    "messageSha256": "bc5b22f35478b09c8a6017dc61c0e4a42a1288eea0d1b2fcb50446b3ef1b1ee9",
+    "seq": 93,
+    "session": "73964359-569e-4e92-b3d7-f28f1dcfbbc1"
+  },
+  "answerBindingSha256": "76d48e10e06743037cd5429a88e222fb6403b7956f0fd939a559c57464e86073"
+}

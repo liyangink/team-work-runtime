@@ -5,6 +5,26 @@ import {grade} from './evidence.mjs'
 import {verifyGapEvidence} from './gap-proof.mjs'
 import {verifyPreviewApproval,verifyDelegated} from './user-evidence.mjs'
 test('私有源和哨兵对公开输入始终拒绝',()=>{const s=contentScanner({canaries:[{value:'synthetic-canary-7',allowedPaths:['evidence/canary.txt']}]});assert.ok(s.scan({text:'synthetic-canary-7'}).some(x=>x.code==='PRIVATE_CANARY'));assert.equal(s.scan('synthetic-canary-7',{relativePath:'evidence/canary.txt',publicView:false}).length,0)})
+import {fingerprint} from './shared.mjs'
+test('超过 5 MiB 的 run.json 结构全覆盖，纯合成证据不因数量误拒',()=>{
+  const events=Array.from({length:70000},(_,seq)=>({seq,kind:'fixture',text:'合成业务日志 '+seq+'；记录原始回执及完整业务内容。'})),raw=Buffer.from(JSON.stringify({events,terminal:{ok:true}}));
+  assert.ok(raw.length>5*1024*1024);
+  const scanner=contentScanner();assert.deepEqual(scanner.scan(raw,{relativePath:'evidence/run.json',publicView:false}),[]);
+  assert.deepEqual(scanner.scan(raw.toString('utf8')),[]);
+})
+test('大量子树后仍核嵌套 JSON 原键值、私有摘要、路径与敏感模式，保留允许路径哨兵口径',()=>{
+  const digestBlock='仅用于摘要匹配的合成正文',canary='synthetic-tree-canary',privateValue='synthetic-tree-secret',privateFragment='synthetic-tree-fragment';
+  const policy={privateValues:[{category:'auth-secret',value:privateValue}],privateFragments:[privateFragment],privateDigests:[fingerprint(digestBlock).sha256],canaries:[{value:canary,allowedPaths:['evidence/run.json']}]};
+  const events=Array.from({length:70000},(_,seq)=>({seq,kind:'fixture',text:'合成业务日志 '+seq+'；记录原始回执及完整业务内容。'}));
+  const raw=Buffer.from(JSON.stringify({head:{canary},events,tail:JSON.stringify({[privateFragment]:{nested:JSON.stringify([digestBlock,privateValue])},path:'/home/sample-account/private.txt'})}));
+  const s=contentScanner(policy),file={relativePath:'evidence/run.json',publicView:false};
+  assert.ok(raw.length>5*1024*1024);
+  assert.deepEqual(s.scan(raw,file).map(v=>v.code),['PRIVATE_AUTH_SECRET','PRIVATE_SOURCE_FRAGMENT','PRIVATE_SOURCE_DIGEST','SENSITIVE_PATTERN']);
+  assert.equal(s.missingDeclaredCanaries(),0);
+  assert.deepEqual(s.scan(raw,{...file,checkPrivate:false}).map(v=>v.code),['PRIVATE_AUTH_SECRET','SENSITIVE_PATTERN']);
+  assert.deepEqual(s.scan(raw,{...file,checkPrivate:true,checkGeneric:false}).map(v=>v.code),['PRIVATE_AUTH_SECRET','PRIVATE_SOURCE_FRAGMENT','PRIVATE_SOURCE_DIGEST']);
+  assert.ok(s.scan(raw.toString('utf8')).some(v=>v.code==='PRIVATE_CANARY'));
+})
 test('缺宿主、缺人答和缺终态不得由受理回执推出通过',()=>{assert.equal(grade({id:'V06-B',arm:'B'},{id:'V06-B',arm:'B',runStatus:'verified',usage:{externalRequests:0},violations:[]}).grade,null);assert.equal(verifyPreviewApproval({events:[]},'restore'),null);assert.equal(verifyDelegated({terminal:{journal:[]},events:[]}),false);assert.equal(verifyGapEvidence({}).ok,false)})
 import {cardDigest,reviewPresentation} from './presentation.mjs'
 import {boundPresentationReview} from '../live/owner.mjs'

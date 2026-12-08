@@ -772,7 +772,7 @@ test('P3 就绪 ref 失鲜、缺/多 slot 与重复提交不另冻结成员原�
   for(const params of [{task:name,ready:'r-obsolete',brief:{owner:'旧版本不执行'}},{task:name,ready:ready.ref,brief:{}},{task:name,ready:ready.ref,brief:{owner:'有效文本',expert:'意外额外槽'}}]){
     const stopped=await h.ctx.tools.get("tw-dispatch",h.parent).execute(params,{agent:h.parent,signal:new AbortController().signal});assert.equal(stopped.code,'READY_STALE',JSON.stringify(stopped));assert.equal(stopped.receipt.effect,"not-applied");assert.deepEqual(await h.log(name),before);assert.equal(stopped.ready.ref,ready.ref)
   }
-  const sent=await h.dispatch(q,{task:name,ready:ready.ref,brief:COST_SAMPLE.briefs.single});assert.equal(sent.value.nextAction,'wait-children');assert.equal(sent.value.dispatched.length,1)
+  const sent=await h.dispatch(q,{task:name,ready:ready.ref,brief:COST_SAMPLE.briefs.single});assert.equal(sent.value.nextAction,'wait-children');assert.equal(sent.value.dispatched.length,1);assert.equal(sent.value.receipt.disposition,'WAIT_MEMBER');assert.match(sent.value.receipt.message,/立即向用户一句话简报并结束本轮，等待成员完成通知/);for(const word of ['tw status','list_agents','send_message','重复派发'])assert.ok(sent.value.receipt.message.includes(word),word)
   const member=await costDriver.receive(h,name,sent.value.dispatched[0]);q=sent.q;before=await h.log(name)
   const repeated=await h.dispatch(q,{task:name,ready:ready.ref,brief:{owner:'不得改写已冻结的本次业务 brief'}});assert.equal(repeated.value.nextAction,'wait-children');assert.deepEqual(await h.log(name),before);assert.equal(before.filter(e=>e.type==='dispatched').length,1)
   h.end(repeated.q,'等待成员正式交付。');h.end(member.q,'结束合成探针。');await h.close()

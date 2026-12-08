@@ -256,7 +256,9 @@ export function project(result,{command,surface='cli'}={}){
   // 只读结果的恢复文字是条件，不把写示例或下一步包装成查询结果。
   const receipt=result.receipt??base.receipt??{effect:'unknown',exit:{kind:'RECOVER',message:'操作结果未核定。'}}
   const blockers=unique([...(receipt.blockers??[]),...(merged.blockers??[])].map(b=>object(b)?issue(b):{message:String(b)})).filter(b=>!(out.issues??[]).some(x=>same(x,b))&&!(out.reasons??[]).some(x=>same(x,b))&&!cards.some(c=>(c.blockers??[]).some(x=>same(issue(x),b)))&&!(out.blockedPackages??[]).some(x=>same(x,b)))
-  out.receipt={effect:receipt.effect,disposition:receipt.exit?.kind??receipt.disposition??'STOP',...(blockers.length?{blockers}:{}),...(receipt.effect==='unknown'||receipt.effect==='partial'?present('message',receipt.exit?.message??receipt.message):{})}
+  const disposition=receipt.exit?.kind??receipt.disposition??'STOP'
+  // WAIT_MEMBER 是停轮指令，不是失败修法；成功收单也必须原样公开这段操作提示。
+  out.receipt={effect:receipt.effect,disposition,...(blockers.length?{blockers}:{}),...(disposition==='WAIT_MEMBER'||receipt.effect==='unknown'||receipt.effect==='partial'?present('message',receipt.exit?.message??receipt.message):{})}
   if(['status','gate'].includes(command)&&merged.ok!==false){delete out.fix;delete out.nextAction;out.receipt.disposition='STOP'}
   if(!cards.length&&merged.question)out.question=merged.question
   if(out.accepted){delete out.manifest;delete out.note}
@@ -267,4 +269,4 @@ export const render=view=>JSON.stringify(view)
 export function renderTerminal(view){return JSON.stringify(view,null,2)}
 
 // 宿主仅据基础公共形状校验，不在 schema 中复制领域合同。
-export const PUBLIC_OUTPUT_SCHEMA=Object.freeze({type:'object',properties:{viewVersion:{type:'integer'},ok:{type:'boolean'},advanced:{type:'array',items:{type:'object'}},accepted:{type:'boolean'},reportId:{type:'string'},ver:{type:'integer'},receipt:{type:'object',properties:{effect:{type:'string'},disposition:{type:'string'},blockers:{type:'array',items:{type:'object'}}}},pendingDecisions:{type:'array',items:{type:'object'}},staleDecisions:{type:'array',items:{type:'object'}},inflight:{type:'array',items:{type:'object'}},dispatched:{type:'array',items:{type:'object'}},issues:{type:'array',items:{type:'object'}},registered:{type:'array',items:{type:'object'}},code:{type:'string'},message:{type:'string'}}})
+export const PUBLIC_OUTPUT_SCHEMA=Object.freeze({type:'object',properties:{viewVersion:{type:'integer'},ok:{type:'boolean'},advanced:{type:'array',items:{type:'object'}},accepted:{type:'boolean'},reportId:{type:'string'},ver:{type:'integer'},receipt:{type:'object',properties:{effect:{type:'string'},disposition:{type:'string'},blockers:{type:'array',items:{type:'object'}},message:{type:'string'}}},pendingDecisions:{type:'array',items:{type:'object'}},staleDecisions:{type:'array',items:{type:'object'}},inflight:{type:'array',items:{type:'object'}},dispatched:{type:'array',items:{type:'object'}},issues:{type:'array',items:{type:'object'}},registered:{type:'array',items:{type:'object'}},code:{type:'string'},message:{type:'string'}}})

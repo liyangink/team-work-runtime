@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c390c4",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "22b44314648f6c5c595759329e709b194fddcf3e453a04ad015d2b8d8dfb2605",
+  "offlineRunId": "142d0275-0295-4d69-860a-20878e51dbaa",
+  "proofDigest": "dc952d5f7860468aed16297e302c733b68e68ef11025764dd6f8c7591328f692",
+  "summarySha256": null,
+  "userQuote": "1 接受 提交，然后开始 实际模型测试 | 1（确认 intake-c390c4）| 1（确认旧 GLM-5.3 未决 sent 20d35a738c669a5c1f5c37cf 继续留在独立旧账占额冻结，不重试、不清账、不转移至本次 Flash 新账，并立即开跑 Flash 五格冒烟）",
+  "historicalDisposition": "明确保留旧 GLM-5.3 未决 sent（20d35a738c669a5c1f5c37cf）在 results-v2/glm53/full/reservations-v2.json 独立旧账继续占额冻结，不重试、不清账、不转移至本次 Flash 新账；保留历史 results/(871文件) 与两档实测原件不删改、不混分母，28,909 B 旧参考暂不退役。"
+}

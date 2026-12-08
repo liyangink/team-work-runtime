@@ -21,10 +21,19 @@ export function simulationApproval(batch,{totalMicros=607200,model=target.model}
 const reserve=(ledger,runId,requestId)=>ledger.reserve({runId,requestId,route:target.route,wireDigest:'a'.repeat(64),inputBound:1000,outputBound:50});
 // 仅在独占合成目录验证真实批次的磁盘合同：五格原来源取自刚跑的零连接实际宿主/CLI。
 // 网络标记和无金额上限的预约账只是影子文件的测试输入；不送真实请求、不改原合成核验、不导出为实测结果。
-export function exerciseRemainingEvidence({repoRoot,arms,attempts,liveTarget=TARGET}){
+export function exerciseRemainingEvidence({repoRoot,arms,attempts,liveTarget=TARGET,calibrationAttempt}){
  const base=path.join(repoRoot,'evals/tool-help-blind/results-v2'),approved=requestedApproval('calibration','intake-123456',liveTarget),remaining=requestedApproval('remaining','dec-654321',liveTarget),offlineProof={implementationDigest:'a'.repeat(64),host:{digest:'b'.repeat(64)},frozen:Object.fromEntries(Object.entries(arms).map(([arm,f])=>[arm,f.manifest]))};
  for(const name of ['calib','full','glm53']){fs.mkdirSync(path.join(base,name),{recursive:true});fs.writeFileSync(path.join(base,name,'sentinel'),'历史原字节',{flag:'wx'})}
- const directory=resultDirectory(repoRoot,'calibration',liveTarget),full=path.join(base,'slim',liveTarget.model,'full'),checks=[],cells=[],files=[],rows=[];let clock=1000;const ledger=openBatchLedger(directory,approved,{clock:()=>clock});
+ const first=resultDirectory(repoRoot,'calibration',liveTarget);let firstEvidence=null;
+ if(calibrationAttempt){
+  // 另设一份已停止的首跑影子账；不把失败格移进重跑的成绩或余批预约。
+  const firstApproval=requestedApproval('calibration','intake-111111',liveTarget),old=openBatchLedger(first,firstApproval,{clock:()=>1000}),runId='synthetic-first',requestId='synthetic-first-request';
+  old.start({id:selection.calibration[0],runId});old.reserve({runId,requestId,route:firstApproval.target.route,wireDigest:'a'.repeat(64),inputBound:null,outputBound:null});old.sent(requestId);old.settle(requestId,{inputTokens:100,outputTokens:12});old.closeRun(runId);old.stop('CONTENT_STRUCTURE_COVERAGE_LIMIT');
+  fs.writeFileSync(path.join(first,'summary.json'),JSON.stringify({schemaVersion:2,trialVersion:'slim/1',batch:'calibration',mode:'live',completed:false,approval:firstApproval,stop:'CONTENT_STRUCTURE_COVERAGE_LIMIT'}),{flag:'wx'});
+  fs.writeFileSync(path.join(first,'blocked-diagnostic.md'),'合成首跑停止诊断',{flag:'wx'});firstEvidence=hashes(first);
+ }
+ const directory=calibrationAttempt?resultDirectory(repoRoot,'calibration',liveTarget,calibrationAttempt):first,full=path.join(base,'slim',liveTarget.model,'full'),checks=[],cells=[],files=[],rows=[];let clock=1000;const ledger=openBatchLedger(directory,approved,{clock:()=>clock});
+ const firstUnchanged=()=>{if(firstEvidence)assert.deepEqual(hashes(first,Object.keys(firstEvidence)),firstEvidence,'首跑现场及预约账零写')};
  assert.deepEqual(attempts.map(x=>x.e.id),selection.calibration);
  for(const {e,g} of attempts){
   assert.equal(e.mode,'offline');assert.equal(e.usage.externalRequests,0);assert.equal(e.accounting.mode,'simulation');assert.equal(e.target.model,liveTarget.model);assert.ok(g.ok&&verifyProjectedSources(liveEvidenceProjection(e,g)));
@@ -37,13 +46,18 @@ export function exerciseRemainingEvidence({repoRoot,arms,attempts,liveTarget=TAR
   const row=liveEvidenceProjection(shadow,g);row.sourceProof=verifyProjectedSources(row);assert.ok(row.sourceProof);row.requestReservations=projectRequestReservations(shadow.responseLedger);
   const name=row.caseId+'-'+row.runId+'.json',bytes=Buffer.from(JSON.stringify(row)+'\n');fs.writeFileSync(path.join(directory,name),bytes,{flag:'wx'});cells.push({name,row,bytes});files.push({name,sha256:sha(bytes)});rows.push(Object.fromEntries(['caseId','arm','runId','runStatus','grade','ok','reason','usage','corrections','diagnostics','sourceProof'].map(k=>[k,row[k]])));
  }
- const ledgerFile=path.join(directory,'reservations-v2.json'),ledgerBytes=fs.readFileSync(ledgerFile),summaryFile=path.join(directory,'summary.json'),summary={schemaVersion:2,trialVersion:'slim/1',mode:'live',batch:'calibration',completed:true,stop:null,caseDigest,approval:approved,offlineProof,rows,files,notStarted:[],ledgerSha256:sha(ledgerBytes)},writeSummary=value=>{const bytes=Buffer.from(JSON.stringify(value)+'\n');fs.writeFileSync(summaryFile,bytes);return {userReleaseRef:remaining.decisionRef,summarySha256:sha(bytes)}};
- const release=writeSummary(summary),options={repoRoot,approval:remaining,release,offlineProof},code='CALIBRATION_CELL_EVIDENCE_UNRESOLVED';
+ const ledgerFile=path.join(directory,'reservations-v2.json'),ledgerBytes=fs.readFileSync(ledgerFile),summaryFile=path.join(directory,'summary.json'),summary={schemaVersion:2,trialVersion:'slim/1',mode:'live',batch:'calibration',...(calibrationAttempt?{calibrationAttempt}:{}),completed:true,stop:null,caseDigest,approval:approved,offlineProof,rows,files,notStarted:[],ledgerSha256:sha(ledgerBytes)},writeSummary=value=>{const bytes=Buffer.from(JSON.stringify(value)+'\n');fs.writeFileSync(summaryFile,bytes);return {userReleaseRef:remaining.decisionRef,summarySha256:sha(bytes)}};
+ const release=writeSummary(summary),options={repoRoot,approval:remaining,release,offlineProof,calibrationAttempt},code='CALIBRATION_CELL_EVIDENCE_UNRESOLVED';
  function rejected(label,change=()=>{},errorCode=code){
-  const altered=structuredClone(summary);try{const overrides=change(altered)??{},request={...options,release:writeSummary(altered),...overrides},before=hashes(directory);assert.throws(()=>prepareRemaining(request),{code:errorCode},label);assert.deepEqual(hashes(directory),before,label+' 不能改原五格与账');assert.equal(fs.existsSync(full),false,label+' 不能创建余批');checks.push({label,ok:true})}finally{for(const cell of cells)fs.writeFileSync(path.join(directory,cell.name),cell.bytes);fs.writeFileSync(ledgerFile,ledgerBytes);writeSummary(summary)}
+  const altered=structuredClone(summary);try{const overrides=change(altered)??{},request={...options,release:writeSummary(altered),...overrides},before=hashes(directory);assert.throws(()=>prepareRemaining(request),{code:errorCode},label);assert.deepEqual(hashes(directory),before,label+' 不能改原五格与账');assert.equal(fs.existsSync(full),false,label+' 不能创建余批');firstUnchanged();checks.push({label,ok:true})}finally{for(const cell of cells)fs.writeFileSync(path.join(directory,cell.name),cell.bytes);fs.writeFileSync(ledgerFile,ledgerBytes);writeSummary(summary)}
  }
  const replaceRow=(s,i,row)=>{const bytes=Buffer.from(JSON.stringify(row)+'\n');fs.writeFileSync(path.join(directory,cells[i].name),bytes);s.files[i].sha256=sha(bytes)};
  assert.throws(()=>resultDirectory(repoRoot,'calibration',liveTarget),{code:'LIVE_BATCH_ALREADY_STARTED'});
+ if(calibrationAttempt){
+  assert.throws(()=>resultDirectory(repoRoot,'calibration',liveTarget,calibrationAttempt),{code:'LIVE_BATCH_ALREADY_STARTED'});
+  rejected('省略重试目录不得回落承接首份失败账',()=>({calibrationAttempt:undefined}),'CALIBRATION_NOT_RECONCILED');
+  rejected('重试摘要身份必须匹配明确选择',s=>{delete s.calibrationAttempt},'CALIBRATION_NOT_RECONCILED');
+ }
  rejected('缺独立人答',()=>({release:null}),'FULL_USER_RELEASE_REQUIRED');
  rejected('异候选',()=>({offlineProof:{...offlineProof,frozen:{}}}),'CALIBRATION_NOT_RECONCILED');
  rejected('复用旧批准',()=>({approval:requestedApproval('remaining',approved.decisionRef,liveTarget),release:{...release,userReleaseRef:approved.decisionRef}}),'CALIBRATION_NOT_RECONCILED');
@@ -62,9 +76,9 @@ export function exerciseRemainingEvidence({repoRoot,arms,attempts,liveTarget=TAR
  rejected('原逐笔预约与已审 wire 错配，即使来源仍通过',s=>{const row=structuredClone(cells[0].row);row.requestReservations[0].wireSha256='0'.repeat(64);assert.ok(verifyProjectedSources(row));replaceRow(s,0,row)});
  rejected('原逐笔结算用量被改',s=>{const row=structuredClone(cells[0].row);row.accounting.reservations[0].usage.inputTokens++;replaceRow(s,0,row)});
  rejected('原账 runId 不对应实际格',s=>{const account=JSON.parse(ledgerBytes),q=Object.values(account.requests)[0];q.runId=rows[1].runId;const bytes=Buffer.from(JSON.stringify(account)+'\n');fs.writeFileSync(ledgerFile,bytes);s.ledgerSha256=sha(bytes)});
- const before=hashes(directory),prepared=prepareRemaining(options);assert.equal(prepared.directory,full);assert.deepEqual(prepared.prior,rows);assert.deepEqual(fs.readFileSync(path.join(full,'reservations-v2.json')),ledgerBytes);assert.deepEqual(hashes(directory),before);assert.throws(()=>prepareRemaining(options),{code:'LIVE_BATCH_ALREADY_STARTED'});
+ const before=hashes(directory),prepared=prepareRemaining(options);assert.equal(prepared.directory,full);assert.deepEqual(prepared.prior,rows);assert.equal(prepared.calibrationRelease.calibrationAttempt,calibrationAttempt);assert.deepEqual(fs.readFileSync(path.join(full,'reservations-v2.json')),ledgerBytes);firstUnchanged();assert.deepEqual(hashes(directory),before);assert.throws(()=>prepareRemaining(options),{code:'LIVE_BATCH_ALREADY_STARTED'});
  const joined=openBatchLedger(full,remaining).snapshot();assert.equal(Object.keys(joined.runs).length,5);assert.equal(Object.keys(joined.requests).length,rows.reduce((n,r)=>n+r.usage.externalRequests,0));assert.deepEqual(fs.readFileSync(ledgerFile),ledgerBytes);for(const name of ['calib','full','glm53'])assert.equal(fs.readFileSync(path.join(base,name,'sentinel'),'utf8'),'历史原字节');
- checks.push({label:'五格实体、原逐笔账和冷验来源齐全才独占承接，原证据不写',ok:true});return {ok:true,cells:cells.length,checks,synthetic:true,externalRequests:0};
+ firstUnchanged();checks.push({label:'五格实体、原逐笔账和冷验来源齐全才独占承接，原证据不写',ok:true});return {ok:true,cells:cells.length,checks,synthetic:true,externalRequests:0,...(calibrationAttempt?{calibrationAttempt,firstEvidenceUnchanged:true}:{})};
 }
 export async function offlineAccounting({arms,hostRef,liveTarget,notify=()=>{}}){
  const own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-ledger-');const checks=[],runs=[],calibration=[],correctionProbes=[],check=async(label,fn)=>{try{await fn();checks.push({label,ok:true})}catch(err){checks.push({label,ok:false,code:err.code??'ASSERTION',detail:String(err.message).slice(0,190)})}};const dir=()=>fs.mkdtempSync(own.root+'/account-');
@@ -97,6 +111,7 @@ export async function offlineAccounting({arms,hostRef,liveTarget,notify=()=>{}})
     notify('Z7-'+id,checks.at(-1)?.ok===true)
   }
   let remainingEvidence=null;await check('余批冷核原五格文件、来源与逐笔结算才准独占承接',()=>{remainingEvidence=exerciseRemainingEvidence({repoRoot:dir(),arms,attempts:calibration,liveTarget:liveTarget??TARGET});assert.equal(remainingEvidence.ok,true);assert.equal(remainingEvidence.externalRequests,0)});
+   let calibrationRetryEvidence=null;await check('独占校准重试只承接选定原件，首份失败现场与账零写',()=>{calibrationRetryEvidence=exerciseRemainingEvidence({repoRoot:dir(),arms,attempts:calibration,liveTarget:liveTarget??TARGET,calibrationAttempt:'batch-2'});assert.equal(calibrationRetryEvidence.ok,true);assert.equal(calibrationRetryEvidence.externalRequests,0);assert.equal(calibrationRetryEvidence.firstEvidenceUnchanged,true)});
   // 专用机械探针另有独占模拟账，不计入 24 规划格或实际外发；T 使用已完成的纯合成校准快照供同一剩余批入口复验。
   for(const surface of ['N','T'])for(const n of [2,3,4]){
    const spec=all.find(s=>s.id===(surface==='N'?'Q01-B':'Q02-B')),directory=dir(),approval=approved;
@@ -107,6 +122,6 @@ export async function offlineAccounting({arms,hostRef,liveTarget,notify=()=>{}})
   }
   let summary,liveSummary;await check('两实际出口同配对、单边缺 usage 不进成功成本',()=>{summary=summarize(runs.map(r=>r.verify),{simulation:true});liveSummary=summarize(runs.map(r=>r.live),{simulation:true});assert.deepEqual(summary,liveSummary);assert.equal(summary.planned,24);assert.equal(summary.eligiblePairs,4);const q=summary.pairs.find(r=>r.id==='Q03');assert.equal(q.eligible,false);assert.equal(q.outcome,'A-only-success');assert.equal(q.IB,null);assert.equal(summary.allAttempts.B.inputTokens,null);assert.equal(summarize(runs.map(r=>r.verify)).eligiblePairs,0)});
   await check('实际缺 usage 后持久停账',()=>{const l=openBatchLedger(real,remaining),d=l.snapshot();assert.ok(d.hardStop);assert.throws(()=>l.start({id:'V01-B',runId:'later'}));assert.equal(Object.values(d.requests).filter(q=>q.state==='unknown').length,1)});
-  return {ok:checks.every(c=>c.ok),tests:checks.length,checks,runs,remainingEvidence,correctionProbes,summary,liveSummary,hardCaps:{requests:limits.total.requests,tools:limits.total.tools,wallMinutes:limits.total.minutes,syntheticUpperMicros:approved.totalMicros},externalRequests:0}
+  return {ok:checks.every(c=>c.ok),tests:checks.length,checks,runs,remainingEvidence,calibrationRetryEvidence,correctionProbes,summary,liveSummary,hardCaps:{requests:limits.total.requests,tools:limits.total.tools,wallMinutes:limits.total.minutes,syntheticUpperMicros:approved.totalMicros},externalRequests:0}
  }finally{own.remove()}
 }

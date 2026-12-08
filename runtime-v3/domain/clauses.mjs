@@ -1,10 +1,10 @@
 // 条款身份和完整值一体保存；只有本次实际声明事件可以分配 O。
 import { digestValue } from './digests.mjs'
 import { refFormat } from './task-format.mjs'
-import { normalizePackageDefinition, snapshotPackages } from './intent-contract.mjs'
+import { normalizePackageDefinition, snapshotPackages, successorsOf, applyConfirmedContractEffect } from './intent-contract.mjs'
 import { applyPackageChanges } from './resource-edits.mjs'
 import { packageLives } from './keyseal.mjs'
-import { successorActivationValue } from './access.mjs'
+import { successorActivationValue } from './successors.mjs'
 import { confirmedIntakeHistory } from '../derive.mjs'
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v)
@@ -24,14 +24,14 @@ export function listsOf(intent={},packages=[]){
   const result={}
   for(const name of ['acceptance','constraints','exclusions','scopeNotes','waivers'])result[fieldOf(name)]=name==='scopeNotes'?intent.scope?.notes??[]:intent[name]??[]
   for(const p of packages??[])result['packages['+p.id+'].done']=p.done
-  for(const s of intent.access?.successors??[])for(const p of s.packages??[])result[successorField(s,p.id)]=p.done
+  for(const s of successorsOf(intent))for(const p of s.packages??[])result[successorField(s,p.id)]=p.done
   return result
 }
-export function requestedLists({replace,access,packages}){
+export function requestedLists({replace,access,successors,packages}){
   const result={}
   for(const [key,value] of Object.entries(replace??{}))result[fieldOf(key)]=value
   for(const p of packages??[])result['packages['+p.id+'].done']=p.done
-  for(const s of access?.successors??[])for(const p of s.packages??[])result[successorField(s,p.id)]=p.done
+  for(const s of successorsOf({access,successors}))for(const p of s.packages??[])result[successorField(s,p.id)]=p.done
   return result
 }
 // 先认完整请求在同一连续候选上的重试，再给新的声明编号。reuse 是已经核过实际前后约束的原件。
@@ -62,9 +62,10 @@ export function prepareClauses({input,current={},seq,reuse=null}){
   }
   return {values,declared}
 }
-export function applyClauseValues({replace,access,packages},values){
+export function applyClauseValues({replace,access,successors,packages},values){
   return {replace:replace===undefined?undefined:Object.fromEntries(Object.keys(replace).map(key=>[key,values[fieldOf(key)]])),
     access:access===undefined?undefined:{...access,...(access.successors?{successors:access.successors.map(s=>({...s,...(s.packages?{packages:s.packages.map(p=>({...p,done:values[successorField(s,p.id)]}))}:{})}))}:{})},
+    successors:successors===undefined?undefined:successors.map(s=>({...s,...(s.packages?{packages:s.packages.map(p=>({...p,done:values[successorField(s,p.id)]}))}:{})})),
     packages:packages===undefined?undefined:packages.map(p=>({...p,done:values['packages['+p.id+'].done']}))}
 }
 export function expandClauseClaim(field,value,claim,snapshot,declared={}, {retained=false}={}){
@@ -141,21 +142,21 @@ export function validateClauseFacts(journal){
       checkRows(e,forDelta(d.delta),tables(),{declares:!original,frozen})
       try{plan=applyPackageChanges(plan,d.delta)}catch(error){corrupt(error.message)}
       if(d.scopeChanges?.length)intent={...intent,checkScopeChanges:[...(intent.checkScopeChanges??[]),...d.scopeChanges]}
-      if(!d.proposedOnly){if(!active)corrupt('没有已授权合同的实际包资源提交。');active={...active,packages:snapshotPackages(plan),intent:{...active.intent,...(d.scopeChanges?.length?{checkScopeChanges:[...(active.intent.checkScopeChanges??[]),...d.scopeChanges]}:{})}};if(plan.length)delete active.firstWritable;activeSeq=e.seq}
+      if(!d.proposedOnly){if(!active)corrupt('没有已授权合同的实际包资源提交。');active=applyConfirmedContractEffect(active,e);activeSeq=e.seq}
     }
-    if(e.type==='route-recorded'&&d.requestCreated){intent={...intent,routeRequests:[...(intent.routeRequests??[]).filter(r=>r.stage!==d.stage),d.requestCreated]};checkRoutes(intent);if(active){active={...active,intent:{...active.intent,routeRequests:intent.routeRequests}};activeSeq=e.seq}}
-    if(e.type==='intent-authorized'||e.type==='decided'&&d.grant==='accept-intake'){
+    if(e.type==='route-recorded'&&d.requestCreated){intent={...intent,routeRequests:[...(intent.routeRequests??[]).filter(r=>r.stage!==d.stage),d.requestCreated]};checkRoutes(intent);if(active){active=applyConfirmedContractEffect(active,e);activeSeq=e.seq}}
+    if(e.type==='intent-authorized'||e.type==='contract-confirmed'||e.type==='decided'&&d.grant==='accept-intake'){
       const snapshot=d.snapshot??d.intakeSnapshot
       requireCurrent(snapshot);checkRoutes(snapshot.intent)
-      if(!same(snapshot.intent.access,intent.access)||!same(snapshot.intent.routeRequests??[],intent.routeRequests??[]))corrupt('获准合同中的条件范围或路线不是本次实际准备值。')
-      const source=e.type==='decided'?{kind:'humanChoice',choiceRef:d.decisionId,selection:{decisionId:d.decisionId,n:d.choiceN,grant:d.grant},submittedBy:d.submittedBy}:{kind:'caller-reported',sources:d.sources}
-      if(!active||!same(active.intent.access,snapshot.intent.access))accessSource=source
+      if(!same(successorsOf(snapshot.intent),successorsOf(intent))||!same(snapshot.intent.access,intent.access)||!same(snapshot.intent.routeRequests??[],intent.routeRequests??[]))corrupt('获准合同中的条件范围或路线不是本次实际准备值。')
+      const source=e.type==='decided'?{kind:'humanChoice',choiceRef:d.decisionId,selection:{decisionId:d.decisionId,n:d.choiceN,grant:d.grant},submittedBy:d.submittedBy}:e.type==='contract-confirmed'?d.approval.kind==='callerReported'?{kind:'callerReported',quote:d.approval.quote,candidateDigest:d.approval.candidateDigest}:accessSource:{kind:'caller-reported',sources:d.sources}
+      if(!active||!same(successorsOf(active.intent),successorsOf(snapshot.intent))||!same(active.intent.access,snapshot.intent.access))accessSource=source
       active=snapshot;activeSeq=e.seq
     }
     if(e.type==='stage-advanced'){
       if(d.from!==stage||d.stageEntrySeq!==entry)corrupt('后继激活不属于实际阶段进入。')
       // 该条件以当下已获准完整合同为准；曾经签过但已撤的、未到真实边的、重入的均不得再激活。
-      const successor=!entered.has(d.to)&&active?.intent.access?.successors?.find(s=>s.from===d.from&&s.to===d.to&&s.outcome===d.outcome)
+      const successor=!entered.has(d.to)&&successorsOf(active?.intent??{}).find(s=>s.from===d.from&&s.to===d.to&&s.outcome===d.outcome)
       if(Boolean(successor)!==Boolean(d.activation))corrupt('实际后继激活与已获准条件不一致。')
       if(successor){
         const a=d.activation,expected=successorActivationValue(active,{...accessSource,activationSeq:activeSeq},successor)
@@ -168,7 +169,7 @@ export function validateClauseFacts(journal){
     }
   }
   // 直接原话与卡答复沿用原合同历史的完整来源核验。缺有效批准的快照不进入下游包 life/权源投影。
-  if(journal.some(e=>e.type==='intent-authorized'||e.type==='decided'&&e.detail.grant==='accept-intake')){
+  if(journal.some(e=>e.type==='contract-confirmed'||e.type==='intent-authorized'||e.type==='decided'&&e.detail.grant==='accept-intake')){
     const decisions=journal.filter(e=>e.type==='decided'&&e.detail.disposition!=='superseded').map(e=>e.detail)
     const history=confirmedIntakeHistory({scope:journal[0].detail.initialScope,intent,journal,decisions,packages:plan})
     if(history.some(h=>h.unavailable))corrupt('原合同批准或实际逐项原话来源不可核验。')

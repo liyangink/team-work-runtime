@@ -76,12 +76,12 @@ export function ownerScopeState(view){
 export function prepareOwnerScope(view,requested,direction){
   const state=ownerScopeState(view),{upper,approved,outstanding,stale}=state
   if(!validRange(requested))throw Object.assign(new Error("plan 需要合法项目路径及类型，或明确无文件。"),{code:"DISPATCH_INPUT_REQUIRED"})
-  if(outstanding&&(!validRange(outstanding.range)||!includes(outstanding.range,requested))&&!same(direction?.fields?.ownerSelection,requested))throw Object.assign(new Error("未完成材料回应的实际范围不能扩大；须由 Human 明确给出完整新范围（fields.ownerSelection）。"),{code:"AUTH_KEY_REQUIRED"})
+  if(outstanding&&(!validRange(outstanding.range)||!includes(outstanding.range,requested))&&!direction?.quote?.trim())throw Object.assign(new Error("未完成材料回应的实际范围不能扩大；须由 Human 明确确认完整新范围，附 --user-quote。"),{code:"CONTRACT_UNCONFIRMED"})
   const covered=upper&&includes(upper,requested)
   const used=view.journal.some(e=>e.type==="dispatched"&&e.detail.role==="owner"&&e.detail.stageEntrySeq===stageEntrySeqOf(view.journal))
   const candidate=covered?upper:upper&&used?[...new Set([...upper,...requested].filter(s=>s!=="none"))]:requested
   const changed=Boolean(stale||outstanding&&!same(outstanding.range,requested)||!same(candidate,requested))
-  return {...state,requested,candidate,needsSelection:changed&&!(outstanding&&!stale&&same(outstanding.range,requested)),source:direction&&same(direction.fields.ownerSelection,requested)?{quote:direction.quote,fields:{ownerSelection:requested}}:undefined}
+  return {...state,requested,candidate,needsSelection:changed&&!(outstanding&&!stale&&same(outstanding.range,requested)),source:direction?.quote?{kind:"callerReported",quote:direction.quote}:undefined}
 }
 
 export function ownerScopeForDispatch(view,owner={}){
@@ -116,10 +116,17 @@ export function materialSelectionProblem(view,dispatch){
   return "实际范围选择已被替换；旧派单不得发布新版材料，请使用当前合法新派单。"
 }
 
-// B 的保留候选来自冻结前版，不从本轮路径或现盘猜 kind。收单另核当前 B 和可信快照。
+// 锁内的 B/W 同源投影：只读保留与可选择移出共享当前精确前版、包生命期和实际人授。
+// keepRefs 仍包括可原样保留的移出项；requiredKeepRefs 才是本轮不得漏列的义务。
 export function materialScope(view,detail){
-  const writeNow=detail.writable??[],baseVersion=Object.hasOwn(detail,"baseVersion")?detail.baseVersion:baselineRef(materialBaseline(view,detail.package??null))
-  const base=baseVersion&&view.reports.find(r=>same(baselineRef(r),baseVersion)&&r.stage===detail.stage&&r.package===(detail.package??null)&&(!detail.packageLife||r.packageLife===detail.packageLife))
+  const pkg=detail.package??null,entry=stageEntrySeqOf(view.journal),stage=detail.stage??currentStageOf(view.journal,view.scope)
+  const life=detail.packageLife??packageLives(view.journal,entry).get(pkg)?.life
+  const writeNow=detail.writable??[],baseVersion=Object.hasOwn(detail,"baseVersion")?detail.baseVersion:baselineRef(materialBaseline(view,pkg))
+  const base=baseVersion&&view.reports.find(r=>same(baselineRef(r),baseVersion)&&r.stage===stage&&r.stageEntrySeq===entry&&(r.package??null)===pkg&&r.packageLife===life)
   const outside=f=>!writableIncludes(writeNow,[{path:f.path,artifactKind:f.kind}])
-  return {writeNow,baseVersion,keepCandidates:(base?.files??[]).filter(outside)}
+  const keepRefs=(base?.files??[]).filter(outside).map(f=>({...f,baseVersion}))
+  const removals=detail.effect==='recordRecheck'?[]:view.journal.filter(e=>e.type==='material-removal-authorized'&&e.detail.stageEntrySeq===entry&&e.detail.packageLife===life&&(e.detail.package??null)===pkg&&same(e.detail.baseVersion,baseVersion)).flatMap(e=>e.detail.files)
+  const allowedRemoveRefs=keepRefs.filter(f=>removals.some(r=>same(r,f)))
+  const requiredKeepRefs=keepRefs.filter(f=>!allowedRemoveRefs.some(r=>same(r,f)))
+  return {writeNow,baseVersion,keepRefs,allowedRemoveRefs,requiredKeepRefs}
 }

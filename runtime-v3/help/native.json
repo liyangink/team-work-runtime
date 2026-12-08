@@ -1,381 +1,319 @@
 {
   "system": {
-    "description": "team-work 工具分工：\n- 正式任务只由 Lead 开单、拆包、决定和推进；正式波次由 Lead 用 tw-dispatch，成员只按派单工作，用 tw deliver/review 登记，不自行开正式团队。不主动播报或另发交卷摘要，Lead 问询、纠偏和叫停不受影响。\n- 按已授权合同与实际卡行动；原话只覆盖实际指定项。新确认按 kind/factsVersion/facts 完整呈现事实和原 choices，按实际被答卡 ID/原序号决定；缺漏、争议或指向不明先停。awaiting-user 核实并呈卡后结束回合；待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。\n- 裁决默认按项目策略；仅调整设置按用户明确方向/实际确认生效，不跳过独立评审或人工门。旧写者是否停写须实际核实，作废不是撤权。\n- 普通委派、成员内部只读助手：原生 subagent（继承用 subagent_fork）；成员辅助限 junior、可写为空、限定小问题，不得继续委托，由发起者核验；续聊用 send_message。普通选档查 tw models（缺档 unresolved），用 list_subagent_models 精确查询，按宿主允许范围，不猜。\n- 工具用法查 tw help <命令>（或 tw help 总览）；确认卡完整呈现与恢复见 tw help lead decision。"
+    "description": "Lead 开单、计划、决定、正式派发；成员只在租约内工作并 deliver/review。按实际获准合同、真实原卡原序号；待答静止、不能代答。普通助手用 subagent，成员仅 junior 只读且不得继续委派。争议先停。缺档查 tw models，不猜。当前 lease/1，旧规则接口按 tw help 解释。"
   },
   "tw": {
-    "description": "CLI 字符串数组，原生只认真实会话身份及 cwd；仅精确帮助可在配置失败时用。公开 JSON 视图按 pendingDecisions/staleDecisions 呈现卡，accepted:true 仅证报告登记。",
+    "description": "CLI 参数数组直传；status <task>/gate <task> 只读；Lead open/plan/decide，成员 deliver/review。例 {\"args\":[\"help\",\"plan\"]}。",
     "parameterDescriptions": {
-      "args": "CLI 字符串参数数组，每个 flag 与值各一项，JSON 值作为一个字符串。不拼 shell 命令。例：{\"args\":[\"help\",\"plan\"]}。"
+      "args": "每个参数和值单独一项，JSON 是一个字符串。"
     },
     "outputDescriptions": {
-      "ok": "本次调用是否取得结果，不等于验收。",
-      "receipt": "实际效果/停止条件/问题。",
-      "pendingDecisions": "当前待决卡原业务事实。"
+      "ok": "调用结果",
+      "receipt": "实际提交或停止状态"
     }
   },
   "tw-dispatch": {
-    "description": "原生正式波次或终端原接收者对账，按 receipt 和逐项回执：wait-children 只证本轮收单，wait-prior-turn 等实际旧轮，recover 核对未知项；awaiting-user 停止。深入操作见 tw help tw-dispatch。",
+    "description": "单次推进或恢复。复用真实 ready，按各 slot 写简短 brief；无 ready 时可取得 needs-brief。待答停止。",
     "parameterDescriptions": {
-      "task": "tw open 创建的任务名；非空字符串。",
-      "note": "侧栏标签简述，非空字符串；省略自动生成。"
+      "task": "任务名",
+      "ready": "当前实际 ready.ref",
+      "brief": "slot→业务 brief，每段一次",
+      "note": "可选展示标签"
     },
     "outputDescriptions": {
-      "ok": "仅本次调用状态；ok:true 仍可能有失败或待答，不是任务验收。",
-      "task": "任务名。",
-      "stage": "当前阶段（归档可 null）。",
-      "stop": "停止原因；新派批通常为 null，wait-prior-turn 或原在途批可为 wait-inflight；按实际回执行动。",
-      "nextAction": "wait-children=已核实本轮收单，不保证成员活动、完成或通知可达；wait-prior-turn=至少一项仅证实旧轮活动和通知、本轮未送；recover=失败/不确定或没有等待项（如全已报告）。",
-      "dispatched": "新派批各项对账结果，可含失败或未送达；stop:wait-inflight 也可能返回此数组。",
-      "inflight": "由原在途入口获得的各项对账结果。",
-      "failures": "失败条目数（非零时可见）。",
-      "pendingDecisions": "每张原卡仅出现一次，按实际 ID 与 choices 序号；失效单列。",
-      "staleDecisions": "失效卡，只按原合法取消或重签路径处置。",
-      "needsDecisionId": "须按实际被答卡的 decisionId 决定。",
-      "blockedPackages": "按包阻塞事实及恢复引用（无决定 ID 不算决定卡）。",
-      "code": "实际错误码。",
-      "message": "本次说明或错误原因。",
-      "fix": "按实际失败分支给的修复指引。",
-      "presentation": "适用的 Lead 呈现规则。",
-      "note": "整批共享提示，只出现一次。",
-      "dispatched[].action": "reported 已报告；wait/followup/recreated/fresh_rebuilt 核 receiptVerified、ok、sessionId；wait-prior-turn 本轮未送。",
-      "dispatched[].registered": "已登记映射，不是收单。",
-      "dispatched[].accepted": "宿主创建或发送回执，不是持久化收单。",
-      "dispatched[].receiptVerified": "已比对本轮冻结正文的收单证据。",
-      "dispatched[].priorActivityConfirmed": "已证旧轮仍活跃。",
-      "dispatched[].notificationConfirmed": "已证旧轮通知可达。",
-      "dispatched[].aborted": "受控首派已安全结清；修配置后可重新推进。",
-      "inflight[].action": "reported 已报告；wait/followup/recreated/fresh_rebuilt 核 receiptVerified、ok、sessionId；wait-prior-turn 本轮未送。",
-      "inflight[].registered": "已登记映射，不是收单。",
-      "inflight[].accepted": "宿主创建或发送回执，不是持久化收单。",
-      "inflight[].receiptVerified": "已比对本轮冻结正文的收单证据。",
-      "inflight[].priorActivityConfirmed": "已证旧轮仍活跃。",
-      "inflight[].notificationConfirmed": "已证旧轮通知可达。",
-      "inflight[].aborted": "受控首派已安全结清；修配置后可重新推进。",
-      "receipt": "本次实际效果、停止/等待/恢复出口与阻碍。"
+      "nextAction": "needs-brief / wait-children / wait-prior-turn / recover / complete",
+      "pendingDecisions": "真实待用户答复卡",
+      "dispatched": "已投递逐项回执",
+      "ready": "当前就绪事实"
     }
   },
   "fixes": {
-    "TW_DISPATCH_TASK_REQUIRED": [
-      {
-        "when": {},
-        "fix": "task 填 tw open 创建的实际非空任务名，不是 key 或标签。"
-      }
-    ],
-    "USAGE": [
-      {
-        "when": {
-          "surface": "tw"
-        },
-        "fix": "原生 tw 只收 args 字符串数组，如 {\"args\":[\"help\",\"plan\"]}；每个 flag 与值各一项，JSON 是一个字符串值，不传 shell 命令。若有 CLI 具体 fix 按其纠错。"
-      },
-      {
-        "when": {
-          "surface": "tw-dispatch",
-          "rule": "unknown-flag"
-        },
-        "fix": "原生 tw-dispatch 仅 task 及可选 note；实际范围由 tw plan --path、--writable 或 --no-files 事先准备。"
-      }
-    ],
-    "TW_CWD_UNRESOLVED": [
-      {
-        "when": {},
-        "fix": "先核实际任务及项目，在正确打开项目的 DSH 会话中重试；不从账号或标签猜项目，也不传不存在的 cwd 入参。"
-      }
-    ],
-    "TW_DISPATCH_CWD_UNRESOLVED": [
-      {
-        "when": {},
-        "fix": "先核实际任务及项目，在正确打开项目的 DSH 会话中重试；不从标签猜目录，不给 tw-dispatch 增加 cwd/projectRoot 入参。"
-      }
-    ],
-    "TW_DSH_CONFIG_UNRESOLVED": [
-      {
-        "when": {},
-        "fix": "核当前 profile 插件 Config 读取，恢复后用 tw models 核实际所需档；只读帮助严格形状仍可无快照查，例如 {\"args\":[\"help\",\"plan\"]}。业务不借旧配置降级、不猜模型。"
-      }
-    ],
     "TW_TIMEOUT": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
-      }
-    ],
-    "TW_DISPATCH_TIMEOUT": [
-      {
-        "when": {},
-        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "命令效果未核定；查原任务、key 和实际宿主回执，不盲重试。"
       }
     ],
     "TW_OUTPUT_UNPARSEABLE": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "命令效果未核定；查原任务、key 和实际宿主回执，不盲重试。"
       }
     ],
     "TW_SPAWN_FAILED": [
       {
         "when": {},
-        "fix": "先以实际只读状态（如 tw status <实际任务>）和原会话/回执核是否已提交；超时、输出不明不证明未写或未创建。核当前工具/Node/宿主版本及可读输出，只在确认安全时原入口重试，不重开任务或另建会话。"
+        "fix": "核对现有根包和启动入口，不重建任务。"
+      }
+    ],
+    "TW_CWD_UNRESOLVED": [
+      {
+        "when": {},
+        "fix": "在实际项目根的原会话重试。"
+      }
+    ],
+    "TW_DISPATCH_CWD_UNRESOLVED": [
+      {
+        "when": {},
+        "fix": "在实际项目根的原会话重试。"
+      }
+    ],
+    "TW_DSH_CONFIG_UNRESOLVED": [
+      {
+        "when": {},
+        "fix": "核当前 profile；仅无其他参数的精确 help 可降级。"
+      }
+    ],
+    "TW_DISPATCH_TASK_REQUIRED": [
+      {
+        "when": {},
+        "fix": "使用实际任务名及当前 ready/brief 或原在途恢复。"
       }
     ],
     "TW_DISPATCH_KEY_MISSING": [
       {
         "when": {},
-        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw status <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
-      }
-    ],
-    "TW_DISPATCH_STATE_UNKNOWN": [
-      {
-        "when": {},
-        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw status <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
+        "fix": "重验当前真实波/key；未证原单时不创建或补投。"
       }
     ],
     "TW_DISPATCH_STATE_CHANGED": [
       {
         "when": {},
-        "fix": "保留原任务、派单及会话 ID，不猜 key 或波；用 tw status <实际任务> 核已报告/在途及当前状态，按实际波次重新对账，不重发旧冻结正文或另建成员。"
+        "fix": "重验当前真实波/key；未证原单时不创建或补投。"
       }
     ],
-    "TW_DISPATCH_REGISTERED_UNKNOWN": [
+    "TW_DISPATCH_STATE_UNKNOWN": [
       {
         "when": {},
-        "fix": "保留原会话 ID 和登记事实；核可信映射及宿主同一会话。登记失败/未知不等未创建，修复真实损坏账本后再对账；仅可核的合法状态才补登记，DSH 由绑定层处理，不手工猜新 ID。"
-      }
-    ],
-    "TW_DISPATCH_REGISTER_FAILED": [
-      {
-        "when": {},
-        "fix": "保留原会话 ID 和登记事实；核可信映射及宿主同一会话。登记失败/未知不等未创建，修复真实损坏账本后再对账；仅可核的合法状态才补登记，DSH 由绑定层处理，不手工猜新 ID。"
-      }
-    ],
-    "AGENTS_STATE_CORRUPT": [
-      {
-        "when": {
-          "surface": "tw-dispatch"
-        },
-        "fix": "保留原会话 ID 和登记事实；核可信映射及宿主同一会话。登记失败/未知不等未创建，修复真实损坏账本后再对账；仅可核的合法状态才补登记，DSH 由绑定层处理，不手工猜新 ID。 原映射不可验证时不能靠 roles --resolve 猜造。"
-      }
-    ],
-    "TW_DISPATCH_EXPECTED_AGENT_MISSING": [
-      {
-        "when": {},
-        "fix": "续派原目标不可验证不等旧会话不存在或停写；核原映射、实际宿主同一会话及归属，不猜 ID。无法证实则 recover，合法断链/重建由绑定层确定。"
-      }
-    ],
-    "TW_DISPATCH_MODEL_CONFIRM_REQUIRED": [
-      {
-        "when": {},
-        "fix": "模型改变须先取得实际换模型卡的用户决定；完整呈现保留旧会话、重开或回滚的原选项，不热换或手工改会话 ID。"
-      }
-    ],
-    "TW_DISPATCH_MODEL_REF_UNRESOLVED": [
-      {
-        "when": {},
-        "fix": "核当前冻结派单 ModelRef，不从当前 tiers 重选；如确需更改按用户明确方向走 roles/plan 与换模型确认。不适用原波时依法 retire 并实际核旧写者停写，不伪造派单模型。"
-      }
-    ],
-    "TW_DISPATCH_PROMPT_UNVERIFIED": [
-      {
-        "when": {},
-        "fix": "原冻结正文、SHA-256 或同 key 收单不一致；保留原 ID，暂停投递，核可验证的原签发派单/日志，不现场重拼正文、替换摘要或换会话绕过冲突。"
-      }
-    ],
-    "TW_DISPATCH_PROMPT_CHANGED": [
-      {
-        "when": {},
-        "fix": "原冻结正文、SHA-256 或同 key 收单不一致；保留原 ID，暂停投递，核可验证的原签发派单/日志，不现场重拼正文、替换摘要或换会话绕过冲突。"
-      }
-    ],
-    "TW_DISPATCH_PROMPT_CONFLICT": [
-      {
-        "when": {},
-        "fix": "原冻结正文、SHA-256 或同 key 收单不一致；保留原 ID，暂停投递，核可验证的原签发派单/日志，不现场重拼正文、替换摘要或换会话绕过冲突。"
-      }
-    ],
-    "TW_DISPATCH_WRITER_SAFETY_UNKNOWN": [
-      {
-        "when": {},
-        "fix": "先核重叠旧写者实际停写/撤权；已作废且核实才 release-writer，不能用 retire 或改 key 当停写证明。无法证实不创建/补投，已解除旧 ID 不得作 fresh 目标。"
-      }
-    ],
-    "TW_SUB_TAKEOVER_CONFLICT": [
-      {
-        "when": {},
-        "fix": "原会话归属其他父会话，不接管或投递；由原 Lead 核实，或在合法作废且实际核旧写者停写后再推进，不抢占新 ID。"
-      }
-    ],
-    "TW_SUB_SESSION_UNKNOWN": [
-      {
-        "when": {},
-        "fix": "保留原会话 ID/映射，核宿主实际同父会话活动及完整收单记录；已有同 ID 不再创建，状态未知/创建后缺失不能当不存在，确认合法恢复后再推进。"
-      }
-    ],
-    "TW_SUB_SESSION_EXISTS": [
-      {
-        "when": {},
-        "fix": "保留原会话 ID/映射，核宿主实际同父会话活动及完整收单记录；已有同 ID 不再创建，状态未知/创建后缺失不能当不存在，确认合法恢复后再推进。"
-      }
-    ],
-    "TW_SUB_SESSION_MISSING": [
-      {
-        "when": {},
-        "fix": "保留原会话 ID/映射，核宿主实际同父会话活动及完整收单记录；已有同 ID 不再创建，状态未知/创建后缺失不能当不存在，确认合法恢复后再推进。"
-      }
-    ],
-    "TW_SUB_SESSION_READ_FAILED": [
-      {
-        "when": {},
-        "fix": "保留原会话 ID/映射，核宿主实际同父会话活动及完整收单记录；已有同 ID 不再创建，状态未知/创建后缺失不能当不存在，确认合法恢复后再推进。"
-      }
-    ],
-    "TW_SUB_ACTIVITY_UNVERIFIED": [
-      {
-        "when": {},
-        "fix": "活会话未见本轮正文，旧轮活动或通知不确证；不是 wait-prior-turn 或健康等待，不能称已送、另投。核原会话证据，必要时协调原 Lead。"
-      }
-    ],
-    "TW_SUB_RECEIPT_UNCONFIRMED": [
-      {
-        "when": {},
-        "fix": "保留同 ID、已有 messageId、映射与其他成功项；核实际持久化及本轮冻结正文的日志收单。创建/发送或登记回执不足以证明收单，未证实不补投、不另建、不称已送。"
-      }
-    ],
-    "TW_SUB_PERSISTENCE_UNAVAILABLE": [
-      {
-        "when": {},
-        "fix": "保留同 ID、已有 messageId、映射与其他成功项；核实际持久化及本轮冻结正文的日志收单。创建/发送或登记回执不足以证明收单，未证实不补投、不另建、不称已送。"
-      }
-    ],
-    "TW_SUB_NOT_PERSISTED": [
-      {
-        "when": {},
-        "fix": "保留同 ID、已有 messageId、映射与其他成功项；核实际持久化及本轮冻结正文的日志收单。创建/发送或登记回执不足以证明收单，未证实不补投、不另建、不称已送。"
-      }
-    ],
-    "TW_SUB_FLUSH_FAILED": [
-      {
-        "when": {},
-        "fix": "保留同 ID、已有 messageId、映射与其他成功项；核实际持久化及本轮冻结正文的日志收单。创建/发送或登记回执不足以证明收单，未证实不补投、不另建、不称已送。"
-      }
-    ],
-    "TW_SUB_FOLLOWUP_UNAVAILABLE": [
-      {
-        "when": {},
-        "fix": "核原续聊能力、实际消息、会话及归属；发送失败或未获可确认消息 ID 可能已经送达，保留原映射对账，不重投。确不能续时仅按合法断链恢复。"
-      }
-    ],
-    "TW_SUB_FOLLOWUP_UNCONFIRMED": [
-      {
-        "when": {},
-        "fix": "核原续聊能力、实际消息、会话及归属；发送失败或未获可确认消息 ID 可能已经送达，保留原映射对账，不重投。确不能续时仅按合法断链恢复。"
-      }
-    ],
-    "TW_SUB_FOLLOWUP_FAILED": [
-      {
-        "when": {},
-        "fix": "核原续聊能力、实际消息、会话及归属；发送失败或未获可确认消息 ID 可能已经送达，保留原映射对账，不重投。确不能续时仅按合法断链恢复。"
-      }
-    ],
-    "TW_SUB_NOT_RESUMABLE": [
-      {
-        "when": {},
-        "fix": "核原续聊能力、实际消息、会话及归属；发送失败或未获可确认消息 ID 可能已经送达，保留原映射对账，不重投。确不能续时仅按合法断链恢复。"
-      }
-    ],
-    "TW_SUB_INPUT_INVALID": [
-      {
-        "when": {},
-        "fix": "核实际派单、会话 ID、父会话及冻结正文缺项；由绑定层修复真实输入，不向原生 tool 增填内部 key、model 或 sessionId。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_MODEL_REF_INVALID": [
-      {
-        "when": {},
-        "fix": "核固化 ModelRef：{\"provider\":\"sample-provider\",\"modelName\":\"sample-model\"}，可选 effort/family 非空，不设 effort 则省略、禁 none。实际需换模型按用户方向走 roles/plan。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_TARGET_INVALID": [
-      {
-        "when": {},
-        "fix": "绑定层精确目标无法验证，核实际固化 ModelRef 及宿主允许配置（tw models/roles 和相应精确查询），不猜模型或另传 target。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_EXPLICIT_SELECTION_MISMATCH": [
-      {
-        "when": {},
-        "fix": "宿主未确认精确 provider/model/effort；核当前配置、已授权 ModelRef 和宿主允许能力，不靠自动回退改变实际用户选模。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_MODEL_INVALID": [
-      {
-        "when": {},
-        "fix": "核实际模型、推理强度、配置或宿主预检原因；缺档 unresolved，按真实方向修配置或角色/包模型设置及确认。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_LLM_UNAVAILABLE": [
-      {
-        "when": {},
-        "fix": "检查实际宿主版本、服务启用及允许的可续聊后端，不能自行更换未授权模型、跨入口重试或降级。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_SUBAGENTS_UNAVAILABLE": [
-      {
-        "when": {},
-        "fix": "检查实际宿主版本、服务启用及允许的可续聊后端，不能自行更换未授权模型、跨入口重试或降级。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_PROVIDER_MISSING": [
-      {
-        "when": {},
-        "fix": "检查实际宿主版本、服务启用及允许的可续聊后端，不能自行更换未授权模型、跨入口重试或降级。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_PROVIDER_NOT_CONTINUABLE": [
-      {
-        "when": {},
-        "fix": "检查实际宿主版本、服务启用及允许的可续聊后端，不能自行更换未授权模型、跨入口重试或降级。仅绑定层回执 aborted:true 才表明受控未登记首派已安全结清，修正后可正常重推；未确认结清须先核原波，不能换 ID 或自行 abort。"
-      }
-    ],
-    "TW_SUB_CREATE_UNPROVEN": [
-      {
-        "when": {},
-        "fix": "创建资格/结果不明，保留原 ID、映射及返回的 ID；核同一会话是否已创建，不用自动 abort，不换 ID 或另一宿主入口重试；仅确定合法安全出口才恢复。"
-      }
-    ],
-    "TW_SUB_START_FAILED": [
-      {
-        "when": {},
-        "fix": "创建资格/结果不明，保留原 ID、映射及返回的 ID；核同一会话是否已创建，不用自动 abort，不换 ID 或另一宿主入口重试；仅确定合法安全出口才恢复。"
-      }
-    ],
-    "TW_SUB_ID_MISMATCH": [
-      {
-        "when": {},
-        "fix": "创建资格/结果不明，保留原 ID、映射及返回的 ID；核同一会话是否已创建，不用自动 abort，不换 ID 或另一宿主入口重试；仅确定合法安全出口才恢复。"
-      }
-    ],
-    "TW_DISPATCH_CREATE_FAILED": [
-      {
-        "when": {},
-        "fix": "创建资格/结果不明，保留原 ID、映射及返回的 ID；核同一会话是否已创建，不用自动 abort，不换 ID 或另一宿主入口重试；仅确定合法安全出口才恢复。"
+        "fix": "先核原操作及现有映射/会话是否已提交；不换 ID 猜恢复。"
       }
     ],
     "TW_DISPATCH_LOCK_FAILED": [
       {
         "when": {},
-        "fix": "先核原调用及其他写者是否结束，不自行删锁。锁恢复按内置行为；仅在确认操作未完成且安全时原入口重试，持续异常保留事实请维护者核实。"
+        "fix": "先核原操作及现有映射/会话是否已提交；不换 ID 猜恢复。"
       }
     ],
-    "TWR_SLEEP_CONFIRM": [
+    "TW_DISPATCH_REGISTER_FAILED": [
       {
         "when": {},
-        "fix": "等正式成员或后台任务通常自然结束回合等通知，不轮询；确有独立同步等待，走宿主正常确认或原生等待通道。人工待答不调查、不派发、不轮询、不代答，不以 sleep 推进；通知不是必达承诺。"
+        "fix": "核可信原映射及同 ID 会话；保留原件、不猜新 ID。"
+      }
+    ],
+    "TW_DISPATCH_REGISTERED_UNKNOWN": [
+      {
+        "when": {},
+        "fix": "核可信原映射及同 ID 会话；保留原件、不猜新 ID。"
       }
     ],
     "TW_DISPATCH_EXTERNAL_TARGET": [
       {
         "when": {},
-        "fix": "由原投递方核实际接收者、所属项目和完整本轮冻结正文；不创建、补发或改映射。"
+        "fix": "由终端原投递方核实际接收者；DSH 不猜创建或补投。"
+      }
+    ],
+    "TW_DISPATCH_WRITER_SAFETY_UNKNOWN": [
+      {
+        "when": {},
+        "fix": "核实重叠旧写者停写或撤权，依法 release-writer；未核实不发。"
+      }
+    ],
+    "TW_DISPATCH_EXPECTED_AGENT_MISSING": [
+      {
+        "when": {},
+        "fix": "核原会话映射及持久日志；未知来路不自动重建。"
+      }
+    ],
+    "TW_DISPATCH_MODEL_CONFIRM_REQUIRED": [
+      {
+        "when": {},
+        "fix": "按实际换模型专卡原选项请用户确认。"
+      }
+    ],
+    "TW_DISPATCH_PROMPT_UNVERIFIED": [
+      {
+        "when": {},
+        "fix": "核原冻结的唯一正文和持久收单；不重排、不改 ID 或补投。"
+      }
+    ],
+    "TW_DISPATCH_PROMPT_CHANGED": [
+      {
+        "when": {},
+        "fix": "核原冻结的唯一正文和持久收单；不重排、不改 ID 或补投。"
+      }
+    ],
+    "TW_DISPATCH_PROMPT_CONFLICT": [
+      {
+        "when": {},
+        "fix": "核原冻结的唯一正文和持久收单；不重排、不改 ID 或补投。"
+      }
+    ],
+    "TW_SUB_TAKEOVER_CONFLICT": [
+      {
+        "when": {},
+        "fix": "由原绑定的 Lead 核对原会话；不接管其他父会话。"
+      }
+    ],
+    "TW_SUB_SESSION_UNKNOWN": [
+      {
+        "when": {},
+        "fix": "核实际同 ID、父会话、持久收单与旧轮通知；未知不重投或换 ID。"
+      }
+    ],
+    "TW_SUB_ACTIVITY_UNVERIFIED": [
+      {
+        "when": {},
+        "fix": "核实际同 ID、父会话、持久收单与旧轮通知；未知不重投或换 ID。"
+      }
+    ],
+    "TW_DISPATCH_MODEL_REF_UNRESOLVED": [
+      {
+        "when": {},
+        "fix": "核计划固化精确模型和 effort、tw models；只在确认未启动时修复后推进。"
+      }
+    ],
+    "TW_SUB_MODEL_REF_INVALID": [
+      {
+        "when": {},
+        "fix": "核计划固化精确模型和 effort、tw models；只在确认未启动时修复后推进。"
+      }
+    ],
+    "TW_SUB_TARGET_INVALID": [
+      {
+        "when": {},
+        "fix": "核计划固化精确模型和 effort、tw models；只在确认未启动时修复后推进。"
+      }
+    ],
+    "TW_SUB_EXPLICIT_SELECTION_MISMATCH": [
+      {
+        "when": {},
+        "fix": "核计划固化精确模型和 effort、tw models；只在确认未启动时修复后推进。"
+      }
+    ],
+    "TW_SUB_MODEL_INVALID": [
+      {
+        "when": {},
+        "fix": "核计划固化精确模型和 effort、tw models；只在确认未启动时修复后推进。"
+      }
+    ],
+    "TW_SUB_RECEIPT_UNCONFIRMED": [
+      {
+        "when": {},
+        "fix": "宿主回执不是持久收单；核同 ID 原会话及日志，不换 ID 或自动重投。"
+      }
+    ],
+    "TW_SUB_NOT_PERSISTED": [
+      {
+        "when": {},
+        "fix": "宿主回执不是持久收单；核同 ID 原会话及日志，不换 ID 或自动重投。"
+      }
+    ],
+    "TW_SUB_FLUSH_FAILED": [
+      {
+        "when": {},
+        "fix": "宿主回执不是持久收单；核同 ID 原会话及日志，不换 ID 或自动重投。"
+      }
+    ],
+    "TW_SUB_SESSION_READ_FAILED": [
+      {
+        "when": {},
+        "fix": "宿主回执不是持久收单；核同 ID 原会话及日志，不换 ID 或自动重投。"
+      }
+    ],
+    "TW_SUB_SESSION_MISSING": [
+      {
+        "when": {},
+        "fix": "宿主回执不是持久收单；核同 ID 原会话及日志，不换 ID 或自动重投。"
+      }
+    ],
+    "TW_SUB_PERSISTENCE_UNAVAILABLE": [
+      {
+        "when": {},
+        "fix": "宿主回执不是持久收单；核同 ID 原会话及日志，不换 ID 或自动重投。"
+      }
+    ],
+    "TW_SUB_FOLLOWUP_UNAVAILABLE": [
+      {
+        "when": {},
+        "fix": "核同 ID 冷会话及原收单；续投效果未知勿重投。"
+      }
+    ],
+    "TW_SUB_FOLLOWUP_UNCONFIRMED": [
+      {
+        "when": {},
+        "fix": "核同 ID 冷会话及原收单；续投效果未知勿重投。"
+      }
+    ],
+    "TW_SUB_NOT_RESUMABLE": [
+      {
+        "when": {},
+        "fix": "核同 ID 冷会话及原收单；续投效果未知勿重投。"
+      }
+    ],
+    "TW_SUB_FOLLOWUP_FAILED": [
+      {
+        "when": {},
+        "fix": "核同 ID 冷会话及原收单；续投效果未知勿重投。"
+      }
+    ],
+    "TW_SUB_INPUT_INVALID": [
+      {
+        "when": {},
+        "fix": "核实际原单 key、父会话、冻结正文和宿主目标。"
+      }
+    ],
+    "TW_SUB_LLM_UNAVAILABLE": [
+      {
+        "when": {},
+        "fix": "核宿主正式可续聊能力与精确模型配置；不猜另建普通代理。"
+      }
+    ],
+    "TW_SUB_SUBAGENTS_UNAVAILABLE": [
+      {
+        "when": {},
+        "fix": "核宿主正式可续聊能力与精确模型配置；不猜另建普通代理。"
+      }
+    ],
+    "TW_SUB_PROVIDER_MISSING": [
+      {
+        "when": {},
+        "fix": "核宿主正式可续聊能力与精确模型配置；不猜另建普通代理。"
+      }
+    ],
+    "TW_SUB_PROVIDER_NOT_CONTINUABLE": [
+      {
+        "when": {},
+        "fix": "核宿主正式可续聊能力与精确模型配置；不猜另建普通代理。"
+      }
+    ],
+    "TW_SUB_SESSION_EXISTS": [
+      {
+        "when": {},
+        "fix": "核原映射及同 ID 收单，不创建或换 ID。"
+      }
+    ],
+    "TW_SUB_CREATE_UNPROVEN": [
+      {
+        "when": {},
+        "fix": "核原映射及同 ID 收单，不创建或换 ID。"
+      }
+    ],
+    "TW_SUB_START_FAILED": [
+      {
+        "when": {},
+        "fix": "创建效果未知，保留已登记的原 ID；核原会话，仅确定合法安全出口才恢复，不换 ID。"
+      }
+    ],
+    "TW_SUB_ID_MISMATCH": [
+      {
+        "when": {},
+        "fix": "创建效果未知，保留已登记的原 ID；核原会话，仅确定合法安全出口才恢复，不换 ID。"
+      }
+    ],
+    "TW_DISPATCH_CREATE_FAILED": [
+      {
+        "when": {},
+        "fix": "创建效果未知，保留已登记的原 ID；核原会话，仅确定合法安全出口才恢复，不换 ID。"
       }
     ]
   }

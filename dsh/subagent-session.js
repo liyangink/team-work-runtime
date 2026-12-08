@@ -96,9 +96,9 @@ export async function sessionReceived({ sessions, persistence, signal }, childId
 }
 
 // 冷续派保留历史行为：已收正文只发轻提醒，否则按是否有旧上下文选增量或全量。
-export function coldResumePrompt(read, prompt, promptFull = prompt) {
+export function coldResumePrompt(read, prompt) {
   if (read.currentReceived) return { resume: "reminder", text: "会话日志确认你已收到本轮派单正文。同一 key 已通过 tw deliver/review 登记则正常结束，不预告、不另发交卷摘要，也不重复工作；未登记则按原派单继续，完成后用对应工具登记。" }
-  return read.received ? { resume: "incremental", text: prompt } : { resume: "full", text: promptFull }
+  return {resume:"frozen",text:prompt}
 }
 
 // —— ModelRef → 宿主 target 的唯一映射点（方案 §3.0）——
@@ -205,7 +205,7 @@ export async function startDirectedSubagent(ctx, deps = {}, prepared, input = {}
     // 新版显式交给父级接收结果，旧版保留原 continuable 入口；不自行接管生命周期。
     const activation = typeof subagents.startActivation === "function"
     const create = activation ? subagents.startActivation : subagents.startContinuable
-    const request = { parent: input.exec.agent, prompt: memberMessage(input.promptFull?.trim() ? input.promptFull : input.prompt), agentOptions, maxDepth }
+    const request = { parent: input.exec.agent, prompt: memberMessage(input.prompt), agentOptions, maxDepth }
     // DSH 0.2.2-rc.2 的 startActivation 使用顶层参数签名；0.2.1-rc.2 读 request 对象。
     // 两个入口同时携带 request 与顶层 {parent,prompt,agentOptions,maxDepth}，兼容两版宿主；旧 startContinuable 只传 request。
     start = await create.call(subagents, { provider: deps.subagentProviderName ?? SUBAGENT_PROVIDER, label: input.description, childId: id,

@@ -390,7 +390,7 @@ test("宿主快照与常驻系统段：快照热更新读当前 tiers，系统�
   assert.equal(readDshConfigSnapshot(ctx, config).tiers.senior[0].model, "model-new")
   const section = systemPromptSection(ctx, config)
   assert.doesNotMatch(section.text(), /model-new|当前普通委派第一候选/, "系统段不再常驻展开三档首候选")
-  assert.match(section.text(), /tw models.*unresolved/)
+  assert.match(section.text(), /tw models.*不猜/)
   assert.match(section.text(), /tw help/)
   current = {}
   assert.deepEqual(readDshConfigSnapshot(ctx, config).tiers, {})
@@ -498,9 +498,9 @@ test("四篇 reference 资源基址定位：随包、项目 init 与自定义注
 
   const customTeamWorkSpec = customSpecs.find((s) => s.name === "team-work")
   assert.equal(customTeamWorkSpec.content, bundledSkillMd, "自定义注册保留新版技能真实正文")
-  assert.match(customTeamWorkSpec.content, /`tw help lead`/, "新版入口引导 Lead 查实际规则帮助")
-  assert.match(customTeamWorkSpec.content, /`tw help deliver`/, "新版入口引导成员查登记帮助")
-  assert.doesNotMatch(customTeamWorkSpec.content, /ResourceBase 定位|dsh-orchestration\.md/, "新版入口不再要求读取旧编排参考")
+  assert.match(customTeamWorkSpec.content, /tw rules lead/, "新版入口引导 Lead 查实际规则帮助")
+  assert.match(customTeamWorkSpec.content, /deliver\/review/, "新版入口引导成员查登记帮助")
+  assert.match(customTeamWorkSpec.content,/按需参考|references\/dsh-orchestration\.md/)
 
   const bases = [
     ["bundled", bundledSpecs.find((s) => s.name === "team-work").resourceBase],
@@ -545,13 +545,7 @@ test("四篇 reference 资源基址定位：随包、项目 init 与自定义注
   await writeFile(path.join(projRoot, ".team-work/rules/lead/README.md"), "## 项目专属 Lead 追加规则\n\n- 项目追加标记", "utf8")
   await mkdir(path.join(projRoot, "team-work/rules/lead"), { recursive: true })
   await writeFile(path.join(projRoot, "team-work/rules/lead/README.md"), "旧项目规则不得追加", "utf8")
-  const clarityPub = await tw(["help", "clarity", "public"], { projectRoot: projRoot, userRulesRoot: null })
-  assert.equal(clarityPub.ok, true)
-  assert.ok(clarityPub.sources[0].startsWith(path.resolve("skills/clarity-guidance")))
-  const leadHelp = await tw(["help", "lead"], { projectRoot: projRoot, userRulesRoot: null })
-  assert.equal(leadHelp.ok, true)
-  assert.match(leadHelp.leadGeneralRules, /项目追加标记/)
-  assert.doesNotMatch(leadHelp.leadGeneralRules, /旧项目规则不得追加/)
+  const leadHelp=await tw(["rules","lead"],{projectRoot:projRoot,userRulesRoot:null});assert.equal(leadHelp.ok,true);assert.match(leadHelp.leadRule,/项目追加标记/);assert.doesNotMatch(leadHelp.leadRule,/旧项目规则不得追加/)
   assert.equal(leadHelp.sourceFiles.find(file => file.layer === "project").path, path.join(projRoot, ".team-work/rules/lead/README.md"))
-  assert.deepEqual(leadHelp.leadGeneralRulesSources, ["package", "project"])
+  assert.deepEqual(leadHelp.sourceFiles.map(f=>f.layer),["package","project"])
 })

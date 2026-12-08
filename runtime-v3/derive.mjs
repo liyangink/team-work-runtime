@@ -12,13 +12,14 @@ import { forwardStages } from "./domain/transition.mjs"
 import { applyPackageChanges } from "./domain/resource-edits.mjs"
 import { stageProjection, planFailureActions, reportEvidence } from "./domain/evidence.mjs"
 import { ownerScopeForDispatch } from "./domain/owner-scope.mjs"
-import { actionAuthorization } from "./domain/access.mjs"
+import { leaseFormat } from "./domain/task-format.mjs"
+export { effectiveContractOf } from "./domain/lease.mjs"
 import { validName } from "./store.mjs"
 import { digestValue } from "./domain/digests.mjs"
 
 export const INTAKE_GATE = "intake-approval"
 export { ROLE_KEYS, sameValue, recordObject, canonicalModelRef } from "./domain/intent-contract.mjs"
-import { ROLE_KEYS, sameValue, recordObject, canonicalModelRef, newSemantics, validIntentSemantics, intakeSnapshot, snapshotPackages, executionProjection, latestPreparationFor, directObligations } from "./domain/intent-contract.mjs"
+import { ROLE_KEYS, sameValue, recordObject, canonicalModelRef, newSemantics, validIntentSemantics, intakeSnapshot, snapshotPackages, executionProjection, latestPreparationFor, directObligations, applyConfirmedContractEffect, successorsOf } from "./domain/intent-contract.mjs"
 
 
 // 候选计划的意图确认只授权其恢复卡；只有计划事实真正提交后才成为当前任务意图。
@@ -42,7 +43,7 @@ export function acceptedIntakeFor(task, issued) {
   if (newSemantics(task.intent)) {
     const issuedEvent = task.journal.find((e) => e.type === "decision-issued" && e.detail?.decisionId === issued.decisionId)
     const answered = task.journal.filter((e) => e.type === "decided" && e.detail?.decisionId === issued.decisionId)
-    if (issued.factsVersion !== 2 || answered.length !== 1 || !(issuedEvent?.seq < answered[0].seq)) return null
+    if (issued.factsVersion !== (task.scope?.intakeVersion===4?3:2) || answered.length !== 1 || !(issuedEvent?.seq < answered[0].seq)) return null
   }
   if (hasConfirmationFacts(issued)) {
     try {
@@ -127,7 +128,7 @@ export function confirmedIntakeHistory(task) {
   const modern = newSemantics(task.intent)
   const issuedById = new Map(task.journal.filter((e) => e.type === "decision-issued" && e.detail?.gateId === INTAKE_GATE && (modern || effectiveIntakeIssued(task, e.detail))).map((e) => [e.detail.decisionId, e.detail]))
   const history = [], deferred = new Map(), preparations = new Map()
-  let base = null, plan = null, scope = null, priorPlan = null
+  let base = null, plan = null, scope = task.journal[0]?.detail?.initialScope??null, priorPlan = null
   const activate = (entry) => { if(entry.snapshot){entry.accessSource=entry.accessSource??base?.accessSource} base = entry; history.push(entry) }
   const unavailable = (seq, decisionId = base?.decisionId) => activate({ decisionId, seq, unavailable: true, damaged: true })
   const planMatches = (snapshot) => !modern || sameValue(snapshot.packages, snapshotPackages(plan)) &&
@@ -142,7 +143,7 @@ export function confirmedIntakeHistory(task) {
       const accepted = acceptedIntakeFor(task, issued)
       const snapshot = accepted?.intakeSnapshot
       if (!accepted || !snapshotValid(snapshot, modern,task.scope?.intakeVersion) || digestValue(snapshot) !== accepted.intakeFingerprint || modern && (!planMatches(snapshot) || recovery && !recoveryMatches(recovery.rec, issued.recoveryAuthorization))) return unavailable(seq, issued?.decisionId)
-      activate({ decisionId: accepted.decisionId, seq, fingerprint: accepted.intakeFingerprint, snapshot,accessSource:base?.snapshot&&sameValue(base.snapshot.intent.access,snapshot.intent.access)?base.accessSource:{kind:"humanChoice",choiceRef:accepted.decisionId,selection:{decisionId:accepted.decisionId,n:accepted.choiceN,grant:accepted.grant},submittedBy:accepted.submittedBy} })
+      activate({ decisionId: accepted.decisionId, seq, fingerprint: accepted.intakeFingerprint, snapshot,accessSource:base?.snapshot&&sameValue(successorsOf(base.snapshot.intent),successorsOf(snapshot.intent))&&sameValue(base.snapshot.intent.access,snapshot.intent.access)?base.accessSource:{kind:"humanChoice",choiceRef:accepted.decisionId,selection:{decisionId:accepted.decisionId,n:accepted.choiceN,grant:accepted.grant},submittedBy:accepted.submittedBy} })
       return
     }
     const d = event.detail
@@ -155,7 +156,7 @@ export function confirmedIntakeHistory(task) {
         d.sources.some((source, index) => !source || source.seq <= (base?.seq ?? 0) || source.seq >= event.seq ||
           modern && latestPreparationFor(prepares, d.changes[index])?.seq !== source.seq ||
           !sameValue(source, preparedIntentSource(preparations.get(source.seq), d.changes[index], task.journal, d.snapshot))) || digestValue(d.snapshot) !== d.fingerprint || d.beforeFingerprint !== (base?.fingerprint ?? null)) return unavailable(seq)
-    activate({ decisionId: base?.decisionId, cardFingerprint: base?.cardFingerprint ?? base?.fingerprint, direct: true, seq, fingerprint: d.fingerprint, snapshot: d.snapshot, accessSource:base?.snapshot&&sameValue(base.snapshot.intent.access,d.snapshot.intent.access)?base.accessSource:{kind:"caller-reported",sources:d.sources},sources: [...(base?.sources ?? []), ...d.sources] })
+    activate({ decisionId: base?.decisionId, cardFingerprint: base?.cardFingerprint ?? base?.fingerprint, direct: true, seq, fingerprint: d.fingerprint, snapshot: d.snapshot, accessSource:base?.snapshot&&sameValue(successorsOf(base.snapshot.intent),successorsOf(d.snapshot.intent))&&sameValue(base.snapshot.intent.access,d.snapshot.intent.access)?base.accessSource:{kind:"caller-reported",sources:d.sources},sources: [...(base?.sources ?? []), ...d.sources] })
   }
   for (const event of task.journal) {
     const d = event.detail
@@ -163,17 +164,21 @@ export function confirmedIntakeHistory(task) {
       preparations.set(event.seq, preparations.has(event.seq) ? null : event)
       if (d?.scope) scope = d.scope
     }
-    if(event.type==="stage-advanced"){priorPlan=plan;plan=d.activation?.packages??null;if(d.activation&&base?.snapshot){const snapshot=d.activation.snapshot;scope={...(scope??{}),writableByStage:snapshot.writableByStage};activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}}
-    if(event.type==="route-recorded"&&d.requestCreated&&base?.snapshot){const snapshot={...base.snapshot,intent:{...base.snapshot.intent,routeRequests:[...(base.snapshot.intent.routeRequests??[]).filter(x=>x.stage!==d.stage),d.requestCreated]}};activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}
+    if(event.type==="stage-advanced"){priorPlan=plan;plan=d.activation?.packages??null;if(d.activation&&base?.snapshot){const snapshot=applyConfirmedContractEffect(base.snapshot,event);scope={...(scope??{}),writableByStage:snapshot.writableByStage};activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}}
+    if(event.type==="route-recorded"&&d.requestCreated&&base?.snapshot){const snapshot=applyConfirmedContractEffect(base.snapshot,event);activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}
     if(event.type==="package-resources-committed"){
       priorPlan=plan;plan=applyPackageChanges(plan,d.delta)
       if(d.proposedOnly)continue
       if(!base?.snapshot||!d.source)unavailable(event.seq)
-      else {const packages=snapshotPackages(applyPackageChanges(base.snapshot.packages,d.delta)),snapshot={...base.snapshot,packages,intent:{...base.snapshot.intent,...(d.scopeChanges?.length?{checkScopeChanges:[...(base.snapshot.intent.checkScopeChanges??[]),...d.scopeChanges]}:{})}};if(packages.length)delete snapshot.firstWritable;activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}
+      else {const snapshot=applyConfirmedContractEffect(base.snapshot,event);activate({direct:true,seq:event.seq,fingerprint:digestValue(snapshot),snapshot,decisionId:base.decisionId,sources:base.sources??[]})}
     }
     if (modern && isPackagePlanEvent(event)) {
       priorPlan = plan
       plan = Array.isArray(d?.items) ? d.items : null
+    }
+    if(event.type==="contract-confirmed"){
+      if(!snapshotValid(d.snapshot,true,task.scope?.intakeVersion)||!planMatches(d.snapshot)||d.beforeFingerprint!==(base?.fingerprint??null)||digestValue(d.snapshot)!==d.fingerprint||!(d.approval?.kind==="callerReported"&&typeof d.approval.quote==="string"&&d.approval.quote.trim()||d.approval?.kind==="humanChoice"&&d.approval.selection?.grant==="rollback-model"))unavailable(event.seq)
+      else activate({direct:true,seq:event.seq,snapshot:d.snapshot,fingerprint:d.fingerprint,sources:d.approval.quote?[{seq:event.seq,quote:d.approval.quote}]:[],approval:d.approval,accessSource:base?.snapshot&&sameValue(successorsOf(base.snapshot.intent),successorsOf(d.snapshot.intent))&&sameValue(base.snapshot.intent.access,d.snapshot.intent.access)?base.accessSource:d.approval.kind==="callerReported"?{kind:"callerReported",quote:d.approval.quote,candidateDigest:d.approval.candidateDigest}:base?.accessSource})
     }
     if (event.type === "decided" && !superseded(d)) {
       const issued = issuedById.get(d?.decisionId)
@@ -282,7 +287,7 @@ export function requiredRolesForTask(task, { useProposed = false } = {}) {
   const future = [...stages].filter(id=>id!==current)
   const currentPackageOwners = Array.isArray(task.packages)&&task.packages.length>0&&task.packages.every(p=>canonicalModelRef(p.model))
   const required = ["challenger"]
-  if(!currentPackageOwners||future.some(id=>!(intent?.access?.successors??[]).some(row=>row.to===id&&row.packages?.length&&row.packages.every(p=>canonicalModelRef(p.model)))))required.unshift("owner")
+  if(!currentPackageOwners||future.some(id=>!(successorsOf(intent)).some(row=>row.to===id&&row.packages?.length&&row.packages.every(p=>canonicalModelRef(p.model)))))required.unshift("owner")
   if(needsExpert)required.push("expert")
   return required
 }
@@ -368,7 +373,7 @@ export function refreshFingerprint(detail) {
 
 // 原始签发依据能独立核验，才可作废损坏投影后重签；不能用新事实冒充相同 ID 的旧展示。
 function rawConfirmationValid(detail, kind) {
-  if(detail.protocol==="keyseal/1"&&["artifact-refresh","package-recovery","package-edit"].includes(kind))return recordObject(detail.resourceBinding)&&Array.isArray(detail.resourceBinding.reads)&&Array.isArray(detail.resourceBinding.writes)&&(kind==="artifact-refresh"?recordObject(detail.refresh)&&Array.isArray(detail.refresh.files)&&Array.isArray(detail.refresh.previousFiles):recordObject(detail.recovery)&&recordObject(detail.recovery.delta))
+  if(["keyseal/1","lease/1"].includes(detail.protocol)&&["artifact-refresh","package-recovery","package-edit"].includes(kind))return recordObject(detail.resourceBinding)&&Array.isArray(detail.resourceBinding.reads)&&Array.isArray(detail.resourceBinding.writes)&&(kind==="artifact-refresh"?recordObject(detail.refresh)&&Array.isArray(detail.refresh.files)&&Array.isArray(detail.refresh.previousFiles):recordObject(detail.recovery)&&recordObject(detail.recovery.delta))
   if (kind === "intent") return recordObject(detail.intakeSnapshot) && isSha256(detail.intakeFingerprint) && digestValue(detail.intakeSnapshot) === detail.intakeFingerprint && recordObject(detail.binding) && sameValue(detail.binding.recoveryAuthorization ?? null, detail.recoveryAuthorization ?? null)
   if (kind === "artifact-refresh") {
     const r = detail.refresh
@@ -391,12 +396,12 @@ function factsShapeValid(detail, kind) {
   if (kind === "intent") {
     const { intent, packages } = detail.intakeSnapshot
     const c = f.contract
-    return recordObject(c) && (detail.factsVersion === 2 ? validIntentSemantics(intent, 1,detail.intakeVersion) && sameValue(c.waivers, intent.waivers) && sameValue(c.scope?.notes, intent.scope.notes) : !Object.hasOwn(c, "waivers")) && c.objective === intent.objective && c.rawRequirement === intent.rawRequirement && sameValue(c.constraints, intent.constraints) && sameValue(c.exclusions, intent.exclusions) && sameValue(c.acceptance, intent.acceptance) &&
-      recordObject(c.scope) && Array.isArray(c.scope.outputs) && (!detail.intakeSnapshot.scope?.stageOutputs || Array.isArray(c.scope.stageOutputs) && c.scope.stageOutputs.length === Object.keys(detail.intakeSnapshot.scope.stageOutputs).length) && Array.isArray(c.scope.notes) && Array.isArray(c.roles) && sameValue(c.roles.map(r=>detail.intakeVersion===3?r.roleId:r.role),detail.intakeVersion===3?ROLE_KEYS:["主责", "独立评审", "技术裁决"]) &&
-      packagesValid(c.packages, packages) && (packages.length > 0 || Array.isArray(c.singleOwner?.writable)) && Array.isArray(f.gaps) && Array.isArray(f.answeredGaps) && f.gaps.length + f.answeredGaps.length === intent.gaps.length && Array.isArray(f.missing) &&
+    return recordObject(c) && ([2,3].includes(detail.factsVersion) ? validIntentSemantics(intent, 1,detail.intakeVersion) && sameValue(c.waivers, intent.waivers) && sameValue(c.scope?.notes, intent.scope.notes) : !Object.hasOwn(c, "waivers")) && c.objective === intent.objective && c.rawRequirement === intent.rawRequirement && sameValue(c.constraints, intent.constraints) && sameValue(c.exclusions, intent.exclusions) && sameValue(c.acceptance, intent.acceptance) &&
+      recordObject(c.scope) && Array.isArray(c.scope.outputs) && (!detail.intakeSnapshot.scope?.stageOutputs || Array.isArray(c.scope.stageOutputs) && c.scope.stageOutputs.length === Object.keys(detail.intakeSnapshot.scope.stageOutputs).length) && Array.isArray(c.scope.notes) && Array.isArray(c.roles) && sameValue(c.roles.map(r=>detail.intakeVersion>=3?r.roleId:r.role),detail.intakeVersion>=3?ROLE_KEYS:["主责", "独立评审", "技术裁决"]) &&
+      packagesValid(c.packages, packages) && (packages.length > 0 || Array.isArray(c.singleOwner?.writable)) && (detail.factsVersion!==3||sameValue(c.successors??[],intent.successors??[])&&sameValue(c.routeRequests??[],intent.routeRequests??[])&&sameValue(c.scope?.outputKinds,detail.intakeSnapshot.scope.outputs)&&!Object.hasOwn(f,"authority")&&!Object.hasOwn(f,"missing")) && Array.isArray(f.gaps) && Array.isArray(f.answeredGaps) && f.gaps.length + f.answeredGaps.length === intent.gaps.length && (detail.factsVersion===3||Array.isArray(f.missing)) &&
       (!f.diff || Array.isArray(f.diff.changes) && f.diff.unchangedFolded === true)
   }
-  if(detail.protocol==="keyseal/1"&&["artifact-refresh","package-recovery","package-edit"].includes(kind))return sameValue(f.resourceBinding,detail.resourceBinding)&&sameValue(f.effect,kind==="artifact-refresh"?detail.refresh:detail.recovery)
+  if(["keyseal/1","lease/1"].includes(detail.protocol)&&["artifact-refresh","package-recovery","package-edit"].includes(kind))return sameValue(f.resourceBinding,detail.resourceBinding)&&sameValue(f.effect,kind==="artifact-refresh"?detail.refresh:detail.recovery)
   if (kind === "artifact-refresh") {
     const r = detail.refresh
     const old = new Map(r.previousFiles.map((f) => [f.path, f.digest])), current = new Map(r.files.map((f) => [f.path, f.digest]))
@@ -417,8 +422,8 @@ export function confirmationProblem(detail) {
     if (typeof detail.reason === "string" && detail.reason.trim() && optionsValid(detail.choices) && (!detail.template || detail.template.version === 1)) return null
     return { code: "LEGACY_CARD_INCOMPLETE", message: "历史卡缺少可核验的原正文或选项；请从原签发入口重新准备，不答复此卡。", replaceable: true }
   }
-  const expectedVersion = kind === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1
-  if (detail.factsVersion !== expectedVersion || kind === "intent" && !validIntentSemantics(detail.intakeSnapshot?.intent, expectedVersion === 2 ? 1 : undefined,detail.intakeVersion)) return { code: "FACTS_VERSION_UNSUPPORTED", message: "确认卡事实版本不受支持或与任务语义不一致；核对原始记录，不降级答复。" }
+  const expectedVersion = detail.protocol==="lease/1"||detail.intakeVersion===4?3:kind === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1
+  if (detail.factsVersion !== expectedVersion || kind === "intent" && !validIntentSemantics(detail.intakeSnapshot?.intent, expectedVersion >= 2 ? 1 : undefined,detail.intakeVersion)) return { code: "FACTS_VERSION_UNSUPPORTED", message: "确认卡事实版本不受支持或与任务语义不一致；核对原始记录，不降级答复。" }
   let rawValid = false, projectionValid = false
   try { rawValid = rawConfirmationValid(detail, kind) && optionsValid(detail.choices) && detail.bindingDigest === digestValue(originalConfirmationFacts(detail)) } catch { /* 损坏输入不能抛出未分类异常 */ }
   if (!rawValid) return { code: "CARD_BINDING_CORRUPT", message: "确认卡原始签发依据或选项不可核验，请保留记录并核对恢复；不能批准或猜测重签。" }
@@ -435,7 +440,7 @@ function originalConfirmationFacts(detail) {
 }
 
 export function freezeConfirmationFacts(detail, facts) {
-  Object.assign(detail, { factsVersion: cardKindOf(detail) === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1, facts, bindingDigest: digestValue(originalConfirmationFacts(detail)), projectionDigest: digestValue(facts) })
+  Object.assign(detail, { factsVersion: detail.protocol==="lease/1"||detail.intakeVersion===4?3:cardKindOf(detail) === "intent" && newSemantics(detail.intakeSnapshot?.intent) ? 2 : 1, facts, bindingDigest: digestValue(originalConfirmationFacts(detail)), projectionDigest: digestValue(facts) })
   if (confirmationProblem(detail)) throw Object.assign(new Error("确认卡投影与原始签发事实不一致，未签发。"), { code: "STATE_CORRUPT" })
 }
 
@@ -532,18 +537,12 @@ export function pendingDecisionsOf({ journal = [] }) {
 
 export function deriveTask(task){
   const state=deriveStageState(task)
-  if(task.protocol!=='keyseal/1'||state.next.contractUnconfirmed||state.status!=='working')return state
-  // 没有首次阶段权限事实时先准备实际阶段合同（含 E2E 模板），不是一个已授空权限集。
-  // 已确认的空集有 access-set；此时才按实际动作报告缺权。
-  if(!task.journal.some(e=>e.type==='access-set'&&e.detail.stageEntrySeq===stageEntrySeqOf(task.journal)))return state
-  if(state.next.kind==="dispatch"&&state.next.wave?.role==="owner"){
+  if(!leaseFormat(task.journal)||state.next.contractUnconfirmed||state.status!=='working')return state
+  if(state.next.kind==='dispatch'&&state.next.wave?.role==='owner'){
     const problem=(state.next.wave.owners??[{}]).map(o=>ownerScopeForDispatch(task,o)).find(s=>s.problem)
-    if(problem)return {...state,status:"blocked",next:{kind:"prepare-plan",reason:problem.problem}}
+    if(problem)return {...state,status:'blocked',next:{kind:'prepare-plan',reason:problem.problem}}
   }
-  const authorization=actionAuthorization(task,state.next,state.gate)
-  if(!authorization)return state
-  if(authorization.status==='allow')return {...state,next:{...state.next,authorization}}
-  return {...state,status:authorization.status==='blocked'?'blocked':'awaiting-user',next:{kind:'request-authority',action:state.next.kind,authorization,reason:authorization.reason}}
+  return state
 }
 
 function deriveStageState(task) {
@@ -562,7 +561,7 @@ function deriveStageState(task) {
     return { stage: stageId, status: "blocked", wave: null, gate: null, next: { kind: "blocked", reason: `scope.entry ${stageId} 不在 workflow 定义中` } }
   }
   const sp = scenePolicy(policy, stageDef.teamScene, { intent, stageId, stageDef })
-  const projection=task.protocol==="keyseal/1"?stageProjection({...task,intent}):null
+  const projection=leaseFormat(task.journal)?stageProjection({...task,intent}):null
   const failurePlan=projection?planFailureActions(task,projection):null
   const stageReports = projection?.reports??reports.filter((r) => r.stage === stageId).sort(reportOrderComparator(journal))
   // B（返工终版 §二·B）+ §6.2.2 多卡：所有未决决定卡统一静止——意图确认/换模型/人工门/

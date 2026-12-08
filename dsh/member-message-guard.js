@@ -27,7 +27,7 @@ function notSent(message) {
 async function readReportStatus({ cwd, task, key, sessionId, kind, role }) {
   const header=await inspectTaskProtocol(cwd,task)
   if(!header)return "unknown"
-  if(header.mode!=="keyseal/1")return "retired"
+  if(header.mode!=="lease/1")return "retired"
   const {journal}=header
   const agents=journal.findLast(e=>e.type==="registry-committed")?.detail.registry
   if (supersededKeys(journal).has(key)) return "retired"
@@ -55,7 +55,7 @@ export function createMemberMessageGuard({ resolveRecipient, reportStatus = read
   const trackDispatch = (input, admitted = false) => {
     if (disposed) return
     try {
-      const { cwd, task, key, sessionId, leadId, role, promptDigest, promptFullDigest } = input
+      const { cwd, task, key, sessionId, leadId, role, promptDigest } = input
       if (![cwd, task, key, sessionId, leadId].every((v) => typeof v === "string" && v) || sessionId === leadId || !["owner", "challenger", "expert"].includes(role)) return
       const previous = bySession.get(sessionId)
       if (previous?.key === key && previous.task === task && previous.leadId === leadId && previous.cwd === cwd) {
@@ -63,7 +63,7 @@ export function createMemberMessageGuard({ resolveRecipient, reportStatus = read
         return
       }
       bySession.set(sessionId, { cwd, task, key, sessionId, leadId, role, kind: role === "owner" ? "deliver" : "review",
-        digests: [promptDigest, promptFullDigest].filter(Boolean), admitted, reported: false, hint: null, released: null })
+        digests: [promptDigest].filter(Boolean), admitted, reported: false, hint: null, released: null })
     } catch { onError() }
   }
 

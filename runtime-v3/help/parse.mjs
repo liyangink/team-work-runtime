@@ -43,6 +43,8 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
       if (helpInOption) issue("duplicate-flag", "帮助选项只能出现一次", { flag: token })
       helpInOption = true; i++; continue
     }
+    if(command==="rules"&&token==="lead"&&!known(values,"point")){values.point="general";i++;continue}
+    if(command==="rules"&&["decision","dispatch","progress"].includes(token)&&values.point==="general"){values.point=token;i++;continue}
     if (typeof token === "string" && !token.startsWith("-") && spec.positionals?.length){if(known(values,"task"))issue("duplicate-flag","任务位置槽与 --task 二选一",{flag:"--task"});else values.task=token;i++;continue}
     if (typeof token !== "string" || !token.startsWith("--") || token === "--") {
       issue("positional-token", "第 " + (i + 1) + " 个参数为游离值；每个值须有对应旗标", { path: "argv[" + i + "]" }); i++; continue
@@ -81,7 +83,7 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
     if (!helpWords.length || command === "help" && helpWords.length === 1 && helpFlag(helpWords[0])) query = { kind: "root" }
     else if (command === "help" && helpWords.length === 1 && KNOWN_COMMANDS.has(canonicalCommand(helpWords[0]))) query = { kind: "command", command: canonicalCommand(helpWords[0]) }
     else if (command === "help" && helpWords.every((word) => typeof word === "string" && !word.includes(" ")) && known(HELP_TOPICS, helpWords.join(" "))) query = HELP_TOPICS[helpWords.join(" ")]
-    else issue("unknown-help", "未知或不完整的帮助主题；查看 tw help、tw help <命令>、tw help tw-dispatch、tw help lead [decision|dispatch|progress]、tw help clarity public|review")
+    else issue("unknown-help", "未知或不完整的帮助主题；查看 tw help、tw help <命令>、tw help tw-dispatch")
     return issues.length ? error() : { kind: "help", query, global }
   }
   if (!KNOWN_COMMANDS.has(command)) { issue("unknown-command", "未知命令；运行 tw help 查看全部命令"); return error() }
@@ -114,7 +116,7 @@ export function parseCommand(argv, { allowGlobal = true, classifyOnly = false } 
   }
   // 缺整项的领域必填条件仍由原业务错误与报告聚合处理。
   if (COMMAND_SPECS[command].positionals&&(!has("task")||typeof values.task!=="string"||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.task))){issue("missing-value","请提供实际合法任务名（位置槽或 --task，二选一）",{flag:"--task"})}
-  if (command === "decide" && (!has("choice") || values.choice === "")) issue("missing-value", "decide 必须提供 --choice <实际选项序号>", { flag: "--choice" })
+  if (command === "decide" && !["delegate-seal","revoke-delegation","revoke-seal"].some(has) && (!has("choice") || values.choice === "")) issue("missing-value", "decide 必须提供 --choice <实际选项序号>", { flag: "--choice" })
   for (const [name, spec] of Object.entries(COMMAND_SPECS[command].flags)) {
     if (spec.nonBlankWhen && Object.entries(spec.nonBlankWhen).every(([flag, value]) => values[flag] === value) && (typeof values[name] !== "string" || !values[name].trim())) issue("route-basis", "skip 必须给出非空白 --" + name + " <跳过依据>", { flag: "--" + name })
   }

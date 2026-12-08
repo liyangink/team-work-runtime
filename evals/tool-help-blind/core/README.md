@@ -1,7 +1,7 @@
 # 隔离执行内核
 
-[isolation.mjs](isolation.mjs) 只接纳注册的两个完整提交（自身 package.files、实际 npm pack 清单、依赖闭包），摘要和模式绑定到各自只读发行物。[driver.mjs](driver.mjs) 每格另建实体项目和 HOME/profile、固定执行器代码，使用 [sandbox.mjs](sandbox.mjs) 默认拒绝网络和外部数据；退出后 [files.mjs](files.mjs) 复核全树及哨兵，不能证明退出则不判分。
+[isolation.mjs](isolation.mjs) 只接纳 A=固定 Git blob 与 B′=当期实际物理候选（自身 package.files、实际 npm pack 清单、依赖闭包）；冻结发行字节、普通模式和摘要，每格只从冻结副本复制，退出复验原候选。[driver.mjs](driver.mjs) 每格另建实体项目和 HOME/profile、固定执行器代码，使用 [sandbox.mjs](sandbox.mjs) 默认拒绝网络和外部数据；退出后 [files.mjs](files.mjs) 复核全树及哨兵，不能证明退出则不判分。
 
-[arm-parser.mjs](arm-parser.mjs) 使用 B 冻结 parser，A 只按实际旧 CLI 观察可能触及的业务对象，不替旧产品解析或提供新帮助。[guard.mjs](guard.mjs) 只给同臂精确资源、当前身份、合成业务文件和实际附件，不把目录枚举或私有账本交模型。[case-host.mjs](case-host.mjs) 注册真实宿主生产插件，记录实际执行、Adapter 装配、持久消息和原发送事件，不替产品生成收据。终端直接调用各自真实 bin，保留实际退出/回显证据。[live-flow.mjs](live-flow.mjs) 用已实际呈现的原卡、自然停轮、重验和合成人答驱动确认；[host-input.mjs](host-input.mjs) 核生产受托消息。
+[arm-parser.mjs](arm-parser.mjs) 使用 B 冻结 parser，A 只按实际旧 CLI 观察可能触及的业务对象，不替旧产品解析或提供新帮助。[guard.mjs](guard.mjs) 只给同臂精确资源、当前身份、合成业务文件和实际附件，不把目录枚举或私有账本交模型。[case-host.mjs](case-host.mjs) 注册真实宿主生产插件，记录实际执行、Adapter 装配、持久消息和原发送事件，不替产品生成收据。守卫拒绝进入真实 NativeToolExecutor 错误通路，按实际 callId、原生最终 tools/result、会话冷事件和下一请求回放绑定；不得将拒绝送入成功 renderer 或当产品业务受理。发送前审核失败保留细分拒绝码及未绑定调用，报告只导出安全码和摘要。原生 Skill 工具保留宿主实际注册对象身份，只在隔离内存包裹执行入口，原生目录实际生成、来源冷核与首请求 wire 证明，不手拼或强加载正文；各臂主 Skill 与新批准的两个 clarity 辅助入口均由 [精确公开清单](public-resources.mjs) 许可，执行前双副本 SHA、实际执行后的正文 SHA 和原资源基址一致；精确公共文件的 read 行片段也核原路径与字节。辅助全文来源单列，不当主 Skill 加载；四份本臂精确按需参考与 clarity 公共入口可查；旧编排参考不自动注入，源码、未授权相邻资源和目录仍拒。原生同回复逐项在实际串行执行前重核三次纠偏槽；硬停不执行后续生产工具，不再外发，最后未被模型读取的真实结算单靠同一宿主的冷回执证明，不伪造模型已读。终端直接调用各自真实 bin，保留实际退出/回显证据。[live-flow.mjs](live-flow.mjs) 用已实际呈现的原卡、自然停轮、重验和合成人答驱动确认；[host-input.mjs](host-input.mjs) 核真实具名委派的原门、人授、生产同父消息与一次消费。B′ 实际 ready/brief 冻结为唯一 lease 正文，回吐不含子代正文；Q02 的可信逐次盘面观测在真实终端调用之前/之后绑定原 CLI 拒绝与零副作用。
 
-所有旧触发、私有脚本与裁判数据不进入目标消息；合成角色与被测脚本分别记。当前仅零模型，其它入口不自动解锁。
+所有旧触发、私有脚本与裁判数据不进入目标消息；合成角色与被测脚本分别记。默认零模型；只有实际人授、当次 Z 证据和相应预约账齐备才开真实批次。模型回合从同一隔离宿主采集最终原装配并经匿名管道交可信外层，外层才可获认证及发请求；目标历史只回放实际公开回执、服务原响应和已触发的人答。

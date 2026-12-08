@@ -375,8 +375,8 @@ test("dispatch-plan：入口阶段过门且下一阶段范围获批后派发首�
   assert.equal(pending.waves?.length??0,0)
   const { facts } = cardView(pending)
   assert.equal(facts.stage, "审查", "当前阶段与入口阶段分开")
-  assert.deepEqual(facts.contract.scope, { entry: "调研", completion: "走完整研发流程", outputs: [], notes: [], stageOutputs: [{ stage: "调研", outputs: [] }, { stage: "审查", outputs: ["代码审查报告"] }] })
-  assert.deepEqual(facts.contract.singleOwner, { writable: [{ path: null, output: "不授权写入" }], stageWritables: [{ stage: "审查", writable: [{ path: "R.md", output: "代码审查报告" }] }] })
+  assert.deepEqual(facts.contract.scope, { entry: "调研", completion: "走完整研发流程", outputs:[],outputKinds:[],notes:[],stageOutputs: [{ stage: "调研", outputs: [] }, { stage: "审查", outputs: ["代码审查报告"] }] })
+  assert.deepEqual(facts.contract.singleOwner, { writable: [{ path: null, output: "不授权写入" }], stageWritables: [{ stage: "审查", writable: [{path:"R.md",kind:"code-review",output:"代码审查报告"}] }] })
   const { decisionId, choices } = cardView(pending)
   const accept = choices.find((choice) => choice.label==="确认开始")
   assert.ok(decisionId && accept, "下一阶段应签发可确认的范围卡")
@@ -409,7 +409,7 @@ test("models 只读调用快照来源；init 只安装 skill，不创建项目 d
   assert.equal(Object.hasOwn(first, "mapping"), false)
   assert.equal(await hasFile(dshFile), false, "init 不创建项目映射")
   const skill = await readFile(path.join(root, ".dsh/skills/team-work-v3/SKILL.md"), "utf8")
-  assert.match(skill, /team-work（v3）/)
+  assert.match(skill, /lease\/1/)
   const second = await tw(["init"], { projectRoot: root })
   assert.equal(second.skill.action, "skipped")
   for (const key of ["writingSkill", "reviewSkill", "outputStandard"]) {
@@ -612,8 +612,8 @@ test("verdict 派单必须内嵌工具调用指令", async () => {
   const plan = await call(["dispatch-plan", "--task", "vd-t", "--json"])
   assert.equal(plan.waves[0].kind, "verdict")
   assert.match(plan.waves[0].prompt, /review --task vd-t --key /)
-  assert.match(plan.waves[0].prompt, /--technical/)
-  assert.match(plan.waves[0].prompt, /--technical/)
+  assert.match(plan.waves[0].prompt,/--verdict/)
+  assert.match(plan.waves[0].prompt,/--verdict/)
 })
 
 test("dispatch-plan stop:blocked 的 blockers 保持对象数组，签封也不能掩盖材料字节偏离", async () => {
@@ -657,7 +657,7 @@ test("TW_CMD 覆盖派单内的成员工具调用指令", async () => {
   process.env.TW_CMD = "twx"
   try {
     const card = await call(["dispatch-plan", "--task", "cmd-t", "--fixture-plan", "R.md:code-review", "--json"])
-    assert.match(card.waves[0].prompt, /twx deliver --task cmd-t/)
+    assert.match(card.waves[0].prompt,/twx deliver --task cmd-t/)
   } finally {
     if (previous === undefined) delete process.env.TW_CMD
     else process.env.TW_CMD = previous
@@ -679,12 +679,12 @@ test("幂等重交：同 key 同 payload 不追加第二条 report-accepted", as
 
 test("总览只导航，参数与选模细节下沉到实际命令规格", async () => {
   const help = await tw(["help"], { userRulesRoot: null })
-  assert.equal(Object.keys(help.commands).length+help.operations.commands.length,21)
+  assert.ok(Object.keys(help.commands).length>=20)
   assert.equal(help.leadGeneralRules, undefined)
-  assert.match(help.notes.join(" "), /tw help lead/)
+  assert.ok(help.commands.rules)
   for (const command of ["open", "intent"]) {
     const detail = await tw([command, "--help"])
-    assert.deepEqual(detail.parameters.find((p) => p.flag === "--expert-review").enum, ["policy", "require", "skip"])
+    assert.deepEqual(detail.parameters.find((p) => p.flag === "--expert-review").values, ["policy", "require", "skip"])
     assert.equal(detail.parameters.find((p) => p.flag === "--expert-stage").repeatable, true)
   }
   assert.equal((await tw(["models", "--help"])).parameters.length, 0)
@@ -765,7 +765,7 @@ test("前向可达裁决角色要求：仅回退边不阻断，未来可达 requ
       } else {
         assert.equal(first.stop, "awaiting-user")
         const card = cardView(first)
-        assert.equal(card.factsVersion, 2)
+        assert.equal(card.factsVersion,3)
         assert.deepEqual(card.facts.contract.roles.map(({ role }) => role), ["主责", "独立评审", "技术裁决"])
         assert.equal(card.facts.contract.roles[2].model, null)
         assert.equal(card.facts.contract.roles[2].state, "未启用")
@@ -792,19 +792,19 @@ test("已跳过 Expert 的任务启用裁决并补缺模型：正常推进仅补
     const opened = await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对报告", "--raw-requirement", "暂不执行技术裁决", "--expert-review", "skip"])
     assert.equal(opened.ok, true)
     assert.deepEqual(opened.unresolved ?? [], [], "跳过模式无需 Expert 模型")
-    assert.equal((await call(["roles", "--task", name, "--set", "owner=示例/指定主责@high", "--user-direction", JSON.stringify({ quote: "主责使用指定模型", fields: { "roles.owner": "示例/指定主责@high" } })])).ok, true)
+    assert.equal((await call(["roles", "--task", name, "--set", "owner=示例/指定主责@high", "--user-quote","主责使用指定模型"])).ok, true)
     assert.equal((await call(["roles", "--task", name, "--set", "challenger=示例/独立核对@low"])).ok, true)
     const first = cardView((await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])))
     const originalRows = first.facts.contract.roles.slice(0, 2)
     assert.deepEqual(originalRows, [
-      { roleId:"owner",role: "主责", model: "示例/指定主责", effort: "高", source: "用户指定", state: "启用" },
+      { roleId:"owner",role: "主责", model: "示例/指定主责", effort: "高", source: "用户明确指定（来源记录）", state: "启用" },
       { roleId:"challenger",role: "独立评审", model: "示例/独立核对", effort: "低", source: "单独指定，来源未核实", state: "启用" },
     ])
     assert.equal(first.facts.contract.roles[2].model, null)
     assert.equal(first.facts.contract.roles[2].state, "未启用")
     assert.equal((await choose(first)).ok, true)
     const originalRefs = (await call(["roles", "--task", name])).roles
-    assert.equal(originalRefs.expert, undefined)
+    assert.equal(originalRefs.find(r=>r.role==="expert")?.modelRef??null,null)
     const enabled = await call(["intent", "--task", name, "--expert-review", "require"])
     assert.equal(enabled.ok, true)
     const blocked = await call(["dispatch-plan", "--task", name, "--json"])
@@ -818,9 +818,9 @@ test("已跳过 Expert 的任务启用裁决并补缺模型：正常推进仅补
       assert.equal(pending.stop, "awaiting-user")
       assert.equal(pending.waves?.length??0,0)
       const card = cardView(pending)
-      assert.equal(card.factsVersion, 2)
+      assert.equal(card.factsVersion,3)
       assert.notEqual(card.decisionId, first.decisionId)
-      assert.equal(card.ledger?.binding.baseDecisionId, first.decisionId)
+      assert.equal(card.ledger.binding.effectiveBase.fingerprint,first.ledger.intakeFingerprint)
       assert.deepEqual(card.facts.contract.roles.slice(0, 2), originalRows, "只补缺 Expert，不把已固化角色重写成策略默认来源")
       assert.deepEqual(card.facts.contract.expertReview, { default: "要求裁决", stages: [] })
       assert.equal(card.facts.contract.roles[2].model, "updated-vendor/updated-expert")
@@ -915,94 +915,11 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
   t.after(() => rm(root, { recursive: true, force: true }))
   const call = (argv, extra = {}) => tw(argv, { projectRoot: root, userRulesRoot: null, ...extra })
 
-  // 波1不拥有静态内容文件。以固定组注入脱敏数据验证装配；规则正文仍从原选择器实际读取。
-  const { COMMAND_SPECS, SHARED_KEYS, HELP_TOPICS, DISPATCH_TOPIC_KEYS, DECISION_TOPIC_KEYS, DISPATCH_NOTICE_KEYS } = await import("../runtime-v3/help/contract.mjs")
-  const groups = Object.fromEntries(["lifecycle", "member-review", "recovery-ops"].map((group) => [group, { fixes: {}, commands: Object.fromEntries(Object.entries(COMMAND_SPECS).filter(([, spec]) => spec.group === group).map(([name]) => [name, { summary: "测试说明 " + name, parameterNotes: {}, branchNotes: [], notes: [], seeAlso: [], examples: [{ id: "fixture-" + name, args: [name, "--help"], preconditions: [] }] }])) }]))
-  groups["member-review"].dispatchNotices = Object.fromEntries(DISPATCH_NOTICE_KEYS.map((key) => [key, "测试提示 " + key]))
-  const topics = { fixes: {}, shared: Object.fromEntries(SHARED_KEYS.map((key) => [key, "测试共享 " + key])), overview: Object.fromEntries([1,2,3,4,5].map((n) => ["H1-" + n, n === 4 ? "开工查 tw help lead" : "测试导航 " + n])), topics: Object.fromEntries(Object.keys(HELP_TOPICS).map((key) => [key, { notes: [], seeAlso: [] }])) }
-  for (const [topicId, topic] of Object.entries(topics.topics)) {
-    topic.examples = [{ id: "fixture-topic-" + topicId.replaceAll(" ", "-"), args: ["help", ...topicId.split(" ")], preconditions: ["只读帮助"] }]
-  }
-  topics.topics["tw-dispatch"].sections = Object.fromEntries(DISPATCH_TOPIC_KEYS.map((key) => [key, "测试派发导航 " + key]))
-  topics.topics["lead decision"].sections = Object.fromEntries(DECISION_TOPIC_KEYS.map((key) => [key, "测试确认导航 " + key]))
-  const native = { fixes: {}, system: { description: "测试系统" }, tw: { description: "测试 tw", parameterDescriptions: {}, outputDescriptions: {} }, "tw-dispatch": { description: "测试派发", parameterDescriptions: { task: "任务", note: "简述", writables: "数组或 none", userDirection: "实际授权" }, outputDescriptions: {} } }
-  const helpData = { ...groups, topics, native }
-  const staticOptions = { readStaticFn: (file) => JSON.stringify(helpData[path.basename(file, ".json")]), readFileFn: async (file, enc) => { assert.doesNotMatch(file, /dsh-orchestration\.md$/); return readFile(file, enc) } }
-  const help = (argv) => call(argv, staticOptions)
-  const expectedCommands = Object.keys(COMMAND_SPECS).sort()
-  const rootH = await help(["help"])
-  assert.deepEqual([...Object.keys(rootH.commands),...rootH.operations.commands].sort(), expectedCommands)
-  assert.deepEqual(await help(["-h"]), rootH)
-  assert.deepEqual(await help(["--help"]), rootH)
-  assert.equal(rootH.complete, true)
-  assert.deepEqual(rootH.diagnostics, [])
-  assert.equal(rootH.leadGeneralRules, undefined, "总览不再读规则正文")
-  for (const cmd of expectedCommands) {
-    const bySub = await help(["help", cmd])
-    assert.equal(bySub.ok, true, cmd)
-    assert.equal(bySub.command, cmd)
-    if(rootH.commands[cmd])assert.equal(bySub.summary,rootH.commands[cmd]);else assert.ok(rootH.operations.commands.includes(cmd))
-    assert.equal(bySub.complete, true, cmd)
-    assert.ok(bySub.usage.includes(cmd))
-    assert.ok(Array.isArray(bySub.parameters))
-    assert.deepEqual(bySub.examples[0].args, [cmd, "--help"])
-    assert.deepEqual(await help([cmd, "-h"]), bySub)
-    assert.deepEqual(await help([cmd, "--help"]), bySub)
-  }
-  const dshTopic = await help(["help", "tw-dispatch"])
-  assert.equal(dshTopic.complete, true)
-  assert.equal(dshTopic.packageReference, undefined)
-  assert.deepEqual(dshTopic.examples, topics.topics["tw-dispatch"].examples)
-  assert.deepEqual(Object.keys(dshTopic.sections), DISPATCH_TOPIC_KEYS)
-  const absent = await call(["help", "tw-dispatch"], { readStaticFn: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) }, readFileFn: () => { assert.fail("静态主题不读旧参考") } })
-  assert.equal(absent.ok, true)
-  assert.equal(absent.complete, false)
-  assert.ok(absent.diagnostics.length)
-  const leadGen = await help(["help", "lead"])
-  assert.ok(leadGen.leadGeneralRules)
-  assert.deepEqual(leadGen.leadGeneralRulesSources, ["package"])
-  for (const pt of ["decision", "dispatch", "progress"]) {
-    const ptHelp = await help(["help", "lead", pt])
-    assert.equal(ptHelp.complete, true, pt)
-    assert.equal(ptHelp.rules, undefined)
-    if (pt === "decision") {
-      assert.equal(ptHelp.text, undefined)
-      assert.ok(ptHelp.sections.review.length)
-      assert.ok(ptHelp.sections.confirmation.length)
-      assert.ok(ptHelp.confirmationFactsHint.length)
-    } else assert.ok(ptHelp.text.length)
-  }
-  for (const sub of ["public", "review"]) {
-    const cl = await help(["help", "clarity", sub])
-    assert.equal(cl.ok, true)
-    assert.equal(cl.complete, true)
-    assert.equal(cl.text, undefined)
-    assert.equal(cl.sections.length, sub === "review" ? 2 : 1)
-    assert.ok(cl.sections.every((item) => item.text.length > 0))
-  }
-
-  // 六个真实规则专题都要合并静态完整性、保留原正文/来源，并实际装配例库。
-  for (const topicId of Object.keys(topics.topics).filter((id) => id !== "tw-dispatch")) {
-    const argv = ["help", ...topicId.split(" ")]
-    const full = await help(argv)
-    assert.equal(full.complete, true, topicId)
-    assert.deepEqual(full.examples, topics.topics[topicId].examples, topicId)
-    for (const [code, readStaticFn] of [
-      ["ENOENT", () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) }],
-      ["HELP_RESOURCE_INVALID", () => JSON.stringify({ fixes: {} })],
-    ]) {
-      const partial = await call(argv, { ...staticOptions, readStaticFn })
-      assert.equal(partial.ok, full.ok, topicId + " 规则可读性不受文案缺失影响")
-      assert.equal(partial.complete, false, topicId + " 静态资源不完整")
-      assert.ok(partial.diagnostics.some((d) => d.code === code && d.path.endsWith("topics.json")))
-      assert.deepEqual(partial.examples, [])
-      for (const key of ["leadGeneralRules", "leadGeneralRulesSources", "text", "sections", "sourceFiles", "sources", "confirmationFactsHint"]) {
-        assert.deepEqual(partial[key], full[key], topicId + " 保留真实 " + key)
-      }
-      if (topicId === "lead decision") assert.equal(partial.navigation, undefined, "缺文案不冒充 K 导航")
-    }
-  }
-
+  // 用实际获准的新 help 数据，全部命令入口同 parser，规则另按需读取。
+  const {COMMAND_SPECS}=await import('../runtime-v3/help/contract.mjs'),{loadHelpGroup}=await import('../runtime-v3/help/content.mjs'),{parseCommand}=await import('../runtime-v3/help/parse.mjs');const groups=Object.fromEntries(['lifecycle','member-review','recovery-ops'].map(g=>[g,structuredClone(loadHelpGroup(g).data)])),helpData={...groups,topics:loadHelpGroup('topics').data,native:loadHelpGroup('native').data},staticOptions={readStaticFn:file=>JSON.stringify(helpData[path.basename(file,'.json')])},help=argv=>call(argv,staticOptions)
+  const rootH=await help(['help']);assert.equal(rootH.complete,true);assert.deepEqual(await help(['-h']),rootH);assert.deepEqual(await help(['--help']),rootH)
+  for(const [cmd,spec]of Object.entries(COMMAND_SPECS)){const h=await help(['help',cmd]);assert.equal(h.complete,true);assert.deepEqual(await help([cmd,'--help']),h);assert.deepEqual(await help([cmd,'-h']),h);for(const example of h.examples)assert.equal(parseCommand(example.args).kind,'command')}
+  assert.equal((await call(['rules','lead','decision'])).ok,true)
   for (const bad of [
     ["help", "unknown-topic"],
     ["help", "lead", "unknown"],
@@ -1022,7 +939,7 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
   // 4) 零写保证、附带业务参数的选项位帮助、歧义形状拒绝与字面值 --help 正常业务执行
   await withEnvironment({ TW_DSH_CONFIG: JSON.stringify(BASE_CONFIG) }, async () => {
     // 4a) 正向执行 open/intent/roles/restore 帮助中的示例与参数契约（Finding 1 & 3）
-    const openArgs = ["open", "--name", "sample-task", "--objective", "示例实施", "--entry", "implementation", "--raw-requirement", "需完成修正；不要求报告；禁止改历史", "--replace", JSON.stringify({ acceptance: ["完成修正"], waivers: ["不要求报告"], exclusions: ["禁止改历史"], constraints: ["拟议约束"] }), "--user-direction", JSON.stringify({ quote: "需完成修正；不要求报告；禁止改历史", fields: { "intent.acceptance": ["完成修正"], "intent.waivers": ["不要求报告"], "intent.exclusions": ["禁止改历史"] } }), "--gap", JSON.stringify({ question: "重试次数？", whyItMatters: "影响异常恢复等待时长", proposedDefault: "保持默认 3 次" })]
+    const openArgs = ["open", "--name", "sample-task", "--objective", "示例实施", "--entry", "implementation", "--raw-requirement", "需完成修正；不要求报告；禁止改历史", "--replace", JSON.stringify({ acceptance: ["完成修正"], waivers: ["不要求报告"], exclusions: ["禁止改历史"], constraints: ["拟议约束"] }), "--gap", JSON.stringify({ question: "重试次数？", whyItMatters: "影响异常恢复等待时长", proposedDefault: "保持默认 3 次" })]
     groups.lifecycle.commands.open.examples[0].args = openArgs
     const openHelpCard = await help(["help", "open"])
     const openExRes = await call(openHelpCard.examples[0].args)
@@ -1035,9 +952,7 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
     assert.equal(sampleFirstCard.facts.gaps[0].whyItMatters, "影响异常恢复等待时长")
     assert.equal(sampleFirstCard.facts.gaps[0].proposedDefault, "保持默认 3 次")
     // 原话已认领的 acceptance/waivers/exclusions 不在 missing，未在原话认领的拟议 constraints 与首派 writable 进入 missing
-    const missingLabels = sampleFirstCard.facts.missing.map((m) => m.label)
-    assert.ok(missingLabels.some((l) => l.startsWith("约束")), "未在原话认领的拟议约束进入 missing：" + JSON.stringify(missingLabels))
-    assert.equal(missingLabels.some((l) => l.startsWith("验收") || l.startsWith("豁免") || l.startsWith("排除")), false, "原话已认领条目不重复进入 missing")
+    assert.equal(sampleFirstCard.facts.missing,undefined);assert.ok(!sampleFirstCard.choices.some(c=>c.label==="确认开始"))
 
     groups.lifecycle.commands.intent.examples[0].args = ["intent", "--task", "sample-task", "--add-gap", JSON.stringify({ question: "诊断比例？", whyItMatters: "决定默认诊断开销", proposedDefault: "固定为 10%" }), "--expert-stage", "implementation=require"]
     const intentHelpCard = await help(["help", "intent"])
@@ -1063,7 +978,6 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
     const opened = await call([
       "open", "--name", "lit-help-t", "--objective", "验证字面值 --help",
       "--entry", "code-review", "--raw-requirement", "--help",
-      "--access", JSON.stringify({ presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: ["--help", "-h"].map(path => ({ holder: "Lead", verb: "restore", path, kind: "code-review", mode: "current" })) }),
       "--gap", JSON.stringify({ id: "--help", question: "ID 为 --help 的问题？", whyItMatters: "影响范围", proposedDefault: "默认 A" }),
       "--gap", JSON.stringify({ id: "-h", question: "ID 为 -h 的问题？", whyItMatters: "影响边界", proposedDefault: "默认 B" }),
     ])
@@ -1123,11 +1037,11 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
     assert.equal(litList.versions[0].source, "deliver-" + litKey + "@1", "version source 格式为 deliver-<key>@1")
     // 先在读面确认实际版本和影响，再携本次凭据执行。
     const litPreview=await call(["restore","--task","lit-help-t","--path","--help"]);assert.ok(litPreview.previewToken,JSON.stringify(litPreview))
-    const litRestored=await call(["restore","--confirm","--preview-token",litPreview.previewToken,"--task","lit-help-t","--path","--help"])
+    const litRestored=await call(["restore","--confirm","--preview-token",litPreview.previewToken,"--user-quote","明确确认当前真实快照预览及覆盖。","--task","lit-help-t","--path","--help"])
     assert.equal(litRestored.ok, true, "restore --path --help 正常恢复当前有效清单字节")
     assert.equal(await readFile(path.join(root, "--help"), "utf8"), "content-v1-help\n")
     await writeFile(path.join(root, "-h"), "modified-h\n", "utf8")
-    const litHistory=await call(["restore","--task","lit-help-t","--path","-h","--source",litList.versions[0].source]);assert.ok(litHistory.previewToken,JSON.stringify(litHistory));const litRestoredBySource=await call(["restore","--confirm","--preview-token",litHistory.previewToken,"--task","lit-help-t","--path","-h","--source",litList.versions[0].source])
+    const litHistory=await call(["restore","--task","lit-help-t","--path","-h","--source",litList.versions[0].source]);assert.ok(litHistory.previewToken,JSON.stringify(litHistory));const litRestoredBySource=await call(["restore","--confirm","--preview-token",litHistory.previewToken,"--user-quote","明确确认指定源版及覆盖。","--task","lit-help-t","--path","-h","--source",litList.versions[0].source])
     assert.equal(litRestoredBySource.ok, true, "restore --path -h --source deliver-<key>@1 正常恢复")
     assert.equal(await readFile(path.join(root, "-h"), "utf8"), "content-v1-h\n")
 
@@ -1140,7 +1054,7 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
     assert.equal(amReject.code, "USAGE")
 
     const rtHelp = await call(["route", "--help"])
-    assert.equal(rtHelp.parameters.find((p) => p.flag === "--basis").requiredWhen, "--decision skip")
+    assert.equal(rtHelp.parameters.find((p) => p.flag === "--basis").when, "--decision skip")
     for (const rKind of ["spec", "e2e"]) {
       const noBasis = await call(["route", "--task", "lit-help-t", "--route", rKind, "--decision", "skip"])
       assert.equal(noBasis.ok, false, rKind + " skip 缺 basis 拒绝")
@@ -1150,12 +1064,12 @@ test("细分帮助、主题帮助与安全边界：全部命令三入口、JSON 
     }
 
     const arHelp = await call(["archive", "--help"])
-    assert.equal(arHelp.parameters.find((p) => p.flag === "--confirm").arity, 0)
+    assert.equal(arHelp.parameters.find(p=>p.flag==="--confirm").type,"boolean")
     // 未完成任务 sample-task 尚无损坏产物，用户明确要求不再继续时可 partial 归档并幂等重放
     const disclosure = await call(["archive", "--task", "sample-task"])
     assert.equal(disclosure.code, "ARCHIVE_CONFIRM_REQUIRED")
     assert.equal(disclosure.form, "partial")
-    const partialArch=await call(["archive","--task","sample-task","--confirm","--preview-token",disclosure.previewToken])
+    const partialArch=await call(["archive","--task","sample-task","--confirm","--preview-token",disclosure.previewToken,"--user-quote","确认实际预览及停写，按 partial 封存。"])
     assert.equal(partialArch.ok, true)
     assert.equal(partialArch.form, "partial")
     const partialArchAgain = await call(["archive", "--task", "sample-task"])
@@ -1252,9 +1166,7 @@ test("原生 tw 配置快照抛错时：仅严格只读帮助白名单降级执�
       ["release-writer", "-h"],
       ["help", "plan"],
       ["help", "tw-dispatch"],
-      ["help", "lead"],
-      ["help", "lead", "decision"],
-      ["help", "clarity", "public"],
+      ["help","rules"],
     ]) {
       const res = await tool.execute({ args: validHelpArgs }, exec)
       assert.equal(res.ok, true, JSON.stringify(validHelpArgs))

@@ -1,5 +1,5 @@
 import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
-// 核心回归：策略和路径等纯函数，以及 keyseal/1 实际签发、收单、波次和门禁。
+// 核心回归：策略和路径等纯函数，以及 lease/1 实际签发、收单、波次和门禁。
 // 规约映射：§2 I5/I6/I7、§3 E2E-14；批准设计 §8（技术就绪与签封分开）、§11（历史只读）。
 
 import test, { after } from "node:test"
@@ -47,14 +47,14 @@ async function fixture(t, name, { expertReview, access, graph = FIX_WORKFLOW, te
   const review = async (wave, { recommendation = "accept", outcome = recommendation, scope = all, summary = "独立核验" } = {}) => {
     const extra = recommendation === "rework" || outcome === "rework"
       ? ["--findings", JSON.stringify([{ severity: "risk", statement: "核对后需要修订", disposition: "must-fix", scope }])] : []
-    if (wave.role === "expert") extra.push("--verdict", JSON.stringify({ outcome, rationale: "核对本次材料", confidence: "high", recommendedAction: "按裁决处理" }))
-    const receipt = await call("review", "--key", wave.dispatchKey, "--recommendation", recommendation, "--summary", summary, ...extra)
+    const selector=wave.role==="expert"?["--verdict",outcome]:["--recommendation",recommendation]
+    const receipt = await call("review", "--key", wave.dispatchKey, ...selector, "--summary", summary+"；核对本次材料并按实际裁决处理", ...extra)
     assert.equal(receipt.accepted, true, JSON.stringify(receipt))
     return receipt
   }
-  const extra = [...(expertReview ? ["--expert-review", expertReview] : []), ...(access ? ["--access", JSON.stringify(access)] : [])]
+  const extra = [...(expertReview ? ["--expert-review", expertReview] : []), ...(access ? ["--fixture-access", JSON.stringify(access)] : [])]
   await openTask(root, name, { entry, extra })
-  assert.equal((await state()).protocol, "keyseal/1")
+  assert.equal((await state()).protocol, "lease/1")
   return { root, call, advance, choose, plan, state, gate, run, deliver, review }
 }
 

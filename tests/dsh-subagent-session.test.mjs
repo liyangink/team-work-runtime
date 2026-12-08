@@ -115,8 +115,8 @@ test("冷收单忽略继承事件并在只读读取后关闭 handle；续投文�
   assert.deepEqual(read, { ok: true, received: false, currentReceived: false })
   assert.equal(closed, 1)
   const resume = coldResumePrompt(read, "本轮增量", "本轮全量")
-  assert.equal(resume.resume, "full")
-  assert.equal(resume.text, "本轮全量")
+  assert.equal(resume.resume, "frozen")
+  assert.equal(resume.text,"本轮增量")
 })
 
 test("冷会话读取异常仍关闭 handle，结果为不可判定的收单失败", async () => {
@@ -209,7 +209,7 @@ test("仅上一轮上下文的冷会话 coldResumePrompt 选本轮增量，不�
   const read = await coldSessionReceived(persistence, input.sessionId, undefined, ["本轮增量", "本轮全量"], "d3-example")
   assert.deepEqual(read, { ok: true, received: true, currentReceived: false })
   const resume = coldResumePrompt(read, "本轮增量", "本轮全量")
-  assert.equal(resume.resume, "incremental")
+  assert.equal(resume.resume, "frozen")
   assert.equal(resume.text, "本轮增量")
 })
 

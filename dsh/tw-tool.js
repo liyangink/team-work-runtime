@@ -76,7 +76,7 @@ export function twToolDefinition(deps = {}) {
       const args=params.args,strictHelp=isStrictReadOnlyHelpArgs(args),parsed=parseCommand(args,{allowGlobal:false})
       const caller=hostCaller(exec),cwd=resolveChildCwd(exec)
       if(!cwd&&!strictHelp)return failure('TW_CWD_UNRESOLVED','无法核实当前会话的项目根。')
-      const readOnly=parsed.kind==='help'||['status','gate','models','migrate'].includes(parsed.command)||parsed.command==='restore'&&!parsed.flags?.confirm||parsed.command==='archive'&&!parsed.flags?.confirm||parsed.command==='roles'&&!parsed.values?.set&&!parsed.values?.clear&&!parsed.flags?.resolve
+      const readOnly=parsed.kind==='help'||['status','gate','models','migrate','rules'].includes(parsed.command)||parsed.command==='restore'&&!parsed.flags?.confirm||parsed.command==='archive'&&!parsed.flags?.confirm||parsed.command==='roles'&&!parsed.values?.set&&!parsed.values?.clear&&!parsed.flags?.resolve
       if(!caller&&!strictHelp&&!readOnly&&parsed.kind!=='error')return failure('AUTH_ACTOR_INVALID','原生调用身份不可核验；不执行写入。')
       if(parsed.kind==='command'&&['dispatch-plan','dispatch-abort'].includes(parsed.command))return failure('AUTH_ACTOR_INVALID','推进及自动结清属于私有 tw-dispatch；普通原生 tw 不开放业务写入口。')
       let snapshot

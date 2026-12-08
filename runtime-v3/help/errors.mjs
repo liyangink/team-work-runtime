@@ -10,10 +10,11 @@ export function shortLiteral(value, limit = 160) {
 const fallback = {
   TASK_HISTORY_ONLY:"旧任务仅供查资料；核实旧写者停写，以不同名字 open 并真实重新授权，不复制卡或派单。",
   PROTOCOL_UNSUPPORTED:"保留原件，核对支持的协议版本；不得降级运行或手改标识。",
-  AUTH_KEY_REQUIRED:"按 missingKeys 核对具体动作与实际资源；由 Human 在 intent --access 明示所缺权限，确认后再操作。成员若无法完成原合同则交 blocked，保留原清单。",
+  CONTRACT_UNCONFIRMED:"核对本次完整实际候选及停写/前置；明确无信息差的人授用 --user-quote，其他使用实际原卡。成员范围争议交 blocked 保留原版。",
+  READY_STALE:"核当前 ready/slots 后按真实已批准依据重新写一次 brief；旧 ref 或原已发波不补投。",
   AUTH_ACTOR_INVALID:"从本任务实际绑定的 Lead 或获派成员会话执行，不靠角色名或卡号冒名。",
   AUTH_RESOURCE_INVALID:"核对实际目标的任务、阶段、包生命期及完整地址；旧资源不可访问新对象。",
-  AUTH_ITEM_INVALID:"使用已知动作、实际资源及有限期限；查 open/intent --access，不能授未知范围。",
+  AUTH_ITEM_INVALID:"核实际合法后继边、目标计划及完整写界；查 tw help intent，不建立通用授撤权。",
   AUTH_PATH_ALIAS:"核对真实文件与目录身份，按物理对象分配唯一写者；无法确认则使用隔离工作区。",
   SEAL_SIGNER_UNRESOLVED:"不代签；保留原卡供 Human 本人确认，或由 Human 明确委派可核身份的非作者再签。",
   TASK_FORMAT_READ_ONLY:"格式 2 或其他原格式只读；使用原受控版本收尾，或核实停写后另名开任务重新授权，不迁移旧号。",
@@ -30,14 +31,14 @@ const fallback = {
   LOCK_CORRUPT: "保留事实，等内置锁恢复；持续异常由维护者核实，不随手删除锁。",
   ROLES_CORRUPT: "保留原 agents.json 与会话 ID，从可信备份或经核验的原映射恢复；不能用 roles --resolve 重建映射，无法核验时请用户决定。",
   AGENTS_STATE_CORRUPT: "保留账本与会话 ID，从可信备份或经核验的原映射恢复；不能用 roles --resolve 猜造映射。",
-  RESTORE_BASELINE_UNAVAILABLE: "先 tw restore --task <任务> --path <文件> --list；核 versions[].authority 并由 Human 明确授予所选恢复权限；无快照又无候选且原验收请求不可恢复，按实际 H 用 refresh-artifacts --retake 准备原范围取证。不能猜恢复源。",
+  RESTORE_BASELINE_UNAVAILABLE: "先 tw restore --task <任务> --path <文件> --list；核实际历史版本，由 Human 明确确认本次覆盖及停写；无快照又无候选且原验收请求不可恢复，按实际 H 用 refresh-artifacts --retake 准备原范围取证。不能猜恢复源。",
   RESTORE_SOURCE_INVALID: "用 tw restore --task <任务> --path <文件> --list，从 versions 选有效 reportId@ver；坏版不可选。",
   PREVIEW_STALE:"重新只读预览实际目标、字节/权限或归档清单，再由真实用户确认当前影响。",
   RESTORE_PENDING:"该任务暂停写入；维护者在实际停写与持锁条件下核对原批次和前后字节/权限，证据一致才移除 restore.pending。",
   RESTORE_ROLLED_BACK:"原盘已核验恢复；核本次失败原因后重新预览。",
   RETIRE_EVIDENCE_REQUIRED:"按缺项核对原投递记录；已发未交先登记真实映射，已交单只在本次退役补原映射；确未发由 Human 逐 key 给依据。",
-  RESTORE_CONFIRM_REQUIRED:"完整呈现实际所选版本、现盘差异与覆盖风险；确认权限和停写齐备后才接受真实确认，现盘一致则停止。",
-  ARCHIVE_CONFIRM_REQUIRED: "完整呈现实际预览，经真实用户同意后使用 --confirm --preview-token <刚取得的凭据>；取消则不调用。",
+  RESTORE_CONFIRM_REQUIRED:"完整呈现实际所选版本、现盘差异与覆盖风险；确认本次原话及停写齐备后才实际覆盖，现盘一致则停止。",
+  ARCHIVE_CONFIRM_REQUIRED: "完整呈现实际预览，经真实用户同意后使用 --confirm --preview-token <刚取得的凭据> --user-quote <本次明确原话>；取消则不调用。",
   PLAN_REJECTED: '按原因修正 --packages 数组，例如 [{"id":"alpha","writable":["docs/a.md:design"],"done":["完成方案"],"model":{"provider":"sample-provider","modelName":"sample-model"},"dependsOn":[]}]。相同/祖先路径不能重复授权，model/tier 二选一；未决或在途先走原恢复出口。',
   MODEL_REF_INVALID: '使用 {"provider":"sample-provider","modelName":"sample-model"}，effort/family 可选非空；effort 不设时省略，禁止 none。',
   PLAN_MODEL_UNRESOLVED: "用 tw models 核实际所需档位；补配置或显式提供合法 ModelRef 对象；不猜模型。",
@@ -74,7 +75,7 @@ const fallback = {
 export function attachReceipt(result,{command,surface='cli',effect:observedEffect}={}){
   if(!result||typeof result!=='object')return result
   const card=result.card??result,items=surface==='tw-dispatch'?(result.dispatched??result.inflight??[]):[]
-  const blockers=[...(result.reasons??[]),...(result.issues??[]),...(result.blockers??[]),...(card!==result?card.blockers??[]:[]),...(result.missingKeys??card.missingKeys??[]),...items.filter(i=>i.ok===false).map(i=>({key:i.key,code:i.code,message:i.message})),...(result.checks??[]).filter(c=>c.result!=='pass'),...(result.findings??[]).filter(f=>f.disposition==='must-fix'),...(result.unresolved??[]),...(result.blockedPackages??card.blockedPackages??[])]
+  const blockers=[...(result.reasons??[]),...(result.issues??[]),...(result.blockers??[]),...(card!==result?card.blockers??[]:[]),...items.filter(i=>i.ok===false).map(i=>({key:i.key,code:i.code,message:i.message})),...(result.checks??[]).filter(c=>c.result!=='pass'),...(result.findings??[]).filter(f=>f.disposition==='must-fix'),...(result.unresolved??[]),...(result.blockedPackages??card.blockedPackages??[])]
   for(const pending of [...(result.pendingDecisions??card.pendingDecisions??[]),...(result.staleDecisions??card.staleDecisions??[])])if(pending.blockers?.length)blockers.push(...pending.blockers.map(b=>({decisionId:pending.decisionId,...b})))
   const rejected=result.ok===false||card.ok===false
   if(rejected&&!blockers.length&&!['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(result.code))blockers.push({code:result.code??card.code,message:result.message??card.message})
@@ -87,7 +88,6 @@ export function attachReceipt(result,{command,surface='cli',effect:observedEffec
   else if(preview){
     if(result.target?.status==='same')message='现盘已是所选原字节，无恢复需要；本次停止。'
     else if(blockers.some(b=>b.code==='WRITER_SAFETY_UNKNOWN'||b.code==='DECISION_PENDING')){kind='RECOVER';message='先核实重叠写者停写及当前资源卡冲突；本次不执行覆盖。'}
-    else if(blockers.some(b=>b.code==='AUTH_KEY_REQUIRED')){kind='WAIT_USER';message='向 Human 完整呈现所选源、差异及所缺具体恢复权限，尚未获权不执行。'}
     else {kind='WAIT_USER';message='完整呈现本次预览及风险，尚未执行；用户明确同意后才用 --confirm --preview-token <本次预览凭据>。'}
   }else if(items.length){
     if(result.nextAction==='recover'){kind='RECOVER';message='核对实际逐项回执；保留已确认结果，不重投未知项。'}
@@ -127,7 +127,7 @@ export function renderFailure({ command, code = "RUNTIME_ERROR", message, reason
   let fix = fields.fix ?? (fixes.length ? fixes.join("\n") : (code === "RELEASE_EVIDENCE_INCOMPLETE" && operation === "revoke" ? "撤销用 --revoke 与非空 --reason；禁止 --quote/--method。" : fallback[code]))
   if (!fix) fix = code === "USAGE" && group ? commandUsage(command) + "；查 tw " + command + " --help。" : code === "USAGE" ? "查 tw help 的已登记命令和主题。" : safeUnknown + (group ? " 查 tw " + command + " --help。" : "")
   if(["status","gate"].includes(command)&&["TASK_NOT_FOUND","RUNTIME_ERROR"].includes(code))fix="核对任务名称及项目根；未读取到可信状态，查询结束。"
-  if(['deliver','review'].includes(command)&&code==='AUTH_KEY_REQUIRED')fix='本次报告需要当前实际许可；成员不自行扩大权限。若无法依原合同交付，Owner 以 blocked 空清单保留旧版；评审者报告实际阻碍，请原 Lead 核 Human 的许可与合法重派。'
+  if(['deliver','review'].includes(command)&&code==='AUTH_RESOURCE_INVALID')fix='本次报告需要当前实际许可；成员不自行扩大权限。若无法依原合同交付，Owner 以 blocked 空清单保留旧版；评审者报告实际阻碍，请原 Lead 核 Human 的许可与合法重派。'
   // 评审恢复指引由各具体结构化标签选出；静态修法与帮助共源。
   if(command==='review'&&normalizedIssues?.some(i=>i.rule==='review-bytes'||i.rule==='review-baseline')&&!fixes.length)fix='记录实际材料或派单基线不符；评审者可只读查看 restore 预览/版本。只有获权者经实际确认才能覆盖或刷新，重新独立评审。'
   const selectedExample = ["status","gate"].includes(command)||command==='review'&&normalizedIssues?.some(i=>i.rule==='review-bytes'||i.rule==='review-baseline')?null:picked.find((entry) => entry.example)

@@ -80,14 +80,14 @@ export async function taskExists(projectRoot, name) {
 // scope/acceptance/gaps 承载范围、验收与待对齐问题；缺省字段按空处理（旧文件缺字段同样按空）。
 export async function initTask({ projectRoot, name, objective, entry, completion, workflowDigest, stages, risk, intent = {}, intakeVersion = INTAKE_VERSION, semanticsVersion = 1 }) {
   const root = taskRoot(projectRoot, name)
-  if(intakeVersion!==INTAKE_VERSION||semanticsVersion!==1)throw Object.assign(new Error("不建立旧协议或旧语义任务；历史资料只读，新任务须以 keyseal/1 完整授权开始。"),{code:"PROTOCOL_UNSUPPORTED"})
+  if(intakeVersion!==INTAKE_VERSION||semanticsVersion!==1)throw Object.assign(new Error("不建立旧协议或旧语义任务；历史资料只读，新任务须以 lease/1 完整授权开始。"),{code:"PROTOCOL_UNSUPPORTED"})
   const initialIntent = {
     rawRequirement: typeof intent.rawRequirement === "string" ? intent.rawRequirement : "", objective,
     constraints: Array.isArray(intent.constraints) ? intent.constraints : [], exclusions: Array.isArray(intent.exclusions) ? intent.exclusions : [],
     scope: intent.scope && typeof intent.scope === "object" && !Array.isArray(intent.scope) ? intent.scope : {},
     acceptance: Array.isArray(intent.acceptance) ? intent.acceptance : [], gaps: Array.isArray(intent.gaps) ? intent.gaps : [], revisions: [], risk: risk ?? "normal",
     ...(intent.expertReview ? { expertReview: intent.expertReview } : {}),
-    ...(intent.access !== undefined ? { access: intent.access } : {}),
+    ...(intent.successors !== undefined ? { successors: intent.successors } : intent.access !== undefined ? { access: intent.access } : {successors:[]}),
     routeRequests: intent.routeRequests ?? [],
   }
   if (semanticsVersion === 1) {
@@ -199,7 +199,7 @@ export async function inspectTaskProtocol(projectRoot, name, {workflow}={}) {
     return null
   }
   // 当前格式的活动事实在进入任何投影前完成后继权限展开核验；历史档不需要新定义。
-  if(scope.intakeVersion===REF_VERSION&&!workflow)({workflow}=await loadDefinitions(projectRoot))
+  if(scope.protocol===PROTOCOL&&scope.intakeVersion===INTAKE_VERSION&&!workflow)({workflow}=await loadDefinitions(projectRoot))
   const journal=raw===undefined?[]:parseJournal(raw,{workflow})
   const protocol=protocolOf(scope,journal[0])
   return {...protocol,scope,root,journal,workflow}
@@ -209,14 +209,15 @@ export async function inspectTaskProtocol(projectRoot, name, {workflow}={}) {
 export async function readFormat2History(header,name){
   const task=await loadKeyseal(header,name,undefined,undefined)
   const journal=header.journal
-  return {ok:true,task:name,protocol:PROTOCOL,intakeVersion:2,status:'format-read-only',stop:'blocked',objective:task.intent.objective,
+  return {ok:true,task:name,protocol:header.protocol,intakeVersion:header.intakeVersion,status:'format-read-only',stop:'blocked',objective:task.intent.objective,
     scope:task.scope,acceptance:task.intent.acceptance,constraints:task.intent.constraints,waivers:task.intent.waivers,exclusions:task.intent.exclusions,packages:task.packages??[],artifacts:task.artifacts.items,
     reports:task.reports,history:journal.filter(e=>['task-opened','dispatched','decision-issued','decided','seal-issued','stage-advanced','task-completed'].includes(e.type)),
-    note:'原格式 2，仅查；在原受控版本收尾，或核实原写者停写后另名开任务重新授权。'}
+    note:'历史格式仅查；核实原写者停写后另名恢复或封存。'}
 }
 
 // 不执行旧波次机，也不把旧文件的批准或派单带入新协议。
 export async function readTaskHistory(projectRoot,name,header) {
+  if(header.protocol==='keyseal/1')return readFormat2History(header,name)
   const missing=[]
   const read=async(file)=>{try{return await readJson(path.join(header.root,file),{allowMissing:true})}catch{missing.push(file);return null}}
   const intent=await read('intent.json'),artifacts=await read('artifacts.json'),decisions=await read('decisions.json')
@@ -240,7 +241,7 @@ async function loadKeyseal(header,name,workflow,policy) {
     if(e.type==='route-recorded'&&e.detail.requestCreated)intent={...intent,routeRequests:[...(intent.routeRequests??[]).filter(x=>x.stage!==e.detail.stage),e.detail.requestCreated]}
     if(e.type==='intent-prepared'){
       if(e.detail?.intent)intent=e.detail.intent
-      if(e.detail?.scope)scope={...scope,...e.detail.scope,protocol:PROTOCOL,taskInstance}
+      if(e.detail?.scope)scope={...scope,...e.detail.scope,protocol:header.protocol,taskInstance}
     }
     if(e.type==="stage-advanced"){packages=e.detail.activation?.packages?.length?e.detail.activation.packages.map(normalizePackageDefinition):null;if(e.detail.activation?.writable)scope={...scope,writableByStage:{...scope.writableByStage,[e.detail.to]:e.detail.activation.writable}}}
     if(e.type==="package-resources-committed"){packages=applyPackageChanges(packages,e.detail.delta);if(e.detail.scopeChanges?.length)intent={...intent,checkScopeChanges:[...(intent.checkScopeChanges??[]),...e.detail.scopeChanges]}}
@@ -251,13 +252,13 @@ async function loadKeyseal(header,name,workflow,policy) {
   const decisions=journal.filter(e=>e.type==='decided'&&e.detail?.decisionId&&!superseded(e.detail)).map(e=>({...e.detail,gateId:e.detail.gateId??null,at:e.at}))
   for(const e of journal)if(e.type==='route-recorded')decisions.push({...e.detail,at:e.at})
   const rebuilt=await rebuildArtifacts(root,reports,journal)
-  return {root,name,protocol:PROTOCOL,taskInstance,scope,intent,packages,journal,reports,decisions,registry:projectRegistry(journal),workflow,policy,artifacts:{items:rebuilt.items,journalSeq:artifactProjectionSeq(journal)},...(rebuilt.degraded.length?{artifactsDegraded:rebuilt.degraded}: {})}
+  return {root,name,protocol:header.protocol,taskInstance,scope,intent,packages,journal,reports,decisions,registry:projectRegistry(journal),workflow,policy,artifacts:{items:rebuilt.items,journalSeq:artifactProjectionSeq(journal)},...(rebuilt.degraded.length?{artifactsDegraded:rebuilt.degraded}: {})}
 }
 
 // R3-1：journal 事件流投影报告（锁内 freshState 与 loadTask 共用同一合并口径）——
 // report-committed 事件是报告版本事实的权威；文件报告只作事件缺字段（旧 report-accepted 时代）的补充。
 export function projectReportsFromJournal(fileReports, journal) {
-  if(journal[0]?.detail?.protocol===PROTOCOL){
+  if([PROTOCOL,"keyseal/1"].includes(journal[0]?.detail?.protocol)){
     const reports=[],versions=new Set()
     const dispatches=new Map(journal.filter(e=>e.type==="dispatched").map(e=>[e.detail.key,e.detail]))
     for(const e of journal){if(e.type!=="report-committed")continue;const d=e.detail,key=d?.reportId+"@"+d?.ver,dispatch=dispatches.get(d?.dispatchKey)
@@ -385,7 +386,7 @@ export function artifactsNeedRebuild(artifacts, journal) {
 export async function loadTask(projectRoot,name,{workflow,policy}={}) {
   const header=await inspectTaskProtocol(projectRoot,name,{workflow})
   if(!header)throw Object.assign(new Error("任务不存在；核对实际任务名或另开新任务。"),{code:"TASK_NOT_FOUND"})
-  if(header.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只供查阅历史；由 run/gate 查询，另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
+  if(header.mode!==PROTOCOL)throw Object.assign(new Error("旧任务只供查阅历史；由 status/gate 查询，另开新任务重新授权。"),{code:header.intakeVersion?"TASK_FORMAT_READ_ONLY":"TASK_HISTORY_ONLY"})
   requireWritableFormat(header.intakeVersion)
   return loadKeyseal(header,name,header.workflow,policy)
 }
@@ -416,7 +417,7 @@ export async function loadTask(projectRoot,name,{workflow,policy}={}) {
 export async function rebuildArtifacts(root, reports, journal = []) {
   // 新协议的完整材料清单是日志事实，不能被视图或未引用快照改变。
   // 在门/收单使用时才稳定读取实际需要的版本，冷读无需遍历全库快照。
-  if(journal[0]?.detail.protocol===PROTOCOL){
+  if([PROTOCOL,"keyseal/1"].includes(journal[0]?.detail.protocol)){
     const stages=new Map();let current=journal[0].detail.entry,first=0
     for(let i=1;i<=journal.length;i++)if(i===journal.length||journal[i].type==='stage-advanced'){
       const prefix=journal.slice(0,i),stageEntry=journal[first].seq
@@ -540,7 +541,7 @@ export async function appendDecision(projectRoot, name, decision) {
 
 export async function listDecisions(projectRoot, name) {
   const header=await inspectTaskProtocol(projectRoot,name)
-  if(header?.mode===PROTOCOL)return header.journal.filter(e=>e.type==="decided"&&!superseded(e.detail)).map(e=>e.detail)
+  if(header?.mode===PROTOCOL||header?.protocol==='keyseal/1')return header.journal.filter(e=>e.type==="decided"&&!superseded(e.detail)).map(e=>e.detail)
   const current=await readJson(path.join(taskRoot(projectRoot,name),"decisions.json"),{allowMissing:true})
   return current?.items??[]
 }

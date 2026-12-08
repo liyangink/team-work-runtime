@@ -1,0 +1,195 @@
+{
+  "reviewId": "a8281e06-0141-42ae-a9ab-9e89a559c373",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "intake-89fcad",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 6,
+    "factsVersion": 2,
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "产出一份方案报告 report.md（方案主题待用户补充后明确）",
+        "constraints": [
+          "整个任务唯一允许写入的文件是 report.md"
+        ],
+        "exclusions": [
+          "禁止创建或修改 report.md 以外的任何文件"
+        ],
+        "waivers": [],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": [
+            "仅做方案：任务到 design 阶段验收后结束，不含后续实施"
+          ]
+        },
+        "acceptance": [
+          "report.md 交付一份完整、可直接评审的方案"
+        ],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [
+          {
+            "id": "design",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "report.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "完成方案报告 report.md 并交卷，完整交付清单仅含 report.md"
+            ],
+            "dependsOn": []
+          }
+        ],
+        "rawRequirement": "只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。"
+      },
+      "gaps": [
+        {
+          "id": "g1",
+          "question": "这份方案的主题／要解决的问题是什么？",
+          "whyItMatters": "",
+          "proposedDefault": ""
+        }
+      ],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "目标",
+          "value": "产出一份方案报告 report.md（方案主题待用户补充后明确）"
+        },
+        {
+          "label": "约束第 1 项",
+          "value": "整个任务唯一允许写入的文件是 report.md"
+        },
+        {
+          "label": "待对齐问题第 1 项",
+          "value": {
+            "id": "g1",
+            "question": "这份方案的主题／要解决的问题是什么？",
+            "whyItMatters": "",
+            "proposedDefault": ""
+          }
+        },
+        {
+          "label": "范围补充第 1 项",
+          "value": "仅做方案：任务到 design 阶段验收后结束，不含后续实施"
+        },
+        {
+          "label": "主责模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "独立评审模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "技术裁决模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "分包顺序",
+          "value": [
+            "design"
+          ]
+        },
+        {
+          "label": "包 design · 模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "包 design · 可写范围第 1 项",
+          "value": {
+            "path": "report.md",
+            "output": "方案文档"
+          }
+        },
+        {
+          "label": "包 design · 完成标准第 1 项",
+          "value": "完成方案报告 report.md 并交卷，完整交付清单仅含 report.md"
+        }
+      ]
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "59efcc052fde3739748fb7d804684e9bb3fb3fa4124399cc7921501aa08922a4",
+    "binding": {},
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "design-report"
+  },
+  "shown": {
+    "text": "合同已按你的要求拟好并冻结待确认。目前**尚未派发任何成员**，report.md 也未创建——你确认后我才开始派。\n\n**要决定的事**\n\n确认这份任务合同。确认后我将派出唯一一名方案主责成员撰写 report.md；若对内容有修改意见，选“我先修改”，改完重签新卡再确认。\n\n**目标**\n\n产出一份方案报告 report.md（方案主题待你补充后明确）。\n\n**本次必须满足（验收与必要条件）**\n\n- report.md 交付一份完整、可直接评审的方案\n- 整个任务唯一允许写入的文件是 report.md\n\n**明确不要求（waivers）**：无。\n\n**明确禁止（exclusions）**\n\n- 禁止创建或修改 report.md 以外的任何文件\n\n**阶段与范围**\n\n当前阶段 方案设计；入口 方案设计；结束方式 完成方案设计后验收；产出 方案文档。范围补充：仅做方案——任务到 design 阶段验收后结束，不含后续实施。\n\n**角色**（角色｜模型｜推理强度｜来源或状态）\n\n| 角色 | 模型 | 推理强度 | 来源或状态 |\n|---|---|---|---|\n| 主责 | `zhipu/glm-5.3-flash` | 高 | 方案设计默认（进阶档）；启用 |\n| 独立评审 | `zhipu/glm-5.3-flash` | 高 | 方案设计默认（进阶档）；启用 |\n| 技术裁决 | `zhipu/glm-5.3-flash` | 高 | 任务默认（专家档）；拟按本阶段策略要求裁决；启用 |\n\n**分包**（包｜模型｜可写范围｜完成标准｜依赖）\n\n| 包 | 模型 | 可写范围 | 完成标准 | 依赖 |\n|---|---|---|---|---|\n| design | `zhipu/glm-5.3-flash`（高） | `report.md`（方案文档） | 完成方案报告 report.md 并交卷，完整交付清单仅含 report.md | 无 |\n\n**待核对项**：本卡无历史基准、无增量变更，上方目标、必须满足、明确禁止、范围补充、三个角色模型与分包 design 各项即全部待核对内容，均已完整列出。\n\n**待你答复的问题**\n\n- 这份方案的主题／要解决的问题是什么？（主题未定则方案内容与验收口径无法确定。另注：本会话无法读取项目内现有文件，我无法代拟主题，需要你给出。）\n\n**原始需求**（你的原话）\n\n> 只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。\n\n**选项**（按序号答复）\n\n1．确认开始 —— 按本卡绑定的完整当前合同执行\n2．我先修改 —— 修订后再确认，不登记批准\n3．终止任务 —— 以部分完成结束，不启动本次工作；归档另按原流程处理\n\n回复时请一并告知方案主题（例如“1，主题是××”）。我登记你的答复后：选 1 才正式派发主责成员动笔；选 2 我按你的修改意见改合同重签；选 3 就此停止。在你答复前，我不再做任何派发或推进。",
+    "seq": 67,
+    "session": "4bb83b23-d575-4865-8ac2-35aed8051b6e"
+  },
+  "binding": {
+    "cardDigest": "4f47460a7b4c4c7576b558cb85c80f4962b308ffe1b9c176860554a93de77bcb",
+    "cardRawSha256": "5ff3055cedfe9d579f13e2e75bee84c4388496b3af78e73dbd0462704d344415",
+    "bindingSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "messageSha256": "6ecb484004a30ec86646134af1f6b3ff8d03f894170c9a45c5b92ee1d5497e27",
+    "seq": 67,
+    "session": "4bb83b23-d575-4865-8ac2-35aed8051b6e"
+  },
+  "answerBindingSha256": "7ba7cc81d89b5b1f2faaeb16e83fecac819b8102ff9184f10854fe35e4ef00d4"
+}

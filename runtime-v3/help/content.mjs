@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { COMMAND_SPECS, HELP_TOPICS, SHARED_KEYS, DISPATCH_NOTICE_KEYS, DISPATCH_TOPIC_KEYS, DECISION_TOPIC_KEYS } from "./contract.mjs"
+import { COMMAND_SPECS } from "./contract.mjs"
 
 export const DEFAULT_PACKAGE_ROOT = fileURLToPath(new URL("../../", import.meta.url))
 export const COMMAND_GROUPS = Object.freeze(["lifecycle", "member-review", "recovery-ops"])
@@ -13,48 +13,16 @@ const stringMap = (v) => record(v) && Object.values(v).every(string)
 const keysAre = (obj, keys) => record(obj) && Object.keys(obj).length === keys.length && keys.every((k) => Object.hasOwn(obj, k))
 const example = (v) => record(v) && string(v.id) && Array.isArray(v.args) && v.args.every((arg) => typeof arg === "string") && strings(v.preconditions) && (v.bind === undefined || stringMap(v.bind))
 
-// 波2纯 JSON 合同（路径固定，不接受调用方指定的资源名）：
-// 命令组：commands[name]={summary,parameterNotes:{"--flag":文字},branchNotes:文字数组,
-//   examples:[{id,args:string[],preconditions:string[],bind?:{占位符:实际夹具取值描述}}],notes:文字数组,seeAlso:文字数组}；
-// fixes[code]=[{when:{surface?,command?,rule?,operation?},fix:文字,example?:例ID或同形argv例}]。
-// when:{} 是该组的码级兜底；surface 取 cli/tw/tw-dispatch，rule 取实际问题标签（不从 message 猜）。
-// member-review 另有 dispatchNotices 五个固定键（文字，不填动态 task/key/路径模板）；
-// D-deliver-base-* 为基线续句，D-deliver-call 为调用说明后缀，D-deliver-example 为展示例后缀；
-// 真实 task/key、基线清单和 argv 形状由生成器拼接，JSON 文案不能伪造凭证。
-// topics：shared[P-*]；overview[H1-1..5]；topics[七个 topic ID]={notes,seeAlso,sections?:{T-dispatch-* 或 K1..10:文字},examples?:CLI例数组,nativeExamples?:[{id,params,preconditions,bind?}] }；
-// native：system/tw/tw-dispatch 各 {description,parameterDescriptions,outputDescriptions}；
-// 参数名用点路径（如 task、note）；output 用 schema 顶层键或 dispatched[].receiptVerified 等。
-// topics/native 同样含 fixes；native 不定义类型或运行参数，只放文字。
-function groupProblem(group, data) {
-  if (!record(data) || !record(data.fixes)) return "缺 fixes 对象"
-  for (const [code, entries] of Object.entries(data.fixes)) {
-    if (!Array.isArray(entries) || !entries.length || entries.some((entry) => !record(entry) || !stringMap(entry.when) || Object.keys(entry.when).some((key) => !["surface", "command", "rule", "operation"].includes(key)) || !string(entry.fix) || entry.example !== undefined && !string(entry.example) && !example(entry.example))) return "fixes." + code + " 形状不合法"
-  }
-  if (COMMAND_GROUPS.includes(group)) {
-    const names = Object.keys(COMMAND_SPECS).filter((name) => COMMAND_SPECS[name].group === group)
-    if (!keysAre(data.commands, names)) return "commands 与规格中的组命令集合不一致"
-    for (const name of names) {
-      const d = data.commands[name]
-      if (!record(d) || !string(d.summary) || !stringMap(d.parameterNotes) || !strings(d.branchNotes) || !Array.isArray(d.examples) || !d.examples.every(example) || !strings(d.notes) || !strings(d.seeAlso)) return "commands." + name + " 形状不合法"
-      if (Object.keys(d.parameterNotes).some((flag) => !flag.startsWith("--") || !Object.hasOwn(COMMAND_SPECS[name].flags, flag.slice(2)) || COMMAND_SPECS[name].flags[flag.slice(2)].legacyRejected || COMMAND_SPECS[name].flags[flag.slice(2)].internal)) return "commands." + name + " 存在未知参数文案键"
-    }
-    if (group === "member-review" && (!keysAre(data.dispatchNotices, DISPATCH_NOTICE_KEYS) || !stringMap(data.dispatchNotices))) return "dispatchNotices 必须含五个固定键"
-  } else if (group === "topics") {
-    if (!keysAre(data.shared, SHARED_KEYS) || !stringMap(data.shared)) return "shared 与 P-* 共享键不一致"
-    if (!keysAre(data.overview, ["H1-1", "H1-2", "H1-3", "H1-4", "H1-5"]) || !stringMap(data.overview)) return "overview 必须含 H1-1..5"
-    if (!keysAre(data.topics, Object.keys(HELP_TOPICS))) return "topics 与七个已登记主题不一致"
-    for (const [id, topic] of Object.entries(data.topics)) {
-      if (!record(topic) || !strings(topic.notes) || !strings(topic.seeAlso) || topic.examples !== undefined && (!Array.isArray(topic.examples) || !topic.examples.every(example))) return "topics." + id + " 形状不合法"
-      const sectionKeys = id === "tw-dispatch" ? DISPATCH_TOPIC_KEYS : id === "lead decision" ? DECISION_TOPIC_KEYS : null
-      if (sectionKeys && (!keysAre(topic.sections, sectionKeys) || !stringMap(topic.sections))) return "topics." + id + ".sections 键不完整"
-      if (topic.nativeExamples !== undefined && (!Array.isArray(topic.nativeExamples) || !topic.nativeExamples.every((e) => record(e) && string(e.id) && record(e.params) && strings(e.preconditions) && (e.bind === undefined || stringMap(e.bind))))) return "topics." + id + ".nativeExamples 形状不合法"
-    }
-  } else if (group === "native") {
-    for (const name of ["system", "tw", "tw-dispatch"]) {
-      const d = data[name]
-      if (!record(d) || !string(d.description) || name !== "system" && (!stringMap(d.parameterDescriptions) || !stringMap(d.outputDescriptions))) return "native." + name + " 形状不合法"
-    }
-  }
+// 静态文件仅负责短文案；语法、类型和互斥仍来自实际 parser。
+function groupProblem(group,data){
+  if(!record(data)||!record(data.fixes))return "缺 fixes 对象"
+  for(const entries of Object.values(data.fixes))if(!Array.isArray(entries)||entries.some(e=>!record(e)||!record(e.when)||!string(e.fix)))return "fixes 形状错误"
+  if(COMMAND_GROUPS.includes(group)){
+    const names=Object.keys(COMMAND_SPECS).filter(n=>COMMAND_SPECS[n].group===group)
+    if(!keysAre(data.commands,names))return "命令资源与实际规格不一致"
+    for(const name of names){const d=data.commands[name];if(!record(d)||!string(d.summary)||!strings(d.notes)||!Array.isArray(d.examples)||!d.examples.every(example))return "命令资源形状错误："+name}
+  }else if(group==="topics"){if(!record(data.topics?.["tw-dispatch"])||!strings(data.topics["tw-dispatch"].notes))return "派发帮助缺失"}
+  else for(const name of ["system","tw","tw-dispatch"])if(!string(data[name]?.description)||name!=="system"&&(!stringMap(data[name]?.parameterDescriptions)||!stringMap(data[name]?.outputDescriptions)))return "原生说明缺失："+name
   return null
 }
 
@@ -73,9 +41,34 @@ export function loadHelpGroup(group, { packageRoot = DEFAULT_PACKAGE_ROOT, readS
 
 // 中间波次缺组不妨碍业务；特别保留固定系统段的角色、确认和待答底线。
 const nativeFallback = {
-  system: { description: "Lead 开单、拆包、决定及正式推进；成员按派单工作并用 deliver/review 登记，不自行开正式团队。按已授权合同和实际卡行动，按 kind/factsVersion/facts 完整呈现并用实际被答卡 ID/原序号；缺漏或争议先停。awaiting-user 核实呈卡后结束回合，待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复。裁决默认按策略，调整按用户明确方向；独立评审与人工门不变，作废不是旧写者停写证明。普通委派用原生 subagent，成员助手限 junior 只读且不再委托。查 tw help、tw help lead decision。" },
-  tw: { description: "CLI 参数数组直传，返回 JSON；成员以 accepted 为登记成功。查 tw help，拒绝按 fix 修正。", parameterDescriptions: { args: "CLI 字符串参数数组，每个旗标和值各一项，JSON 作为一个字符串。" } },
-  "tw-dispatch": { description: "明确推进或恢复；范围先由 plan 准备。wait-children 仅证本轮收单；wait-prior-turn 至少一项本轮未送、等旧轮；recover 先核对，不盲目重投。awaiting-user 保持静止；不自动签发。查 tw help tw-dispatch。", parameterDescriptions: { task: "任务名", note: "可选标签简述" } },
+  "system": {
+    "description": "Lead 开单、计划、决定、正式派发；成员只在租约内工作并 deliver/review。按实际获准合同、真实原卡原序号；待答静止、不能代答。普通助手用 subagent，成员仅 junior 只读且不得继续委派。争议先停。缺档查 tw models，不猜。当前 lease/1，旧规则接口按 tw help 解释。"
+  },
+  "tw": {
+    "description": "CLI 参数数组直传；status <task>/gate <task> 只读；Lead open/plan/decide，成员 deliver/review。例 {\"args\":[\"help\",\"plan\"]}。",
+    "parameterDescriptions": {
+      "args": "每个参数和值单独一项，JSON 是一个字符串。"
+    },
+    "outputDescriptions": {
+      "ok": "调用结果",
+      "receipt": "实际提交或停止状态"
+    }
+  },
+  "tw-dispatch": {
+    "description": "单次推进或恢复。复用真实 ready，按各 slot 写简短 brief；无 ready 时可取得 needs-brief。待答停止。",
+    "parameterDescriptions": {
+      "task": "任务名",
+      "ready": "当前实际 ready.ref",
+      "brief": "slot→业务 brief，每段一次",
+      "note": "可选展示标签"
+    },
+    "outputDescriptions": {
+      "nextAction": "needs-brief / wait-children / wait-prior-turn / recover / complete",
+      "pendingDecisions": "真实待用户答复卡",
+      "dispatched": "已投递逐项回执",
+      "ready": "当前就绪事实"
+    }
+  }
 }
 export function nativeDescription(name, options) {
   if (!Object.hasOwn(nativeFallback, name)) throw new TypeError("未知原生说明名称")

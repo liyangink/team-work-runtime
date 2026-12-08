@@ -7,7 +7,7 @@ import {invariant,sha} from '../core/physical.mjs'
 import {exactTarget} from './auth.mjs'
 import {singleTargetEgress} from './egress.mjs'
 import {wireBody,parseStreamReply} from './wire.mjs'
-import {contentScanner} from '../judge/content.mjs'
+import {privatePathMarkers} from '../judge/content.mjs'
 import {validateBatchApproval,openBatchLedger} from '../core/budget.mjs'
 import {openResponseSeam} from './response-seam.mjs'
 function error(code){return Object.assign(new Error(code),{code})}
@@ -21,13 +21,14 @@ async function post(proxy,url,secret,body,signal,onSent){
     const request=https.request({host:url.hostname,port:443,path:url.pathname.replace(/\/$/,'')+'/chat/completions',method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),Connection:'close'},agent,signal},res=>{const chunks=[];let size=0;res.on('data',b=>{size+=b.length;if(size>16*1024*1024){request.destroy(error('LIVE_RESPONSE_SIZE_LIMIT'));return}chunks.push(b)});res.once('error',()=>reject(error('LIVE_RESPONSE_IO_FAILED')));res.once('end',()=>{if(res.statusCode!==200){reject(error('LIVE_HTTP_'+res.statusCode));return}resolve({value:Buffer.concat(chunks).toString('utf8'),bytes:size})})});request.once('error',e=>reject(error(e.code==='LIVE_RESPONSE_SIZE_LIMIT'?e.code:'LIVE_REQUEST_IO_FAILED')));onSent();request.end(body)
   })}finally{agent.destroy();socket.destroy()}
 }
-export function createLiveTransport({auth,target,judge,approval,ledgerDirectory,verifyProviderBound}){
-  validateBatchApproval(approval);invariant(approval.mode==='live'&&typeof ledgerDirectory==='string'&&typeof verifyProviderBound==='function'&&approval.target.route===target?.provider&&approval.target.model===target?.model&&approval.target.effort===target?.reasoningEffort,'LIVE_APPROVAL_REQUIRED');
+export function createLiveTransport({auth,target,judge,approval,ledgerDirectory,verifyProviderBound,privatePaths=[]}){
+  const {unbounded}=validateBatchApproval(approval);invariant(approval.mode==='live'&&typeof ledgerDirectory==='string'&&(unbounded||typeof verifyProviderBound==='function')&&approval.target.route===target?.provider&&approval.target.model===target?.model&&approval.target.effort===target?.reasoningEffort,'LIVE_APPROVAL_REQUIRED');
   invariant(exactTarget(target)&&auth?.model===target.model&&auth.effort===target.reasoningEffort&&auth.compatibility==='zai-native-thinking','LIVE_TARGET_UNAUTHORIZED');
-  const url=new URL(auth.baseURL);invariant(url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash&&(!url.port||url.port==='443'),'LIVE_ROUTE_HTTPS_REQUIRED');
-  const privateValues=[auth.secret,auth.credentialRef,auth.baseURL,url.origin,url.hostname].filter(Boolean);
+  const url=new URL(auth.baseURL);invariant(url.protocol==='https:'&&['open.bigmodel.cn','api.z.ai'].includes(url.hostname)&&!url.username&&!url.password&&!url.search&&!url.hash&&(!url.port||url.port==='443'),'LIVE_ROUTE_HTTPS_REQUIRED');
+  const privateValues=[{category:'auth-secret',value:auth.secret},...[auth.credentialRef,auth.baseURL,url.origin,url.hostname].map(value=>({category:'route-metadata',value})),...privatePathMarkers(...privatePaths)];
+   invariant(privateValues.every(x=>typeof x.value==='string'&&x.value.trim().length>0),'LIVE_AUTH_UNRESOLVED');
   return {target,privateValues,async open(context){const {budget,evidence}=context;invariant(evidence.mode==='live','LIVE_REQUEST_PRECONDITION');let proxy=null;
-   const policy={...evidence.auditPolicy,privateValues:[...(evidence.auditPolicy?.privateValues??[]),...privateValues]},seam=openResponseSeam({evidence,approval,ledgerDirectory,target,verifyProviderBound,mode:'live',policy,async exchange({body,onSent}){budget.requireTime();budget.reserve('requests');if(!proxy)proxy=await singleTargetEgress(url);const raw=await post(proxy,url,auth.secret,JSON.stringify(body),budget.signal,onSent);budget.reserve('outputBytes',raw.bytes);return parseStreamReply(raw.value,target)}});
-   return {async respond(request){return seam.respond({...request,identity:context.evidence.sessionIdentity})},chargeTool:seam.chargeTool,rememberTerminal(){},async close(){try{if(proxy){await proxy.close();evidence.egress={...proxy.counts};invariant(proxy.counts.denied===0,'LIVE_EGRESS_COUNT_MISMATCH')}}finally{seam.close()}}}
+   const policy={...evidence.auditPolicy,privateValues:[...(evidence.auditPolicy?.privateValues??[]),...privateValues]},seam=openResponseSeam({evidence,approval,ledgerDirectory,target,verifyProviderBound,mode:'live',policy,async exchange({body,onSent}){budget.requireTime();budget.reserve('requests');if(!proxy)proxy=await singleTargetEgress(url);const raw=await post(proxy,url,auth.secret,JSON.stringify(body),budget.signal,()=>{budget.requireTime();onSent()});budget.reserve('outputBytes',raw.bytes);return parseStreamReply(raw.value,target)}});
+   return {async respond(request){return seam.respond({...request,identity:context.evidence.sessionIdentity})},chargeTool:seam.chargeTool,stop:seam.stop,async close(){try{if(proxy){await proxy.close();evidence.egress={...proxy.counts};invariant(proxy.counts.denied===0,'LIVE_EGRESS_COUNT_MISMATCH')}}finally{seam.close()}}}
   }}
 }

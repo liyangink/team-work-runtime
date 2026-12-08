@@ -88,23 +88,14 @@ test("新版并发 open：同名独占创建最多一个成功，完整任务不
   assert.equal((await tw(args, { projectRoot })).code, "TASK_EXISTS")
 })
 
-test("并发复用明确指令只登记一次授权和一条派单", async () => {
-  const root = await makeProject()
-  const name = "concurrent-direction"
-  const call = caller(root)
-  const quote = "按指定模型核对报告，只写报告本身。"
-  const access = { presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [], exclude: [], revoke: [], revokeSeals: [], successors: [] }
-  const fields = (values) => ["--user-direction", JSON.stringify({ quote, fields: values })]
-  await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对报告", "--raw-requirement", quote, "--access", JSON.stringify(access), ...fields({ "scope.entry": "code-review", "intent.objective": "核对报告", "intent.access": access })])
-  await call(["roles", "--task", name, "--set", "owner=示例/甲", "--set", "challenger=示例/乙", "--set", "expert=示例/丙", ...fields({ "roles.owner": "示例/甲", "roles.challenger": "示例/乙", "roles.expert": "示例/丙" })])
-  const dispatch = () => call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", ...fields({ writable: ["R.md:code-review"] }), "--json"])
-  const results = await Promise.all([dispatch(), dispatch(), dispatch()])
-  assert.equal(results.filter((r) => r.stop === null).length, 1)
-  assert.equal(results.filter((r) => r.stop === "wait-inflight").length, 2)
-  const task = await loadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
-  assert.equal(task.journal.filter((e) => e.type === "intent-authorized").length, 1)
-  assert.equal(task.journal.filter((e) => e.type === "dispatched").length, 1)
-  assert.equal(task.journal.filter((e) => e.type === "decision-issued").length, 0)
+test("并发复用明确完整合同只登记一次授权和一条派单", async () => {
+  const root=await makeProject(),name='concurrent-direction',call=caller(root),quote='用户完整确认当前目标、指定角色模型和实际报告路径，可开始。'
+  const {withTaskWrite}=await import('../runtime-v3/store.mjs'),{commitRecipe}=await import('../runtime-v3/persistence/commit-recipe.mjs'),{intakeSnapshot}=await import('../runtime-v3/domain/intent-contract.mjs'),{checkContractChange}=await import('../runtime-v3/domain/lease.mjs')
+  await call(['open','--name',name,'--entry','code-review','--objective','核对报告','--raw-requirement',quote]);await call(['roles','--task',name,'--set','owner=sample/owner','--set','challenger=sample/challenger','--set','expert=sample/expert']);await call(['plan','--task',name,'--path','R.md'])
+  const load=()=>loadTask(root,name,{workflow:FIX_WORKFLOW,policy:FIX_POLICY}),base=await load(),confirm=()=>withTaskWrite(base,async()=>{const task=await load(),candidate=intakeSnapshot({task,roles:task.registry.roles,packages:task.packages}),approved=checkContractChange(task,candidate,{kind:'callerReported',quote,candidate});assert.equal(approved.status,'allow');if(approved.event)await commitRecipe(task,[approved.event]);return approved})
+  const approvals=await Promise.all([confirm(),confirm(),confirm()]);assert.equal(approvals.filter(r=>r.event).length,1);assert.equal(approvals.filter(r=>r.idempotent).length,2)
+  const results=await Promise.all([1,2,3].map(()=>call(['dispatch-plan','--task',name,'--json'])));assert.equal(results.filter(r=>r.stop===null).length,1);assert.equal(results.filter(r=>r.stop==='wait-inflight').length,2)
+  const task=await load();assert.equal(task.journal.filter(e=>e.type==='contract-confirmed').length,1);assert.equal(task.journal.filter(e=>e.type==='dispatched').length,1);assert.equal(task.journal.filter(e=>e.type==='decision-issued').length,0)
 })
 
 test("新版并发首卡：相同准备只签一次且不派发", async () => {
@@ -150,7 +141,7 @@ async function reviewPlanFixture() {
   const plan = (id) => call(["plan", "--task", name, "--packages", JSON.stringify([{ id, writable: [id.toUpperCase() + ".md:code-review"], done: ["完成"], dependsOn: [] }])])
   assert.equal((await plan("a")).ok, true)
   const first = cardView((await call(["dispatch-plan", "--task", name])))
-  assert.equal(first.factsVersion, 2)
+  assert.equal(first.factsVersion, 3)
   assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", first.decisionId])).ok, true)
   const owner = (await call(["dispatch-plan", "--task", name])).waves[0]
   await writeFile(path.join(projectRoot, "A.md"), "交付")

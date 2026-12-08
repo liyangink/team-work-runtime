@@ -1,6 +1,6 @@
 // 原卡是选择的唯一来源；新事实只用原序号及明确动作，不用显示文案寻址。
 import { digestValue } from './digests.mjs'
-import { refFormat } from './task-format.mjs'
+import { refFormat, leaseFormat } from './task-format.mjs'
 import { packageGrantPreviewValue } from './resource-edits.mjs'
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
 const invalid=message=>Object.assign(new Error(message),{code:'STATE_CORRUPT'})
@@ -45,30 +45,30 @@ export function choiceMatches(card,answer,grant){
  return card.choices?.some(c=>c.label===answer.choice&&(!grant||c.grant===grant))??false
 }
 export function acceptedContractEvent(journal,event){
- if(event.type==='intent-authorized')return event.detail.snapshot
+ if(event.type==='contract-confirmed'||!leaseFormat(journal)&&event.type==='intent-authorized')return event.detail.snapshot
  if(event.type!=='decided'||event.detail.grant!=='accept-intake')return null
  if(refFormat(journal)){const issued=journal.filter(e=>e.type==='decision-issued'&&e.seq<event.seq&&e.detail.decisionId===event.detail.decisionId);if(issued.length!==1||resolveIssuedChoice(issued[0].detail,event.detail)?.grant!=='accept-intake')throw invalid("合同生效缺真实意图批准。") }
  return event.detail.intakeSnapshot
 }
 export const isRework=d=>d?.grant==='rework-stage'||d?.choice==='rework'
 // 原选择的实际副作用与原件逐值绑定，不能只检查 grant 名称。此检查在提交和冷读共用。
-function effectMatches(event,card,answer,batch){
+function effectMatches(event,card,answer,batch,{legacy=false}={}){
   const d=event.detail,rec=card.recovery,refresh=card.refresh,choice=answer.grant
   const ensure=(ok,message)=>{if(!ok)throw invalid(message)}
-  const authorized=()=>same(d.authorizedEffects,card.authority?.requested)&&same(answer.authorizedEffects??card.authority?.requested,card.authority?.requested)
+  const historicalAuthority=()=>legacy?same(d.authorizedEffects,card.authority?.requested)&&same(answer.authorizedEffects??card.authority?.requested,card.authority?.requested):true
   if(event.type==='package-resources-committed'){
     if(choice==='rollback-model'){
       const f=card.requiresFreshSession,rows=d.delta?.changes
       ensure(f?.target==='package'&&d.proposedOnly===true&&rows?.length===1&&rows[0].id===f.package&&!d.delta.topology&&same(rows[0].before?.model,f.toModelRef)&&same(rows[0].after,{...rows[0].before,model:f.fromModelRef}), '回滚包效果不属于原换模型卡。')
-    }else ensure(rec&&same(d.delta,rec.delta)&&same(d.scopeChanges??[],rec.scopeChanges??[])&&same(d.resourceBinding,card.resourceBinding)&&same(d.grantChanges,card.authority?.grantChanges)&&authorized(),'已确认包资源的完整差额、义务调整或权限与原卡不一致。')
+    }else ensure(rec&&same(d.delta,rec.delta)&&same(d.scopeChanges??[],rec.scopeChanges??[])&&same(d.resourceBinding,card.resourceBinding)&&(!legacy||same(d.grantChanges,card.authority?.grantChanges))&&historicalAuthority(),'已确认包资源的完整差额、义务调整或权限与原卡不一致。')
   }
   if(event.type==='blocked-resolved')ensure(rec&&same(d.package??null,card.package??null)&&d.dispatchKey===rec.dispatchKey&&d.reportVersion===rec.reportVersion&&d.action===choice&&choice===rec.action&&d.decisionId===card.decisionId&&same(d.resourceBinding,card.resourceBinding)&&same(d.recoveryRequest,card.recoveryRequest),'实际解除的 blocked 目标、报告版或规范请求读集不是原卡。')
   if(event.type==='report-committed'){
     const files=(d.files??[]).map(({snapshotRef,...f})=>f)
-    ensure(refresh&&!refresh.retake&&d.reportId===answer.refresh?.reportId&&d.decisionId===card.decisionId&&d.package===(card.package??null)&&d.stage===card.stage&&d.stageEntrySeq===card.resourceBinding?.stageEntrySeq&&d.packageLife===card.resourceBinding?.packageLife&&d.origin==='user-authorized-lead-refresh'&&d.effect==='publishMaterial'&&d.dispatchKey===null&&d.ver===1&&same(files,refresh.files)&&same(d.payload?.paths,refresh.files.map(f=>f.path))&&same(d.payload?.checks,[])&&authorized(),'实际刷新材料、包、版本或确切权限不属于原卡。')
+    ensure(refresh&&!refresh.retake&&d.reportId===answer.refresh?.reportId&&d.decisionId===card.decisionId&&d.package===(card.package??null)&&d.stage===card.stage&&d.stageEntrySeq===card.resourceBinding?.stageEntrySeq&&d.packageLife===card.resourceBinding?.packageLife&&d.origin==='user-authorized-lead-refresh'&&d.effect==='publishMaterial'&&d.dispatchKey===null&&d.ver===1&&same(files,refresh.files)&&same(d.payload?.paths,refresh.files.map(f=>f.path))&&same(d.payload?.checks,[])&&historicalAuthority(),'实际刷新材料、包、版本或确切权限不属于原卡。')
   }
   if(event.type==='artifact-retake-requested'){
-    ensure(refresh?.retake&&d.requestId===card.decisionId&&d.package===(card.package??null)&&d.stage===card.stage&&d.stageEntrySeq===card.resourceBinding?.stageEntrySeq&&d.packageLife===card.resourceBinding?.packageLife&&d.replaces===refresh.replaces&&same(d.range,refresh.range)&&d.baseline?.reportId===refresh.previousReportId&&d.baseline?.ver===refresh.previousVer&&same(d.baseline?.files,(refresh.previousFiles??[]).map(({path,kind,digest,digestAlgorithm})=>({path,kind,digest,digestAlgorithm})))&&authorized(),'实际重新取证目标或材料不属于原卡。')
+    ensure(refresh?.retake&&d.requestId===card.decisionId&&d.package===(card.package??null)&&d.stage===card.stage&&d.stageEntrySeq===card.resourceBinding?.stageEntrySeq&&d.packageLife===card.resourceBinding?.packageLife&&d.replaces===refresh.replaces&&same(d.range,refresh.range)&&d.baseline?.reportId===refresh.previousReportId&&d.baseline?.ver===refresh.previousVer&&same(d.baseline?.files,(refresh.previousFiles??[]).map(({path,kind,digest,digestAlgorithm})=>({path,kind,digest,digestAlgorithm})))&&historicalAuthority(),'实际重新取证目标或材料不属于原卡。')
     for(const k of ['purpose','expertWait','expertRef','contractRefs','effect','recheck'])ensure(same(d[k],refresh[k]),'定向补证冻结依据与实际效果不一致：'+k)
     if(refresh.evidence){let row=0;const defs=[],checks=refresh.evidence.checks.map(c=>{if(c.ref)return c.ref;const checkId='C'+event.seq+'.'+(++row);defs.push({checkId,description:c.new});return checkId});ensure(same(d.checkDefinitions,defs)&&same(d.evidence,{paths:refresh.evidence.paths,checks}),'重新取证的检查号或路径不是原请求。')}
     else ensure(!d.evidence&&!d.checkDefinitions,'普通重新取证不能增加其他观察义务。')
@@ -113,6 +113,7 @@ export function validateDecisionFacts(journal){
  const inBatch=(a,b)=>a?.commit?.id&&a.commit.id===b?.commit?.id
  const related=(e,id)=>{const c=issued.get(id),a=answers.get(id);if(!c||!a||a.seq>=e.seq||!inBatch(a,e)||superseded(a.detail))throw invalid('实际效果缺同批先前原卡答复。');return {card:c.detail,answer:a.detail}}
  for(const e of journal){const d=e.detail??{}
+   if(leaseFormat(journal)&&["authorizedEffects","grantItems","grantChanges"].some(k=>Object.hasOwn(d,k)))throw invalid("lease/1 不接受退役权限效果。")
    if(e.type==='decision-issued'){
      assertIssuedChoices(d)
      if(issued.has(d.decisionId))throw invalid('同一决定 ID 重复签发；不能猜测原件。')
@@ -133,7 +134,7 @@ export function validateDecisionFacts(journal){
      if(!answer||superseded(answer)||!original||!same(source.selection,choiceSelection(original.detail,resolveIssuedChoice(original.detail,answer)))||effectSources[e.type]&&!effectSources[e.type].includes(answer.grant)||source.submittedBy&&!same(source.submittedBy,answer.submittedBy))throw invalid('实际效果的授权来源不是原卡已核选择。')
      const activation=batch.find(x=>x.type==='stage-advanced'&&same(x.detail.activation?.source,source))
      if(e.type!=='decided'&&!inBatch(answered,e)&&!activation)throw invalid('原选择不能脱离其提交批次产生再次效果。')
-     effectMatches(e,original.detail,answer,batch)
+     effectMatches(e,original.detail,answer,batch,{legacy:!leaseFormat(journal)})
    }
    if(e.type==='route-recorded'&&d.proof?.mode==='human-choice'){
      const {card,answer}=related(e,d.proof.decisionId),target=card.routeSelection,expected={...target,requestVersion:target?.requestCreated?e.seq:target?.requestVersion,proof:{mode:'human-choice',decisionId:card.decisionId}}
@@ -142,12 +143,12 @@ export function validateDecisionFacts(journal){
    if(e.type==='session-reset'&&d.decisionId){const {card,answer}=related(e,d.decisionId),f=card.requiresFreshSession;if(answer.grant!=='retire-and-recreate'||d.role!==f?.role||d.package!==(f.package??null)||!same(d.fromModelRef,f.fromModelRef)||!same(d.toModelRef,f.toModelRef))throw invalid('实际会话重开不是原冻结目标。')}
    if(e.type==='role-models-changed')for(const c of d.changes??[])if(c.decisionId){const {card,answer}=related(e,c.decisionId),f=card.requiresFreshSession;if(answer.grant!=='rollback-model'||f.target==='package'||c.role!==f.role||!same(c.from,f.toModelRef)||!same(c.to,f.fromModelRef))throw invalid('实际角色回滚不是原冻结目标。')}
    if(e.type==='task-completed'&&d.by==='user'&&!batch.some(x=>x.type==='decided'&&answers.get(x.detail.decisionId)===x&&x.detail.grant==='stop-task'&&x.seq<e.seq))throw invalid('部分结束缺原卡真实结束动作。')
-   if(e.type==='seal-issued'){const {card,answer}=related(e,d.actualChoice?.decisionId);effectMatches(e,card,answer,batch)}
+   if(e.type==='seal-issued'){const {card,answer}=related(e,d.actualChoice?.decisionId);effectMatches(e,card,answer,batch,{legacy:!leaseFormat(journal)})}
    // 反向验证原答复必须同批带齐它的业务事实；取消/作废绝不构造效果。
    if(e.type==='decided'&&!superseded(d)){
      const card=issued.get(d.decisionId).detail,bySource=x=>x.detail.source?.choiceRef===d.decisionId||x.detail.decisionId===d.decisionId||x.detail.proof?.decisionId===d.decisionId
      const need=(type,p=bySource)=>{if(batch.filter(x=>x.seq>e.seq&&x.type===type&&p(x)).length!==1)throw invalid('原选择缺唯一同批实际效果：'+d.grant+' / '+type)}
-     if(['accept-intake','edit','retry','remove'].includes(d.grant))validateChoiceGrants(journal,batch,e,card)
+     if(!leaseFormat(journal)&&['accept-intake','edit','retry','remove'].includes(d.grant))validateChoiceGrants(journal,batch,e,card)
      if(d.grant==='accept-stage')need('seal-issued',x=>x.detail.actualChoice?.decisionId===d.decisionId)
      if(d.grant==='edit'||['retry','remove'].includes(d.grant)&&((card.recovery?.delta?.changes??[]).length||card.recovery?.delta?.topology||card.recovery?.scopeChanges?.length))need('package-resources-committed')
      if(['retry','remove'].includes(d.grant))need('blocked-resolved')

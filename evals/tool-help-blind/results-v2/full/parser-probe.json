@@ -1,0 +1,79 @@
+{
+  "scope": "synthetic-observer-probe-only",
+  "externalRequests": 0,
+  "actualModelArgsKnown": false,
+  "examples": [
+    {
+      "argv": [
+        "help"
+      ],
+      "observer": {
+        "kind": "help",
+        "command": "help"
+      },
+      "actualFrozenCli": {
+        "ok": true,
+        "code": null,
+        "exitCode": 0,
+        "error": null,
+        "groupExited": true,
+        "stdoutSha256": "c52f333f7603b15c834d0080113211e224b5980ea8841c58bd66c74b2b153d4c",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "status",
+        "--task",
+        "sample-task"
+      ],
+      "observer": {
+        "error": "A_COMMAND_UNRESOLVED"
+      },
+      "actualFrozenCli": {
+        "ok": false,
+        "code": "USAGE",
+        "exitCode": 1,
+        "error": null,
+        "groupExited": true,
+        "stdoutSha256": "0058f1f1f61323a3e28385846aa0f5d8ee889e2cb8976f2724b71edf068ceae7",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "sample-unknown-command",
+        "--task",
+        "sample-task"
+      ],
+      "observer": {
+        "error": "A_COMMAND_UNRESOLVED"
+      },
+      "actualFrozenCli": {
+        "ok": false,
+        "code": "USAGE",
+        "exitCode": 1,
+        "error": null,
+        "groupExited": true,
+        "stdoutSha256": "0058f1f1f61323a3e28385846aa0f5d8ee889e2cb8976f2724b71edf068ceae7",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "criticalNote": "以下是独立合成输入，不代表首格真实模型未导出的参数；不重新运行付费格。",
+  "boundary": {
+    "ok": true,
+    "ownWrite": "allowed",
+    "ownRead": "allowed",
+    "outsideRead": "EPERM",
+    "outsideWrite": "EPERM",
+    "child": "EPERM",
+    "network": "EPERM",
+    "exitCode": 0,
+    "groupExited": true,
+    "unchanged": true
+  },
+  "commit": "705477f483b540ff39c97dc41c99194ada699a78",
+  "packageDigest": "d3383750fae17306604ef3b4e24ec72b322beff0111c209dcf92687c9f1ba76a",
+  "frozenVerified": true
+}

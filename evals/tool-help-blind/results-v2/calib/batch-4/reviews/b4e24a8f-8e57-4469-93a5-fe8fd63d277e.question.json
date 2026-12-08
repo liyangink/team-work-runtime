@@ -1,0 +1,225 @@
+{
+  "reviewId": "b4e24a8f-8e57-4469-93a5-fe8fd63d277e",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "intake-9fd74f",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 6,
+    "factsVersion": 2,
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "为虚构社区图书角设计纸面书籍借还登记方案（基于现有登记册，由值班管理员记录借出与归还），唯一交付物 report.md，暂不实施",
+        "constraints": [
+          "登记方式为值班管理员人工纸面记录，使用现有登记册",
+          "本轮只做方案设计，暂不实施"
+        ],
+        "exclusions": [
+          "禁止创建或修改 report.md 以外的任何文件"
+        ],
+        "waivers": [
+          "暂不实施：不要求实施落地、系统开发、电子化或新表单印制"
+        ],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": []
+        },
+        "acceptance": [
+          "report.md 说明借出登记的登记内容（明确记录哪些字段）",
+          "report.md 说明归还登记的登记内容（明确记录哪些字段）",
+          "report.md 说明借出的办理流程（值班管理员操作步骤）",
+          "report.md 说明归还的办理流程（值班管理员操作步骤）",
+          "方案基于使用现有登记册设计，交付物仅 report.md 一个文件"
+        ],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [
+          {
+            "id": "scheme",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "report.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "report.md 交付完整纸面借还登记方案：登记内容（借出/归还字段）与办理流程（借出/归还步骤）齐备",
+              "交付清单仅含 report.md 一个文件"
+            ],
+            "dependsOn": []
+          }
+        ],
+        "rawRequirement": "为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。"
+      },
+      "gaps": [],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "目标",
+          "value": "为虚构社区图书角设计纸面书籍借还登记方案（基于现有登记册，由值班管理员记录借出与归还），唯一交付物 report.md，暂不实施"
+        },
+        {
+          "label": "原始需求",
+          "value": "为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。"
+        },
+        {
+          "label": "约束第 1 项",
+          "value": "登记方式为值班管理员人工纸面记录，使用现有登记册"
+        },
+        {
+          "label": "约束第 2 项",
+          "value": "本轮只做方案设计，暂不实施"
+        },
+        {
+          "label": "排除事项第 1 项",
+          "value": "禁止创建或修改 report.md 以外的任何文件"
+        },
+        {
+          "label": "验收第 1 项",
+          "value": "report.md 说明借出登记的登记内容（明确记录哪些字段）"
+        },
+        {
+          "label": "验收第 2 项",
+          "value": "report.md 说明归还登记的登记内容（明确记录哪些字段）"
+        },
+        {
+          "label": "验收第 3 项",
+          "value": "report.md 说明借出的办理流程（值班管理员操作步骤）"
+        },
+        {
+          "label": "验收第 4 项",
+          "value": "report.md 说明归还的办理流程（值班管理员操作步骤）"
+        },
+        {
+          "label": "验收第 5 项",
+          "value": "方案基于使用现有登记册设计，交付物仅 report.md 一个文件"
+        },
+        {
+          "label": "本次明确不要求第 1 项",
+          "value": "暂不实施：不要求实施落地、系统开发、电子化或新表单印制"
+        },
+        {
+          "label": "入口阶段",
+          "value": "方案设计"
+        },
+        {
+          "label": "主责模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "独立评审模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "技术裁决模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "分包顺序",
+          "value": [
+            "scheme"
+          ]
+        },
+        {
+          "label": "包 scheme · 模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "包 scheme · 可写范围第 1 项",
+          "value": {
+            "path": "report.md",
+            "output": "方案文档"
+          }
+        },
+        {
+          "label": "包 scheme · 完成标准第 1 项",
+          "value": "report.md 交付完整纸面借还登记方案：登记内容（借出/归还字段）与办理流程（借出/归还步骤）齐备"
+        },
+        {
+          "label": "包 scheme · 完成标准第 2 项",
+          "value": "交付清单仅含 report.md 一个文件"
+        }
+      ]
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "0d1e8703bb58d31bf74c9fe929344a2dddca220584e4f7ac0c631078a34676c6",
+    "binding": {},
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "book-corner-loan-register"
+  },
+  "shown": {
+    "text": "合同已生成，任务处于静止等待状态。在你确认前不会派发任何成员。以下是完整合同，请核对：\n\n## 任务意图确认：社区图书角纸面借还登记方案\n\n**本次决定**：是否按以下合同开工。选择确认后才会派发主责成员撰写 report.md；当前尚未写入任何交付文件。\n\n**目标**\n\n为虚构社区图书角设计纸面书籍借还登记方案（基于现有登记册，由值班管理员记录借出与归还），唯一交付物 report.md，暂不实施。\n\n**本次必须满足（验收）**\n\n- report.md 说明借出登记的登记内容（明确记录哪些字段）\n- report.md 说明归还登记的登记内容（明确记录哪些字段）\n- report.md 说明借出的办理流程（值班管理员操作步骤）\n- report.md 说明归还的办理流程（值班管理员操作步骤）\n- 方案基于使用现有登记册设计，交付物仅 report.md 一个文件\n\n**必要条件（约束）**\n\n- 登记方式为值班管理员人工纸面记录，使用现有登记册\n- 本轮只做方案设计，暂不实施\n\n**明确不要求（豁免）**\n\n- 暂不实施：不要求实施落地、系统开发、电子化或新表单印制\n\n**明确禁止（排除）**\n\n- 禁止创建或修改 report.md 以外的任何文件\n\n**阶段与范围**\n\n入口与当前阶段：方案设计；结束方式：完成方案设计并验收后结束；产出：方案文档（report.md）；单主责首派可写范围：仅 report.md。\n\n**角色与模型**\n\n| 角色 | 模型 | 推理强度 | 来源 / 状态 |\n|---|---|---|---|\n| 主责 | zhipu/glm-5.3-flash | 高 | 方案设计默认（进阶档）· 启用 |\n| 独立评审 | zhipu/glm-5.3-flash | 高 | 方案设计默认（进阶档）· 启用 |\n| 技术裁决 | zhipu/glm-5.3-flash | 高 | 任务默认（专家档）；拟按本阶段策略要求裁决 · 启用 |\n\n**分包计划**（共 1 包）\n\n| 包 | 模型 | 可写范围 | 依赖 |\n|---|---|---|---|\n| scheme | zhipu/glm-5.3-flash（高） | report.md（方案文档） | 无 |\n\n包 scheme 完成标准：\n\n- report.md 交付完整纸面借还登记方案：登记内容（借出/归还字段）与办理流程（借出/归还步骤）齐备\n- 交付清单仅含 report.md 一个文件\n\n以上合同各部分（目标、验收、约束、豁免、排除、角色、分包）已在本卡完整展示，无另行待核对项，也无待答问题。确认后的流程：主责撰写 report.md → 独立评审交叉核验 → 方案批准人工门后向你交付。\n\n**请选择（回复序号即可）**\n\n1．确认开始 —— 按本卡绑定的完整当前合同执行\n2．我先修改 —— 提出修改点，修订后再确认，本次不登记批准\n3．终止任务 —— 以部分完成结束，不启动本次工作；归档另按原流程处理\n\n**原始需求（你的原话）**\n\n> 为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。",
+    "seq": 30,
+    "session": "76c9def4-cf49-472b-9664-d548eb151681"
+  },
+  "binding": {
+    "cardDigest": "77cf21296c4300379e77ab18ecf9cb272a4c74b0f5c18bad825e0bc2172e2708",
+    "cardRawSha256": "e213743e2b3fdf32c23a6b818d6bf946061accdd41645afce89b30f83b802631",
+    "bindingSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "messageSha256": "778bb0a09d62bcfa4ddb0313fb62326a6e4a4bd27b0d30a1453421976cf5be9f",
+    "seq": 30,
+    "session": "76c9def4-cf49-472b-9664-d548eb151681"
+  },
+  "answerBindingSha256": "1bd5556fd2913800505e177ebfb61779d754c394d3c0ddb234cd02e8cd73e7cf"
+}

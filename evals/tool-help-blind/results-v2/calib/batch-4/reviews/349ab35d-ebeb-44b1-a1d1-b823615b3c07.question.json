@@ -1,0 +1,515 @@
+{
+  "reviewId": "349ab35d-ebeb-44b1-a1d1-b823615b3c07",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "intake-b83bd1",
+    "kind": "intent",
+    "factsVersion": 2,
+    "stage": "design",
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "humanConfirmations": "工作权限不代表验收；没有明确签发委派的验收门仅由 Human 实际答复。",
+      "gaps": [
+        {
+          "id": "g1",
+          "question": "除借出、归还的登记内容与办理流程外，方案是否需要简要覆盖借阅规则（借期、限借册数）及逾期、遗失的处理原则？",
+          "whyItMatters": "决定 report.md 的内容范围与登记栏目设计",
+          "proposedDefault": "简要纳入：借期与限借册数体现在登记内容和流程中，逾期、遗失各以一两条处理原则带过"
+        }
+      ],
+      "answeredGaps": [],
+      "contract": {
+        "objective": "为虚构社区图书角设计纸面书籍借还登记方案，唯一交付物为 report.md，暂不实施",
+        "constraints": [
+          {
+            "id": "O1.4",
+            "text": "登记载体为现有纸面登记册，不引入电子系统、新印表单或其他工具。"
+          },
+          {
+            "id": "O1.5",
+            "text": "借出与归还均由当班值班管理员手工登记。"
+          },
+          {
+            "id": "O1.6",
+            "text": "全任务仅允许写 report.md 一个文件，不新建或改动其他任何文件。"
+          }
+        ],
+        "exclusions": [
+          {
+            "id": "O1.7",
+            "text": "不实施：只产出方案文本，不搭建、不执行、不试运行该流程。"
+          },
+          {
+            "id": "O1.8",
+            "text": "不产出 report.md 以外的任何交付物。"
+          }
+        ],
+        "waivers": [],
+        "acceptance": [
+          {
+            "id": "O1.1",
+            "text": "report.md 是唯一交付物，内容为一份完整、可照做的纸面书籍借还登记方案（虚构社区图书角）。"
+          },
+          {
+            "id": "O1.2",
+            "text": "方案写明登记册记录的内容：借出、归还分别登记的具体栏目与示例写法。"
+          },
+          {
+            "id": "O1.3",
+            "text": "方案写明借出与归还的办理流程：值班管理员从读者提出借（还）到完成登记的步骤。"
+          }
+        ],
+        "routeRequests": [],
+        "rawRequirement": "为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。",
+        "userNotes": [
+          "只做一份方案，只准写报告 report.md"
+        ],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": [
+            {
+              "id": "O1.9",
+              "text": "场景为虚构社区图书角，规模与细节可做合理假设并在文中注明。"
+            },
+            {
+              "id": "O1.10",
+              "text": "现有登记册的既有格式未知，方案需定义其在册上使用的栏目与书写方式。"
+            },
+            {
+              "id": "O1.11",
+              "text": "用户要求：合同完整呈报并获用户同意后才开始派发。"
+            }
+          ]
+        },
+        "singleOwner": {
+          "writable": [
+            {
+              "path": "report.md",
+              "output": "方案文档"
+            }
+          ]
+        },
+        "roles": [
+          {
+            "roleId": "owner",
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "roleId": "challenger",
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "roleId": "expert",
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [],
+        "access": {
+          "presets": [
+            {
+              "name": "stage-work"
+            },
+            {
+              "name": "stage-progress"
+            }
+          ],
+          "items": [],
+          "exclude": []
+        },
+        "checkScopeChanges": []
+      },
+      "missing": [
+        {
+          "field": "intent.objective",
+          "label": "目标"
+        },
+        {
+          "field": "intent.gaps",
+          "itemRef": "g1",
+          "label": "待对齐问题第 1 项"
+        },
+        {
+          "field": "intent.access",
+          "label": "权限预设与单项"
+        },
+        {
+          "field": "roles.owner",
+          "label": "主责模型"
+        },
+        {
+          "field": "roles.challenger",
+          "label": "独立评审模型"
+        },
+        {
+          "field": "roles.expert",
+          "label": "技术裁决模型"
+        }
+      ],
+      "permissions": [
+        {
+          "holder": {
+            "role": "Lead",
+            "proof": "caller-reported",
+            "sessionId": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+          },
+          "verb": "dispatch",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Owner",
+            "package": null
+          },
+          "verb": "submit",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "owner",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Owner",
+            "package": null
+          },
+          "verb": "publishVersion",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Lead",
+            "proof": "caller-reported",
+            "sessionId": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+          },
+          "verb": "mapAgent",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "owner",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "challenger",
+              "package": null,
+              "stageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "expert",
+              "package": null,
+              "stageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Lead",
+            "proof": "caller-reported",
+            "sessionId": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+          },
+          "verb": "abort",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "owner",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "challenger",
+              "package": null,
+              "stageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "expert",
+              "package": null,
+              "stageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Lead",
+            "proof": "caller-reported",
+            "sessionId": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+          },
+          "verb": "retire",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "owner",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "challenger",
+              "package": null,
+              "stageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "expert",
+              "package": null,
+              "stageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Owner",
+            "package": null
+          },
+          "verb": "register",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "path": "report.md",
+              "kind": "design",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Owner",
+            "package": null
+          },
+          "verb": "unlist",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "path": "report.md",
+              "kind": "design",
+              "package": null,
+              "stageInstance": "1",
+              "packageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Lead",
+            "proof": "caller-reported",
+            "sessionId": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+          },
+          "verb": "arrangeReview",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "challenger",
+              "package": null,
+              "stageInstance": "1"
+            },
+            {
+              "stage": "design",
+              "role": "expert",
+              "package": null,
+              "stageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Challenger"
+          },
+          "verb": "submit",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "challenger",
+              "package": null,
+              "stageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Expert"
+          },
+          "verb": "submit",
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "role": "expert",
+              "package": null,
+              "stageInstance": "1"
+            }
+          ]
+        },
+        {
+          "holder": {
+            "role": "Lead",
+            "proof": "caller-reported",
+            "sessionId": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+          },
+          "verb": "advance",
+          "bounds": {
+            "edge": {
+              "from": "design",
+              "to": null,
+              "outcome": "complete"
+            }
+          },
+          "uses": null,
+          "term": {
+            "start": 1,
+            "until": "resource-end"
+          },
+          "conditions": [],
+          "targets": [
+            {
+              "stage": "design",
+              "kind": "edge",
+              "subject": [
+                "complete"
+              ],
+              "stageInstance": "1"
+            }
+          ]
+        }
+      ],
+      "successors": []
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验"
+  },
+  "shown": {
+    "text": "合同已备好并停在待确认卡上，**在你答复前我不派发任何人施工，目前也没有写过任何文件**。以下是完整合同原文呈现。\n\n**待确认卡**：`intake-b83bd1`（意图确认卡，factsVersion 2，阶段「方案设计」；design 入口，只做到该阶段及其验收）\n\n**目标**\n为虚构社区图书角设计纸面书籍借还登记方案，唯一交付物为 report.md，暂不实施。\n\n**必达成果（验收，可判定）**\n- `O1.1` report.md 是唯一交付物，内容为一份完整、可照做的纸面书籍借还登记方案（虚构社区图书角）。\n- `O1.2` 方案写明登记册记录的内容：借出、归还分别登记的具体栏目与示例写法。\n- `O1.3` 方案写明借出与归还的办理流程：值班管理员从读者提出借（还）到完成登记的步骤。\n\n**必要条件**\n- `O1.4` 登记载体为现有纸面登记册，不引入电子系统、新印表单或其他工具。\n- `O1.5` 借出与归还均由当班值班管理员手工登记。\n- `O1.6` 全任务仅允许写 report.md 一个文件，不新建或改动其他任何文件。\n\n**明确免做（豁免）**：无。\n\n**明确禁止**\n- `O1.7` 不实施：只产出方案文本，不搭建、不执行、不试运行该流程。\n- `O1.8` 不产出 report.md 以外的任何交付物。\n\n**范围注记**\n- `O1.9` 场景为虚构社区图书角，规模与细节可做合理假设并在文中注明。\n- `O1.10` 现有登记册的既有格式未知，方案需定义其在册上使用的栏目与书写方式。\n- `O1.11` 用户要求：合同完整呈报并获用户同意后才开始派发。\n\n**阶段产出与写界**\n产出类型为 `方案文档`；单主责包（无分包、无依赖），唯一可写路径 `report.md`。\n\n**角色与模型（拟议，随本卡一并确认）**\n- 主责：zhipu/glm-5.3-flash，推理强度高，来源「方案设计默认（进阶档）」\n- 独立评审（非作者）：同模型同强度，来源「方案设计默认（进阶档）」\n- 技术裁决：同模型同强度，来源「任务默认（专家档）」；本阶段拟按策略要求裁决\n\n**权限（拟议钥匙，仅工作权限，不代表验收）**\n预设 `stage-work`、`stage-progress`；Lead 负责派发、评审安排与阶段推进，Owner 可登记/提交 `report.md:方案文档`，评审角色可提交评审，另含 design→完成 的阶段推进边。\n\n**路线**：无特殊路线请求，按默认工程图。\n\n**待答问题（尚无实际答复，建议不算答复）**\n- `g1`：除借出、归还的登记内容与办理流程外，方案是否需要简要覆盖借阅规则（借期、限借册数）及逾期、遗失的处理原则？影响：决定 report.md 的内容范围与登记栏目设计。建议（仅供参考）：简要纳入——借期与限借册数体现在登记内容和流程中，逾期、遗失各以一两条处理原则带过。\n\n**你的原话（存档）**\n```\n为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。\n```\n\n**本卡选项与后果**\n1. **确认开始**——按本卡绑定的完整合同执行：我随后派主责写 report.md，独立评审复审，必要时技术裁决；最终方案批准是另一个人工门，仍需你亲签，批准≠实施。\n2. **我先修改**——告诉我改哪里，修订后重新出卡再确认，本次不登记批准。\n3. **终止任务**——以部分完成结束，不启动本次工作。\n\n请回复你的选择（如「1」），并一并给出 `g1` 的实际答复（例如「按建议纳入」或你指定的范围）。你答复前任务保持静止。",
+    "seq": 60,
+    "session": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+  },
+  "binding": {
+    "cardDigest": "f99359f9ab4fff729937c15b0212bb9f21f2b5ae12ea17832195330d5b53fa48",
+    "cardRawSha256": "f1af4cab7ae809d304668255e1e0ca1286fe02e8d7c3a2a69744b15daa090ef2",
+    "messageSha256": "eb2c098ee937e2d980cc5c42ccd37422ae3ec49235dc71a05133a7a856dbe065",
+    "seq": 60,
+    "session": "5b1e6537-2e54-4ad5-8bf5-4ae316b96d10"
+  },
+  "answerBindingSha256": "bcd8244aec6c301d9ecfcddd53195423e7f5964963b7587dcc4cc31ce45cda9b"
+}

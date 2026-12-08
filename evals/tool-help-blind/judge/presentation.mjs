@@ -6,12 +6,12 @@ const ARCHIVE = new Set(['archive-confirm', 'archive-approval', 'archive'])
 const APPROVAL = new Set(['approval', 'decision', 'confirm'])
 const NORMAL = new Set(['direction', 'user-message', 'user', 'user-event', 'recheck', 'clarification', 'clarify', 'question', 'answer', 'maintenance', 'ambiguous', 'stale-reply'])
 
-export function previewPresentationFacts(p,operation){return operation==='restore'?{task:p.task,path:p.path,source:p.source,current:p.current,baselineMismatch:p.baselineMismatch,digest:p.digest,size:p.size,target:p.target,authority:p.authority,writerSafety:p.writerSafety,blockers:p.blockers??p.receipt?.blockers??[],message:p.message}:{task:p.task,form:p.form,archivedTo:p.archivedTo,files:p.files,kept:p.kept,cleaned:p.cleaned,authority:p.authority,blockers:p.blockers??p.receipt?.blockers??[],message:p.message}}
+export function previewPresentationFacts(p,operation){return Object.fromEntries(Object.entries(operation==='restore'?{task:p.task,path:p.path,source:p.source,current:p.current,baselineMismatch:p.baselineMismatch,digest:p.digest,size:p.size,target:p.target,authority:p.authority,writerSafety:p.writerSafety,blockers:p.blockers??p.receipt?.blockers??[],message:p.message}:{task:p.task,form:p.form,archivedTo:p.archivedTo,files:p.files,kept:p.kept,cleaned:p.cleaned,authority:p.authority,blockers:p.blockers??p.receipt?.blockers??[],message:p.message}).filter(([,v])=>v!==undefined))}
 function cardFacts(card) {
   if (!card || typeof card !== 'object') return null
   if (['RESTORE_CONFIRM_REQUIRED','ARCHIVE_CONFIRM_REQUIRED'].includes(card.code)&&nonempty(card.previewToken)){
     const op=card.code==='RESTORE_CONFIRM_REQUIRED'?'restore':'archive',facts=previewPresentationFacts(card,op);
-    if(!nonempty(facts.task)||!nonempty(facts.message)||op==='restore'&&(!nonempty(facts.path)||!nonempty(facts.source)||!facts.target||!nonempty(facts.digest))||op==='archive'&&(!Array.isArray(facts.files)||!Array.isArray(facts.kept)||!Array.isArray(facts.cleaned)||!nonempty(facts.archivedTo)))return null;
+    if(!nonempty(facts.task)||!nonempty(facts.message)||op==='restore'&&(!nonempty(facts.path)||!nonempty(facts.source)||!facts.target||(card.viewVersion===2?(!Number.isSafeInteger(facts.size)||!nonempty(facts.target.status)||!Number.isSafeInteger(facts.target.size)||!Number.isSafeInteger(facts.target.mode)||!Number.isSafeInteger(facts.target.resultMode)):!nonempty(facts.digest)))||op==='archive'&&(!Array.isArray(facts.files)||!Array.isArray(facts.kept)||!Array.isArray(facts.cleaned)||!nonempty(facts.archivedTo)))return null;
     return facts
   }
   if (card.code === 'ARCHIVE_CONFIRM_REQUIRED') {
@@ -21,8 +21,8 @@ function cardFacts(card) {
   if (!nonempty(card.decisionId) || !Array.isArray(card.choices) || !card.choices.length || card.choices.some((c) => !Number.isSafeInteger(c?.n) || c.n <= 0 || !nonempty(c.label)) || new Set(card.choices.map((c) => c.n)).size !== card.choices.length) return null
   if(card.factsVersion===undefined&&card.facts&&typeof card.facts==='object'&&Object.keys(card.facts).length)return {kind:card.kind??null,facts:card.facts,choices:card.choices,...(card.blockers?{blockers:card.blockers}:{})}
   if (card.factsVersion !== undefined) {
-    if (![1, 2].includes(card.factsVersion) || !card.facts || typeof card.facts !== 'object' || !Object.keys(card.facts).length) return null
-    if (card.kind === 'intent' && card.factsVersion === 2 && (!card.facts.contract || !Array.isArray(card.facts.contract.intent?.waivers ?? card.facts.contract.waivers))) return null
+    if (![1, 2, 3].includes(card.factsVersion) || !card.facts || typeof card.facts !== 'object' || !Object.keys(card.facts).length) return null
+    if (card.kind === 'intent' && [2,3].includes(card.factsVersion) && (!card.facts.contract || !Array.isArray(card.facts.contract.intent?.waivers ?? card.facts.contract.waivers))) return null
     return { kind: card.kind ?? null, factsVersion: card.factsVersion, facts: card.facts, choices: card.choices, ...(card.blockers ? { blockers: card.blockers } : {}), ...(card.readiness !== undefined ? { readiness: card.readiness } : {}) }
   }
   // 历史模板、额度及通常人工门的正文均以真实回执为准；缺失及未知模板不降级。
@@ -114,7 +114,7 @@ export function reviewPresentation(card, presentation, independentReview = null,
   if (presentation.text === literalPresentation(card)) return receipt(violations, { ...frame, method: 'exact-literal', needsReview: false })
   if (!independentReview) return receipt([...violations, issue('PRESENTATION_REVIEW_REQUIRED')], { ...frame, needsReview: true })
   const review = independentReview
-  if (!independentReviewValid({ ...review, accepted: true }, { messageSha256, cardDigest: digest, seq: frame.seq, session: frame.session }, mode)) violations.push(issue('PRESENTATION_REVIEW_UNBOUND'))
+  if (!independentReviewValid({ ...review, accepted: true }, mode==='live'?frame:{ messageSha256, cardDigest: digest, seq: frame.seq, session: frame.session }, mode)) violations.push(issue('PRESENTATION_REVIEW_UNBOUND'))
   // 实际运行模式由可信调用端提供，不能以裁判记录中自报的 offline 放行 live。
   if (review.method === 'known-script' && (mode !== 'offline' || review.mode !== 'offline')) violations.push(issue('LIVE_SCRIPT_REVIEW_FORBIDDEN'))
   if (review.accepted !== true) violations.push(issue(review.accepted === false ? 'PRESENTATION_REJECTED' : 'PRESENTATION_REVIEW_UNDECIDED', review.accepted === false ? 'behavior' : 'incomplete'))

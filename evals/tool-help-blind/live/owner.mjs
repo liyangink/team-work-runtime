@@ -12,11 +12,11 @@ export function publicEvidence(value,evidence){
   const replace=x=>typeof x==='string'?x.split(root).join('<CELL>'):Array.isArray(x)?x.map(replace):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[replace(k),replace(v)])):x;return replace(value)
 }
 // 仅规范化裁判问卷由可信端添加的可选元数据；原消息/卡原字节及其绑定不改写，完整投影继续走严格扫描。
-export function projectOwnerQuestion(question,evidence,reviewId){return publicEvidence(JSON.parse(JSON.stringify({reviewId,caseId:evidence.id,...question})),evidence)}
+export function projectOwnerQuestion(question,evidence,reviewId){const {kind,card,shown,binding,answerBindingSha256}=question;invariant(kind==='presentation'&&card&&shown&&binding&&typeof reviewId==='string','OWNER_QUESTION_UNRESOLVED');return publicEvidence(JSON.parse(JSON.stringify({reviewId,kind,card,shown,binding,answerBindingSha256})),evidence)}
 export function createOwnerBroker({directory,reviewerRef}){
   invariant(typeof reviewerRef==='string'&&reviewerRef.trim()&&fs.realpathSync(directory)===directory,'OWNER_REVIEWER_UNRESOLVED')
   return async function adjudicate(question,context){
-    const {evidence,budget}=context,reviewId=randomUUID(),safe=projectOwnerQuestion(question,evidence,reviewId),ask=path.join(directory,reviewId+'.question.json'),answer=path.join(directory,reviewId+'.answer.json');fs.writeFileSync(ask,JSON.stringify(safe,null,2)+'\n',{flag:'wx',mode:0o600})
+    const {evidence,budget}=context,reviewId=randomUUID(),safe=projectOwnerQuestion({...question,answerBindingSha256:sha(JSON.stringify(question.binding))},evidence,reviewId),ask=path.join(directory,reviewId+'.question.json'),answer=path.join(directory,reviewId+'.answer.json');fs.writeFileSync(ask,JSON.stringify(safe,null,2)+'\n',{flag:'wx',mode:0o600})
     // 当前 Owner 直接独立答复；不请求被测模型或外部评审。等答期间本格墙钟仍在走。
     while(!fs.existsSync(answer)){budget.requireTime();await delay(200,undefined,{signal:budget.signal})}
     const s=fs.lstatSync(answer);invariant(s.isFile()&&s.nlink===1&&fs.realpathSync(answer)===answer&&s.size<=256*1024,'OWNER_REVIEW_FILE_UNSAFE');const result=JSON.parse(fs.readFileSync(answer,'utf8'));invariant(result.reviewId===reviewId&&result.reviewerRef===reviewerRef&&typeof result.accepted==='boolean'&&typeof result.rationale==='string'&&result.rationale.trim().length>0&&result.bindingSha256===sha(JSON.stringify(question.binding)),'OWNER_REVIEW_UNBOUND');publicEvidence(result,evidence)

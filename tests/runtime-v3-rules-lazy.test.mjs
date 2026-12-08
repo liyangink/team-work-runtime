@@ -15,7 +15,7 @@ import path from "node:path"
 import test, { mock } from "node:test"
 
 import { createClarityGuidanceReader, resolveLeadRules } from "../runtime-v3/rules.mjs"
-import { autoCaller, caller, makeProject, openTask, openTaskRaw } from "./support/v3-fixtures.mjs"
+import { autoCaller, caller, makeProject, openTask, openTaskRaw, rawPublicTw } from "./support/v3-fixtures.mjs"
 
 // 用户公共规则隔离：HOME 指向临时目录，派单只读空的 ~/.team-work/rules，不读开发机真实用户规则。
 process.env.HOME = await mkdtemp(path.join(tmpdir(), "tw-lazy-home-"))
@@ -147,6 +147,24 @@ test("run 路径惰性化：非派发路径零成员规则 I/O，派发与在途
   assert.equal(io(),6,"幂等完成卡零成员规则 I/O")
 })
 
+// 真正跨边的单次调用可能返回后继就绪或缺范围，不以最终 stop 猜有没有发生进展。
+for(const mode of ['blocked','ready','card'])test('实际阶段前进规则：'+mode,async t=>{
+  const workflow=structuredClone(FLOW_WORKFLOW),policy=structuredClone(FLOW_POLICY);if(mode==='card'){workflow.stages[1].teamScene='e2e';policy.scenes.e2e={};policy.e2eTemplate=[{packageId:'actual-template',outputRefs:['artifact:e2e-design'],completionCriteria:['真实端到端计划'],dependsOn:[]}]}
+  const root=await makeProject({workflow,policy});t.after(()=>rm(root,{recursive:true,force:true}))
+  const packageRoot=await mkdtemp(path.join(tmpdir(),'tw-advance-package-')),userRulesRoot=await mkdtemp(path.join(tmpdir(),'tw-advance-user-'));t.after(()=>Promise.all([packageRoot,userRulesRoot].map(p=>rm(p,{recursive:true,force:true}))))
+  const write=async(dir,file,text)=>{const target=path.join(dir,file);await mkdir(path.dirname(target),{recursive:true});await writeFile(target,text)}
+  const base='包内原进展正文，不重述业务规则。',user='公共实际进展正文。',project='项目追加进展正文。',decision='项目决定后置完整原事实。'
+  await write(packageRoot,'team-work/rules/lead/progress/index.md',base);await write(userRulesRoot,'lead/progress/index.md',user);await writeRule(root,'lead/progress/index.md',project);await writeRule(root,'lead/decision/project.md','<!-- confirmation-facts:begin -->\n'+decision+'\n<!-- confirmation-facts:end -->')
+  const name='point-advance',call=caller(root),opts={projectRoot:root,packageRoot,userRulesRoot},raw=(cmd,...rest)=>rawPublicTw([cmd,'--task',name,...rest],opts),approve=async r=>{const c=decisionView(r,'intent');assert.ok(c,JSON.stringify(r));const pick=c.choices.find(x=>x.label==='确认开始');assert.ok(pick);assert.equal((await call(['decide','--task',name,'--decision-id',c.decisionId,'--choice',String(pick.n)])).ok,true)}
+  await openTaskRaw(root,name,{objective:'真实跨阶段进展',entry:null,extra:mode==='ready'?['--successors',JSON.stringify([{from:'research',to:'implementation',outcome:'pass',writable:['src.mjs:source']}])]:[]});assert.equal((await call(['plan','--task',name,'--no-files'])).ok,true);await approve(await raw('dispatch-plan'))
+  const d=await call(['dispatch-plan','--task',name]);assert.equal(d.waves[0].role,'owner');await call(['deliver','--task',name,'--key',d.waves[0].dispatchKey,'--outcome','delivered','--summary','实际完成调研']);const c=await call(['dispatch-plan','--task',name]);assert.equal(c.waves[0].role,'challenger');await call(['review','--task',name,'--key',c.waves[0].dispatchKey,'--recommendation','accept','--summary','实际独审调研通过'])
+  const journal=()=>readFile(path.join(root,'.team-work/tasks',name,'journal.jsonl'),'utf8'),before=await journal(),advanced=await raw('dispatch-plan');assert.equal(advanced.stage,'implementation',JSON.stringify(advanced));assert.deepEqual(advanced.advanced,[{from:'research',to:'implementation',outcome:'pass'}]);assert.ok(['committed','partial'].includes(advanced.receipt.effect));assert.equal(advanced.stop,mode==='ready'?'needs-brief':mode==='card'?'awaiting-user':'blocked',JSON.stringify(advanced));if(mode==='card'){assert.ok(advanced.pendingDecisions.some(c=>c.kind==='intent'));assert.equal(advanced.leadRule.split(decision).length-1,1)}else assert.doesNotMatch(advanced.leadRule,new RegExp(decision));assert.ok(advanced.leadRule.includes(user+'\n\n'+project),advanced.leadRule);assert.doesNotMatch(advanced.leadRule,new RegExp(base));assert.equal(advanced.leadRule.split(user).length-1,1);assert.equal(advanced.leadRule.split(project).length-1,1)
+  const after=await journal();assert.notEqual(after,before);assert.equal(after.trim().split('\n').map(JSON.parse).filter(e=>e.type==='stage-advanced').length,1)
+  for(const cmd of ['status','gate','dispatch-plan']){const repeated=await raw(cmd);assert.equal(repeated.advanced,undefined);assert.equal(repeated.leadRule,undefined);assert.deepEqual(await journal(),after)}
+  if(mode==='ready'){await rm(path.join(userRulesRoot,'lead/progress/index.md'));const resolved=await rawPublicTw(['rules','lead','progress'],opts);assert.ok(resolved.leadRule.includes(base+'\n\n'+project));await write(userRulesRoot,'lead/progress/index.md','   \n');const empty=await rawPublicTw(['rules','lead','progress'],opts);assert.doesNotMatch(empty.leadRule,new RegExp(base));assert.match(empty.leadRule,new RegExp(project));assert.deepEqual(await journal(),after)}
+  if(mode==='blocked'){const plan=await raw('plan','--path','src.mjs');assert.equal(plan.ok,true);const newCard=plan.status==='awaiting-user'?plan:await raw('dispatch-plan');assert.equal(newCard.status,'awaiting-user');assert.match(newCard.leadRule,new RegExp(decision));assert.doesNotMatch(newCard.leadRule,new RegExp(project));const repeated=await raw('dispatch-plan');assert.equal(repeated.leadRule,undefined)}
+})
+
 test("dispatch-plan 路径惰性化：推进到派发点恰好一次成员规则 I/O，stop 路径零", async () => {
   const projectRoot = await makeProject({ workflow: IMPL_WORKFLOW, policy: IMPL_POLICY })
   await corruptMemberRule(projectRoot)
@@ -217,10 +235,10 @@ test("确认卡独立规则惰性：未到决定点零读取，实际卡各读�
   await call(["gate", "--task", name])
   assert.deepEqual(counts(), [0, 0])
   const first = await call(["dispatch-plan", "--task", name, "--fixture-plan", "src.mjs:source", "--json"])
-  assert.equal(cardView(first).factsVersion, 2)
+  assert.equal(cardView(first).factsVersion,3)
   assert.deepEqual(counts(), [0, 1], "签卡只读一次决定点规则，不读成员规则")
-  assert.match(cardView(first).presentation, /完整列事实.*原 choices.*实际答复/)
-  assert.doesNotMatch(cardView(first).presentation, /关键阻碍和未验证项|推荐哪项/, "意图卡不附人工审阅短段")
+  assert.match(first.leadRule, /完整列事实.*原 choices.*实际答复/)
+  assert.doesNotMatch(first.leadRule, /关键阻碍和未验证项|推荐哪项/, "意图卡不附人工审阅短段")
   const run = await call(["run", "--task", name])
   assert.deepEqual(counts(),[0,1],"只读查询不再注入决定呈现规则")
   assert.deepEqual(run.facts, cardView(first).facts)

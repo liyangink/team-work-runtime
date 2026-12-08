@@ -7,7 +7,7 @@ import { activeScopeChanges } from "./check-scope.mjs"
 import { reportLifeIsCurrent, taskInstanceOf, PROTOCOL, packageLives } from "./keyseal.mjs"
 import { applyPackageChanges } from "./resource-edits.mjs"
 import { routeProjection } from "./transition.mjs"
-import { deliverBaselines, supersededKeys, abortedKeys, projectRounds, effectiveBlockedSet, reportOrderComparator, ownerResponseFacts, ownerResponseCompletion } from "../waves.mjs"
+import { deliverBaselines, supersededKeys, abortedKeys, projectRounds, effectiveBlockedSet, reportOrderComparator, ownerResponseFacts, ownerResponseCompletion, currentReviewEvidence } from "../waves.mjs"
 
 const same=(a,b)=>digestValue(a??null)===digestValue(b??null)
 const seq=(r)=>r?.commitSeq??0
@@ -96,6 +96,10 @@ export function evidenceIndex(view){
     if(!issued?.commit||!choice||choice.detail.sealId!==seal.sealId||!(refFormat(journal)?same({decisionId:choice.detail.decisionId,n:choice.detail.choiceN,grant:choice.detail.grant},seal.actualChoice):choice.detail.choice===seal.actualChoice)||!same(choice.detail.signedBy,seal.signedBy)||!same(choice.detail.submittedBy,seal.source.submittedBy)||seal.signedBy?.taskInstance!==instance)return false
     if(seal.signedBy.role==='Human')return seal.source.kind==='humanChoice'&&!seal.source.signingKeyRef&&!seal.source.humanGrantRef
     if(seal.source.kind!=='delegatedChoice'||seal.signedBy.proof!=='host-bound')return false
+    if(journal[0]?.detail.protocol===PROTOCOL){
+      const source=journal.find(e=>e.type==='seal-delegated'&&e.seq<issued.seq&&e.detail.delegationRef===seal.source.delegationRef)
+      return Boolean(source&&same(source.detail.signer,seal.signedBy)&&same(source.detail.selection,seal.actualChoice)&&same(source.detail.claims,{purpose:seal.purpose,subject:seal.subject,material:seal.material,requires:seal.requires})&&!journal.some(e=>e.seq>source.seq&&e.seq<issued.seq&&['delegation-revoked','delegation-consumed'].includes(e.type)&&e.detail.delegationRef===source.detail.delegationRef)&&journal.some(e=>e.type==='delegation-consumed'&&e.commit?.id===issued.commit.id&&e.detail.delegationRef===source.detail.delegationRef&&e.detail.sealId===seal.sealId))
+    }
     const source=journal.find(e=>e.type==='grant-issued'&&e.seq<issued.seq&&e.detail.batchId===seal.source.humanGrantRef&&e.detail.issuer?.role==='Human'&&e.detail.items?.some(k=>k.keyId===seal.source.signingKeyRef&&k.item?.verb==='signSeal'&&k.holder?.role===seal.signedBy.role&&k.holder.bindingRef===seal.signedBy.bindingRef))
     return Boolean(source&&journal.some(e=>e.type==='key-used'&&e.commit?.id===issued.commit.id&&e.detail.operationRef===seal.sealId&&e.detail.keys?.includes(seal.source.signingKeyRef)))
   }
@@ -159,7 +163,7 @@ export function evidenceIndex(view){
         const challengerRef=challenger?reportEvidence(view,challenger,'review'):null
         const def=view.workflow?.stages?.find(s=>s.id===currentStage),setting=view.intent?.expertReview?.stages?.[currentStage]??view.intent?.expertReview?.default,core=setting==='require'||setting!=='skip'&&Boolean(view.policy?.scenes?.[def?.teamScene]?.core)
         const expert=sorted.findLast(r=>r.kind==='review'&&r.role==='expert'&&seq(r)>seq(challenger)&&r.checkScopeEvidence?.some(x=>same(x.changeRef,changeRef)&&same(x.ownerRef,ownerRef)))
-        if(challengerRef&&valid(challengerRef)&&challenger.payload?.recommendation==='accept'&&(!core||expert?.payload?.verdict?.outcome==='accept'&&valid(reportEvidence(view,expert,'review')))){
+        if(challengerRef&&valid(challengerRef)&&challenger.payload?.recommendation==='accept'&&(!core||(typeof expert?.payload?.verdict==='string'?expert.payload.verdict:expert?.payload?.verdict?.outcome)==='accept'&&valid(reportEvidence(view,expert,'review')))){
           scopeClosed.push({failureRef:failure.failureRef,changeRef,ownerRef,challengerRef,...(core?{expertRef:reportEvidence(view,expert,'review')}:{})});continue
         }
         scopePending.push({...failure,changeRef,ownerRef,status:challengerRef&&valid(challengerRef)?'expert':'review'})
@@ -167,7 +171,10 @@ export function evidenceIndex(view){
     }
     openFailures.push(failure)
   }
-  return {valid,reports:sorted,materials,currentMaterial,currentChecks,failures:openFailures,failureHeads,seals,byVersion,scopePending,scopeOwnerRefs,scopeClosed}
+  // 查询报告版本时，也区分仍在当前槽内的诚实 fail/not-run 与已经被新观察替代的历史。
+  const observationCurrent=(report,check)=>checks.get(checkSlot(report,checkIdentity(check)))?.report===report&&
+    (check.result==='pass'?valid(reportEvidence(view,report,'check',checkIdentity(check))):[...(report.requires??[]),...(report.checkRequires??[])].every(valid))
+  return {valid,reports:sorted,materials,currentMaterial,currentChecks,failures:openFailures,failureHeads,seals,byVersion,scopePending,scopeOwnerRefs,scopeClosed,observationCurrent}
 }
 
 // 仅绑定当前派单声明的输入。跨阶段边是已发生的通过事实，不能把旧批准的 true 当作依据。
@@ -209,6 +216,18 @@ export function stageProjection(view){
     retakes.set(pkg,request);retakeFacts.set(pkg,causal)
   }
   return {stage,stageEntrySeq:entry,reports,invalidMaterials,validMaterials,retakes,retakeFacts,budgetReports:view.reports.filter(r=>r.stage===stage&&r.stageEntrySeq===entry),material,blocked,checks:evidence.currentChecks,failures:evidence.failures,evidence,inputs:stageInputs(view,evidence)}
+}
+// 精确原报告读取的当前性以业务有效投影为准，不以「历史版本仍存在」冒充当前。
+export function reportIsCurrent(view,report,p=stageProjection(view),{executionFloor}={}){
+  const ix=p.evidence
+  if(!report||ix.byVersion.get(idOf(report))!==report||view.reports.some(r=>r.reportId===report.reportId&&(r.ver??1)>(report.ver??1)))return false
+  const active=report.stage===p.stage&&report.stageEntrySeq===p.stageEntrySeq,pkg=report.package??null
+  if(report.payload?.outcome==='blocked')return active&&p.blocked.get(pkg)===report
+  if(materialReport(report))return ix.valid(reportEvidence(view,report))&&(!active||p.validMaterials.has(pkg))
+  if(report.kind==='review')return ix.valid(reportEvidence(view,report,'review'))&&(!active||executionFloor===undefined||currentReviewEvidence({reports:p.reports,journal:view.journal,stage:p.stage,stageEntrySeq:p.stageEntrySeq,executionFloor})[report.role]===report)
+  if(report.effect==='recordRecheck')return (report.payload?.checks??[]).some(c=>ix.observationCurrent(report,c))||
+    (report.checkScopeEvidence??[]).some(e=>ix.valid({...reportEvidence(view,report,'scope-owner'),changeRef:e.changeRef}))
+  return false
 }
 export function reviewRequirements(view,role,p=stageProjection(view)){
   const refs=[...p.material.values()].map(b=>reportEvidence(view,b.report)).concat(p.checks,p.inputs,p.evidence.scopeOwnerRefs,contractRequirements(view))

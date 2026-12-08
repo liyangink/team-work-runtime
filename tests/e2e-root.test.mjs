@@ -59,7 +59,7 @@ test("唯一根制品：新版隔离 profile 的 bundle 与 Config schema 可装
     assert.equal(projected["x-cordis"].diagnostics.length, 1)
     assert.equal(projected["x-cordis"].diagnostics[0].level, "warning")
     t.diagnostic("宿主输出 schema，但 tiers intersect 仍需原生 Schemastery 校验；这不是零警告的完整静态投影。")
-    // 使用隔离 profile 中实际装配的根制品 CLI 首开，验证并非只有源码入口认识格式 3。
+    // 使用隔离 profile 中实际装配的根制品 CLI 首开，验证并非只有源码入口认识lease/1 格式 4。
     const project = path.join(home, "fixture-project")
     await mkdir(project)
     const config = { entryId: "team-work-dsh", profile: profileName, tiers: Object.fromEntries(["junior", "senior", "expert"].map(t => [t, { provider: "fixture", model: t }])) }
@@ -67,7 +67,7 @@ test("唯一根制品：新版隔离 profile 的 bundle 与 Config schema 可装
     const opened = await run(process.execPath, [tw, "open", "--name", "installed-ref", "--entry", "code-review", "--objective", "安装入口编号验收", "--raw-requirement", "合成原话", "--replace", JSON.stringify({ acceptance: ["验证根制品"] })], { cwd: project, env: { ...env, TW_DSH_CONFIG: JSON.stringify(config) } })
     assert.equal(JSON.parse(opened.stdout).ok, true)
     const journal = (await readFile(path.join(project, ".team-work/tasks/installed-ref/journal.jsonl"), "utf8")).trim().split("\n").map(JSON.parse)
-    assert.equal(journal[0].detail.initialScope.intakeVersion, 3)
+    assert.equal(journal[0].detail.initialScope.intakeVersion, 4)
     assert.deepEqual(journal[0].detail.initialIntent.acceptance, [{ id: "O" + journal[0].seq + ".1", text: "验证根制品" }])
   } finally {
     await rm(home, { recursive: true, force: true })

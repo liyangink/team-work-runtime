@@ -1,2 +1,6 @@
 export { DomainError, assertIdentifier, assertDigest, assertTimestamp, assertNonEmptyString, assertUniqueStrings, assertStringList } from "./invariants.mjs"
 export { digestEffect, digestValue } from "./digests.mjs"
+export { effectiveContractOf, inspectContractReadiness, checkContractChange, checkDispatchLease, checkReport, checkGateTransition, delegateSeal, revokeDelegation, revokeSeal, materialRemovalCandidate, authorizeMaterialRemoval } from "./lease.mjs"
+export { writerLock } from "./writer-lock.mjs"
+export { successorsOf, applyConfirmedContractEffect } from "./intent-contract.mjs"
+export { validateSuccessors, successorActivation, successorActivationValue } from "./successors.mjs"

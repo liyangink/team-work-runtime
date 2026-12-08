@@ -35,14 +35,14 @@ import { twToolDefinition as productionTwToolDefinition,runTw,resolveTwExecutabl
 import { createMemberMessageGuard } from "../dsh/member-message-guard.js"
 import { coldSessionReceived } from "../dsh/subagent-session.js"
 import * as hostPlugin from "../dsh/index.js"
-import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
+import { cardView,decisionView,roleModel,fixtureReady,fixtureDriveDispatch } from "./support/v3-fixtures.mjs"
 import { inspectDispatchInflight } from "../runtime-v3/cli.mjs"
 // 对账替身只改变私有读 seam；真正 CLI 接缝仍使用生产冻结正文核验。
 function hostExec(exec){if(exec?.agent?.id&&exec.agent.session?.header&&exec.agent.session.header.id===undefined)exec.agent.session.header.id=exec.agent.id;return exec}
 function twToolDefinition(deps={}){const tool=productionTwToolDefinition(deps);return {...tool,execute:(params,exec)=>tool.execute(params,hostExec(exec))}}
 function twDispatchDefinition(ctx,deps={}){
   const tool=productionDispatchDefinition(ctx,{...deps,...(deps.runTw&&!deps.inspectDispatch?{inspectDispatch:(task,cwd,snapshot)=>deps.runTw(["run","--task",task],cwd,snapshot)}:{})})
-  return {...tool,execute:(params,exec)=>tool.execute(params,hostExec(exec))}
+  return {...tool,async execute(params,exec){const result=await tool.execute(params,hostExec(exec));if(!params.ready&&result?.stop==='needs-brief'){const ready=fixtureReady(result,params.task);assert.ok(ready);return tool.execute({...params,ready:ready.readyRef,brief:Object.fromEntries(ready.slots.map(slot=>[slot.id,'按实际获准本轮业务事实完成合成工作。']))},hostExec(exec))}return result}}
 }
 
 const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex")
@@ -171,13 +171,13 @@ test("registered 在途冷重试已含同轮正文，仅续行提示", async () 
 })
 
 test("预登记新 key 但本轮正文未送达时，旧上下文不能误选轻提示", async () => {
-  const item = ownerWave({ dispatchKey: "d5-next-round", continuation: true, prompt: "本轮增量正文", promptFull: "本轮全量正文" })
+  const item = ownerWave({ dispatchKey: "d5-next-round", continuation: true, prompt: "本轮增量正文" })
   const inflight = { ...item, registered: true, mappedAgentId: "prior-example" }
   const { runTw, calls } = makeRunTw({ ok: true, task: "demo-t", stage: "implementation", stop: "wait-inflight", inflight: [inflight] })
   const h = makeCtx()
   h.injectCold("prior-example", { received: "# 派单（key: d0-old）\n\n上一轮派单正文" })
   const result = await twDispatchDefinition(h.ctx, { runTw }).execute({ task: "demo-t" }, EXEC)
-  assert.equal(result.inflight[0].resume, "incremental")
+  assert.equal(result.inflight[0].resume, "frozen")
   assert.equal(h.followups[0].text, item.prompt)
   assert.ok(calls.filter((call) => call.cmd === "agent-map").length >= 1, "发送前已完成映射登记")
   const firstMap = calls.findIndex((call) => call.cmd === "agent-map")
@@ -186,10 +186,10 @@ test("预登记新 key 但本轮正文未送达时，旧上下文不能误选轻
 })
 
 test("新 continuation 冷会话已收本轮全量时，先登记同父映射再轻量续行", async () => {
-  const wave = ownerWave({ dispatchKey: "d5-next-round", continuation: true, expectedAgentId: "prior-example", prompt: "本轮增量正文", promptFull: "本轮全量正文" })
+  const wave = ownerWave({ dispatchKey: "d5-next-round", continuation: true, expectedAgentId: "prior-example", prompt: "本轮增量正文" })
   const { runTw, calls } = makeRunTw(planCard([wave]))
   const h = makeCtx()
-  h.injectCold("prior-example", { received: wave.promptFull })
+  h.injectCold("prior-example", { received: wave.prompt })
   const result = await twDispatchDefinition(h.ctx, { runTw }).execute({ task: "demo-t" }, EXEC)
   assert.equal(result.dispatched[0].resume, "reminder")
   assert.match(h.followups[0].text, /已收到本轮派单正文/)
@@ -242,10 +242,8 @@ function ownerWave(overrides = {}) {
     promptFrozen: true,
     promptDigest: sha(prompt),
   }
-  if (base.continuation || base.promptFull !== undefined) {
-    base.promptFull = withKeyHeader(base.promptFull ?? "全量派单正文：目标+约束+排除", key, "续派全量变体", "——原会话上下文不可用时的自足派单")
-    base.promptFullDigest = sha(base.promptFull)
-  }
+  // 本轮任何接续都用相同的自足原件，旧上下文仅用于对账而非选正文。
+  delete base.promptFull;delete base.promptFullDigest
   return base
 }
 
@@ -401,7 +399,7 @@ function makeTool(deps = {}, ctxOverrides = {}) {
   return { tool, ...made }
 }
 
-test("成员投递为单块业务正文：初派/续派/重建/在途冷提醒都不带规则块，Lead presentation 原样透传", async (t) => {
+test("成员投递为单块业务正文：初派/续派/重建/在途冷提醒都不带规则块，Lead 已提交 Lead 自身短规则原样透传", async (t) => {
   const rules = "旧投影规则段原文\n专项必读段原文\n资源：包内规范"
   for (const mode of ["fresh", "incremental", "full", "reminder", "rebuild", "inflight-reminder", "inflight-recreate"]) {
     const h = makeCtx()
@@ -409,12 +407,12 @@ test("成员投递为单块业务正文：初派/续派/重建/在途冷提醒�
     h.ctx.skills = { register() { return () => {} }, get() { assert.fail("不应主动调用 skill") } }
     const continuation = ["incremental", "full", "reminder", "rebuild"].includes(mode)
     // 旧 Runtime 投影仍可能带 requiredGuidance：绑定层必须忽略，不得追加第二个 text 块。
-    const wave = ownerWave({ continuation, ...(continuation ? { expectedAgentId: "prior-example" } : {}), prompt: "本轮增量正文", promptFull: "本轮完整正文", requiredGuidance: rules })
-    if (["incremental", "full", "reminder", "inflight-reminder"].includes(mode)) h.injectCold("prior-example", { received: mode === "incremental" ? "# 派单（key: d0-old）\n\n旧轮正文" : ["reminder", "inflight-reminder"].includes(mode) ? wave.promptFull : null })
+    const wave = ownerWave({ continuation, ...(continuation ? { expectedAgentId: "prior-example" } : {}), prompt: "本轮增量正文", requiredGuidance: rules })
+    if (["incremental", "full", "reminder", "inflight-reminder"].includes(mode)) h.injectCold("prior-example", { received: mode === "incremental" ? "# 派单（key: d0-old）\n\n旧轮正文" : ["reminder", "inflight-reminder"].includes(mode) ? wave.prompt : null })
     const lead = { purpose: "进展汇报", requiredGuidance: "Lead 公共必读原文" }
     const plan = mode.startsWith("inflight")
-      ? { ok: true, task: "demo-t", stage: "implementation", stop: "wait-inflight", inflight: [{ ...wave, continuation: true, registered: true, mappedAgentId: "prior-example" }], card: { presentation: lead } }
-      : planCard([wave], { presentation: lead })
+      ? { ok: true, task: "demo-t", stage: "implementation", stop: "wait-inflight", inflight: [{ ...wave, continuation: true, registered: true, mappedAgentId: "prior-example" }], card: { leadRule: lead.requiredGuidance } }
+      : planCard([wave], { leadRule: lead.requiredGuidance })
     const { runTw } = makeRunTw(plan)
     const tool = twDispatchDefinition(h.ctx, { runTw })
     const result = await tool.execute({ task: "demo-t" }, EXEC)
@@ -424,11 +422,11 @@ test("成员投递为单块业务正文：初派/续派/重建/在途冷提醒�
     if (mode.includes("reminder")) {
       assert.match(sent[0].text, /已收到本轮派单正文/)
       assert.doesNotMatch(sent[0].text, /本轮完整正文|本轮增量正文/)
-    } else assert.equal(sent[0].text, mode === "incremental" ? wave.prompt : continuation || mode.startsWith("inflight") ? wave.promptFull : wave.prompt)
+    } else assert.equal(sent[0].text, mode === "incremental" ? wave.prompt : continuation || mode.startsWith("inflight") ? wave.prompt : wave.prompt)
     assert.equal(h.started.length + h.followups.length, 1, mode)
-    assert.deepEqual(result.presentation, lead)
+    assert.equal(result.leadRule,mode.startsWith("inflight")?undefined:lead.requiredGuidance)
     const rendered = tool.output.render({}, result)[0].text
-    assert.equal(JSON.parse(rendered).presentation.requiredGuidance, lead.requiredGuidance)
+    assert.equal(JSON.parse(rendered).leadRule,mode.startsWith("inflight")?undefined:lead.requiredGuidance)
     assert.doesNotMatch(rendered, /旧投影规则段原文|专项必读段原文|本轮完整正文|本轮增量正文/)
     t.diagnostic(mode + "：单块业务正文 " + sent[0].text.length + " 字符，实际投递 1 条消息；非 token 统计")
   }
@@ -449,7 +447,7 @@ test("requiredGuidance 缺失或为空时只投业务正文，不注入规则未
 test("规则字段变化不改变业务正文收单与冷提醒；live 与 awaiting-user 不投递也不调用技能", async () => {
   const h = makeCtx()
   const wave = ownerWave({ requiredGuidance: "第一版规则" })
-  const { runTw } = makeRunTw(planCard([wave], { presentation: { requiredGuidance: "Lead 规则" } }))
+  const { runTw } = makeRunTw(planCard([wave], { leadRule: "Lead 规则" }))
   const tool = twDispatchDefinition(h.ctx, { runTw })
   await tool.execute({ task: "demo-t" }, EXEC)
   // 业务正文已持久化，模拟仅活会话离开；业务文本没有变化，规则字段变化不构成重投理由。
@@ -464,10 +462,10 @@ test("规则字段变化不改变业务正文收单与冷提醒；live 与 await
   await tool.execute({ task: "demo-t" }, EXEC)
   assert.equal(h.started.length, 1)
   assert.equal(h.followups.length, 1)
-  const stop = { ok: true, stop: "awaiting-user", card: { status: "awaiting-user", presentation: { requiredGuidance: "公共与专项" } } }
+  const stop = { ok: true, stop: "awaiting-user", card: { status: "awaiting-user", leadRule: "公共与专项" } }
   const waiting = twDispatchDefinition(h.ctx, { runTw: async () => stop })
   const {receipt,...observed}=await waiting.execute({task:"demo-t"},EXEC);assert.equal(observed.stop,stop.stop);assert.equal(observed.card,undefined);assert.equal(receipt.disposition,"WAIT_USER")
-  assert.equal(observed.presentation.requiredGuidance,"公共与专项")
+  assert.equal(observed.leadRule,"公共与专项")
   assert.equal(h.started.length, 1)
   assert.equal(h.followups.length, 1)
 })
@@ -536,7 +534,7 @@ test("真实 CLI 接缝：成员单块冻结正文与 Lead 派发短规则均按
   const rendered = tool.output.render({}, result)[0].text
   const card = JSON.parse(rendered)
   const jsonText = (text) => JSON.stringify(text).slice(1, -1)
-  assert.equal(card.presentation, dispatchRules + "\n\n" + projectDispatchRule, "Lead 只透传包内短规则与新项目追加")
+  assert.ok(card.leadRule.endsWith(dispatchRules + "\n\n" + projectDispatchRule), "Lead 只透传包内短规则与新项目追加")
   assert.equal(rendered.split(jsonText(dispatchRules)).length - 1, 1, "包内短规则在最终渲染中只出现一次")
   assert.equal(rendered.split(jsonText(projectDispatchRule)).length - 1, 1, "项目短规则在最终渲染中只出现一次")
   assert.doesNotMatch(rendered, /旧项目派发哨兵/)
@@ -640,31 +638,10 @@ test("三步集成：真实创建核心 + agent-map 登记；先登记后创建�
   assert.equal(spec.request.prompt[0].text, wave.prompt, "冻结正文原样转发")
   assert.deepEqual(spec.request.agentOptions, { provider: "p-a", model: "m-j1" }, "target 直取 modelRef（effort 走直接选择）")
 
-  const {receipt,viewVersion,...actual}=out;assert.equal(viewVersion,1);assert.equal(receipt.disposition,"WAIT_MEMBER")
-  assert.deepEqual(actual, {
-    ok: true,
-    task: "demo-t",
-    stage: "implementation",
-    stop: null,
-    nextAction: "wait-children",
-    dispatched: [{
-      ok: true,
-      key: "d1-abc123",
-      role:"owner",package:null,
-      label: "IMPL·owner · 接口改造 #demo-t",
-      waveId: "wv1",
-      sessionId: fixedId,
-      registered: true,
-      accepted: true,
-      receiptVerified: true,
-      action: "wait",
-      messageId: "m-1",
-      provider: "p-a",
-      model: "m-j1",
-      message: "已核实本轮收单（wait）。",
-    }],
-    note: "已核实本轮宿主收单；收单不等于成员活动、完成或通知可达，请等待正式结项通知。",
-  })
+  const {receipt,viewVersion,...actual}=out;assert.equal(viewVersion,2);assert.equal(receipt.disposition,"WAIT_MEMBER")
+  assert.equal(actual.stop,null);assert.equal(actual.nextAction,"wait-children");assert.equal(actual.dispatched.length,1)
+  assert.equal(actual.dispatched[0].key,wave.dispatchKey);assert.equal(actual.dispatched[0].sessionId,fixedId);assert.equal(actual.dispatched[0].receiptVerified,true)
+  for(const privateField of ['prompt','promptFull','promptDigest','modelRef','label','provider','effort'])assert.ok(!Object.hasOwn(actual.dispatched[0],privateField))
 })
 
 test("modelRef 带 effort 时 target 透传 effort，创建核心验证后生效", async () => {
@@ -673,7 +650,7 @@ test("modelRef 带 effort 时 target 透传 effort，创建核心验证后生效
   const { tool, started } = makeTool({ runTw })
   const out = await tool.execute({ task: "demo-t" }, EXEC)
   assert.equal(out.dispatched[0].ok, true)
-  assert.equal(out.dispatched[0].effort, "high")
+  assert.equal(out.dispatched[0].effort, undefined,"选模只在真实宿主请求中核验")
   assert.deepEqual(started[0].request.agentOptions, { provider: "p-c", model: "m-e1", reasoningEffort: "high" })
 })
 
@@ -809,7 +786,7 @@ test("continuation 且有 expectedAgentId（会话在场已收本轮）：统一
   assert.equal(item.sessionId, "child-uuid-7", "续派沿用原会话 ID（不创建不重投）")
   assert.ok(calls.filter((c) => c.cmd === "agent-map").length >= 1, "同父续派登记本轮 key→原会话")
   assert.match(item.message, /已核实本轮收单/)
-  assert.match(out.note, /收单不等于.*等待正式结项通知/)
+  assert.equal(out.nextAction,"wait-children")
 
   const again = await tool.execute({ task: "demo-t" }, EXEC)
   assert.equal(again.dispatched[0].action, "wait")
@@ -817,7 +794,7 @@ test("continuation 且有 expectedAgentId（会话在场已收本轮）：统一
 })
 
 test("continuation 活会话未见本轮正文且无活动证明：不投递不创建，按需人工核对（不再默认等待）", async () => {
-  const wave = ownerWave({ dispatchKey: "d5b-cont", waveId: "wv3", kind: "respond", round: 2, continuation: true, expectedAgentId: "shell-child", prompt: "本轮增量派单正文", promptFull: "全量变体：目标+约束+排除内嵌" })
+  const wave = ownerWave({ dispatchKey: "d5b-cont", waveId: "wv3", kind: "respond", round: 2, continuation: true, expectedAgentId: "shell-child", prompt: "本轮增量派单正文" })
   const { runTw } = makeRunTw(planCard([wave]))
   const { tool, started, followups, injectLive } = makeTool({ runTw })
   injectLive("shell-child", { received: null }) // 空壳/未收本轮：无法证明旧轮活动与通知
@@ -851,7 +828,7 @@ test("活会话未见本轮正文但有可靠旧轮活动与通知标记时只�
 })
 
 test("continuation 冷持久（归属一致）：判收单定增量或全量（用户终裁②冷唤醒语义）", async () => {
-  const waveA = ownerWave({ dispatchKey: "d5c-cont", waveId: "wv3", kind: "respond", round: 2, continuation: true, expectedAgentId: "cold-prior-1", prompt: "本轮增量派单正文", promptFull: "全量变体：目标+约束+排除内嵌" })
+  const waveA = ownerWave({ dispatchKey: "d5c-cont", waveId: "wv3", kind: "respond", round: 2, continuation: true, expectedAgentId: "cold-prior-1", prompt: "本轮增量派单正文" })
   const ra = makeRunTw(planCard([waveA]))
   const ta = makeTool({ runTw: ra.runTw })
   ta.injectCold("cold-prior-1", { received: "# 派单（key: d0-old）\n\n上一轮派单正文" })
@@ -859,12 +836,12 @@ test("continuation 冷持久（归属一致）：判收单定增量或全量（�
   const itemA = outA.dispatched[0]
   assert.equal(itemA.ok, true)
   assert.equal(itemA.action, "followup")
-  assert.equal(itemA.resume, "incremental")
+  assert.equal(itemA.resume, "frozen")
   assert.equal(ta.started.length, 0, "冷唤醒走 followup 不经创建")
   assert.equal(ta.followups.length, 1)
   assert.equal(ta.followups[0].text, waveA.prompt, "曾收单=有原上下文：投增量变体")
 
-  const waveB = ownerWave({ dispatchKey: "d5d-cont", waveId: "wv3", kind: "respond", round: 2, continuation: true, expectedAgentId: "cold-prior-2", prompt: "本轮增量派单正文", promptFull: "全量变体：目标+约束+排除内嵌" })
+  const waveB = ownerWave({ dispatchKey: "d5d-cont", waveId: "wv3", kind: "respond", round: 2, continuation: true, expectedAgentId: "cold-prior-2", prompt: "本轮增量派单正文" })
   const rb = makeRunTw(planCard([waveB]))
   const tb = makeTool({ runTw: rb.runTw })
   tb.injectCold("cold-prior-2", { received: null })
@@ -872,8 +849,8 @@ test("continuation 冷持久（归属一致）：判收单定增量或全量（�
   const itemB = outB.dispatched[0]
   assert.equal(itemB.ok, true)
   assert.equal(itemB.action, "followup")
-  assert.equal(itemB.resume, "full")
-  assert.equal(tb.followups[0].text, waveB.promptFull, "从未收单无上下文：投全量变体")
+  assert.equal(itemB.resume, "frozen")
+  assert.equal(tb.followups[0].text, waveB.prompt, "从未收单无上下文：投全量变体")
 })
 
 test("continuation 活会话异主（接管冲突）：本工具不做接管，不等待不投递不重建", async () => {
@@ -903,7 +880,7 @@ test("continuation 且 expectedAgentId 断链：自动 fresh 重建（登记回�
   assert.equal(item.priorAgentId, "ghost-child")
   assert.equal(item.sessionId, deterministicSessionId("demo-t", "d7-cont"))
   assert.equal(started.length, 1)
-  assert.equal(started[0].request.prompt[0].text, wave.promptFull, "重建会话无原上下文：投全量变体")
+  assert.equal(started[0].request.prompt[0].text, wave.prompt, "重建会话无原上下文：投全量变体")
   const mapCall = calls.find((call) => call.cmd === "agent-map")
   assert.deepEqual(mapCall.args, ["agent-map", "--task", "demo-t", "--key", "d7-cont", "--agent", deterministicSessionId("demo-t", "d7-cont")])
 })
@@ -936,10 +913,7 @@ function inflightItem(overrides = {}) {
     promptFrozen: true,
     promptDigest: sha(prompt),
   }
-  if (base.continuation || base.promptFull !== undefined) {
-    base.promptFull = withKeyHeader(base.promptFull ?? "全量派单正文：目标+约束+排除", key, "续派全量变体", "——原会话上下文不可用时的自足派单")
-    base.promptFullDigest = sha(base.promptFull)
-  }
+  delete base.promptFull;delete base.promptFullDigest
   return base
 }
 
@@ -982,9 +956,9 @@ test("兜底·优先级：registered=true 且会话在场已收本轮 → 判定
   assert.equal(entry.registered, true)
   assert.equal(entry.sessionId, "mapped-child-1")
   assert.equal(entry.action, "wait")
-  assert.equal(entry.reused, true)
+  assert.equal(entry.receiptVerified, true)
   assert.match(entry.message, /已核实本轮收单/)
-  assert.match(out.note, /收单不等于.*等待正式结项通知/)
+  assert.equal(out.nextAction,"wait-children")
 })
 
 test("兜底·registered=true 但会话不存在（登记与创建间崩溃窗口）→ 同 id 重建，不双发", async () => {
@@ -1025,7 +999,7 @@ test("兜底·registered=true 且会话为冷持久（归属一致、曾收单�
   const entry = out.inflight[0]
   assert.equal(entry.ok, true)
   assert.equal(entry.action, "followup")
-  assert.equal(entry.resume, "incremental", "曾收单冷会话：投本轮增量变体（用户终裁②冷唤醒语义）")
+  assert.equal(entry.resume, "frozen", "曾收单冷会话：投本轮增量变体（用户终裁②冷唤醒语义）")
   assert.equal(started.length, 0, "冷唤醒走 followup，不经创建")
   assert.equal(followups.length, 1)
   assert.equal(followups[0].text, item.prompt, "冷会话不在执行（本轮派单必未投过）：投本轮正文")
@@ -1033,7 +1007,7 @@ test("兜底·registered=true 且会话为冷持久（归属一致、曾收单�
 })
 
 test("兜底·registered=true 且会话为冷持久（归属一致、从未收单）→ 冷唤醒投全量变体（无原上下文）", async () => {
-  const item = inflightItem({ registered: true, mappedAgentId: "mapped-cold-2", continuation: true, promptFull: "续派全量变体：目标+约束+排除内嵌" })
+  const item = inflightItem({ registered: true, mappedAgentId: "mapped-cold-2", continuation: true })
   const { runTw } = makeRunTw(inflightCard([item]))
   const { tool, started, followups, injectCold } = makeTool({ runTw })
   injectCold("mapped-cold-2", { received: null }) // 冷持久归属一致但从未收单
@@ -1041,8 +1015,8 @@ test("兜底·registered=true 且会话为冷持久（归属一致、从未收�
   const entry = out.inflight[0]
   assert.equal(entry.ok, true)
   assert.equal(entry.action, "followup")
-  assert.equal(entry.resume, "full")
-  assert.equal(followups[0].text, item.promptFull, "从未收单冷会话：投全量变体（增量不可执行）")
+  assert.equal(entry.resume, "frozen")
+  assert.equal(followups[0].text, item.prompt, "从未收单冷会话：投全量变体（增量不可执行）")
 })
 
 test("兜底·registered=true 且冷持久异主（接管冲突）：不 followup 不重建，交由原 Lead 核对", async () => {
@@ -1077,7 +1051,7 @@ test("兜底·分支 2 二阶窗口（续派·无记录重建）：registered=tr
   const item = inflightItem({
     registered: true, mappedAgentId: "mapped-rebuild-1",
     continuation: true, expectedAgentId: "prior-agent-gone",
-    prompt: "续派增量派单正文", promptFull: "续派全量变体：目标+约束+排除内嵌",
+    prompt: "续派增量派单正文",
   })
   const { runTw } = makeRunTw(inflightCard([item]))
   const { tool, started, followups } = makeTool({ runTw })
@@ -1087,7 +1061,7 @@ test("兜底·分支 2 二阶窗口（续派·无记录重建）：registered=tr
   assert.equal(entry.action, "recreated", "判定链无记录 → 同 id 重建（分支 2 优先于续派分支 3，非 fresh_rebuilt）")
   assert.equal(entry.sessionId, "mapped-rebuild-1")
   assert.equal(started.length, 1)
-  assert.equal(started[0].request.prompt[0].text, item.promptFull, "新会话无原上下文：重建投全量变体（§9.3 验收基线）")
+  assert.equal(started[0].request.prompt[0].text, item.prompt, "新会话无原上下文：重建投全量变体（§9.3 验收基线）")
   assert.equal(followups.length, 0)
 })
 
@@ -1095,7 +1069,7 @@ test("兜底·分支 2 二阶窗口（续派·活壳形态）：registered=true 
   const item = inflightItem({
     registered: true, mappedAgentId: "mapped-shell-2",
     continuation: true, expectedAgentId: "prior-agent-gone",
-    prompt: "续派增量派单正文", promptFull: "续派全量变体：目标+约束+排除内嵌",
+    prompt: "续派增量派单正文",
   })
   const { runTw } = makeRunTw(inflightCard([item]))
   const { tool, started, followups, injectLive } = makeTool({ runTw })
@@ -1113,7 +1087,7 @@ test("兜底·分支 2 二阶窗口（续派·活会话等待不受影响）：�
   const item = inflightItem({
     registered: true, mappedAgentId: "mapped-wait-2",
     continuation: true, expectedAgentId: "prior-agent-live",
-    prompt: "续派增量派单正文", promptFull: "续派全量变体：目标+约束+排除内嵌",
+    prompt: "续派增量派单正文",
   })
   const { runTw } = makeRunTw(inflightCard([item]))
   const { tool, started, followups, injectLive } = makeTool({ runTw })
@@ -1122,7 +1096,7 @@ test("兜底·分支 2 二阶窗口（续派·活会话等待不受影响）：�
   const entry = out.inflight[0]
   assert.equal(entry.ok, true)
   assert.equal(entry.action, "wait")
-  assert.equal(entry.reused, true)
+  assert.equal(entry.receiptVerified, true)
   assert.equal(started.length, 0)
   assert.equal(followups.length, 0, "活会话统一等待（全量/增量都不投，重入恒等待）")
 })
@@ -1139,7 +1113,7 @@ test("兜底·续派：registered=false 且 expectedAgentId 在场已收本轮 �
   assert.equal(entry.action, "wait")
   assert.equal(entry.sessionId, "child-uuid-7", "续派沿用原会话 ID")
   assert.match(entry.message, /已核实本轮收单/)
-  assert.match(out.note, /收单不等于.*等待正式结项通知/)
+  assert.equal(out.nextAction,"wait-children")
   assert.equal(calls.filter((c) => c.cmd === "agent-map").length, 1)
 })
 
@@ -1206,12 +1180,11 @@ test("兜底·多条目逐条独立判定：等待/补派混排互不影响，�
   assert.equal(started.length, 1, "仅未登记条目补派")
   assert.equal(started[0].childId, deterministicSessionId("demo-t", "d3-bbb"))
   assert.equal(out.inflight[0].action, "wait")
-  assert.equal(out.inflight[0].reused, true)
+  assert.equal(out.inflight[0].receiptVerified,true)
   assert.equal(out.inflight[1].action, "wait")
   assert.equal(out.inflight[1].key, "d3-bbb")
   assert.equal(out.failures, undefined, "全部成功无 failures 计数")
-  assert.match(out.note, /收单不等于.*等待正式结项通知/, "健康批次仅共享一次公共等待说明")
-  assert.doesNotMatch(out.note, /有条目需要核对|没有可证明的等待条件/, "健康批次不带失败恢复注记")
+  assert.equal(out.nextAction,"wait-children");assert.ok(!out.note||out.note.includes("收单不等于"))
 })
 
 test("兜底·续派断链：expectedAgentId 会话不存在 → 自动 fresh 重建（登记回填 key 映射），不再指向幽灵会话", async () => {
@@ -1273,42 +1246,23 @@ test("兜底·分支 2 同款 prompt 防御：registered=true 时 prompt 缺失 
   assert.equal(calls.filter((c) => c.cmd === "agent-map").length, 1, "已登记项只做锁内只读重验（idempotent），冻结检查失败后零副作用")
 })
 
-test("分工文案同源：普通委派走原生工具，正式成员走 tw-dispatch", () => {
-  const table = decisionTableText()
-  assert.match(table, /正式波次由 Lead 用 tw-dispatch/, "正式组团由 Lead 承担")
-  assert.match(table, /Lead 问询、纠偏和叫停不受影响/)
-  assert.match(table, /不主动播报或另发交卷摘要/)
-  assert.match(table, /成员内部只读助手：原生 subagent/)
-  assert.match(table, /限定小问题.*不得继续委托/, "成员仍可开有范围的辅助，不能递归招募")
-  assert.match(table, /list_subagent_models.*精确查询/)
-
-  assert.equal(twDispatchToolDescription().includes(table), false, "tw-dispatch 不再重复拼入整张系统分工表")
-  assert.ok(systemPromptSection({}, {}).text().includes(table), "systemPrompt section 含分工表")
-
-  const dispatchDef = twDispatchDefinition({}, {})
-  assert.equal(dispatchDef.description, twDispatchToolDescription())
+test("分工和高频就绪导航留在短原生说明",()=>{
+  const table=decisionTableText();assert.match(table,/Lead/);assert.match(table,/成员.*deliver\/review/);assert.match(table,/subagent/);assert.match(table,/不得继续委派/);assert.ok(Buffer.byteLength(table)<=600);assert.ok(systemPromptSection({},{}).text().includes(table))
+  const description=twDispatchToolDescription();assert.match(description,/ready/);assert.match(description,/brief/);assert.match(description,/待答停止/);assert.ok(!description.includes(table))
 })
-
-test("派发短描述区分本轮收单、旧轮等待和恢复，深入操作指向主题", () => {
-  const description = twDispatchToolDescription()
-  for (const marker of ["wait-children", "wait-prior-turn", "recover", "awaiting-user", "tw help tw-dispatch"]) assert.ok(description.includes(marker), marker)
-  assert.doesNotMatch(description, /自动收束当前回合/)
-  assert.match(TW_DISPATCH_OUTPUT_SCHEMA.properties.nextAction.description, /已核实本轮收单/)
-})
-
 test("工具定义形态：名称/并发安全/参数面只收语义（key、modelRef、标签均不向模型索要）", () => {
   const def = twDispatchDefinition({}, {})
   assert.equal(def.name, TOOL_NAME)
   assert.equal(def.name, "tw-dispatch")
   assert.equal(typeof def.timeoutMs, "number")
   assert.equal(def.isConcurrencySafe(), false, "§7.3.3 并发保守：同任务连点排队串行，防补派双发")
-  assert.deepEqual(Object.keys(def.parameters.properties), ["task", "note"])
+  assert.deepEqual(Object.keys(def.parameters.properties), ["task", "ready", "brief", "note"])
   assert.deepEqual(def.parameters.required, ["task"])
 })
 
 test("U2：原生范围与方向字段不再存在，任何额外字段都在 CLI 前拒绝",async()=>{
   const calls=[];const def=twDispatchDefinition({}, {runTw:async args=>{calls.push(args);return {ok:true,stop:"completed"}}})
-  assert.deepEqual(Object.keys(def.parameters.properties),["task","note"])
+  assert.deepEqual(Object.keys(def.parameters.properties),["task","ready","brief","note"])
   for(const params of [{task:"sample-task",writables:[]},{task:"sample-task",writables:"none"},{task:"sample-task",userDirection:{}},{task:"sample-task",extra:true}]){const r=await def.execute(params,EXEC);assert.equal(r.code,"USAGE");assert.equal(r.receipt.effect,"not-applied")}
   assert.equal(calls.length,0)
 })
@@ -1374,8 +1328,8 @@ test("波次派发不再收束回合：健康派发只记录派发世代，静�
     assert.equal(concluded, 0, mode + " 健康派发不得收束回合（模型还要输出派发简报）")
     assert.equal(out.nextAction, "wait-children", mode + " nextAction 应为 wait-children")
     assert.equal(sleepConfirm.notes.length, 1, mode + " 健康派发记录一次派发世代")
-    assert.equal(sleepConfirm.notes[0].card, out, mode + " noteDispatch 收到本次卡片")
-    const entry = out.dispatched?.[0] ?? out.inflight?.[0]
+    assert.equal(sleepConfirm.notes[0].card.nextAction,out.nextAction,mode+" guard 收原私有回执")
+    const entry = sleepConfirm.notes[0].card.dispatched?.[0]??sleepConfirm.notes[0].card.inflight?.[0]
     // 纯重入等待（活会话在场）必须带 reused 标记，否则 guard 会把重入查询误判成新交付而重置确认状态。
     assert.equal(entry.reused, mode === "reused-live" || mode === "wait-inflight-healthy" ? true : undefined, mode + " reused 标记语义")
   }
@@ -1513,7 +1467,7 @@ test("sleep 确认引导：同 Step 后续等待继续拦截，更晚 Step 再�
     const taskB = await invokeViaHook(taskBExec, () => dispatchTool.execute({ task: "demo-t" }, taskBExec))
     assert.equal(calls.length - beforeTaskB, 4, "同回合再派发正常走判定链（dispatch-plan + 锁内重验），无屏障短路")
     assert.equal(taskB.nextAction, "wait-children")
-    assert.equal(taskB.dispatched[0].reused, true, "同 key 由判定链收敛为纯重入等待（reused），不是屏障短路卡")
+    assert.equal(taskB.dispatched[0].action,"wait");assert.equal(taskB.dispatched[0].receiptVerified,true)
 
     const interleaved = await invokeViaHook({ name: "tw", callId: "rc-3c", rootCallId: "rc-3c", agent: leadAgent }, async () => ({ isError: false, value: { ok: true } }))
     assert.equal(interleaved.isError, false)
@@ -1790,7 +1744,7 @@ test("sleep 引导只拦等待：run_in_background、微小等待、workdir 与 
 
 test("TW_DISPATCH_OUTPUT_SCHEMA 与健康在途判定纯函数符合契约", () => {
   assert.equal(TW_DISPATCH_OUTPUT_SCHEMA.type, "object")
-  assert.deepEqual(TW_DISPATCH_OUTPUT_SCHEMA.properties.nextAction.enum, ["wait-children", "wait-prior-turn", "recover"])
+  assert.deepEqual(TW_DISPATCH_OUTPUT_SCHEMA.properties.nextAction.enum,["needs-brief","wait-children","wait-prior-turn","recover","needs-user-report","complete"])
   // 健康 = 已核实宿主收单 + 合法动作 + 可定位会话；不依赖 registered/passthrough 等簿记字段。
   assert.equal(isHealthyInflightItem({ ok: true, sessionId: "s1", receiptVerified: true, action: "wait" }), true)
   assert.equal(isHealthyInflightItem({ ok: true, sessionId: "s1", receiptVerified: true, action: "followup" }), true)
@@ -1811,8 +1765,8 @@ test("原生回执 schema 不向模型索要内部模型或会话身份，并保
   assert.doesNotMatch(JSON.stringify(tool.parameters), /modelHint|modelRef/)
   const schema = TW_DISPATCH_OUTPUT_SCHEMA.properties
   assert.ok(schema.stop.oneOf[0].enum.includes("awaiting-user"))
-  for (const field of ["receiptVerified", "sessionId", "registered", "accepted", "fix"]) assert.ok(schema.dispatched.items.properties[field])
-  for (const field of ["fix", "failures", "note", "presentation"]) assert.ok(schema[field])
+  assert.equal(schema.dispatched.items.type,"object")
+  for(const field of ["fix","failures","leadRule","ready"])assert.ok(schema[field])
 })
 
 test("原生 tw 与 tw-dispatch：完整首卡停止且不创建成员，按展示卡 ID 确认后才派发", async () => {
@@ -1833,9 +1787,9 @@ test("原生 tw 与 tw-dispatch：完整首卡停止且不创建成员，按展�
   assert.equal(first.stop, "awaiting-user")
   assert.equal(first.waves,undefined)
   assert.equal(cardView(first).kind, "intent")
-  assert.equal(cardView(first).factsVersion, 2)
+  assert.equal(cardView(first).factsVersion, 3)
   assert.equal(cardView(first).facts.contract.rawRequirement, "用户完整原文")
-  assert.deepEqual(cardView(first).facts.contract.singleOwner.writable, [{ path: "R.md", output: "代码审查报告" }])
+  assert.deepEqual(cardView(first).facts.contract.singleOwner.writable, [{path:"R.md",kind:"code-review",output:"代码审查报告"}])
   assert.equal(cardView(first).question, undefined)
   const read = await tool.execute({ args: ["run", "--task", "native-intake"] }, context)
   for (const field of ["decisionId", "kind", "factsVersion", "facts", "choices"]) assert.deepEqual(decisionView(read)[field],decisionView(first)[field],field + " 跨工具签发事实一致")
@@ -1957,7 +1911,7 @@ test("插件装配：只在成员实际收单后提示，冷恢复重建当前�
   t.after(firstMount)
   const lead = { id: "lead-example", session: { header: { id:"lead-example",cwd: root } } }
   const call = (args) => definitions.get("tw").execute({ args }, { agent: lead })
-  const dispatch = (params) => definitions.get("tw-dispatch").execute(params, { agent: lead })
+  const dispatch=async params=>{const tool=definitions.get("tw-dispatch"),exec={agent:lead},first=await tool.execute(params,exec);return first.stop==="needs-brief"?tool.execute({...params,ready:first.ready.ref,brief:Object.fromEntries(first.ready.slots.map(x=>[x.slot,"完成实际已批准的业务工作。 "]))},exec):first}
   const task = "member-report"
   await call(["open", "--name", task, "--objective", "验证真实报告回执兜底", "--entry", "implementation", "--raw-requirement", "示例需求"])
   assert.equal((await call(["plan","--task",task,"--path","sample.mjs"])).ok,true)
@@ -2119,10 +2073,10 @@ test("首次登记只创建一次并复核收单，wait-children 仅证明宿主
   assert.equal(f.mappings.get(bKey), f.id)
   assert.equal(out.nextAction, "wait-children")
   assert.equal(out.dispatched[0].receiptVerified, true)
-  assert.equal(out.dispatched[0].accepted, true)
+  assert.equal(out.dispatched[0].receiptVerified, true)
   assert.equal(out.dispatched[0].action, "wait")
   assert.match(out.dispatched[0].message, /已核实本轮收单/)
-  assert.match(out.note, /收单不等于.*等待正式结项通知/)
+  assert.equal(out.nextAction,"wait-children")
 })
 
 test("同 key 并发在共享投递锁内对账，不会重复创建", async () => {
@@ -2155,7 +2109,7 @@ test("报告已存在或波已作废时重验状态，不访问宿主或发送",
 
 test("旧写者未停写和续派映射缺失均阻止自动投递", async () => {
   const safety = { status: "unknown", required: true, conflicts: [{ dispatchKey: "old-key" }], recovery: "核对旧写者" }
-  for (const [item, code] of [[bindingWave({ writerSafety: safety }), "TW_DISPATCH_WRITER_SAFETY_UNKNOWN"], [bindingWave({ continuation: true, prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull), expectedAgentIdMissing: true }), "TW_DISPATCH_EXPECTED_AGENT_MISSING"]]) {
+  for (const [item, code] of [[bindingWave({ writerSafety: safety }), "TW_DISPATCH_WRITER_SAFETY_UNKNOWN"], [bindingWave({ continuation: true, prompt: bIncremental, promptDigest: sha(bIncremental), expectedAgentIdMissing: true }), "TW_DISPATCH_EXPECTED_AGENT_MISSING"]]) {
     const f = await makeBindingFixture({ item })
     const out = await f.dispatch.execute({ task: "demo" }, f.exec)
     assert.equal(out.nextAction, "recover")
@@ -2206,7 +2160,7 @@ test("按裁决区分已收活会话、未收活会话、冷续投与当前不�
     } else assert.equal(out.nextAction, "recover", mode)
     if (mode === "live-old") { assert.equal(entry.code, "TW_SUB_ACTIVITY_UNVERIFIED"); assert.equal(f.sends.length, 0) }
     if (mode === "live-current") { assert.equal(entry.action, "wait"); assert.equal(f.sends.length, 0) }
-    if (mode === "cold-old") { assert.equal(entry.resume, "incremental"); assert.equal(f.sends.length, 1); assert.equal(f.sends[0][2][0].text, bPrompt) }
+    if (mode === "cold-old") { assert.equal(entry.resume, "frozen"); assert.equal(f.sends.length, 1); assert.equal(f.sends[0][2][0].text, bPrompt) }
     if (mode === "cold-current") { assert.equal(entry.resume, "reminder"); assert.equal(f.sends.length, 1); assert.match(f.sends[0][2][0].text, /已收到本轮/) }
     if (mode === "missing") { assert.equal(entry.action, "recreated"); assert.equal(f.starts.length, 1) }
     if (mode === "conflict") { assert.equal(entry.code, "TW_DISPATCH_PROMPT_CONFLICT"); assert.equal(f.sends.length, 0) }
@@ -2254,7 +2208,7 @@ test("混合在途项中未确认收单不被健康项掩盖，可靠旧轮信�
 
 test("冷续派按旧上下文选择增量、全量或提醒并核验发送后收单", async () => {
   for (const mode of ["old", "empty", "current"]) {
-    const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) })
+    const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental) })
     const f = await makeBindingFixture({ item })
     const events = mode === "old" ? [bindingInbox("# 派单（key: d1-old）\n\n旧正文")] : mode === "current" ? [bindingInbox(bIncremental)] : []
     f.setSession(events, { cold: true })
@@ -2262,17 +2216,17 @@ test("冷续派按旧上下文选择增量、全量或提醒并核验发送后�
     const entry = out.inflight[0]
     assert.equal(out.nextAction, "wait-children", mode)
     assert.equal(entry.action, "followup", mode)
-    assert.equal(entry.resume, mode === "old" ? "incremental" : mode === "empty" ? "full" : "reminder", mode)
+    assert.equal(entry.resume, mode === "old"||mode === "empty" ? "frozen" : "reminder", mode)
     assert.equal(f.mappings.get(bKey), "prior-agent", mode)
     assert.equal(f.sends.length, 1, mode)
     if (mode === "old") assert.equal(f.sends[0][2][0].text, bIncremental)
-    if (mode === "empty") assert.equal(f.sends[0][2][0].text, bFull)
+    if (mode === "empty") assert.equal(f.sends[0][2][0].text, bIncremental)
     if (mode === "current") assert.match(f.sends[0][2][0].text, /已收到本轮/)
   }
 })
 
 test("续派原 ID 当前不可见时，以新 key 的确定性 ID 重建并发送全量正文", async () => {
-  const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) })
+  const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental) })
   const f = await makeBindingFixture({ item })
   const out = await f.dispatch.execute({ task: "demo" }, f.exec)
   const entry = out.inflight[0], freshId = deterministicSessionId("demo", bKey)
@@ -2281,11 +2235,11 @@ test("续派原 ID 当前不可见时，以新 key 的确定性 ID 重建并发�
   assert.equal(entry.priorAgentId, "prior-agent")
   assert.equal(entry.sessionId, freshId)
   assert.equal(f.mappings.get(bKey), freshId)
-  assert.equal(f.starts[0].prompt[0].text, bFull)
+  assert.equal(f.starts[0].prompt[0].text, bIncremental)
 })
 
 test("冷续投重验期间会话变为活会话时绝不投递正文", async () => {
-  const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) })
+  const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental) })
   let f
   f = await makeBindingFixture({ item, mapReply: ({ count }) => { if (count === 1) f.live.set(f.id, { ...f.stored.get(f.id) }); return undefined } })
   f.setSession([bindingInbox("# 派单（key: d1-old）\n\n旧正文")], { cold: true })
@@ -2296,7 +2250,7 @@ test("冷续投重验期间会话变为活会话时绝不投递正文", async ()
 })
 
 test("冷续投登记后出现旧写者停写冲突时不得发送", async () => {
-  const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) })
+  const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental) })
   const safety = { required: true, status: "unknown", conflicts: [{ dispatchKey: "old" }], recovery: "核对旧写者" }
   const f = await makeBindingFixture({ item, mapReply: ({ count }) => { if (count === 1) item.writerSafety = safety; return undefined } })
   f.setSession([], { cold: true })
@@ -2308,7 +2262,7 @@ test("冷续投登记后出现旧写者停写冲突时不得发送", async () =>
 
 test("续投后消息回执、flush 或精确收单无法确认时不得称健康", async () => {
   for (const mode of ["no-id", "throw", "no-event", "flush-false"]) {
-    const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) })
+    const item = bindingWave({ continuation: true, expectedAgentId: "prior-agent", prompt: bIncremental, promptDigest: sha(bIncremental) })
     const f = await makeBindingFixture({ item })
     f.setSession([], { cold: true })
     if (mode === "no-id") f.ctx.subagents.sendMessage = async (...args) => { f.sends.push(args); return undefined }
@@ -2601,7 +2555,7 @@ test("端到端死门 1 修复（真实 CLI + tw-dispatch）：未注册 provide
   const chg = await tw.execute({
     args: [
       "roles", "--task", "dead1-e2e", "--set", "owner=provider-example/model-standard",
-      "--user-direction", JSON.stringify({ quote: "改用 standard", fields: { "roles.owner": "provider-example/model-standard" } }),
+      "--user-quote", "改用 standard",
     ],
   }, f.exec)
   assert.equal(chg.ok, true, JSON.stringify(chg))
@@ -2626,7 +2580,7 @@ test("端到端死门 2 修复（真实 CLI + tw-dispatch）：作废拦截、�
   const oldWave = w1.dispatched[0].waveId
 
   // 作废波次 → 再次派发在开单前被阻断（不产生新波）
-  const ret = await tw.execute({ args: ["retire", "--task", "dead2-e2e", "--wave", oldWave, "--reason", "成员卡住"] }, f.exec)
+  const ret = await tw.execute({ args: ["retire", "--task", "dead2-e2e", "--wave", oldWave, "--reason", "成员卡住","--user-quote","用户明确作废实际派发波，保留原件并先核实停写。"] }, f.exec)
   assert.equal(ret.ok, true)
   const blk = await dispatch.execute({ task: "dead2-e2e" }, f.exec)
   assert.equal(blk.stop, "blocked")
@@ -2638,7 +2592,7 @@ test("端到端死门 2 修复（真实 CLI + tw-dispatch）：作废拦截、�
   const revoke = ["release-writer", "--task", "dead2-e2e", "--key", oldKey, "--revoke", "--reason", "发现旧成员活动"]
   const rel = await tw.execute({ args: release }, f.exec)
   assert.equal(rel.ok, true, JSON.stringify(rel))
-  const {executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const next=await withDispatchInvocation({sessionId:bParent,parentSession:null,cwd:f.root},snapshot,()=>executeDispatchCommand(['dispatch-plan','--task','dead2-e2e','--json'],{projectRoot:f.root}))
+  const {executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs'),{fixtureDriveDispatch}=await import('./support/v3-fixtures.mjs');const next=await fixtureDriveDispatch(['dispatch-plan','--task','dead2-e2e','--json'],{invoke:argv=>withDispatchInvocation({sessionId:bParent,parentSession:null,cwd:f.root},snapshot,()=>executeDispatchCommand(argv,{projectRoot:f.root}))})
   assert.equal(next.stop, null, JSON.stringify(next))
   const newKey = next.waves[0].dispatchKey
   assert.equal((await tw.execute({ args: revoke }, f.exec)).ok, true)
@@ -2666,7 +2620,7 @@ async function prepareSessionResetE2E(task) {
   const f = await makeBindingFixture()
   const snapshot = { entryId: "team-work-dsh", profile: "profile-example", tiers: { junior: { provider: "provider-example", model: "model-basic" }, senior: { provider: "provider-example", model: "model-standard" }, expert: { provider: "provider-example", model: "model-advanced" } } }
   const tw = twToolDefinition({ configSnapshot: () => snapshot })
-  const publicTw=await import('../runtime-v3/cli.mjs');const call=async args=>{if(args[0]==='dispatch-plan'||args[0]==='agent-map')return publicTw.tw(args,{projectRoot:f.root});if(['deliver','review'].includes(args[0])){const key=args[args.indexOf('--key')+1],registry=JSON.parse(await readFile(path.join(f.root,'.team-work/tasks',task,'agents.json'),'utf8')),id=registry.mappings[key];return tw.execute({args},{agent:{id,session:{header:{id,parentSession:bParent,cwd:f.root}}}})}return tw.execute({args},f.exec)}
+  const {fixtureTw:terminalTw}=await import("./support/v3-fixtures.mjs");const call=async args=>{if(args[0]==='dispatch-plan'||args[0]==='agent-map')return terminalTw(args,{projectRoot:f.root});if(['deliver','review'].includes(args[0])){const key=args[args.indexOf('--key')+1],registry=JSON.parse(await readFile(path.join(f.root,'.team-work/tasks',task,'agents.json'),'utf8')),id=registry.mappings[key];return tw.execute({args},{agent:{id,session:{header:{id,parentSession:bParent,cwd:f.root}}}})}return tw.execute({args},f.exec)}
   assert.equal((await call(["open", "--name", task, "--objective", "验证 session-reset 端到端", "--entry", "code-review", "--raw-requirement", "虚构需求"])).ok, true)
   const dispatch = twDispatchDefinition(f.ctx, { configSnapshot: () => snapshot })
   assert.equal((await call(["plan","--task",task,"--path","R.md"])).ok,true)
@@ -2676,14 +2630,14 @@ async function prepareSessionResetE2E(task) {
   const o1 = await dispatch.execute({ task }, f.exec)
   assert.equal(o1.nextAction, "wait-children")
   await (await import("node:fs/promises")).writeFile(path.join(f.root, "R.md"), "v1\n", "utf8")
-  assert.equal((await call(["deliver", "--task", task, "--key", o1.dispatched[0].key, "--outcome", "delivered", "--summary", "v1", "--paths", "R.md"])).accepted, true)
+  assert.equal((await call(["deliver", "--task", task, "--key", o1.dispatched[0].key, "--outcome", "delivered", "--summary", "v1", "--paths", "R.md"] )).accepted, true)
   const rev1 = await dispatch.execute({ task }, f.exec)
   assert.equal(rev1.nextAction, "wait-children")
-  assert.equal((await call(["review", "--task", task, "--key", rev1.dispatched[0].key, "--recommendation", "rework", "--summary", "重做", "--findings", '[{"severity":"risk","statement":"重做","disposition":"must-fix","scope":{"kind":"all-covered"}}]'])).accepted, true)
+  assert.equal((await call(["review", "--task", task, "--key", rev1.dispatched[0].key, "--recommendation", "rework", "--summary", "重做", "--findings", '[{"severity":"risk","statement":"重做","disposition":"must-fix","scope":{"kind":"all-covered"}}]'] )).accepted,true)
 
   assert.equal((await call([
     "roles", "--task", task, "--set", "owner=provider-example/model-standard",
-    "--user-direction", JSON.stringify({ quote: "升档到 standard", fields: { "roles.owner": "provider-example/model-standard" } }),
+    "--user-quote", "升档到 standard",
   ])).ok, true)
   const freshCard = await dispatch.execute({ task }, f.exec)
   assert.equal(freshCard.stop, "awaiting-user")
@@ -2698,11 +2652,11 @@ test("端到端 session-reset 修复（真实 CLI + tw-dispatch）：换模型�
   const o2 = await dispatch.execute({ task }, f.exec)
   assert.equal(o2.nextAction, "wait-children", JSON.stringify(o2))
   assert.equal(o2.dispatched[0].action, "fresh_rebuilt")
-  assert.equal(o2.dispatched[0].sessionReset, true)
-  assert.equal(o2.dispatched[0].model, "model-standard")
+  const frozen=JSON.parse((await readFile(path.join(f.root,".team-work/tasks",task,"journal.jsonl"),"utf8")).trim().split("\n").find(line=>{const e=JSON.parse(line);return e.type==="dispatched"&&e.detail.key===o2.dispatched[0].key})).detail
+  assert.equal(frozen.sessionReset,true);assert.equal(frozen.lease.modelRef.modelName,"model-standard")
   assert.notEqual(o2.dispatched[0].sessionId, oldSessionId)
   assert.equal(o2.dispatched[0].sessionId, deterministicSessionId(task, o2.dispatched[0].key))
-  assert.match(f.starts.at(-1).request.prompt[0].text, /^# 续派全量变体/)
+  assert.match(f.starts.at(-1).request.prompt[0].text,/^# 续派/)
 })
 
 test("端到端终端 session-reset 登记非确定性新会话后，DSH 按原映射核验活/冷接续", async () => {
@@ -2758,7 +2712,7 @@ test("自动结清只接受受控未登记首派的确定性创建前校验失�
   for (const [mode, extra, registered] of [
     ["首派", {}, false],
     ["终端", { managedBy: undefined }, false],
-    ["续派", { continuation: true, expectedAgentId: "old-session", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) }, false],
+    ["续派", { continuation: true, expectedAgentId: "old-session", prompt: bIncremental, promptDigest: sha(bIncremental) }, false],
     ["人工门返工", { causeDecisionId: "decision-example" }, false],
     ["已登记", {}, true],
     ["状态不确定", {}, false],
@@ -2779,7 +2733,7 @@ test("自动结清只接受受控未登记首派的确定性创建前校验失�
 })
 
 test("重建 key 若已错映射到旧会话，则阻断且零宿主投递", async () => {
-  const item = bindingWave({ continuation: true, sessionReset: true, rebuildsFreshSession: true, expectedAgentId: "old-session", prompt: bIncremental, promptDigest: sha(bIncremental), promptFull: bFull, promptFullDigest: sha(bFull) })
+  const item = bindingWave({ continuation: true, sessionReset: true, rebuildsFreshSession: true, expectedAgentId: "old-session", prompt: bIncremental, promptDigest: sha(bIncremental) })
   const f = await makeBindingFixture({ item, registered: true })
   f.setSession([])
   const out = await f.dispatch.execute({ task: "demo" }, f.exec)
@@ -2801,7 +2755,7 @@ test("健康批 N=1/2/8 公共等待说明只出现一次，不随 N 线性重�
     assert.equal(out.dispatched.length, n, "N=" + n)
     const rendered = tool.output.render({}, out)[0].text
     const sharedWaitCount = rendered.split("收单不等于成员活动、完成或通知可达").length - 1
-    assert.equal(sharedWaitCount, 1, "N=" + n + " 公共等待解释在整批渲染中只出现 1 次，不随 N 线性重复")
+    assert.equal(sharedWaitCount,0,"普通成功回执不重复解释；nextAction 是唯一等待提示")
     for (let i = 0; i < n; i += 1) {
       const item = out.dispatched[i]
       assert.equal(item.ok, true)
@@ -2825,9 +2779,9 @@ test("治理 P1-9：原生仅转送任务名，路径语法属于 plan",async()=
 
 
 test('外壳 N/W：原生未绑定拒写、公开 tw 不推进、受控单终端不可取正文，外部终端原接收者不可证时零创建和补投',async()=>{
- const {makeProject}=await import('./support/v3-fixtures.mjs'),{tw,executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withHostInvocation,withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const root=await makeProject(),name='native-origin',a=['--task',name],conf={entryId:'team-work-dsh',profile:'fixture-profile',tiers:{junior:{provider:'sample',model:'j'},senior:{provider:'sample',model:'s'},expert:{provider:'sample',model:'e'}}},parent={sessionId:'parent',parentSession:null,cwd:root},exec={agent:{id:'parent',session:{header:{id:'parent',cwd:root}}}},native=productionTwToolDefinition({configSnapshot:()=>conf}),terminal=(argv)=>tw(argv,{projectRoot:root}),bound=(argv)=>withHostInvocation(parent,conf,()=>tw(argv,{projectRoot:root})),privateCall=argv=>withDispatchInvocation(parent,conf,()=>executeDispatchCommand(argv,{projectRoot:root}));
- const open=['open','--name',name,'--entry','code-review','--objective','o','--raw-requirement','r','--expert-review','skip'];assert.equal((await native.execute({args:open},{agent:{id:'parent',session:{header:{cwd:root}}}})).code,'AUTH_ACTOR_INVALID');assert.equal((await native.execute({args:open,actor:{role:'Lead'}},exec)).ok,false);assert.equal((await native.execute({args:open},exec)).ok,true);assert.equal((await native.execute({args:['dispatch-plan',...a]},exec)).code,'AUTH_ACTOR_INVALID');assert.equal((await native.execute({args:['dispatch-plan','--help']},exec)).ok,true);assert.equal((await bound(['plan',...a,'--path','a.md'])).ok,true);let p=await privateCall(['dispatch-plan',...a,'--json']),id=p.pendingDecisions?.find(c=>c.kind==='intent')?.decisionId??p.card?.decisionId;assert.ok(id,JSON.stringify(p));assert.equal((await bound(['decide',...a,'--decision-id',id,'--choice','1'])).ok,true);p=await privateCall(['dispatch-plan',...a,'--json']);assert.equal(p.waves.length,1,JSON.stringify(p));const key=p.waves[0].dispatchKey;assert.equal(p.waves[0].hostControlled,true);const exported=await terminal(['dispatch-plan',...a,'--json']);assert.ok(exported.inflight.some(r=>r.key===key));assert.ok(!exported.inflight.some(r=>r.prompt||r.promptFull));assert.equal((await terminal(['dispatch-abort',...a,'--key',key])).code,'ABORT_NOT_ELIGIBLE');assert.equal((await terminal(['deliver',...a,'--key',key,'--summary','冒充','--outcome','blocked'])).ok,false);
- const other='terminal-origin',b=['--task',other];let r=await terminal(['open','--name',other,'--entry','code-review','--objective','o','--raw-requirement','r','--expert-review','skip']);assert.equal(r.ok,true);assert.equal((await terminal(['plan',...b,'--path','b.md'])).ok,true);r=await terminal(['dispatch-plan',...b]);assert.equal((await terminal(['decide',...b,'--decision-id',r.pendingDecisions[0].decisionId,'--choice','1'])).ok,true);r=await terminal(['dispatch-plan',...b]);const terminalKey=r.waves[0].dispatchKey;assert.equal((await terminal(['agent-map',...b,'--key',terminalKey,'--agent','external-session'])).ok,true);let starts=0,followups=0;const dispatch=productionDispatchDefinition({}, {configSnapshot:()=>conf,getService:n=>({sessions:{get:()=>null},sessionPersistence:{stat:async()=>undefined},subagents:{followup:async()=>{followups++;throw Error('不应补投')}}})[n],startDirectedSubagent:async()=>{starts++;throw Error('不应创建')}});const denied=await dispatch.execute({task:other},exec);assert.ok(denied.inflight?.some(i=>i.code==='TW_DISPATCH_EXTERNAL_TARGET'),JSON.stringify(denied));assert.equal(starts,0);assert.equal(followups,0);
+ const {makeProject}=await import('./support/v3-fixtures.mjs'),{tw,executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withHostInvocation,withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const root=await makeProject(),name='native-origin',a=['--task',name],conf={entryId:'team-work-dsh',profile:'fixture-profile',tiers:{junior:{provider:'sample',model:'j'},senior:{provider:'sample',model:'s'},expert:{provider:'sample',model:'e'}}},parent={sessionId:'parent',parentSession:null,cwd:root},exec={agent:{id:'parent',session:{header:{id:'parent',cwd:root}}}},native=productionTwToolDefinition({configSnapshot:()=>conf}),terminal=(argv)=>tw(argv,{projectRoot:root}),bound=(argv)=>withHostInvocation(parent,conf,()=>tw(argv,{projectRoot:root})),privateCall=async argv=>{const invoke=opts=>withDispatchInvocation(parent,conf,()=>executeDispatchCommand(opts,{projectRoot:root}));return fixtureDriveDispatch(argv,{invoke})};
+ const open=['open','--name',name,'--entry','code-review','--objective','o','--raw-requirement','r','--expert-review','skip'];assert.equal((await native.execute({args:open},{agent:{id:'parent',session:{header:{cwd:root}}}})).code,'AUTH_ACTOR_INVALID');assert.equal((await native.execute({args:open,actor:{role:'Lead'}},exec)).ok,false);assert.equal((await native.execute({args:open},exec)).ok,true);assert.equal((await native.execute({args:['dispatch-plan',...a]},exec)).code,'AUTH_ACTOR_INVALID');assert.equal((await native.execute({args:['dispatch-plan','--help']},exec)).ok,true);assert.equal((await bound(['plan',...a,'--path','a.md'])).ok,true);let p=await privateCall(['dispatch-plan',...a,'--json']),id=p.pendingDecisions?.find(c=>c.kind==='intent')?.decisionId??p.card?.decisionId;assert.ok(id,JSON.stringify(p));assert.equal((await bound(['decide',...a,'--decision-id',id,'--choice','1'])).ok,true);p=await privateCall(['dispatch-plan',...a,'--json']);assert.equal(p.waves.length,1,JSON.stringify(p));const key=p.waves[0].dispatchKey;assert.equal(p.waves[0].hostControlled,true);const exported=await terminal(['dispatch-plan',...a,'--json']);assert.ok(exported.inflight.some(r=>r.key===key));assert.ok(!exported.inflight.some(r=>r.prompt||r.prompt));assert.equal((await terminal(['dispatch-abort',...a,'--key',key])).code,'ABORT_NOT_ELIGIBLE');assert.equal((await terminal(['deliver',...a,'--key',key,'--summary','冒充','--outcome','blocked'])).ok,false);
+ const other='terminal-origin',b=['--task',other];let r=await terminal(['open','--name',other,'--entry','code-review','--objective','o','--raw-requirement','r','--expert-review','skip']);assert.equal(r.ok,true);assert.equal((await terminal(['plan',...b,'--path','b.md'])).ok,true);r=await terminal(['dispatch-plan',...b]);assert.equal((await terminal(['decide',...b,'--decision-id',r.pendingDecisions[0].decisionId,'--choice','1'])).ok,true);r=await fixtureDriveDispatch(['dispatch-plan',...b],{invoke:terminal});const terminalKey=r.waves[0].key;assert.equal((await terminal(['agent-map',...b,'--key',terminalKey,'--agent','external-session'])).ok,true);let starts=0,followups=0;const dispatch=productionDispatchDefinition({}, {configSnapshot:()=>conf,getService:n=>({sessions:{get:()=>null},sessionPersistence:{stat:async()=>undefined},subagents:{followup:async()=>{followups++;throw Error('不应补投')}}})[n],startDirectedSubagent:async()=>{starts++;throw Error('不应创建')}});const denied=await dispatch.execute({task:other},exec);assert.ok(denied.inflight?.some(i=>i.code==='TW_DISPATCH_EXTERNAL_TARGET'),JSON.stringify(denied));assert.equal(starts,0);assert.equal(followups,0);
 });
 
 
@@ -2843,7 +2797,7 @@ test('外壳 N/L：原生长原话待决、status 与帮助均为无损 JSON',as
   assert.equal((await call(['plan',...a,'--path','a.md'])).ok,true)
   const stopping=check(dispatch,{task},await dispatch.execute({task},exec));assert.equal(stopping.stop,'awaiting-user')
   assert.equal(stopping.pendingDecisions[0].facts.contract.rawRequirement,raw);assert.ok(JSON.stringify(stopping).length>49985)
-  const access=stopping.pendingDecisions[0].facts.contract.access;for(const key of ['items','exclude','successors'])assert.ok(!Object.hasOwn(access,key)||access[key]!==undefined)
+  assert.equal(stopping.pendingDecisions[0].facts.contract.access,undefined)
   const status=await call(['status',...a]),terminal=await tw(['status',...a],{projectRoot:root})
   assert.deepEqual(status.pendingDecisions,terminal.pendingDecisions);assert.deepEqual(terminal,JSON.parse(JSON.stringify(terminal)))
   assert.equal(status.pendingDecisions[0].facts.contract.rawRequirement,raw);assert.equal((await call(['help','plan'])).ok,true)
@@ -2851,7 +2805,7 @@ test('外壳 N/L：原生长原话待决、status 与帮助均为无损 JSON',as
 });
 
 test('外壳 N：原生基础登记 schema 与真实成功、拒绝及精确重放回执一致',async()=>{
- const {makeProject}=await import('./support/v3-fixtures.mjs'),{executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const root=await makeProject(),task='native-report-schema',parent={sessionId:'report-lead',parentSession:null,cwd:root},config=JSON.parse(process.env.TW_DSH_CONFIG),native=productionTwToolDefinition({configSnapshot:()=>config}),a=['--task',task];const exec=(id=parent.sessionId,child=false)=>({agent:{id,session:{header:{id,cwd:root,...(child?{parentSession:parent.sessionId}:{})}}}}),call=(argv,who=exec())=>native.execute({args:argv},who),privateCall=argv=>withDispatchInvocation(parent,config,()=>executeDispatchCommand(argv,{projectRoot:root}));
+ const {makeProject}=await import('./support/v3-fixtures.mjs'),{executeDispatchCommand}=await import('../runtime-v3/cli.mjs'),{withDispatchInvocation}=await import('../runtime-v3/domain/caller-context.mjs');const root=await makeProject(),task='native-report-schema',parent={sessionId:'report-lead',parentSession:null,cwd:root},config=JSON.parse(process.env.TW_DSH_CONFIG),native=productionTwToolDefinition({configSnapshot:()=>config}),a=['--task',task];const exec=(id=parent.sessionId,child=false)=>({agent:{id,session:{header:{id,cwd:root,...(child?{parentSession:parent.sessionId}:{})}}}}),call=(argv,who=exec())=>native.execute({args:argv},who),privateCall=async argv=>fixtureDriveDispatch(argv,{invoke:x=>withDispatchInvocation(parent,config,()=>executeDispatchCommand(x,{projectRoot:root}))});
  const schema=native.output.schema;for(const [field,type] of Object.entries({accepted:'boolean',reportId:'string',ver:'integer'})){assert.equal(schema.properties[field].type,type);assert.ok(!(schema.required??[]).includes(field))}
  assert.equal((await call(['open','--name',task,'--objective','合成报告','--entry','code-review','--raw-requirement','真实合成','--expert-review','skip'])).ok,true);assert.equal((await call(['plan',...a,'--path','a.md'])).ok,true);let plan=await privateCall(['dispatch-plan',...a]);const card=plan.pendingDecisions.find(c=>c.kind==='intent');assert.equal((await call(['decide',...a,'--decision-id',card.decisionId,'--choice','1'])).ok,true);
  const checkReceipt=(r,expected)=>{assert.equal(r.receipt.effect,expected);const decoded=JSON.parse(native.output.render({},r)[0].text);assert.deepEqual(decoded,r);if(expected==='not-applied'){assert.equal(r.ok,false);assert.equal(r.reportId,undefined);assert.equal(r.ver,undefined);assert.notEqual(r.accepted,true)}else{assert.equal(typeof r.accepted,'boolean');assert.equal(r.accepted,true);assert.equal(typeof r.reportId,'string');assert.ok(Number.isInteger(r.ver))}}

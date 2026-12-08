@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "headBefore": "1b28d3550696742014c63624e5f6b45e2d25f755",
+  "headAfter": "1b28d3550696742014c63624e5f6b45e2d25f755",
+  "gitProtectedClean": true,
+  "manifestAlgorithm": "JSON.stringify(仓库相对路径排序的 [path, bytes, sha256]) 的 SHA-256",
+  "before": {
+    "historicalResults": {
+      "files": 871,
+      "bytes": 75494474,
+      "sha256": "c2671ee69dd0b7dc374290fcc6a231528cd08cefd4f877da6969e7d18f17d396"
+    },
+    "product": {
+      "files": 102,
+      "bytes": 1729651,
+      "sha256": "9c360731d048c2bb4f8d11b81fd3abbca606cf8bf58e08d0128628999a6d62ba"
+    },
+    "tests": {
+      "files": 30,
+      "bytes": 1875977,
+      "sha256": "e6885394773f6ff67ecc9da26d32cb03b47e39ef3f4bbcee95162b5fc6d76bf2"
+    },
+    "archive": {
+      "files": 3,
+      "bytes": 261963,
+      "sha256": "f3da4eefef6b2d7819bb89658b67717fbfa2d2f1880c22d6813b56b3f0d0a2fd"
+    },
+    "designs": {
+      "files": 7,
+      "bytes": 583863,
+      "sha256": "52152a1d9e11c596067aaa0dfbcd5e24d0d3714e7bb04f1db830b1a1a4a17653",
+      "entries": [
+        [
+          "docs/twr-closeout-design.md",
+          131771,
+          "fa5613ef44c7f1e1c5ad53d5fccb1ad12bbcc9c97785a3ba07033779158bc795"
+        ],
+        [
+          "docs/twr-core-auth-gate-design.md",
+          84227,
+          "15a6df7b426c90899f105e8b8a0cc91fb275cc459e969925022ff4aa23a4db4c"
+        ],
+        [
+          "docs/twr-eval-redesign.md",
+          63964,
+          "402de3bf3a03ec3bf803ff1e4981c2f2f45f89ca7bb30222553985bd1d924720"
+        ],
+        [
+          "docs/twr-framework-architecture-design.md",
+          80280,
+          "aaa4fb71b21415266760a2082734347a0633460162f2c0e2405b0f71dd4e1e05"
+        ],
+        [
+          "docs/twr-ref-id-matching-design.md",
+          71835,
+          "f169688bdfa28c0099012ac30636cdd6e5928253cd316a33a69511fa4826e869"
+        ],
+        [
+          "docs/twr-shell-refactor-design.md",
+          44745,
+          "a9c378dc631861a79d0f53af5bc921b56d0ce6c4dd9e86ec48e3505d7a9cbe81"
+        ],
+        [
+          "docs/twr-ux-simplify-design.md",
+          107041,
+          "b18b839a3601566acfffad9858eb05f10be27d7479a9b64accfdf8b76be65cc2"
+        ]
+      ]
+    },
+    "oldReference": {
+      "files": 1,
+      "bytes": 28909,
+      "sha256": "9c9bbbc55478a297e78821f9038f702dbd4981967eb4c907251fe07679a6dc95",
+      "entries": [
+        [
+          "skills/team-work-v3/references/dsh-orchestration.md",
+          28909,
+          "b0498ab6b265d571cc4cb194a169c4b9346b5851d3f19d3198ab352a87187875"
+        ]
+      ]
+    },
+    "calibration": {
+      "files": 50,
+      "bytes": 62342243,
+      "sha256": "d238ea6e390e3625dcc553ab80647c7a922dcb6190a5d87ed4a36b227b9fed67"
+    },
+    "evaluation": {
+      "files": 88,
+      "bytes": 28319048,
+      "sha256": "0cfb84458d23bfc168d025186153a21f1819554146efcbec6bbec2544e8bc8b4"
+    }
+  },
+  "after": {
+    "historicalResults": {
+      "files": 871,
+      "bytes": 75494474,
+      "sha256": "c2671ee69dd0b7dc374290fcc6a231528cd08cefd4f877da6969e7d18f17d396"
+    },
+    "product": {
+      "files": 102,
+      "bytes": 1729651,
+      "sha256": "9c360731d048c2bb4f8d11b81fd3abbca606cf8bf58e08d0128628999a6d62ba"
+    },
+    "tests": {
+      "files": 30,
+      "bytes": 1875977,
+      "sha256": "e6885394773f6ff67ecc9da26d32cb03b47e39ef3f4bbcee95162b5fc6d76bf2"
+    },
+    "archive": {
+      "files": 3,
+      "bytes": 261963,
+      "sha256": "f3da4eefef6b2d7819bb89658b67717fbfa2d2f1880c22d6813b56b3f0d0a2fd"
+    },
+    "designs": {
+      "files": 7,
+      "bytes": 583863,
+      "sha256": "52152a1d9e11c596067aaa0dfbcd5e24d0d3714e7bb04f1db830b1a1a4a17653",
+      "entries": [
+        [
+          "docs/twr-closeout-design.md",
+          131771,
+          "fa5613ef44c7f1e1c5ad53d5fccb1ad12bbcc9c97785a3ba07033779158bc795"
+        ],
+        [
+          "docs/twr-core-auth-gate-design.md",
+          84227,
+          "15a6df7b426c90899f105e8b8a0cc91fb275cc459e969925022ff4aa23a4db4c"
+        ],
+        [
+          "docs/twr-eval-redesign.md",
+          63964,
+          "402de3bf3a03ec3bf803ff1e4981c2f2f45f89ca7bb30222553985bd1d924720"
+        ],
+        [
+          "docs/twr-framework-architecture-design.md",
+          80280,
+          "aaa4fb71b21415266760a2082734347a0633460162f2c0e2405b0f71dd4e1e05"
+        ],
+        [
+          "docs/twr-ref-id-matching-design.md",
+          71835,
+          "f169688bdfa28c0099012ac30636cdd6e5928253cd316a33a69511fa4826e869"
+        ],
+        [
+          "docs/twr-shell-refactor-design.md",
+          44745,
+          "a9c378dc631861a79d0f53af5bc921b56d0ce6c4dd9e86ec48e3505d7a9cbe81"
+        ],
+        [
+          "docs/twr-ux-simplify-design.md",
+          107041,
+          "b18b839a3601566acfffad9858eb05f10be27d7479a9b64accfdf8b76be65cc2"
+        ]
+      ]
+    },
+    "oldReference": {
+      "files": 1,
+      "bytes": 28909,
+      "sha256": "9c9bbbc55478a297e78821f9038f702dbd4981967eb4c907251fe07679a6dc95",
+      "entries": [
+        [
+          "skills/team-work-v3/references/dsh-orchestration.md",
+          28909,
+          "b0498ab6b265d571cc4cb194a169c4b9346b5851d3f19d3198ab352a87187875"
+        ]
+      ]
+    },
+    "calibration": {
+      "files": 50,
+      "bytes": 62342243,
+      "sha256": "d238ea6e390e3625dcc553ab80647c7a922dcb6190a5d87ed4a36b227b9fed67"
+    },
+    "evaluation": {
+      "files": 88,
+      "bytes": 28319048,
+      "sha256": "0cfb84458d23bfc168d025186153a21f1819554146efcbec6bbec2544e8bc8b4"
+    }
+  },
+  "identical": true,
+  "host": {
+    "files": 20666,
+    "bytes": 423537138,
+    "before": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "after": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "matchedOffline": true
+  },
+  "hostCleanupVerified": true,
+  "runnerExit": 1,
+  "wrapperError": null
+}

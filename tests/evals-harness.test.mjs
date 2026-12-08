@@ -3326,3 +3326,10 @@ test("意图边界 D2 核验：同 key 唯一实际收单、准入冻结正文�
   const accepted=roles.map((role,i)=>({role,key:'d'+(i+1),accepted:true})),observed=accepted.map(o=>({role:o.role,id:o.key,admissions:[{key:o.key}]}))
   assert.throws(()=>verifyModernMembers({observed,map:new Map()}, {observations:accepted}),/expert.*正式结论/)
 })
+
+test("盲测 B′ 注册表、5+19 批次与 L 新墙钟为同一实际约束，旧批参数停在入口",async()=>{
+ const {arms,CASE_VERSION,limits,selection,validateRegistry}=await import('../evals/tool-help-blind/cases/index.mjs');const {parseRunOptions}=await import('../evals/tool-help-blind/run.mjs');
+ assert.equal(arms.A,'705477f483b540ff39c97dc41c99194ada699a78');assert.equal(arms.B,'physical-slim');assert.equal(CASE_VERSION,'blind-v3-slim.1');
+ assert.deepEqual(selection.calibration,['Q01-B','Q02-B','Q05-B','Q06-B','V06-B']);assert.equal(selection.remaining.length,19);assert.equal(validateRegistry().cells,24);assert.deepEqual(limits.S,{requests:12,tools:24,minutes:4});assert.deepEqual(limits.L,{requests:36,tools:72,minutes:20});assert.deepEqual(limits.calibration,{requests:132,tools:264,minutes:68});assert.deepEqual(limits.remaining,{requests:420,tools:840,minutes:204});assert.equal(limits.total.minutes,272);
+ assert.equal(parseRunOptions([],{}).mode,'offline');assert.throws(()=>parseRunOptions(['--calib-attempt','batch-4'],{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});assert.throws(()=>parseRunOptions(['--mode','live'],{}),{code:'LIVE_APPROVAL_REQUIRED'});
+})

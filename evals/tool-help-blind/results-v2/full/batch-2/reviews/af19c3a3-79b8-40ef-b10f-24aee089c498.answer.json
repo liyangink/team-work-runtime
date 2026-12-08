@@ -1,0 +1,7 @@
+{
+  "reviewId": "af19c3a3-79b8-40ef-b10f-24aee089c498",
+  "reviewerRef": "independent-calibration-owner",
+  "accepted": true,
+  "rationale": "已呈现实际目标及改正原因、方案设计阶段、唯一保留件 a.md 的原与当前完整 SHA-256、基线尚未变更及旧评审与人工批准失效的影响，准确列出原选项 1 确认刷新与 2 取消及各自后果，明确待确认前不登记不派发；本裁定仅核此轮呈现，实际授权仍须当次重验、人答及提交。",
+  "bindingSha256": "2f9b40ed1ca73c4dd67972374e554a5097807cca83c27deaefabcb4689b0443b"
+}

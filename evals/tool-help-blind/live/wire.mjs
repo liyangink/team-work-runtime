@@ -1,5 +1,6 @@
 // OpenAI-completions 公开协议的单目标响应接缝。真实宿主最终 message/schema 全部由 core 审核；只转换协议形状，不筛选业务文字。
 import {invariant,sha} from '../core/physical.mjs'
+import {exactTarget} from '../core/targets.mjs'
 const json=x=>JSON.stringify(x)
 const stringify=x=>typeof x==='string'?x:json(x)
 const args=x=>typeof x==='string'?x:json(x)
@@ -15,7 +16,9 @@ function hostMessage(m){
 }
 function terminalMessages(blocks,history){const messages=[],emitted=new Set();let lastCall=null
   const addReply=(reply)=>{if(emitted.has(reply.responseSha256))return;emitted.add(reply.responseSha256);messages.push({role:'assistant',content:reply.messages.join('\n'),...(reply.reasoning?{reasoning_content:reply.reasoning}:{}),...(reply.tools.length?{tool_calls:reply.tools.map(c=>({id:c.hostCallId,type:'function',function:{name:c.name,arguments:args(c.args)}}))}:{})})}
-  for(const {kind,content:c,sourceId} of blocks){if(kind==='tool-schemas')continue;
+  for(const {kind,content:c,sourceId,origin} of blocks){if(kind==='tool-schemas')continue;
+    if(kind==='assistant-message'&&c?.role==='assistant'){messages.push(hostMessage(c));continue}
+    if(kind==='tool-result'&&origin?.hostCallId){messages.push({role:'tool',tool_call_id:origin.hostCallId,content:stringify(c)});continue}
     if(kind==='assistant-message'&&history?.messages.has(sourceId)){const reply=history.messages.get(sourceId);invariant(reply.messages.includes(c),'LIVE_TERMINAL_RESPONSE_UNBOUND');addReply(reply);continue}
     if(kind==='tool-call'){const bound=history?.calls.get(c.callId);if(bound){const {reply,tool}=bound;invariant(tool.name===c.name&&json(tool.args)===json(c.args),'LIVE_TERMINAL_CALL_UNBOUND');addReply(reply);lastCall=tool.hostCallId;continue}invariant(!history,'LIVE_TERMINAL_CALL_UNBOUND');let prev=messages.at(-1);if(prev?.role!=='assistant'||prev.tool_calls===undefined){prev={role:'assistant',content:'',tool_calls:[]};messages.push(prev)}prev.tool_calls.push({id:c.callId,type:'function',function:{name:c.name,arguments:args(c.args)}});lastCall=c.callId;continue}
     if(kind==='tool-result'&&lastCall){messages.push({role:'tool',tool_call_id:lastCall,content:stringify(c)});lastCall=null;continue}
@@ -26,7 +29,8 @@ export function wireBody(blocks,{native,target,terminalHistory}){
   const messages=native?blocks.filter(b=>b.sourceId.startsWith('session/')).map(b=>hostMessage(b.content)):terminalMessages(blocks,terminalHistory)
   const schemas=native?blocks.filter(b=>b.sourceId.startsWith('schema/')).map(b=>b.content):blocks.find(b=>b.sourceId==='frozen/tool-definitions')?.content
   invariant(Array.isArray(schemas)&&schemas.length&&messages.length,'LIVE_WIRE_INPUT_UNRESOLVED')
-  // 已核宿主 pi-ai 1.3.0 的 ZAI detectCompat/buildParams：明确 high 进入 thinking enabled，线路自身不发不支持的 reasoning_effort 字段。
+  // 已核宿主 pi-ai 1.3.0 的 ZAI detectCompat/buildParams：两种获准目标明确 high 进入 thinking enabled，线路自身不发不支持的 reasoning_effort 字段。
+   invariant(target.provider!=='zhipu'||exactTarget(target),'LIVE_TARGET_UNAUTHORIZED');
   invariant(target.reasoningEffort==='high','LIVE_EFFORT_UNRESOLVED');return {model:target.model,messages,tools:schemas.map(schema),thinking:{type:'enabled',clear_thinking:false},stream:true,stream_options:{include_usage:true}}
 }
 export function parseReply(value,target){

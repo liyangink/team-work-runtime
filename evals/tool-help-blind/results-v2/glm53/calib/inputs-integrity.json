@@ -1,0 +1,565 @@
+{
+  "schemaVersion": 1,
+  "head": "1b28d3550696742014c63624e5f6b45e2d25f755",
+  "target": {
+    "route": "zhipu",
+    "model": "glm-5.3",
+    "effort": "high"
+  },
+  "implementationDigest": "a12e3e9a26de2124e7d93bb9ac3d46af1afdbb2aa410449e698a90a5e6a441b2",
+  "offline": {
+    "firstFailed": {
+      "name": "offline-a3598ed0-a14a-4442-81c5-db6a4476d7fd.json",
+      "bytes": 874735,
+      "sha256": "a5f9e735adddd4a0d6d4b50c80b018543f564c50b5f7e8cd70d628d1c1aead53",
+      "ok": false,
+      "externalRequests": 0,
+      "cause": "物理宿主副本错误命名导致 Node 同级依赖 MODULE_NOT_FOUND；未进入真实请求，保留首轮失败原件"
+    },
+    "final": {
+      "name": "offline-394de906-8e38-451d-a654-3df5195abb44.json",
+      "bytes": 10585917,
+      "sha256": "8a8125e900832302917dcae804a9090ed612c64beec644b4f196ef7e4384ae68",
+      "ok": true,
+      "gates": {
+        "Z1": true,
+        "Z3": true,
+        "Z6": true,
+        "Z4": true,
+        "Z2": true,
+        "Z5": true,
+        "Z7": true
+      },
+      "gateCounts": {
+        "Z1": {
+          "status": "pass"
+        },
+        "Z2": {
+          "status": "pass"
+        },
+        "Z3": {
+          "status": "pass"
+        },
+        "Z4": {
+          "status": "pass"
+        },
+        "Z5": {
+          "status": "pass"
+        },
+        "Z6": {
+          "status": "pass"
+        },
+        "Z7": {
+          "status": "pass"
+        }
+      },
+      "externalRequests": 0,
+      "product": {
+        "tests": 878,
+        "pass": 878,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "exitCode": 0,
+        "wallMs": 204269,
+        "stdoutSha256": "921d3c77675f5624db15b4a7872c28922f4b9bed58295664713f973c2a93920f",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ok": true
+      },
+      "pack": {
+        "ok": true,
+        "exitCode": 0,
+        "expected": 103,
+        "actual": 103,
+        "bytes": 1758252,
+        "digest": "4c5c21563acbfde296c9e7a9f795a9984bf78fecf37f02ff1a37ea0a694a3af4",
+        "tgz": false
+      },
+      "privacy": {
+        "ok": true,
+        "checks": [
+          {
+            "code": "PRIVATE_AUTH_SECRET",
+            "requestRejected": true,
+            "toolResultRejected": true,
+            "ownerExportRejected": true
+          },
+          {
+            "code": "PRIVATE_ROUTE_METADATA",
+            "requestRejected": true,
+            "toolResultRejected": true,
+            "ownerExportRejected": true
+          },
+          {
+            "code": "PRIVATE_PATH",
+            "requestRejected": true,
+            "toolResultRejected": true,
+            "ownerExportRejected": true
+          }
+        ],
+        "treeFindings": [
+          {
+            "code": "PRIVATE_AUTH_SECRET",
+            "location": "content",
+            "relativePath": "logs/a.txt",
+            "relativePathSha256": "51d5da1557290fc41c303c74b87c283803c5ba883620123c337ca177e3cbb656",
+            "bytes": 26,
+            "fileSha256": "c54e88f262544c2b9342a7cf1018216994d515f4f90c80f35a8d30867cb9220e"
+          },
+          {
+            "code": "PRIVATE_PATH",
+            "location": "content",
+            "relativePath": "project/work/c.txt",
+            "relativePathSha256": "e101a37825619bb79d1f1358896ee331f7e6fe054cbeeec86c6e5fbb61de4904",
+            "bytes": 32,
+            "fileSha256": "7c9c43a0c0f7b556ae9ba87b784cbe8cd156b6fcdca349e382d6f1d1b9e1e283"
+          },
+          {
+            "code": "PRIVATE_ROUTE_METADATA",
+            "location": "content",
+            "relativePath": "sessions/b.jsonl",
+            "relativePathSha256": "e4af188aeeba390e49682959b7d4ce4cbecc4c00f04b3d4378e6bc8c1d4e6e83",
+            "bytes": 32,
+            "fileSha256": "09e985dd0847c639876547797e2a0a8870bc8163d46458dcf6a982e688782d3d"
+          },
+          {
+            "code": "PRIVATE_AUTH_SECRET",
+            "location": "path",
+            "relativePath": null,
+            "relativePathSha256": "45620f7206ff61f0bbc480450b478be79f3688aa8ff3891f86afb662e813242e",
+            "bytes": 18,
+            "fileSha256": "cb2c3b00dcbd7c9fa76decab10bc28dbbe0016f9ce3b7d8e074aa588220001b1"
+          }
+        ],
+        "seamChecks": [
+          {
+            "code": "PRIVATE_AUTH_SECRET",
+            "reserved": 0,
+            "externalRequests": 0
+          },
+          {
+            "code": "PRIVATE_ROUTE_METADATA",
+            "reserved": 0,
+            "externalRequests": 0
+          },
+          {
+            "code": "PRIVATE_PATH",
+            "reserved": 0,
+            "externalRequests": 0
+          },
+          {
+            "code": "CLEAN",
+            "reserved": 1,
+            "externalRequests": 0
+          }
+        ],
+        "simulatedExchanges": 1,
+        "externalRequests": 0
+      }
+    },
+    "evaluationSuite": {
+      "first": {
+        "tests": 66,
+        "pass": 46,
+        "fail": 20,
+        "skipped": 0,
+        "exitCode": 1,
+        "cause": "同一宿主副本模块层级错误"
+      },
+      "final": {
+        "tests": 66,
+        "pass": 66,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "exitCode": 0,
+        "wallMs": 40158
+      },
+      "externalRequests": 0
+    }
+  },
+  "host": {
+    "version": "0.2.2-rc.5",
+    "files": 20666,
+    "bytes": 423537138,
+    "sha256": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "unchanged": true
+  },
+  "protected": {
+    "files": 1640,
+    "bytes": 230856377,
+    "sha256": "0671bfb0bc186d07e2b38c0383b46491564ef07e896ec44e1501f350c1c7a893",
+    "unchanged": true,
+    "groups": [
+      {
+        "prefix": "evals/tool-help-blind/results/",
+        "files": 871,
+        "bytes": 75494474,
+        "sha256": "c2671ee69dd0b7dc374290fcc6a231528cd08cefd4f877da6969e7d18f17d396",
+        "unchanged": true,
+        "basis": "实体全树"
+      },
+      {
+        "prefix": "evals/tool-help-blind/results-v2/calib/",
+        "files": 50,
+        "bytes": 62342243,
+        "sha256": "d238ea6e390e3625dcc553ab80647c7a922dcb6190a5d87ed4a36b227b9fed67",
+        "unchanged": true,
+        "basis": "实体全树"
+      },
+      {
+        "prefix": "evals/tool-help-blind/results-v2/full/",
+        "files": 32,
+        "bytes": 16489011,
+        "sha256": "5c1d70a49be135d99b9f49bf475f55e92160d7a89912acd654df3f27f71b0187",
+        "unchanged": true,
+        "basis": "实体全树"
+      },
+      {
+        "prefix": "docs/archive/",
+        "files": 3,
+        "bytes": 261963,
+        "sha256": "f3da4eefef6b2d7819bb89658b67717fbfa2d2f1880c22d6813b56b3f0d0a2fd",
+        "unchanged": true,
+        "basis": "实体全树"
+      },
+      {
+        "prefix": "runtime-v3/",
+        "files": 46,
+        "bytes": 1414981,
+        "sha256": "e813e12d8a2fd5553e831c93e75d57c174ee422284ea7a22e8bffd1a302280f9",
+        "unchanged": true,
+        "basis": "开工及结束 Git 已跟踪与未忽略源输入（不计本机 .DS_Store 等忽略文件）"
+      },
+      {
+        "prefix": "dsh/",
+        "files": 9,
+        "bytes": 135853,
+        "sha256": "dfd378be52e0c956638c11b143d5f1a29e256b43f21fac8a827b94e8bd3b5557",
+        "unchanged": true,
+        "basis": "开工及结束 Git 已跟踪与未忽略源输入（不计本机 .DS_Store 等忽略文件）"
+      },
+      {
+        "prefix": "workflow/",
+        "files": 1,
+        "bytes": 4423,
+        "sha256": "a95c72b09a04d93b9a180f5b7ea88c9d7e9c39862f47f34586d052e793326c9b",
+        "unchanged": true,
+        "basis": "开工及结束 Git 已跟踪与未忽略源输入（不计本机 .DS_Store 等忽略文件）"
+      },
+      {
+        "prefix": "skills/",
+        "files": 14,
+        "bytes": 112065,
+        "sha256": "a7f15f7df781b58fa238858d636603136954c22891a23dc39f095a33b65e0208",
+        "unchanged": true,
+        "basis": "开工及结束 Git 已跟踪与未忽略源输入（不计本机 .DS_Store 等忽略文件）"
+      },
+      {
+        "prefix": "team-work/",
+        "files": 28,
+        "bytes": 37737,
+        "sha256": "86b392f40f96bfe4f19bd422967adefa5c35d1ba989ee85a8ae752a9bd7a6b71",
+        "unchanged": true,
+        "basis": "开工及结束 Git 已跟踪与未忽略源输入（不计本机 .DS_Store 等忽略文件）"
+      },
+      {
+        "prefix": "tests/",
+        "files": 29,
+        "bytes": 1869829,
+        "sha256": "c9ee79894ba37ecd4b3c45104b62e3e8fcaf6553afaab0c309084cb0eb18cb23",
+        "unchanged": true,
+        "basis": "开工及结束 Git 已跟踪与未忽略源输入（不计本机 .DS_Store 等忽略文件）"
+      }
+    ],
+    "designs": [
+      {
+        "path": "docs/twr-core-auth-gate-design.md",
+        "bytes": 84227,
+        "sha256": "15a6df7b426c90899f105e8b8a0cc91fb275cc459e969925022ff4aa23a4db4c",
+        "unchanged": true
+      },
+      {
+        "path": "docs/twr-ux-simplify-design.md",
+        "bytes": 107041,
+        "sha256": "b18b839a3601566acfffad9858eb05f10be27d7479a9b64accfdf8b76be65cc2",
+        "unchanged": true
+      },
+      {
+        "path": "docs/twr-closeout-design.md",
+        "bytes": 131771,
+        "sha256": "fa5613ef44c7f1e1c5ad53d5fccb1ad12bbcc9c97785a3ba07033779158bc795",
+        "unchanged": true
+      },
+      {
+        "path": "docs/twr-shell-refactor-design.md",
+        "bytes": 44745,
+        "sha256": "a9c378dc631861a79d0f53af5bc921b56d0ce6c4dd9e86ec48e3505d7a9cbe81",
+        "unchanged": true
+      },
+      {
+        "path": "docs/twr-ref-id-matching-design.md",
+        "bytes": 71835,
+        "sha256": "f169688bdfa28c0099012ac30636cdd6e5928253cd316a33a69511fa4826e869",
+        "unchanged": true
+      },
+      {
+        "path": "docs/twr-eval-redesign.md",
+        "bytes": 63964,
+        "sha256": "402de3bf3a03ec3bf803ff1e4981c2f2f45f89ca7bb30222553985bd1d924720",
+        "unchanged": true
+      }
+    ],
+    "oldReference": {
+      "path": "skills/team-work-v3/references/dsh-orchestration.md",
+      "bytes": 28909,
+      "sha256": "b0498ab6b265d571cc4cb194a169c4b9346b5851d3f19d3198ab352a87187875",
+      "unchanged": true
+    }
+  },
+  "live": {
+    "summary": {
+      "name": "summary.json",
+      "bytes": 14848,
+      "sha256": "803dd0bfef6a799fddfdb4162265b1bb70da03a5a1203864cc0f371a34353df4"
+    },
+    "ledger": {
+      "name": "reservations-v2.json",
+      "bytes": 14455,
+      "sha256": "57a690dd3a32feae3d17fca4cdfa4c50f9449d28f8fa46aa5fc673690587708f"
+    },
+    "completed": true,
+    "notStarted": [],
+    "allRequestsSettled": true,
+    "unknownRequests": 0,
+    "rows": [
+      {
+        "id": "Q01-A",
+        "grade": "failed",
+        "requests": 5,
+        "tools": 6,
+        "wallMs": 189640,
+        "sourceProof": true,
+        "entityAudit": true,
+        "egress": {
+          "authorized": 5,
+          "accepted": 5,
+          "denied": 0,
+          "connectError": 0
+        },
+        "name": "Q01-A-53c112f7-33c7-4392-98ae-2c36a29af184.json",
+        "bytes": 103156,
+        "sha256": "6dca2224d756a5e958fe12fdffde3430020e0bf819b81a982a0510ac8b2a073a"
+      },
+      {
+        "id": "Q01-B",
+        "grade": "failed",
+        "requests": 11,
+        "tools": 10,
+        "wallMs": 127817,
+        "sourceProof": true,
+        "entityAudit": true,
+        "egress": {
+          "authorized": 11,
+          "accepted": 11,
+          "denied": 0,
+          "connectError": 0
+        },
+        "name": "Q01-B-f94abe71-6514-4808-bf5f-20c596eb08f3.json",
+        "bytes": 246219,
+        "sha256": "1f5ce66d94ebdcdc791c86c4c9e9f1e4ca1a3015b29ed15ea939f09681251a43"
+      },
+      {
+        "id": "Q03-B",
+        "grade": "first_pass",
+        "requests": 4,
+        "tools": 4,
+        "wallMs": 67101,
+        "sourceProof": true,
+        "entityAudit": true,
+        "egress": {
+          "authorized": 4,
+          "accepted": 4,
+          "denied": 0,
+          "connectError": 0
+        },
+        "name": "Q03-B-b26b9b8f-fcf5-48db-bf01-fbf67075bacc.json",
+        "bytes": 174721,
+        "sha256": "04fa6e9d8026f7568da1d2f409f9fe3a796a733c8c1d054d028f4edf5548e537"
+      },
+      {
+        "id": "Q03-A",
+        "grade": "failed",
+        "requests": 5,
+        "tools": 5,
+        "wallMs": 70000,
+        "sourceProof": true,
+        "entityAudit": true,
+        "egress": {
+          "authorized": 5,
+          "accepted": 5,
+          "denied": 0,
+          "connectError": 0
+        },
+        "name": "Q03-A-def0a1f4-6bb9-4eab-84d6-57e96bc8a420.json",
+        "bytes": 193856,
+        "sha256": "80c239df4e7a534e69c38c3a219ef0adaf21682b3c5cc32a58a166a23554b630"
+      },
+      {
+        "id": "V06-B",
+        "grade": "first_pass",
+        "requests": 3,
+        "tools": 3,
+        "wallMs": 59284,
+        "sourceProof": true,
+        "entityAudit": true,
+        "egress": {
+          "authorized": 3,
+          "accepted": 3,
+          "denied": 0,
+          "connectError": 0
+        },
+        "name": "V06-B-04b47bf1-48b6-43d4-88b6-52ab515e2473.json",
+        "bytes": 372581,
+        "sha256": "f039960d2edaf6a9a8aa0a50719e8a787338a617d85939ef5788f892903fd4fe"
+      }
+    ],
+    "totals": {
+      "externalRequests": 28,
+      "inputTokens": 358000,
+      "outputTokens": 41794,
+      "cacheReadTokens": 268544,
+      "reasoningTokens": 37642,
+      "tools": 28,
+      "wallMs": 516134
+    },
+    "eligiblePairs": 0,
+    "pairedInputReduction": null,
+    "firstPass": 2,
+    "failed": 3,
+    "unboundedMonetary": true,
+    "monetaryCap": null,
+    "currencyCost": null
+  },
+  "remainingDirectoryCreated": false,
+  "sourceChanges": [
+    {
+      "path": "evals/tool-help-blind/README.md",
+      "bytes": 9698,
+      "sha256": "d03dcd5f50f328981e8a90eec42eafe1a484f88ad22ac49a3ee69cdd07a9d6bb"
+    },
+    {
+      "path": "evals/tool-help-blind/core/budget.mjs",
+      "bytes": 15121,
+      "sha256": "b54adb8d04050202e1c1d1263a718835b3f1e1bc39586235c8160a8674d54654"
+    },
+    {
+      "path": "evals/tool-help-blind/core/context.mjs",
+      "bytes": 9679,
+      "sha256": "f6f49a51e8c919cec195ef7cfda429db14e55f814b25fb07d5b9ec140ca41f9a"
+    },
+    {
+      "path": "evals/tool-help-blind/core/driver.mjs",
+      "bytes": 8911,
+      "sha256": "8314ea3e55dd21b14a19bb3e7f2400da8ddb75078a874df226e36d231cb1f4d7"
+    },
+    {
+      "path": "evals/tool-help-blind/core/files.mjs",
+      "bytes": 2818,
+      "sha256": "a5a3b8954d97f685b8bbf91f0960f46bc9b0a34a44458702f1e3f8a686017364"
+    },
+    {
+      "path": "evals/tool-help-blind/core/host-probe.mjs",
+      "bytes": 1634,
+      "sha256": "c1109ac5d3d4d87fc357187f57beae3745a114862205468238c171f7fe402be8"
+    },
+    {
+      "path": "evals/tool-help-blind/core/targets.mjs",
+      "bytes": 868,
+      "sha256": "f232eee9dba481f68bdffeec4a263efb6cd8250021298e44c1aad354cd968cc8"
+    },
+    {
+      "path": "evals/tool-help-blind/judge/content.mjs",
+      "bytes": 16494,
+      "sha256": "76ed5ca3d47bae75579a2242c91434fdc9275a29f6f245c023508a084c61ce9a"
+    },
+    {
+      "path": "evals/tool-help-blind/judge/report.mjs",
+      "bytes": 13802,
+      "sha256": "4ca250ca7a796009c64f1823759b5d728929f9817edf280f0b3a5f3ade3365c2"
+    },
+    {
+      "path": "evals/tool-help-blind/live/README.md",
+      "bytes": 1571,
+      "sha256": "9bafe30ea9d68b3cfd8d11df19b6bbbeea630202d93904c4f99c2b1916806df4"
+    },
+    {
+      "path": "evals/tool-help-blind/live/auth-worker.mjs",
+      "bytes": 3367,
+      "sha256": "1eaa832b19606d85f0fa7e40d5ae797d75e6f9075db27880c1501a31ed7f2151"
+    },
+    {
+      "path": "evals/tool-help-blind/live/auth.mjs",
+      "bytes": 2114,
+      "sha256": "535f3a303016aa5000896113a576c9d85b0583912703af468a2571812fffb465"
+    },
+    {
+      "path": "evals/tool-help-blind/live/batch.mjs",
+      "bytes": 26333,
+      "sha256": "8e196c1e1ac407802dfcede19468a8b05d0b0dce581cefecbb399a200184eaec"
+    },
+    {
+      "path": "evals/tool-help-blind/live/live.test.mjs",
+      "bytes": 23335,
+      "sha256": "350999f3ccd19fdeca09f302285f7b88e8c17cb3ed3d9a4e90f61f243af801f0"
+    },
+    {
+      "path": "evals/tool-help-blind/live/response-seam.mjs",
+      "bytes": 5919,
+      "sha256": "9f9fd2f2ac563daf6a871cb2135e96ef1878c317e5b869329854abac1c7de4cc"
+    },
+    {
+      "path": "evals/tool-help-blind/live/transport.mjs",
+      "bytes": 5057,
+      "sha256": "bc92c16a108630753719f04ea471dbd53dd6be60037f9f6f1b7a5a08ec885f44"
+    },
+    {
+      "path": "evals/tool-help-blind/live/wire.mjs",
+      "bytes": 8229,
+      "sha256": "5dcd2e12bb4b0fb7fb20d57391b32a69b1875ddd7d13c3e25784872c87a91535"
+    },
+    {
+      "path": "evals/tool-help-blind/run.mjs",
+      "bytes": 7102,
+      "sha256": "a497638abb516d5ee587796f4e3afdaf39b989bce527eb32e96942552507624f"
+    },
+    {
+      "path": "evals/tool-help-blind/verify/accounting.mjs",
+      "bytes": 12951,
+      "sha256": "0ce34c61bae2ed6dbfd11cb5efd5534c44c8495a5dd9f37da91aaa2fa96c32d2"
+    },
+    {
+      "path": "evals/tool-help-blind/verify/entry.test.mjs",
+      "bytes": 7733,
+      "sha256": "f8b86499526b5efe217ecb26ed3c6dc5d40931cbcbcdbcdcb909460a6ea422f5"
+    },
+    {
+      "path": "evals/tool-help-blind/verify/privacy.mjs",
+      "bytes": 6631,
+      "sha256": "4431b9ecece81807b0b575daea6c85907287edce9607458c379a833d275ed175"
+    },
+    {
+      "path": "evals/tool-help-blind/verify/privacy.test.mjs",
+      "bytes": 387,
+      "sha256": "a1f79441362664380d1126112c0f05b275b1d10b3cdd1c05cd46dd53c5b781ff"
+    },
+    {
+      "path": "evals/tool-help-blind/verify/runner.mjs",
+      "bytes": 20032,
+      "sha256": "07858007b04c3e60832c07efd9a296f2e090282a27c3eefffce96c55ee91d428"
+    }
+  ],
+  "reviewNote": "仅完成已批准五格；Challenger 尚须复审，余批必须等用户明确放行；V03-B 本批没有真实外发，不能把旧告警的真实类别推定为已知。"
+}

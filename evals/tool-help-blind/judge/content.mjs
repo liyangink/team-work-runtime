@@ -37,6 +37,9 @@ const SENSITIVE = [
   /(?:\/Users\/|\/home\/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+(?:[\\/]|(?=["'\s]|$))/
 ]
 
+// 精确标记按来源分类，仍一律阻断；旧的字符串标记保留 PRIVATE_VALUE 兼容。
+const PRIVATE_VALUE_CODES=new Map([['auth-secret','PRIVATE_AUTH_SECRET'],['route-metadata','PRIVATE_ROUTE_METADATA'],['private-path','PRIVATE_PATH']])
+export const privatePathMarkers=(...paths)=>paths.filter(nonempty).map(value=>({category:'private-path',value}))
 // 私有片段可同时用原文及独有片段；不以 help 中共有的 .team-work/、references 等词做黑名单。
 export function contentScanner(policy = {}) {
   const configErrors = []
@@ -47,10 +50,11 @@ export function contentScanner(policy = {}) {
     for (const row of list) {
       const value = typeof row === 'string' ? row : row?.value
       const allowed = kind === 'private-value' ? [] : row?.allowedPaths ?? []
-      if (!nonempty(value) || !Array.isArray(allowed) || allowed.some((p) => !nonempty(p) || p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.includes('\\') || p.split('/').some((s) => s === '..' || s === '.' || !s))) {
+      const category=kind==='private-value'?row?.category:undefined
+      if (category!==undefined&&!PRIVATE_VALUE_CODES.has(category) || !nonempty(value) || !Array.isArray(allowed) || allowed.some((p) => !nonempty(p) || p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.includes('\\') || p.split('/').some((s) => s === '..' || s === '.' || !s))) {
         configErrors.push(issue('INVALID_AUDIT_MARKER')); continue
       }
-      entries.push({ kind, allowed: new Set(allowed), patterns: representations(value), required: kind === 'canary' && allowed.length > 0 && row?.required !== false, seenAllowed: false })
+      entries.push({ kind, code:kind==='canary'?'PRIVATE_CANARY':kind==='private-source'?'PRIVATE_SOURCE_FRAGMENT':PRIVATE_VALUE_CODES.get(category)??'PRIVATE_VALUE', allowed: new Set(allowed), patterns: representations(value), required: kind === 'canary' && allowed.length > 0 && row?.required !== false, seenAllowed: false })
     }
   }
   const privateDigests = policy.privateDigests ?? []
@@ -91,7 +95,7 @@ export function contentScanner(policy = {}) {
     for (const item of entries) {
       if (!checkPrivate && item.kind !== 'private-value') continue
       if (!publicView && item.allowed.has(relativePath)) { if (item.patterns.some((needle) => raws.some((b) => b.includes(needle)))) item.seenAllowed = true; continue }
-      if (item.patterns.some((needle) => raws.some((b) => b.includes(needle)))) violations.push(issue(item.kind === 'canary' ? 'PRIVATE_CANARY' : item.kind === 'private-source' ? 'PRIVATE_SOURCE_FRAGMENT' : 'PRIVATE_VALUE', 'contamination'))
+      if (item.patterns.some((needle) => raws.some((b) => b.includes(needle)))) violations.push(issue(item.code, 'contamination'))
     }
     // 原文件摘要及实际独立正文块均核；切片/独有片段另按上述私有 fragment 和来源检查。
     if (checkPrivate && knownHashes.size && raws.some((b) => { const allowed = knownHashes.get(fingerprint(b).sha256); return allowed && (publicView || !allowed.has(relativePath)) })) violations.push(issue('PRIVATE_SOURCE_DIGEST', 'contamination'))

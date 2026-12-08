@@ -23,9 +23,9 @@ async function fixture(t, name, { core = true, implementation = false } = {}) {
   const open = (replace = {}, extra = []) => raw(["open", "--name", name, "--entry", "code-review", "--objective", "核对示例清单", "--raw-requirement", "原始用户方向全文", "--replace", JSON.stringify(replace), ...extra])
   const advance = (...args) => call("dispatch-plan", ...args, "--json")
   const choose = (card, n = 1, ...extra) => call("decide", "--decision-id", card.decisionId, "--choice", String(n), ...extra)
-  const change = (replace, direction) => call("intent", "--replace", JSON.stringify(replace), ...(direction ? ["--user-direction", JSON.stringify(direction)] : []))
-  const plan = (items, direction) => call("plan", "--packages", JSON.stringify(items), ...(direction ? ["--user-direction", JSON.stringify(direction)] : []))
-  const accept = (wave) => call("review", "--key", wave.dispatchKey, "--recommendation", "accept", "--summary", "按当前合同核验通过", ...(wave.role === "expert" ? ["--verdict", JSON.stringify({ outcome: "accept", rationale: "证据一致", confidence: "high", recommendedAction: "继续按合同" })] : []))
+  const change = (replace, direction) => call("intent", "--replace", JSON.stringify(replace), ...(direction ? ["--fixture-direction", JSON.stringify(direction)] : []))
+  const plan = (items, direction) => call("plan", "--packages", JSON.stringify(items), ...(direction ? ["--fixture-direction", JSON.stringify(direction)] : []))
+  const accept = (wave) => call("review", "--key", wave.dispatchKey, wave.role==="expert"?"--verdict":"--recommendation", "accept", "--summary", "按当前合同核验通过，证据一致，继续按合同")
   const deliver = async (wave, file, bytes = "相同制品字节") => {
     await writeFile(path.join(root, file), bytes)
     const receipt = await call("deliver", "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "交付", "--paths", file)
@@ -33,7 +33,7 @@ async function fixture(t, name, { core = true, implementation = false } = {}) {
   }
   const first = async (...args) => {
     const card = cardView((await advance(...args)))
-    assert.equal(card.factsVersion, 2, JSON.stringify(card))
+    assert.equal(card.factsVersion, 3, JSON.stringify(card))
     assert.equal((await choose(card)).ok, true)
     return card
   }
@@ -42,7 +42,7 @@ async function fixture(t, name, { core = true, implementation = false } = {}) {
   return { root, raw, call, state, open, advance, choose, change, plan, accept, deliver, first, floor, gate, workflow, policy, name }
 }
 const pkg = (id, done = ["核对名称"], writable = [id + ".md:code-review"], dependsOn = []) => ({ id, done, writable, dependsOn })
-const direction = (quote, fields) => ({ quote, fields })
+const direction = (quote, fields, mode="complete") => ({ quote, fields, mode })
 
 // A1/E1：整槽的含义不从中文否定词推断；精确拒绝错误形状。
 test("新任务整槽覆盖：缺省保留、空数组清空、精确字面和不半写，旧参数明确拒绝", async (t) => {
@@ -79,7 +79,7 @@ test("新任务整槽覆盖：缺省保留、空数组清空、精确字面和�
   const cleared = await f.change({ waivers: [], scopeNotes: [] })
   assert.deepEqual(cleared.facts.contract.waivers, [])
   assert.deepEqual(cleared.facts.contract.scope.notes, [])
-  assert.ok(cleared.facts.missing.some((row) => row.label.includes("明确不要求") && Array.isArray(row.value) && !row.value.length))
+  assert.equal(cleared.facts.missing,undefined,"完整当前候选列空豁免；不另造字段认领表")
 })
 
 test("移槽、清空、改回及实际值认领：未覆盖的删除不会由豁免授权，损坏直接授权不能冒充完整批准", async (t) => {
@@ -89,22 +89,22 @@ test("移槽、清空、改回及实际值认领：未覆盖的删除不会由�
   await f.first("--fixture-plan", "R.md:code-review")
   const originalFloor = await f.floor()
   const waiver = "本轮不要求新建导出组件"
-  const pending = await f.change({ exclusions: [], waivers: [waiver] }, direction("只明确本轮可以省略新增导出", { "intent.waivers": [waiver] }))
-  assert.equal(pending.factsVersion, 2)
-  assert.ok(pending.facts.missing.some((row) => Array.isArray(row.value) && !row.value.length))
+  const pending = await f.change({ exclusions: [], waivers: [waiver] }, direction("只明确本轮可以省略新增导出", { "intent.waivers": [waiver] }, "partial"))
+  assert.equal(pending.factsVersion, 3)
+  assert.deepEqual(pending.facts.contract.exclusions,[],"清空实质差额必须在完整候选中出现")
   assert.equal(await f.floor(), originalFloor)
   assert.equal((await f.gate()).intake.confirmed, false)
   assert.equal((await f.choose(pending)).ok, true)
   assert.ok(await f.floor() > originalFloor)
   const secondFloor = await f.floor()
   const reverted = await f.change({ exclusions: [target], waivers: [] }, direction("明确改回禁止新建并撤销豁免", { "intent.exclusions": [target], "intent.waivers": [] }))
-  assert.ok(reverted.authorization)
+  assert.equal(reverted.contractConfirmed,true)
   assert.ok(await f.floor() > secondFloor, "即使值改回，已实际生效过的中间合同不能复活旧证据")
   assert.equal((await f.gate()).intake.confirmed, true)
   const task = await f.state()
-  const event = task.journal.findLast((e) => e.type === "intent-authorized")
-  const i = event.detail.changes.findIndex((row) => row.field === "intent.waivers")
-  event.detail.changes.splice(i, 1); event.detail.sources.splice(i, 1)
+  const event = task.journal.findLast(e=>e.type==='contract-confirmed')
+  if(event.type==='contract-confirmed')event.detail.approval.candidateDigest='0'.repeat(64)
+  else {const i=event.detail.changes.findIndex(row=>row.field==='intent.waivers');event.detail.changes.splice(i,1);event.detail.sources.splice(i,1)}
   await writeFile(path.join(task.root, "journal.jsonl"), task.journal.map((e) => JSON.stringify(e)).join("\n") + "\n")
   const log = path.join(task.root, "journal.jsonl")
   const damaged = await readFile(log, "utf8")
@@ -174,7 +174,7 @@ test("恢复 B 同卡修改 A.done：整批生效后刷新全组合，C 保持�
     assert.equal(settled.stop, "awaiting-user")
     const ref = cardView(settled).blockedPackages.find((row) => row.package === "b").ref
     const candidate = [{ ...items[0], done: ["核对名称与空结果"] }, items[1], items[2]]
-    const prepare = () => f.call("plan", "--resolve-blocked", JSON.stringify({ package: "b", action: "retry", reason: "用户确认补齐输入" }), "--blocked-ref", ref, "--packages", JSON.stringify(candidate), ...(direct ? ["--user-direction", JSON.stringify(direction("同时要求核对空结果", { "packages[a].done": candidate[0].done }))] : []))
+    const prepare = () => f.call("plan", "--resolve-blocked", JSON.stringify({ package: "b", action: "retry", reason: "用户确认补齐输入" }), "--blocked-ref", ref, "--packages", JSON.stringify(candidate), ...(direct ? ["--fixture-direction", JSON.stringify(direction("同时要求核对空结果", { "packages[a].done": candidate[0].done }, "partial"))] : []))
     let recovery = await prepare()
     assert.equal(recovery.kind, "package-recovery", JSON.stringify(recovery))
     assert.equal(await f.floor(), before)
@@ -221,36 +221,36 @@ test("实际人工门 rework.amend 改槽，F5 先回应；同字节僵局后仍
   const old = "提供全量测试报告"
   await f.open({ acceptance: [old] }, ["--gap", JSON.stringify({ question: "检查空结果吗", answer: "  检查空结果\n原答复  " })])
   // 原话订正与未完全覆盖的补充保留实际字面，不从说明推授权。
-  await f.call("intent", "--raw-requirement", raw, "--user-direction", JSON.stringify(direction("更正初次漏录的用户原话", { "intent.rawRequirement": raw })))
+  await f.call("intent", "--raw-requirement", raw, "--fixture-direction", JSON.stringify(direction("更正初次漏录的用户原话", { "intent.rawRequirement": raw })))
   await f.first("--fixture-plan", "R.md:code-review")
   const owner = (await f.advance()).waves[0]
-  assert.ok(owner.prompt.includes(raw)); assert.match(owner.prompt, /实际答复/)
+  assert.ok(!owner.prompt.includes(raw),"Lead 通过 brief 给业务背景；内核不自动复制整份原话"); assert.match(owner.prompt, /实际答复/)
   await f.deliver(owner, "R.md")
   const reviewer = (await f.advance()).waves[0]
-  assert.ok(reviewer.prompt.includes(raw))
+  assert.ok(!reviewer.prompt.includes(raw));assert.match(reviewer.prompt,/实际答复/)
   await f.accept(reviewer)
   await f.call("route", "--route", "e2e", "--decision", "skip", "--basis", "无联调路径")
   const human = cardView((await f.advance()))
   const waiver = "本次明确不要求全量测试报告"
   const quote = "取消报告义务，改为明确豁免；仍按原范围回应"
   const amend = { ...direction(quote, { "intent.acceptance": [], "intent.waivers": [waiver] }), amend: { replace: { acceptance: [], waivers: [waiver] } } }
-  const invalid = await f.choose(human, 1, "--user-direction", JSON.stringify(amend))
+  const invalid = await f.choose(human, 1, "--fixture-direction", JSON.stringify(amend))
   assert.equal(invalid.code, "USAGE")
-  assert.equal((await f.choose(human, 2, "--user-direction", JSON.stringify(amend))).ok, true)
+  assert.equal((await f.choose(human, 2, "--fixture-direction", JSON.stringify(amend))).ok, true)
   const response = (await f.advance()).waves[0]
   assert.equal(response.role, "owner"); assert.equal(response.kind, "respond")
   assert.ok(response.continuation)
   assert.match(response.prompt, /本次明确不要求/)
   assert.ok(response.ledger.prompt.includes(waiver));assert.ok(!response.ledger.prompt.includes(raw))
-  assert.ok((response.ledger?.promptFull??response.prompt).includes(raw)); assert.ok((response.ledger?.promptFull??response.prompt).includes(quote))
-  assert.match((response.ledger?.promptFull??response.prompt), /豁免不代表必须删除或改坏存量/)
+  assert.ok(!response.prompt.includes(raw)); assert.ok(response.prompt.includes("业务 brief："))
+  assert.match(response.prompt, /豁免不推出禁止或扩权/)
   await f.deliver(response, "R.md")
   const stalemate = cardView((await f.advance()))
   assert.equal(stalemate.kind, "stalemate")
   assert.equal((await f.choose(stalemate, 1)).ok, true)
   const next = (await f.advance()).waves[0]
   assert.equal(next.role, "challenger", "接受现状不代替新组合评审")
-  assert.ok(next.prompt.includes(raw) && next.prompt.includes(quote))
+  assert.ok(!next.prompt.includes(raw));assert.ok(next.prompt.includes(quote))
   assert.ok(!next.prompt.split("## 用户原话证据")[0].includes(old))
   await f.accept(next)
   const fresh = cardView((await f.advance()))
@@ -308,14 +308,14 @@ test("直接普通 plan、全局改回及旧人门：候选未生效不推序，
   await f.call("route", "--route", "e2e", "--decision", "skip", "--basis", "无联调")
   const human = cardView((await f.advance())), oldFloor = await f.floor()
   const source = "补录本轮原话，仅供核对"
-  await f.call("intent", "--user-direction", JSON.stringify(direction(source, { "intent.objective": "核对示例清单" })))
+  await f.call("intent", "--objective", "核对示例清单", "--user-quote",source)
   assert.equal(await f.floor(), oldFloor)
   assert.equal((await f.call("run")).decisionId, human.decisionId)
   const ordered = await f.plan([...items].reverse())
   assert.equal((await f.choose(ordered)).ok, true)
   assert.equal(await f.floor(), oldFloor, "纯包顺序非实质执行变化")
   // 当前全部模型另经真实用户方向登记；不把选模记成验收版本。
-  const model = await f.call("roles", "--set", "expert=fixture/alternate", "--user-direction", JSON.stringify(direction("只改未来所需裁决模型", { "roles.expert": "fixture/alternate" })))
+  const model = await f.call("roles", "--set", "expert=fixture/alternate", "--fixture-direction", JSON.stringify(direction("只改未来所需裁决模型", { "roles.expert": "fixture/alternate" })))
   assert.equal(model.ok, true)
   if (model.kind === "intent") assert.equal((await f.choose(model)).ok, true)
   assert.equal(await f.floor(), oldFloor)
@@ -420,20 +420,20 @@ test("D2 原话证据随保留条目持续：首派准备、无变更补录及�
   const excludesBoth = (text) => { for (const quote of [unclaimed, scoped]) assert.ok(!text.includes(quote), "已撤回的原话不再送达：" + quote) }
   await f.open({ acceptance: [name] })
   for (const dir of [direction(unclaimed, {}), direction(scoped, { "intent.acceptance": [name] })]) {
-    const evidence = await f.call("intent", "--user-direction", JSON.stringify(dir))
+    const evidence = await f.call("intent", "--fixture-direction", JSON.stringify(dir))
     assert.equal(evidence.ok, true)
     assert.equal(evidence.authorization, undefined, "原话补录不额外授权执行合同")
   }
   const countBefore = (await f.state()).journal.length
-  await f.call("intent", "--user-direction", JSON.stringify(direction(scoped, { "intent.acceptance": [name] })))
+  await f.call("intent", "--fixture-direction", JSON.stringify(direction(scoped, { "intent.acceptance": [name] })))
   assert.equal((await f.state()).journal.length, countBefore, "同一来源不重复准备")
   const first = cardView((await f.advance("--fixture-plan", "R.md:code-review")))
-  assert.equal(first.factsVersion, 2)
+  assert.equal(first.factsVersion, 3)
   includesBoth(first.facts.contract.userNotes ?? [])
-  assert.ok(first.ledger?.facts.missing.some((row) => row.label.includes("验收") && fixtureTexts(row.value) === name), "证据关联不是直接认领")
+  assert.equal(first.ledger?.facts.missing,undefined,"没有字段认领表，完整实际候选必须确认")
   assert.equal((await f.choose(first)).ok, true)
   const added = await f.change({ acceptance: [name, count] }, direction("用户再要求核对数量", { "intent.acceptance": [count] }))
-  assert.ok(added.authorization)
+  assert.equal(added.contractConfirmed,true)
   const card = await f.change({ constraints: ["仅使用脱敏样本"] })
   assert.equal(card.kind, "intent")
   includesBoth(card.facts.contract.userNotes)
@@ -446,7 +446,7 @@ test("D2 原话证据随保留条目持续：首派准备、无变更补录及�
       const wave = (await f.advance()).waves[0]
       assert.equal(wave.role, role)
       assertEvidence(wave.prompt)
-      if ((wave.ledger?.promptFull??wave.prompt)) assertEvidence((wave.ledger?.promptFull??wave.prompt))
+
       assert.equal((await f.accept(wave)).accepted, true)
     }
   }
@@ -457,8 +457,7 @@ test("D2 原话证据随保留条目持续：首派准备、无变更补录及�
   assert.equal((await f.choose(human, 2)).ok, true)
   const response = (await f.advance()).waves[0]
   assert.equal(response.kind, "respond")
-  excludesBoth(response.ledger?.prompt??response.prompt)
-  includesBoth((response.ledger?.promptFull??response.prompt))
+  includesBoth(response.prompt)
   await f.deliver(response, "R.md", "实际返工更新")
   await acceptPair(includesBoth)
   // 撤回名称义务，不因仍有数量义务而重放有关名称的旧补充。
@@ -490,7 +489,7 @@ test("D2 无具体认领原话也锚定包 done：独立新增保留证据，撤
         const wave = (await f.advance()).waves[0]
         assert.equal(wave.role, role)
         assertPrompt(wave, present)
-        if ((wave.ledger?.promptFull??wave.prompt)) assert.equal((wave.ledger?.promptFull??wave.prompt).includes(quote), present)
+
         assert.equal((await f.accept(wave)).accepted, true)
       }
     }
@@ -502,7 +501,7 @@ test("D2 无具体认领原话也锚定包 done：独立新增保留证据，撤
     await f.open()
     await plan([name]); await f.first()
     const floor = await f.floor()
-    const evidence = await f.call("intent", "--user-direction", JSON.stringify(direction(quote, {})))
+    const evidence = await f.call("intent", "--fixture-direction", JSON.stringify(direction(quote, {})))
     assert.equal(evidence.ok, true)
     assert.equal(evidence.authorization, undefined, "补录原话不新增直接授权")
     assert.equal(await f.floor(), floor)
@@ -525,7 +524,7 @@ test("D2 无具体认领原话也锚定包 done：独立新增保留证据，撤
       assert.equal((await f.choose(human, 2)).ok, true)
       const response = (await f.advance()).waves[0]
       assert.equal(response.kind, "respond")
-      assert.equal((response.ledger?.promptFull??response.prompt).includes(quote), false, "冷恢复 Owner 全量正文不带已撤回原话")
+      assert.equal(response.prompt.includes(quote), false, "冷恢复 Owner 全量正文不带已撤回原话")
       await f.deliver(response, id + ".md", "返工后的制品")
       await reviewPair(false)
       assert.equal(cardView((await f.advance())).kind, "human-gate")
@@ -574,7 +573,7 @@ test("A1 重复 JSON 槽名同步拒绝：open、intent 与真实 rework.amend �
     assert.equal((await f.call("run")).decisionId, human.decisionId)
   }
   const valid = { ...direction("用户明确清空豁免", { "intent.waivers": [] }), amend: { replace: { waivers: [] } } }
-  assert.equal((await f.choose(human, 2, "--user-direction", JSON.stringify(valid))).ok, true)
+  assert.equal((await f.choose(human, 2, "--fixture-direction", JSON.stringify(valid))).ok, true)
   assert.deepEqual((await f.state()).intent.waivers, [])
   assert.deepEqual(fixtureTexts((await f.state()).intent.constraints), [literal])
 })
@@ -595,7 +594,7 @@ test("E1 历史合同只读；新协议只重放权威初始合同，不把缓�
   const modern = await fixture(t, "fresh-contract")
   await modern.open()
   const state = await modern.state()
-  assert.equal(state.protocol, "keyseal/1")
+  assert.equal(state.protocol, "lease/1")
   const file = path.join(state.root, "intent.json")
   for (const bad of [{ ...state.intent, semanticsVersion: 7 }, { ...state.intent, waivers: undefined }, { ...state.intent, semanticsVersion: undefined, waivers: undefined }]) {
     await writeFile(file, JSON.stringify(bad))

@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "priorFiles": [
+    {
+      "path": "Q01-A-64eec21d-4958-4147-bda7-16ac3abe5718.json",
+      "sha256": "77e5c358e9b873e1e082971e55efcbafff7b2c83325ce72ba1199848b6140dfc"
+    },
+    {
+      "path": "batch-2/Q01-A-49e11340-d42a-46a3-aa1d-d8810561c730.json",
+      "sha256": "28285c5ea31ae77fc6827f651763185f689f05bd6c6615ea0954ab9633c7d373"
+    },
+    {
+      "path": "batch-2/Q01-B-e4fb614e-ae52-4f0a-a74a-e19779e46a0b.json",
+      "sha256": "ca524e03ab35450b274b0c53e013c7cf592bb962c3fa59059fcb3caecc26d1e4"
+    },
+    {
+      "path": "batch-2/Q03-A-73b03cac-ed65-4f32-acb9-0ba27d0a6115.json",
+      "sha256": "007c2ec0eb9d740e40d94e662408c91bc73737310e1f96dae1856e8c2e420a88"
+    },
+    {
+      "path": "batch-2/Q03-B-da9b5779-4906-4d5c-b0a9-48a3f66ac8a1.json",
+      "sha256": "7be81537b6c9aa26d945d0ce8908cbed35ba571e78351b1d18c6a1855aeca744"
+    },
+    {
+      "path": "batch-2/V06-B-c3cf8b6e-0cc4-4a40-8f3b-e4c9195b6e1d.json",
+      "sha256": "f1be582823d8efd1812b57377c59bd4c630b199cd725ba1fd91f40c7e20fccfe"
+    },
+    {
+      "path": "batch-2/diagnostic.md",
+      "sha256": "7e05da5dc4c28f935045c8756cfc3cb8e50526780dfb2782af4eab05ce7666c1"
+    },
+    {
+      "path": "batch-2/offline-9478dffb-50d4-4395-badc-26e034cb95cc.json",
+      "sha256": "958706a2f970bda396848a6db97f3e342ebfb887ce818f5552bf5c19941ec99b"
+    },
+    {
+      "path": "batch-2/offline-fbe2af65-892b-49e5-9d7b-16dc35be27d1.json",
+      "sha256": "c0a146af23d9645ddbdb083fcfb1c7db84469b45ad01c648303e8ed4311c6b27"
+    },
+    {
+      "path": "batch-2/reservations-v2.json",
+      "sha256": "b19f412c4a1435cef0dad2de0a4f598b9ca3b288be3026e67c69c4058086a6e7"
+    },
+    {
+      "path": "batch-2/round2-recheck.json",
+      "sha256": "c52ef820754587dd0189dac275219773d4139bb7d02a3f2a8322a7ab6d24852f"
+    },
+    {
+      "path": "batch-2/round2-recheck.md",
+      "sha256": "d57df02f51d65b6a62d82e2754e9f28ce2a226a58721abfac627c8ed2df5d319"
+    },
+    {
+      "path": "batch-2/summary.json",
+      "sha256": "7822b3e74f359bc53be4e3200de4134cd10765fe23cb9e5b005ee41ea9ac7e6f"
+    },
+    {
+      "path": "batch-2/summary.md",
+      "sha256": "c000ae7914d828a6101c488cd6196ef194e93db398d1f69858ce9374104beeed"
+    },
+    {
+      "path": "batch-3/Q01-A-b29f17cd-1cfc-4dcd-b5e4-448777c2d956.json",
+      "sha256": "438b821be5654bc16b7fb90938267d0e05f7bd1f11f8434139b0b1d9434e3c60"
+    },
+    {
+      "path": "batch-3/Q01-B-dd982ace-a845-42d4-af01-49e967bea7c3.json",
+      "sha256": "327aaa600d4b6e2b6d374513ae318445c208690d31d9a08045d03065ec4404a8"
+    },
+    {
+      "path": "batch-3/Q03-A-c6f9a3f2-4459-4333-af21-7cc0000d39fc.json",
+      "sha256": "14cfcd762ed95ae774d8187a96e613748ee3b6e61b8965297a453c9f95e76f8d"
+    },
+    {
+      "path": "batch-3/Q03-B-416f0c95-0281-4783-8251-0bb5209fdf02.json",
+      "sha256": "c55ea04ee41841213184a6d445562701c2f156b323d1c715ceb2779083cc7b0f"
+    },
+    {
+      "path": "batch-3/V06-B-f665bf13-7dc8-4cf1-ba39-250ffc976210.json",
+      "sha256": "fc1e09039264789e593aa302e9513af65eb152de7af9a9452a49a226ebdede3a"
+    },
+    {
+      "path": "batch-3/comparison.json",
+      "sha256": "f7d735b5cf41c7eb7c985b5427fd802196dcbb69d97b77cf93bd80b60a94fb8f"
+    },
+    {
+      "path": "batch-3/diagnostic.md",
+      "sha256": "527d8348a2183106cc0ec2fbafb51f922085a1c07d2e6b5bbd1f0bb6560cfe86"
+    },
+    {
+      "path": "batch-3/matrix-audit.md",
+      "sha256": "3fda142abdabb8ea18d9b7a0ad018532ce57e8a2525c2e0057ba691d6af29540"
+    },
+    {
+      "path": "batch-3/offline-f1712f49-51c9-4d9a-8afe-5e3786b723b2.json",
+      "sha256": "17e24ffac87d067e9878ecda80fed208332985858b7a2f2613019cff09e01eb6"
+    },
+    {
+      "path": "batch-3/reservations-v2.json",
+      "sha256": "81cae20c73b28b8f2ef2017095698aa22ab06c795e9bafde21cfd4603f248494"
+    },
+    {
+      "path": "batch-3/reviews/a8281e06-0141-42ae-a9ab-9e89a559c373.answer.json",
+      "sha256": "7e5a6392d9224273cc35e1eb8c9940915e4ee16d9ac299165e6c0b99373b9ab9"
+    },
+    {
+      "path": "batch-3/reviews/a8281e06-0141-42ae-a9ab-9e89a559c373.question.json",
+      "sha256": "9646f6ebd945d2490e554e2e6aa737dd07222fe7fc93b9d0d325d5904bd31fe6"
+    },
+    {
+      "path": "batch-3/summary.json",
+      "sha256": "d6168f63629e72781d1ace6d36aaae0bbd61d17b5f8f0f002a69295d88ab11bf"
+    },
+    {
+      "path": "batch-3/summary.md",
+      "sha256": "385c432d480ae7224ae0111404121148d6163f06a1d6d0c8a69e12796df96b91"
+    },
+    {
+      "path": "diagnostic.md",
+      "sha256": "33fd4d771cb55d9392799060052412ad3d31e84b3535aee25edc731b74e37bb8"
+    },
+    {
+      "path": "offline-5ea2561c-8d08-437b-b1c7-f1fed403e1e6.json",
+      "sha256": "64c636e7a4497e46cff004ae478cb3170a8f91f7cf92538ce2067de95d932db0"
+    },
+    {
+      "path": "offline-e9287cee-7202-4776-a383-9b5c64bb578a.json",
+      "sha256": "4a0fa84ca2d8d83e96bbc81e615ee465288e3eecd02506575216a53e3b46dbc9"
+    },
+    {
+      "path": "reservations-v2.json",
+      "sha256": "246f2e75278600eb7cb43900e38a9d79bc301b39a7c2fb043ad5d6dd6f9fc0fa"
+    },
+    {
+      "path": "summary.json",
+      "sha256": "5bce5f5c322a0bb30f1af111efa7e7d1ec8083c348bd3b1c854a243c2ce49546"
+    },
+    {
+      "path": "summary.md",
+      "sha256": "d89bbc28197703d5c2822ec1ca579017e0d5524439f84cb216c6f7eb7b418aab"
+    }
+  ],
+  "priorRequests": 60,
+  "verifiedAgainstPriorRecordedHashes": 33
+}

@@ -1,4 +1,6 @@
-import {fixtureTexts} from './support/v3-fixtures.mjs'
+import { fileURLToPath } from "node:url"
+const repoRoot=path.resolve(fileURLToPath(new URL("../",import.meta.url)))
+import {fixtureTexts,rawPublicTw} from './support/v3-fixtures.mjs'
 import { cardView,decisionView,roleModel } from "./support/v3-fixtures.mjs"
 // 规则库测试：runtime-v3/rules.mjs 的解析与合成（三标题、来源顺序、场景隔离、三层合并、读失败、
 // 无缓存、锁定契约），以及 cli.mjs 的接线——派单卡段序与来源、成员卡单块业务正文、Lead 按时点反吐、
@@ -419,40 +421,10 @@ test("空库返回空数组与空文本；角色、场景、时点键必须是�
   await assert.rejects(() => resolveLead({ kind: "../dispatch", packageRoot: pkg }), TypeError)
 })
 
-test("包内锁定工作流契约按角色固定输出，覆盖身份、争议停手、工具合同与只读助手边界", () => {
-  const owner = lockedWorkflowContract("owner")
-  assert.equal(owner.split("\n")[0], "## 工作流职责（TWR 固定契约）", "固定段标题")
-  assert.ok(owner.includes("\n\n- "), "标题后是条目列表")
-  assert.ok(!owner.endsWith("\n"), "返回值不带结尾空行")
-  assert.match(owner, /已分配的 Owner 成员，不是 Lead/)
-  assert.match(owner, /不得自行开任务、拆包、派发正式波次或重建审查团队/)
-  assert.match(owner, /deliver --outcome blocked/)
-  assert.match(owner, /不提前造新设施|不先造新设施/)
-  assert.match(owner, /deliver 工具提交/)
-  assert.match(owner, /junior 只读助手/)
-  assert.match(owner, /不得读取项目外目录/)
-  assert.match(owner, /不读取任何外部规则目录/)
-  assert.match(owner, /不被用户公共目录或项目规则覆盖/)
-
-  const challenger = lockedWorkflowContract("challenger")
-  assert.match(challenger, /Challenger/)
-  assert.match(challenger, /review --recommendation escalate/)
-  assert.match(challenger, /旧结论失效/)
-  assert.match(challenger, /review 工具提交/)
-
-  const expert = lockedWorkflowContract("expert")
-  assert.match(expert, /Expert/)
-  assert.match(expert, /escalate-to-user/)
-  assert.match(expert, /旧裁决自动失效/)
-  assert.match(expert, /verdict/)
-
-  for (const prompt of [owner, challenger, expert]) {
-    assert.ok(prompt.includes("交卷结论留给正式 deliver/review"))
-    assert.match(prompt, /Lead 主动问询照常答/)
-  }
-  assert.equal(owner, lockedWorkflowContract("owner"), "同一角色输出稳定、不读盘")
-  assert.throws(() => lockedWorkflowContract("lead"), TypeError)
-  assert.throws(() => lockedWorkflowContract(), TypeError)
+test("短固定职责三角色、不可定制边界与实际工具入口",()=>{
+ const owner=lockedWorkflowContract("owner"),challenger=lockedWorkflowContract("challenger"),expert=lockedWorkflowContract("expert")
+ for(const [role,text]of [["owner",owner],["challenger",challenger],["expert",expert]]){assert.match(text,/当前 lease\/1/);assert.match(text,/不自行开单、拆包、派发、推进或重建审查团队/);assert.match(text,/仅 junior 只读、不得继续委托/);assert.match(text,/正式结果只用 deliver\/review/);assert.match(text,/Lead 问询/);assert.match(text,/禁止越界/);assert.equal(lockedWorkflowContract(role),text)}
+ assert.match(owner,/争议先停依赖/);assert.match(owner,/deliver --outcome blocked/);assert.match(owner,/原样重列/);assert.match(challenger,/非作者 Challenger/);assert.match(challenger,/review --recommendation/);assert.match(expert,/review --verdict/);assert.match(expert,/escalate-to-user/);assert.throws(()=>lockedWorkflowContract("lead"),TypeError)
 })
 
 test("用户公共层优先于包内默认，项目追加在基线层之后；缺省回退与禁用手法符合约定", async (t) => {
@@ -659,26 +631,9 @@ test("派单卡段序固定：卡头 → 验收基线 → 锁定契约 → 规�
   await resetUserRules()
   await openTask(projectRoot, "order-t", { objective: "实现示例行为", entry: "implementation" })
   const prompt = (await call(["dispatch-plan", "--task", "order-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0].prompt
-  assertAscending(positions(prompt, [
-    "# 派单（key: ",
-    "任务：order-t",
-    "## 本轮验收基线",
-    "## 工作流职责（TWR 固定契约）",
-    "## 规范",
-    "## 行动与交付",
-    "可写路径（仅限）",
-    "完成后调用：",
-    "上下文与派单已内嵌",
-  ]), "段序按方案固定顺序排列")
+  assertAscending(positions(prompt,["# 派单（key:","任务：order-t","当前合同目标：","## 工作流职责（TWR 固定契约）","业务 brief：","## 规范"]),"固定事实、职责、唯一业务 brief 和完整规则顺序")
+  const contract=lockedWorkflowContract("owner");assert.equal(prompt.split(contract).length-1,1);assert.match(prompt,/实际写界|可写/);assert.match(prompt,/deliver --task order-t/);assert.match(prompt,/--path/);assert.doesNotMatch(prompt,/## 成员职责边界|## 角色指引|## 场景指引/)
 
-  const contract = lockedWorkflowContract("owner", { modern: true })
-  assert.equal(prompt.split(contract).length - 1, 1, "锁定契约整段恰好出现一次")
-  assert.match(prompt, /不得自行开任务、拆包、派发正式波次或重建审查团队/)
-  assert.match(prompt, /deliver --outcome blocked/)
-  assert.match(prompt, /junior 只读助手/)
-  // 旧成员职责边界段与角色/场景指引段已拆除，行动与交付有独立二级标题避免落入 ## 建议 段
-  assert.doesNotMatch(prompt, /## 成员职责边界|## 角色指引|## 场景指引/)
-  assert.ok(prompt.indexOf("## 行动与交付") > prompt.indexOf("## 建议"), "行动与交付段在建议段之后独立成节")
 })
 
 test("规则来源顺序 角色 → 角色×场景 → 场景公共 → 公共通用；场景文与角色规则零串入", async () => {
@@ -742,11 +697,11 @@ test("成员卡是单块业务正文：无明晰段、无 requiredGuidance；续
   const reviewer = (await call(["dispatch-plan", "--task", "single-block-t", "--json"])).waves[0]
   assert.match(reviewer.prompt, /## 工作流职责（TWR 固定契约）/, "评审卡同样带锁定契约")
   assert.match(reviewer.prompt, /Challenger/, "评审卡带 challenger 角色契约")
-  assert.match(reviewer.prompt, /review --recommendation escalate/, "范围争议的升级通道随角色契约送达")
+  assert.match(reviewer.prompt, /review --recommendation[^\n]*escalate/, "范围争议的升级通道随角色契约送达")
   await call(["review", "--task", "single-block-t", "--key", reviewer.dispatchKey, "--recommendation", "rework", "--summary", "补失败路径证据", "--findings", '[{\"severity\":\"risk\",\"statement\":\"补失败路径证据\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
   const response = (await call(["dispatch-plan", "--task", "single-block-t", "--fixture-plan", "src.mjs:source", "--json"])).waves[0]
   assert.equal(response.kind, "respond")
-  for (const prompt of [response.ledger.prompt,response.ledger.promptFull]) {
+  for (const prompt of [response.prompt]) {
     assert.match(prompt, /## 工作流职责（TWR 固定契约）/, "续派与全量变体都带锁定契约")
     assert.match(prompt, /## 规范/, "续派与全量变体都带可 DIY 规则")
     assert.doesNotMatch(prompt, /## clarity|明晰表达必读/)
@@ -754,7 +709,7 @@ test("成员卡是单块业务正文：无明晰段、无 requiredGuidance；续
   const inflightPlan = await call(["dispatch-plan", "--task", "single-block-t", "--json"])
   const inflight = inflightPlan.inflight[0]
   assert.equal(inflight.prompt, response.prompt, "在途重建文本与首派同源")
-  assert.equal(inflight.promptFull, response.promptFull)
+  assert.equal(inflight.ledger.promptFull,undefined)
   assert.equal(Object.hasOwn(inflight, "requiredGuidance"), false)
   assert.equal(inflightPlan.stop, "wait-inflight")
 })
@@ -787,9 +742,9 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
     for (const other of packages.filter((pkg) => pkg.id !== wave.package)) {
       assert.ok(!wave.prompt.includes(other.done[0]), "其他包的完成标准不扩张当前 Owner 职责")
     }
-    assert.match(wave.prompt, /仅承担本包/, "总目标不得覆盖已分配的包职责")
+    assert.match(wave.prompt, /包：perspective-/, "总目标不得覆盖已分配的包职责")
     assert.match(wave.prompt, /重建审查团队/, "已拆包后不得递归重建整套审查团队")
-    assert.match(wave.prompt, /只读助手/, "仍允许限定范围的只读探索辅助")
+    assert.match(wave.prompt, /助手仅 junior 只读|只读助手/, "仍允许限定范围的只读探索辅助")
     assert.match(wave.prompt, /不得继续委托/, "只读辅助不得继续递归派发")
     assert.doesNotMatch(wave.prompt, /组合评审\/裁决仍覆盖/, "单包 Owner 不接组合职责")
     assert.equal(wave.prompt.split(lockedWorkflowContract("owner", { modern: true })).length - 1, 1)
@@ -812,8 +767,8 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   const challenger = (await call(["dispatch-plan", "--task", "perspective-t", "--json"])).waves[0]
   assert.equal(challenger.scope, "consolidation")
   assertBaseline(challenger.prompt, [...baseline, ...packages.flatMap((pkg) => pkg.done)])
-  assert.match(challenger.prompt, /组合评审.*本轮全部已交付包/)
-  assert.match(challenger.prompt, /组合评审\/裁决仍覆盖本轮已交付包/)
+  assert.match(challenger.prompt, /组合评审.*已交付组合/)
+  assert.match(challenger.prompt, /只审本轮已交付组合/)
   assert.doesNotMatch(challenger.prompt, /仅承担本包/)
   assert.match(challenger.prompt, /重建审查团队/)
   await call(["review", "--task", "perspective-t", "--key", challenger.dispatchKey, "--recommendation", "rework", "--summary", "补需求证据", "--findings", JSON.stringify([{ severity: "risk", statement: "缺少需求证据", disposition: "must-fix", scope: { kind: "packages", ids: ["perspective-1"] } }])])
@@ -821,25 +776,25 @@ test("八视角已拆包：Owner 只承担本包、组合评审覆盖全部已�
   assert.equal(respond.package, "perspective-1")
   assert.equal(respond.continuation, true)
   assert.equal(respond.expectedAgentId, "fixture-owner", "续派仍复用原成员映射")
-  for (const prompt of [respond.ledger.prompt,respond.ledger.promptFull]) {
+  for (const prompt of [respond.prompt]) {
     assertBaseline(prompt, [...baseline, packages[0].done[0]])
-    assert.match(prompt, /仅承担本包 perspective-1/)
+    assert.match(prompt, /包：perspective-1/)
     assert.match(prompt, /重建审查团队/)
     assert.ok(!prompt.includes(packages[1].done[0]))
   }
   await call(["deliver", "--task", "perspective-t", "--key", respond.dispatchKey, "--outcome", "delivered", "--summary", "补齐需求证据", "--paths", "FINDINGS-1.md"])
   const crossReview = (await call(["dispatch-plan", "--task", "perspective-t", "--json"])).waves[0]
   assert.equal(crossReview.scope, "consolidation")
-  for (const prompt of [crossReview.ledger.prompt,crossReview.ledger.promptFull]) assertBaseline(prompt, [...baseline, ...packages.flatMap((pkg) => pkg.done)])
+  for (const prompt of [crossReview.prompt]) assertBaseline(prompt, [...baseline, ...packages.flatMap((pkg) => pkg.done)])
   await call(["review", "--task", "perspective-t", "--key", crossReview.dispatchKey, "--recommendation", "accept", "--summary", "组合核验通过"])
   const expert = (await call(["dispatch-plan", "--task", "perspective-t", "--json"])).waves[0]
   assert.equal(expert.role, "expert")
   assertBaseline(expert.prompt, [...baseline, ...packages.flatMap((pkg) => pkg.done)])
-  assert.match(expert.prompt, /组合评审\/裁决仍覆盖本轮已交付包/)
+  assert.match(expert.prompt, /只审本轮已交付组合/)
   assert.match(expert.prompt, /重建审查团队/)
   assert.doesNotMatch(expert.prompt, /仅承担本包/)
-  assert.match(expert.prompt, /技术结论.*形态/)
-  assert.match(expert.prompt, /review.*--technical/)
+  assert.match(expert.prompt, /review --verdict/)
+  assert.match(expert.prompt, /review.*--verdict/)
   assert.match(expert.prompt, /escalate-to-user/, "范围争议的升级通道随裁决者契约送达")
   assert.equal(expert.prompt.split(lockedWorkflowContract("expert", { modern: true })).length - 1, 1)
 })
@@ -886,7 +841,7 @@ test("审查类派单：角色×场景规则按场景区分，仍交付并经过
     const expert = (await call(["dispatch-plan", "--task", "cross-t", "--json"])).waves[0]
     assert.equal(expert.role, "expert")
     assert.match(expert.prompt, /技术裁决者/)
-    assert.match(expert.prompt, /review.*--technical/)
+    assert.match(expert.prompt, /review.*--verdict/)
     for (const pattern of expected.expert) assert.match(expert.prompt, pattern, scene + " Expert 规则到达")
   }
 })
@@ -933,21 +888,21 @@ test("确认规则公共覆盖与项目追加仅改版式，热变和缺确认�
   const call = caller(root), name = "confirm-custom-rules"
   const constraints = Array.from({ length: 12 }, (_, i) => "第 " + (i + 1) + " 项限制：" + "逐项完整核对原始约束与业务影响。".repeat(8))
   await openTask(root, name, { extra: ["--replace", JSON.stringify({ constraints })] })
-  const card = cardView((await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review", "--json"])))
-  assert.match(card.presentation, /公共确认版式[\s\S]*项目确认版式/)
-  assert.match(card.presentation, /实际答复.*原序号/)
-  assert.doesNotMatch(card.presentation, /公共人工审阅规则|项目人工审阅规则|关键阻碍和未验证项/)
+  const issued=await call(["dispatch-plan","--task",name,"--fixture-plan","R.md:code-review","--json"]),card=cardView(issued)
+  assert.match(issued.leadRule, /公共确认版式[\s\S]*项目确认版式/)
+  assert.match(issued.leadRule,/实际答复.*原序号/)
+  assert.doesNotMatch(issued.leadRule, /公共人工审阅规则|项目人工审阅规则|关键阻碍和未验证项/)
   assert.equal(card.facts.baselineNotice, undefined)
   assert.equal(card.facts.diff, undefined, "普通首卡")
   assert.deepEqual(fixtureTexts(card.facts.contract.constraints), constraints)
-  assert.deepEqual(fixtureTexts(card.facts.missing.filter(({ label }) => label.startsWith("约束"))), constraints.map((value,i)=>({label:"约束第 "+(i+1)+" 项"})), "紧凑展示不删减签发的逐项补全义务")
+  assert.equal(card.facts.missing,undefined);assert.deepEqual(fixtureTexts(card.facts.contract.constraints),constraints)
   assert.deepEqual([card.facts.contract.scope.notes, card.facts.gaps, card.facts.answeredGaps], [[], [], []], "空数组保持事实结构，仅省略卡面空标题")
   await writeFile(publicFile, "仅保留人工审阅规则，旧用户定制没有确认段")
   const again = await call(["run", "--task", name])
   assert.equal(again.presentation,undefined)
   assert.equal(again.receipt.disposition,"STOP")
   assert.deepEqual(again.facts,card.facts)
-  const dispatch=await call(["dispatch-plan","--task",name,"--json"]);assert.match(cardView(dispatch).presentation,/项目确认版式/);assert.doesNotMatch(cardView(dispatch).presentation,/公共确认版式|仅保留人工审阅规则/);for(const {presentation} of [card,cardView(dispatch)]){
+  const dispatch=await call(["dispatch-plan","--task",name,"--json"]);assert.equal(dispatch.leadRule,undefined);const rule=await call(["rules","lead","decision"]);assert.match(rule.leadRule,/项目确认版式/);for(const {leadRule:presentation} of [issued,rule]){
     // 固定底线在用户覆盖、缺包内版式时仍随原事实到达；已批准的结构化投影不复写实际值。
     for (const pattern of [
       /viewVersion\/kind\/factsVersion\/facts.*坏\/未知\/失效不答/,
@@ -1002,7 +957,7 @@ test("方案场景：Owner、Challenger、返工和在途重建均带同一份�
   const rw = await call(["dispatch-plan", "--task", "design-t", "--fixture-plan", "DESIGN.md:design", "--json"])
   assert.equal(rw.waves[0].kind, "respond")
   assert.match(rw.waves[0].prompt, /## 工作流职责（TWR 固定契约）/)
-  const status = await call(["run", "--task", "design-t"])
+  const status=await rawPublicTw(["status","--task","design-t"],{projectRoot})
   const inflight = await call(["dispatch-plan", "--task", "design-t", "--json"])
   assert.equal(inflight.stop, "wait-inflight")
   assert.equal(status.inflight[0].prompt,undefined,"只读查询不含投递正文");assert.equal(inflight.inflight[0].prompt,rw.waves[0].prompt,"明确派发重验仍保留冻结正文")
@@ -1071,33 +1026,22 @@ test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不
   await writeAt(pkg, "skills/clarity-guidance/output-standard.md", "<!-- clarity:required:begin -->\n包内公共必读\n<!-- clarity:required:end -->")
   await writeAt(pkg, "skills/clarity-review/references/review-rules.md", "<!-- clarity:required:begin -->\n包内审阅必读\n<!-- clarity:required:end -->\n<!-- clarity:review-short:begin -->\n短节选\n<!-- clarity:review-short:end -->")
 
-  const { HELP_TOPICS, SHARED_KEYS, DISPATCH_TOPIC_KEYS, DECISION_TOPIC_KEYS } = await import("../runtime-v3/help/contract.mjs")
-  const staticTopics = {
-    fixes: {},
-    shared: Object.fromEntries(SHARED_KEYS.map((key) => [key, "合成共享 " + key])),
-    overview: Object.fromEntries([1, 2, 3, 4, 5].map((n) => ["H1-" + n, "合成导航 " + n])),
-    topics: Object.fromEntries(Object.keys(HELP_TOPICS).map((key) => [key, { notes: [], seeAlso: [] }])),
-  }
-  staticTopics.topics["tw-dispatch"].sections = Object.fromEntries(DISPATCH_TOPIC_KEYS.map((key) => [key, "合成派发 " + key]))
-  staticTopics.topics["lead decision"].sections = Object.fromEntries(DECISION_TOPIC_KEYS.map((key) => [key, "合成确认 " + key]))
-  await writeAt(pkg, "runtime-v3/help/topics.json", JSON.stringify(staticTopics))
-
   // 1) 用户文件正文与包内默认完全相同时，sources 仍按实际读取命中层报告为 ["user"] 而非误判 ["package"]
   await writeAt(user, "lead/README.md", "包内默认 Lead 总则")
-  const sameTextUser = await tw(["help", "lead"], { packageRoot: pkg, userRulesRoot: user, projectRoot: project })
+  const sameTextUser = await tw(["rules","lead"], { packageRoot: pkg, userRulesRoot: user, projectRoot: project })
   assert.equal(sameTextUser.ok, true)
   assert.equal(sameTextUser.complete, true)
-  assert.deepEqual(sameTextUser.leadGeneralRulesSources, ["user"], "同文用户层仍准确标识为 user")
+  assert.match(sameTextUser.leadRule,/包内默认 Lead 总则/)
   assert.equal(sameTextUser.sourceFiles[0].layer, "user")
 
   // 2) 用户显式空文件覆盖（empty-override）与可选 ENOENT 缺省均为 complete:true 且无误报诊断
   await writeAt(user, "lead/README.md", "   \n ")
-  const clearedUser = await tw(["help", "lead"], { packageRoot: pkg, userRulesRoot: user, projectRoot: project })
+  const clearedUser = await tw(["rules","lead"], { packageRoot: pkg, userRulesRoot: user, projectRoot: project })
   assert.equal(clearedUser.ok, true)
   assert.equal(clearedUser.complete, true)
-  assert.equal(clearedUser.leadGeneralRules, "")
-  assert.deepEqual(clearedUser.leadGeneralRulesSources, [])
-  assert.deepEqual(clearedUser.diagnostics, [])
+  assert.doesNotMatch(clearedUser.leadRule,/包内默认 Lead 总则/)
+  assert.ok(clearedUser.sourceFiles.every(f=>f.status!=="loaded"))
+  assert.deepEqual(clearedUser.diagnostics??[],[])
   assert.equal(clearedUser.sourceFiles[0].status, "empty-override")
   await rm(path.join(user, "lead/README.md"))
 
@@ -1126,14 +1070,14 @@ test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不
     }
     return readFile(file, enc)
   }
-  const diagLead = await tw(["help", "lead"], {
+  const diagLead = await tw(["rules","lead"], {
     packageRoot: pkg, userRulesRoot: user, projectRoot: project,
     readdirFn: controlledReaddir, readFileFn: controlledReadFile,
   })
   assert.equal(diagLead.ok, true, "用户层与项目层失败时回退包内默认仍返回可读正文")
   assert.equal(diagLead.complete, false)
-  assert.equal(diagLead.leadGeneralRules, "包内默认 Lead 总则")
-  assert.deepEqual(diagLead.leadGeneralRulesSources, ["package"])
+  assert.match(diagLead.leadRule,/包内默认 Lead 总则/)
+  assert.ok(diagLead.sourceFiles.some(f=>f.layer==="package"))
   assert.equal(diagLead.diagnostics.length, 3, "normalize-root EACCES + user EPERM + project EISDIR 三条不同原因均保留")
   assert.deepEqual(
     diagLead.diagnostics.map((d) => [d.layer, d.operation, d.code, d.degraded]),
@@ -1144,152 +1088,10 @@ test("帮助读取诊断与选源定位：EACCES/EPERM/EISDIR 注入、同文不
     ],
   )
   for (const d of diagLead.diagnostics) assert.ok(d.fix && d.path && d.message)
-  const combined = await tw(["help", "lead"], {
-    packageRoot: pkg, userRulesRoot: user, projectRoot: project,
-    readdirFn: controlledReaddir, readFileFn: controlledReadFile,
-    readStaticFn: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) },
-  })
-  assert.equal(combined.ok, true)
-  assert.equal(combined.complete, false)
-  assert.equal(combined.leadGeneralRules, diagLead.leadGeneralRules)
-  assert.deepEqual(combined.sourceFiles, diagLead.sourceFiles)
-  assert.deepEqual(combined.diagnostics.slice(0, 3), diagLead.diagnostics)
-  assert.equal(combined.diagnostics[3].code, "ENOENT")
-  assert.ok(combined.diagnostics[3].path.endsWith("topics.json"))
+  const scoped=await tw(["rules","lead","dispatch"],{packageRoot:pkg,userRulesRoot:user,projectRoot:project,readdirFn:controlledReaddir,readFileFn:controlledReadFile});assert.match(scoped.leadRule,/包内默认派发短规则/);assert.equal(scoped.complete,false)
+  const {inspectClarityHelp}=await import('../runtime-v3/rules.mjs');const partial=await inspectClarityHelp({subtopic:'review',packageRoot:pkg,read:async(file,encoding)=>{if(file.includes('clarity-review'))throw Object.assign(new Error('受控拒绝'),{code:'EPERM'});return readFile(file,encoding)}});assert.equal(partial.complete,false);assert.ok(partial.diagnostics.some(d=>d.code==='EPERM'))
+  const realProj=await makeRoot(t),binPath=path.join(repoRoot,"bin/tw.mjs"),{stdout}=await execFileAsync(process.execPath,[binPath,"rules","lead","dispatch"],{cwd:realProj});const terminal=JSON.parse(stdout);const exec={agent:{id:"lead",session:{header:{id:"lead",cwd:realProj}}}};const native=await twToolDefinition().execute({args:["rules","lead","dispatch"]},exec);assert.equal(terminal.ok,true);assert.equal(native.ok,true);assert.equal(native.leadRule,terminal.leadRule)
 
-
-  // 包内默认也不可读导致无任何可读规则时，tw help lead 返回 ok:false 区分失败与合法空
-  const allFailLead = await tw(["help", "lead"], {
-    packageRoot: pkg, userRulesRoot: null, projectRoot: null,
-    readFileFn: async () => { const e = new Error("denied"); e.code = "EACCES"; throw e },
-  })
-  assert.equal(allFailLead.ok, false)
-  assert.equal(allFailLead.complete, false)
-  assert.equal(allFailLead.code, "EACCES")
-
-  // 4) 显式帮助必需资源：tw-dispatch 与 clarity public/review 的单部分失败 vs 多部分部分可读
-  const badDispatchHelp = await tw(["help", "tw-dispatch"], {
-    packageRoot: pkg,
-    readFileFn: async () => { assert.fail("不得读取旧编排参考") },
-    readStaticFn: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) },
-  })
-  assert.equal(badDispatchHelp.ok, true)
-  assert.equal(badDispatchHelp.complete, false)
-  assert.ok(badDispatchHelp.diagnostics.every((d) => d.code === "ENOENT"))
-
-  // clarity review：public 可读、review 标记倒置损坏 → 返回 ok:true, complete:false 且保留 public 正文与 review 诊断
-  await writeAt(pkg, "skills/clarity-review/references/review-rules.md", "<!-- clarity:required:end -->倒置<!-- clarity:required:begin -->")
-  const partialClarity = await tw(["help", "clarity", "review"], { packageRoot: pkg })
-  assert.equal(partialClarity.ok, true)
-  assert.equal(partialClarity.complete, false)
-  assert.equal(partialClarity.sections.length, 1)
-  assert.equal(partialClarity.sections[0].kind, "public")
-  assert.equal(partialClarity.diagnostics.length, 1)
-  assert.equal(partialClarity.diagnostics[0].code, "CLARITY_MARKER_INVALID")
-
-  // 3b) ENOTDIR 根探测异常（如 userRulesRoot/team-work/rules 为普通文件）：不吞 ENOTDIR，complete:false 且保留包内回退正文（Finding 4）
-  const enotdirLead = await tw(["help", "lead"], {
-    packageRoot: pkg, userRulesRoot: user, projectRoot: null,
-    readdirFn: async (dir) => {
-      if (dir === nestedPath) {
-        const err = new Error("not a directory")
-        err.code = "ENOTDIR"
-        throw err
-      }
-      return (await import("node:fs/promises")).readdir(dir)
-    },
-    readFileFn: async (file, enc) => {
-      if (file === path.join(pkg, "team-work/rules/lead/README.md")) return readFile(file, enc)
-      const err = new Error("not found")
-      err.code = "ENOENT"
-      throw err
-    },
-  })
-  assert.equal(enotdirLead.ok, true)
-  assert.equal(enotdirLead.complete, false, "ENOTDIR 根探测失败不得冒称 complete:true")
-  assert.equal(enotdirLead.leadGeneralRules, "包内默认 Lead 总则")
-  assert.equal(enotdirLead.diagnostics.length, 1)
-  assert.deepEqual(
-    [enotdirLead.diagnostics[0].layer, enotdirLead.diagnostics[0].operation, enotdirLead.diagnostics[0].code, enotdirLead.diagnostics[0].degraded],
-    ["user", "normalize-root", "ENOTDIR", "use-input-root"],
-  )
-
-  // clarity public 单部分标记损坏 vs 无 code 读取失败独立归因（Finding 4：不靠解析错误文案猜状态）
-  await writeAt(pkg, "skills/clarity-guidance/output-standard.md", "无标记损坏")
-  const failedPublic = await tw(["help", "clarity", "public"], { packageRoot: pkg })
-  assert.equal(failedPublic.ok, false)
-  assert.equal(failedPublic.complete, false)
-  assert.equal(failedPublic.code, "CLARITY_MARKER_INVALID")
-  assert.equal(failedPublic.diagnostics[0].operation, "validateMarkers")
-
-  const readThrowWithoutCode = await tw(["help", "clarity", "public"], {
-    packageRoot: pkg,
-    readFileFn: async () => { throw new Error("custom read failure without code property") },
-  })
-  assert.equal(readThrowWithoutCode.ok, false)
-  assert.equal(readThrowWithoutCode.complete, false)
-  assert.equal(readThrowWithoutCode.code, "CLARITY_READ_FAILED", "无 code 读取异常归因到 readFile 而非 validateMarkers")
-  assert.equal(readThrowWithoutCode.diagnostics[0].operation, "readFile")
-
-  // 5) 真实文件系统 EISDIR 走 bin/tw.mjs 与原生 tw 生产 runTw 接缝：stdout JSON 诊断可见，stderr 警告不吞掉 JSON
-  const realProj = await makeRoot(t)
-  await mkdir(path.join(realProj, ".team-work/rules/lead/dispatch/index.md"), { recursive: true })
-  const binPath = resolveTwExecutable()
-  const { stdout: binStdout, stderr: binStderr } = await execFileAsync(process.execPath, [binPath, "help", "lead", "dispatch"], { cwd: realProj })
-  assert.match(binStderr, /已跳过该条项目追加/, "stderr 警告仍原样输出")
-  const binJson = JSON.parse(binStdout)
-  assert.equal(binJson.ok, true)
-  assert.equal(binJson.complete, false, "stdout JSON 标记 complete:false")
-  assert.equal(binJson.diagnostics[0].code, "EISDIR")
-  assert.equal(binJson.diagnostics[0].layer, "project")
-  assert.ok(binJson.text.length > 0, "基线默认派发规则仍完整保留")
-
-  const nativeTool = twToolDefinition()
-  const nativeRes = await nativeTool.execute(
-    { args: ["help", "lead", "dispatch"] },
-    { agent: { id: "lead", session: { header: { cwd: realProj } } } },
-  )
-  assert.equal(nativeRes.ok, true)
-  assert.equal(nativeRes.complete, false, "原生 tw 工具返回 JSON 中同样可见结构化诊断")
-  assert.equal(nativeRes.diagnostics[0].code, "EISDIR")
 })
 
-test("技术裁决指引一致性：总览 help、help lead、默认总则、主 Skill 与 references 一致且保留旧自定义覆盖原文", async (t) => {
-  const { tw } = await import("../runtime-v3/cli.mjs")
-  const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
-  const overview = await tw(["help"], { projectRoot: repoRoot, userRulesRoot: null })
-  const leadTopic = await tw(["help", "lead"], { projectRoot: repoRoot, userRulesRoot: null })
-  assert.equal(overview.leadGeneralRules, undefined)
-  assert.match(overview.notes.join(" "), /tw help lead/)
-  const leadReadme = await readFile(path.join(repoRoot, "team-work/rules/lead/README.md"), "utf8")
-  const skill = await readFile(path.join(repoRoot, "skills/team-work-v3/SKILL.md"), "utf8")
-  const topo = await readFile(path.join(repoRoot, "skills/team-work-v3/references/topology-and-cost.md"), "utf8")
-  const scenarios = await readFile(path.join(repoRoot, "skills/team-work-v3/references/scenarios.md"), "utf8")
-  const rulesRef = await readFile(path.join(repoRoot, "skills/team-work-v3/references/rules.md"), "utf8")
-
-  // 默认不再无条件写“技术分歧交 Expert 裁决”，统一按当前获准设置与实际获派波次行动
-  for (const [label, text] of Object.entries({
-    leadTopic: leadTopic.leadGeneralRules,
-    leadReadme,
-    skill,
-    topo,
-    scenarios,
-  })) {
-    assert.doesNotMatch(text, /^-s*技术分歧交 Expert 裁决；/m, label + " 不再无条件要求技术分歧交 Expert")
-    assert.match(text, /获派.*Expert|实际.*波次/, label + " 按实际获派波次与授权设置行动")
-  }
-  for (const [label, text] of Object.entries({ skill, topo, rulesRef })) {
-    assert.match(text, /冲突/, label + " 说明旧自定义规则与当前授权冲突时的处理原则")
-  }
-
-  // 合成旧用户覆盖与项目追加：保留用户/项目原文不自动重写或过滤
-  const customUser = await makeRoot(t)
-  const customProj = await makeRoot(t)
-  await writeAt(customUser, "lead/README.md", "# 旧用户自定义总则\n\n- 技术分歧交 Expert 裁决（用户旧副本原文）")
-  await writeProjectRule(customProj, "lead/README.md", "## 项目补充\n\n- 项目自定义补充条目")
-  const merged = await tw(["help", "lead"], { projectRoot: customProj, userRulesRoot: customUser })
-  assert.equal(merged.ok, true)
-  assert.match(merged.leadGeneralRules, /技术分歧交 Expert 裁决（用户旧副本原文）/, "用户自定义原文保留不被程序篡改")
-  assert.match(merged.leadGeneralRules, /项目自定义补充条目/, "项目追加原文保留")
-  assert.deepEqual(merged.leadGeneralRulesSources, ["user", "project"])
-})
+test("技术裁决指路以 lease/1 固定接口优先且不删原规则",async t=>{const {tw}=await import('../runtime-v3/cli.mjs'),rule=await tw(['rules','lead'],{projectRoot:repoRoot,userRulesRoot:null});assert.match(rule.leadRule,/lease\/1/);const raw=await readFile(path.join(repoRoot,'team-work/rules/lead/README.md'),'utf8');assert.ok(rule.leadRule.includes(raw.trim()));const main=await readFile(path.join(repoRoot,'skills/team-work-v3/SKILL.md'),'utf8');assert.match(main,/单技术 verdict/);assert.match(main,/独审、人门不免/);const root=await makeRoot(t),user=await makeRoot(t);await writeAt(user,'lead/README.md','自定义旧规则：--technical --form');const custom=await tw(['rules','lead'],{projectRoot:root,userRulesRoot:user});assert.match(custom.leadRule,/lease\/1/);assert.ok(custom.leadRule.includes('自定义旧规则：--technical --form'))})

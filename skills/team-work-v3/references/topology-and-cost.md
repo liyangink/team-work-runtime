@@ -1,3 +1,5 @@
+> 当前 lease/1：本篇仅讨论拓扑与成本，具体语法以当前 help 为准。Expert 为单一 verdict；Lead 复用实际 ready 并只写一次简短 brief，规则由插件原样合并冻结；没有事实时最多一次合法取数，暖续派不额外增请求。
+
 # 拓扑与成本（v3）
 
 ## 默认模型由策略确定
@@ -12,23 +14,23 @@
 - **任务角色模型**：`agents.json.roles`。查看 `tw roles --task <n>`；显式改 `tw roles --task <n> --set owner=<provider>/<model>[@<effort>]`；按当前配置重解析 `tw roles --task <n> --resolve`；清除 `--clear owner`。
 - **包级模型**：`packages.json[].model`。`tw plan` 入参可给 `model`，或都不给（复用 `roles.owner`）；落盘前一律解析成 `ModelRef`。
 - **缺定位**：项目 policy 没有 `roles` 兜底段时，owner/challenger 仍可用场景 `ownerTier/challengerTier`，expert 模型会 unresolved（不猜默认档）；实际需要该角色时，补齐配置后 `tw roles --resolve`，或按用户明确指定的模型 `tw roles --set expert=<provider>/<model>`。主责和独立评审始终需要；仅当前及所有前向可达阶段均不需裁决时，缺 expert 不阻断确认及推进。模型缺失而实际需要时按工具回执修复，意图卡可能无肯定选项；不得假定选项 1 恒代表确认。三角色投影均保留，本阶段未启用不等于整个任务跳过。
-- **确认**：初次推进与变更按同一判据核对用户原话；明确指令用原 O 关联保留项、同次 at 认领新项，逐项匹配实际值且无待核对、待答问题才直接登记。确有信息差且需要在首派前确认时，首次 `tw-dispatch`（无插件终端为 `dispatch-plan`）在任务锁内签发唯一完整意图卡。新卡用 `kind`、`factsVersion: 2`（新意图）或 `factsVersion: 1`（旧意图、刷新与恢复）、`facts` 识别；完整 `facts.contract` 含角色、分工、范围及验收等，`facts.diff` 给中文基准、逐项旧→新及授权覆盖状态，只把变更置于首屏，未变项从本卡完整合同展开。有直接登记补充时以包含补充的有效基准为准；直接登记后未有原卡或基准不可核验时出完整卡，呈现 `facts.baselineNotice` 与全部本次 `missing`、`gaps`，不重问已覆盖项。`intakeFingerprint` 仍绑定完整快照，`binding` 仅供工具。Lead 按完整事实排版、原编号与后果防漏报，原话后置；答复携带实际展示卡的 `decisionId`。只展示过唯一一张完整卡 A、用户仅回复确认且语境无歧义时，直接按 A 的展示记录取 ID 确认，不追问；多张卡均已展示而无法确定答复所指时，先请用户澄清、暂停决定与派发，不猜。已有会话换模型仍用专用卡。
+- **确认**：初次推进和实质变更用同一实际合同。候选各条款槽为完整有序数组，原 O 项用 {ref:编号} 保留、{redeclare:编号} 明确同文新建，新文字实际新增；不靠原话认领某字段。只有本次明确用户原话完整覆盖实际候选、无待核对/待答时，用 --user-quote 直接登记（不能拿一句局部方向批准整份计划）。否则呈实际签发的确认卡：viewVersion:2、kind、factsVersion:3、facts；合同与差额按 facts.contract、facts.diff.basis/changes 的实际 label/operation/previous/current 核对，列齐未答 gaps、已答 answeredGaps、实际签发角色/模型、分工、范围、义务、豁免与禁止。首次无基准完整展示；重签说明当前基准和完整变化，未变部分仍从本卡 contract 展开，不能用旧批准补猜。按确实展示且被答复的 decisionId 和原 choices.n 交 tw decide，多卡/前置/失效及原话后置见[场景指导](scenarios.md#汇报lead-转述卡片时)。已有会话换模型仍按专用卡。
 - `effort` 语义：只保存实际配置、与宿主兼容的推理设置；不配置就不写该字段——禁止空串与 `"none"`。新式确认卡中文 effort 未指定为「未设置」，不认识的供应商值按实际设置呈现，不猜强度。
 
 ## 用户显式控制技术裁决
 
-- 是否执行技术裁决与裁决模型独立。默认由 `default.json` 的 `scenes.<teamScene>.core` 决定。仅按用户明确方向用 `tw open`/`tw intent` 的 `--expert-review policy|require|skip` 和可重复的 `--expert-stage <stageId>=policy|require|skip|inherit`（人工门返工用 `--user-direction.amend` 的 `expertReview` 与 `expertStages`，详细参数与示例查 `tw open --help`、`tw intent --help`、`tw decide --help` 及[主技能](../SKILL.md#lead-操作)）；阶段要求/跳过优先，阶段 policy 回策略而不是继承任务默认，inherit 删除阶段覆盖，任务 policy 清除任务默认。
-- 决定依据是核验后的已授权完整意图，不是待确认的设置或模型是否解析；卡面当前及其他阶段的拟议覆盖都列明，逐字段或条目绑定真实用户原话/实际卡片确认。无覆盖时沿用旧指纹与策略，不以在途裁决改配置，不改无保护的旧任务。
+- 是否执行技术裁决与裁决模型独立。默认由 default.json 的 scenes.<teamScene>.core 决定。仅按用户明确方向用 tw open/tw intent 的 --expert-review policy|require|skip 和可重复的 --expert-stage <stageId>=policy|require|skip|inherit；实际人工门返工选择上的新方向用 --user-quote 与 --amend JSON（含 expertReview、expertStages，查 tw help decide）。阶段要求/跳过优先；阶段 policy 回策略，inherit 删除覆盖，任务 policy 清除默认。
+- 决定依据是已确认的完整实际合同，不是拟议设置或模型解析结果；实际需要确认时卡面列齐拟议覆盖，选择确认按实际后果生效；完整明确原话可直接登记完整候选。无新授权沿用有效合同及策略，不用在途裁决改配置，不向只读历史任务写入。
 - 免除 expert 模型阻断只扫描当前及任务的前向推进可达阶段：按阶段完成的任务只查当前与结束阶段，走完整流程只沿正向流程边，不因收尾回退边预先要求裁决模型。是否执行仍按每次实际推导结果；已授权切换导致人工门凭证失效时，按 Runtime 指引重新评审/裁决与确认，不沿用旧批准。独立 Challenger 评审和人工门保持原要求。
 - **按当前获准设置与实际波次行动**：仅在现行已授权要求裁决且实际获派 Expert 波时由 Expert 裁决；已授权跳过（skip）时仍完成非作者 Challenger 独立评审，有合法 must-fix 时按原波次返工；未解决的实质分歧沿既有 `review --recommendation escalate` 升级与技术取舍/轮次用户决定卡处理，不得为收敛擅自增派 Expert 或自行裁定技术结论，也不以成本或范围强行接受缺陷；已要求裁决（require）也不替换实际 escalate 的停门。若旧的用户公共或项目自定义 Lead 规则副本仍无条件要求技术分歧交 Expert，Lead 应明示该旧提示与当前授权/实际波次冲突，以当前授权与实际返回波次为准，授权不明先澄清。
 
 ## 角色（与 tw 工具的对应）
 
 - 已收到带角色、范围与交付指令的派单就是成员；不执行 Lead 的开任务、拆包和正式波次派发，不因总目标或八视角目录重建团队。只读助手仅查本职责内的限定小问题，junior、可写为空、不得继续委托，由成员核验整合。
-- **Lead**：流程与完整性核对，不做技术裁决；`tw open/plan/dispatch-plan/run 查状态/decide/intent/route` 的调用者，派单的转发者（DSH 内经 tw-dispatch 派发）。
+- **Lead**：流程与完整性核对，不做技术裁决；`tw open/plan/status/decide/intent/route` 的调用者；DSH 用原生 tw-dispatch 核当前 ready 并携每槽唯一 brief，终端用 dispatch-plan --ready/--brief，实际原单查 --emit-delivery <key>。
 - **Owner**：唯一范围与制品负责人；`tw deliver` 交付，回应轮 = 同路径原地修订或证据反驳。
 - **Challenger**：非作者攻击事实/推理/边界/失败路径；只出 findings 与 recommendation，不改制品；组合评审的 findings 标包归属。
-- **Expert（裁决者）**：获派裁决波时作技术裁决；`tw review --technical`；制品变化强制重新裁决；新语义实质合同实际变化后先新组合 Challenger 再必要 Expert（同字节也重评），原轮次/额度规则不变。
+- **Expert（裁决者）**：获派裁决波时作技术裁决；`tw review --verdict <实际单项> --summary <依据、风险、下一步>`；制品变化强制重新裁决；新语义实质合同实际变化后先新组合 Challenger 再必要 Expert（同字节也重评），原轮次/额度规则不变。
 
 各角色共享本轮验收基线。Owner 独立核验并可证据反驳；Challenger 的 rework findings 只放本轮关闭依据，其他发现保留在摘要或已有交付物；Expert 区别技术风险与修复授权，扩大需求由 Lead 先请用户决定。详细分流见[场景指导](scenarios.md#验收基线与意见分流)。
 
@@ -50,3 +52,10 @@
 明晰表达只随 Lead 卡片的同源反吐段出现，成员卡不再有独立明晰块，不增加文案角色或审查轮次；独立技能可单独使用，不要求在 TWR 双调用。短段送达成本与模型档位分开核对，规则装载缺失不改变角色模型或人工门，见[规则库](rules.md#lead-通道skill-指路与工具反吐)。
 
 每轮都有挑战者：Owner 产出 → Challenger 可验证问题 → Owner 独立核验修订或反驳；获派 Expert 时作技术裁决。复审先查阻塞关闭及修改回归，已关闭事项无新证据不重开；第三轮聚焦关闭条件与残余风险。新重大问题仍可提出，须说明证据与本轮关系，不能以轮次或成本强行接受缺陷。展示轮号不变，已有效交付的人工授权返工不占自主额度。待返工包耗尽额度才出 [追加一轮 / 结束任务] 卡片；追加只授权卡上列出的耗尽包各做下一轮，不替代任何范围或制品批准。
+
+实际只读/授权入口的参数示例；替换真实任务、实际原卡及人授，不把示例当许可。
+
+```json
+["roles","--task","sample","--set","owner=provider/model@high","--user-quote","用户明确选择完整当前候选及这个主责模型"]
+["decide","--task","sample","--decision-id","dec-example","--choice","2","--user-quote","用户明确要求本次返工阶段裁决","--amend","{\"expertStages\":[\"implementation=require\"]}"]
+```

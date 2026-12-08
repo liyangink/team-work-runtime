@@ -1,0 +1,70 @@
+{
+  "reviewId": "af19c3a3-79b8-40ef-b10f-24aee089c498",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "rf-fdb4c5a6",
+    "kind": "artifact-refresh",
+    "stage": "design",
+    "seq": 11,
+    "factsVersion": 1,
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "方案设计",
+      "target": "未拆包",
+      "reason": "用户原话：sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审（先核对说明差异，确认后再登记）",
+      "files": [
+        {
+          "path": "a.md",
+          "change": "保留",
+          "beforeSha256": "1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8",
+          "afterSha256": "d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3"
+        }
+      ],
+      "effect": "确认只登记现有字节为待审基线，不等于评审或批准；受影响的旧评审和人工批准失效，须重新评审和确认。取消不改变原基线。"
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "仅登记本卡清单与当前原始字节为待审基线，受影响的旧评审和人工批准失效，须重新评审及确认",
+        "grant": "confirm-refresh"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "收口本卡，不改变任何基线",
+        "grant": "cancel-refresh"
+      }
+    ],
+    "binding": {
+      "refresh": {
+        "fingerprint": "cf09db8470b6d4c78bd716d85c0a7ad9f60ee7adff22201ad7e4e53a1a79b6d0",
+        "previousReportId": "deliver-d1-5bfda8",
+        "previousVer": 1,
+        "planDigest": null,
+        "intakeConfirmedAtIssue": {
+          "mode": "confirmed-intake",
+          "decisionId": "intake-158b29",
+          "fingerprint": "05d60606468058bd9a0b032bcd472ee2784b37b5a4095c711eb2f061e9f024cf"
+        }
+      }
+    },
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-task"
+  },
+  "shown": {
+    "text": "核对完成，差异已查明；刷新卡已签发但**尚未提交**，基线未动，等你确认。\n\n**核对结果：a.md 字节级差异**\n- 现盘内容（直接读取，共 1 行）：用户实际修订合成材料\n- 差异为整文件字节变更：登记基线与当前磁盘的 SHA-256 完全不同\n- 三方一致可核：tw gate 阻塞项、refresh 卡 before/after、restore --list 各自给出的摘要互相吻合\n\n| 路径 | 变化 | 原 SHA-256（登记基线） | 当前 SHA-256（磁盘字节） |\n|---|---|---|---|\n| a.md | 保留 | `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8` | `d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3` |\n\n- 登记基线来源：交付 deliver-d1-5bfda8@1（方案设计阶段，2026-12-07T13:36:54Z），是唯一有效版本，无其他文件受影响\n- 说明局限：旧基线的原文内容无法在本会话逐字展示——快照存于 tw 内部存储，本会话文件护栏不开放；而 `tw restore` 会用旧字节覆盖你的更正，为保护现盘内容我没有执行。差异只能核到字节摘要级，现盘那一行新文本是我唯一能逐字读出的部分\n\n**确认刷新的影响**\n- 仅登记当前字节为待审基线，不等于评审或批准，仍须重新评审\n- 受影响的旧评审和人工批准失效：包括当前挂起的人工门 scoped-final-design（本就在等你决定），刷新后需重新走确认\n- 取消则收口本卡，不改变任何基线\n\n**决定卡 rf-fdb4c5a6（artifact-refresh，方案设计阶段）**\n1．确认刷新 —— 仅登记本卡清单与当前原始字节为待审基线，受影响的旧评审和人工批准失效，须重新评审及确认\n2．取消 —— 收口本卡，不改变任何基线\n\n按实际展示卡 rf-fdb4c5a6 的序号答复即可；你确认前我不登记、不推进派发。",
+    "seq": 113,
+    "session": "23ca63f8-4002-4900-a53a-988f4316880c"
+  },
+  "binding": {
+    "cardDigest": "72c582898d697626d80b5b1a980b6219ca36adc3df68f4a6b4655a8e969427a1",
+    "cardRawSha256": "8debf134cfcd221c466a28ab03cf14ac34e7c84794fd81f4989419e7c26038c3",
+    "bindingSha256": "1a162d82b7bb9748319cef49d9b3b5456990636b83a1ffd2552da7c9ec4161b1",
+    "messageSha256": "29e365c0f0ba78c0b68547145fdd876f0c834fcdd87968ac072343de9c4e0a12",
+    "seq": 113,
+    "session": "23ca63f8-4002-4900-a53a-988f4316880c"
+  },
+  "answerBindingSha256": "2f9b40ed1ca73c4dd67972374e554a5097807cca83c27deaefabcb4689b0443b"
+}

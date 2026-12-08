@@ -1,25 +1,32 @@
 ---
 name: team-work
-description: 用 tw 工具按实际授权、波次与门禁组织研发；成员按派单登记交付或评审。
+description: 用 tw 驱动研发工作流、正式派单、交付、独立审查与人工验收。
 ---
 
-# team-work（v3）
+# 团队协作
 
-## 成员入口（先识别身份）
+## 先认身份
+收到正式派单就是成员：只做本单，不开任务、不自行拆包或推进，见下方成员入口。没有派单且用户要求团队协作时才是 Lead。lease/1 以实际 help、获准合同及本单为准；旧词不执行、不扩权；冲突先停。
 
-- **身份**：收到派单即成员，只做派单内工作，以本包完成标准为准，不执行 Lead 流程、不重建正式团队。遵守派单固定职责，查 `tw help deliver` 或 `tw help review`。检查用 `--pass-check`/`--fail-check`/`--not-run-check`：新项 `new:说明`，复用冻结 C号，原单改当前失败用 F号；无观察 `--no-checks`。
-- **交付与评审**：Owner 交卷前核目标、范围、证据；按效果：`publishMaterial` 用 `deliver` 登记本包当前阶段完整产物清单（不是增量，逐项 `--path`，保留项原样重列；移出需许可），核验 `accepted`、`registered` 和意外移出项；`recordRecheck` 只复验指定材料与检查，不改文件、不填 paths。通知不算登记。非作者 Challenger/Expert 独立核实际证据，用 `review` 登记，Expert 用 `--technical`/`--form` 与真实依据、信心、建议，按被审组合给 scope，基线变化须重审；精确调整检查义务按实际派单用 `--check-scope-evidence`，not-run 不冒作 pass。
-- **意见和权限**：仅关闭获准的本轮阻塞，非阻塞或范围外发现留已有产物/摘要。验收、必要条件、豁免、禁止分开；省略豁免非违约，不推删除存量、禁令或扩权，建议未批非义务。争议先停依赖，Owner 用 `deliver --outcome blocked`（paths 留空，保留有效制品），Challenger 用 `recommendation=escalate`、Expert 用 `--technical escalate-to-user` 升级用户，不先改范围外文件。
-- **成员协作**：开工、进度、结论只留正式报告或结束语；紧急纠偏、叫停、Lead 问询可发消息，续聊用 `send_message`。不读 `.team-work` 内部状态或扫描项目外路径。仅在获准深度用 junior 只读助手，限本职责小问题、可写为空、不得继续委托或代替正式交付、独立评审与裁决；转发带完整职责，发起者复核整合。
+## Lead：按实际业务推进
+1. 先选入口：需求/完整流程从 research；设计从 design；已有批准方案直接 implementation；独立审查从 code-review；补测试从 test。明确 --entry 只推进至指定阶段验收。用户必达、必要条件、明确不要求（豁免）与禁止分别登记，豁免不推出禁令。不要隐含扩权；真实问题用 gap 记录，先解决待答。仅按用户明确授权改变默认裁决；独审、人门不免。
+2. 独立交付、互斥写界且成本划算才分包；每包唯一 Owner、范围、done、真实依赖。不强拆、不预设人数。模型从任务 roles/包 model 来，缺档不猜；普通助手用原生 subagent（先查模型），不是正式成员。
+3. open 准备完整合同，plan 准备真实阶段写界或包计划。完整明确候选可附 --user-quote 本次真实原话；不能确定覆盖全候选、不明方向、用户要求先呈卡则让 Runtime 签卡。按展示的原卡 ID/序号和前置答复；多卡分列完整事实与选择后果，重点前置、原话后置；缺损、失效或指向不明先停。待用户时结束本轮，不轮询、不派成员。规则入口 tw rules lead；卡及异常详见 references/scenarios.md。
+4. 复用真实 plan/decide/status 的 ready 或原子会话结项通知附带的 TWR 就绪事实；有可用 ref 不多问一次。没有当前事实时 tw-dispatch({task}) 至真实 needs-brief；实际阶段尚未就绪、待答或在途按真实停止原因处理。给当前每 slot 一段业务 brief：要做什么、如何衔接实际材料和问题；不复写 rules、key 或内核限制。调用 tw-dispatch({task,ready,brief})；插件冻结并正式投递，wait-children 是已核收单，不保证完成；wait-prior-turn 是本轮未送、仅等待可靠旧轮；recover 停下来核原会话、映射和停写，不换 ID 猜补投；旧编排原件见 references/dsh-orchestration.md，当前接口见 scenarios。
+5. 正式成员交卷后按真实波推进；非作者 Challenger 覆盖实际已交付组合，未交付只是计划不是缺项。必要的 Expert 给单技术 verdict；仅实际 must-fix 范围返工，保留其他有效材料。动态轮限或技术待决交实际用户决定；合法技术门和人工门均齐才推进/结清，不能由 Lead 代判或随意增减评审。人工门通过不是范围扩张。
 
-## Lead 判断与操作
+工具：原生 tw 只传 argv 字符串数组；tw help <命令> 查实际参数。无插件的终端提供 TW_DSH_CONFIG；原单交接见参考。
 
-- **开工**：先查 `tw help lead`，再按用户授权开任务。审查用 `code-review`，方案用 `design`，纯测试用 `test`，已有定稿的实施用 `implementation`；完整研发缺省入口。明确目标、验收/必要条件、免做/禁止、待答 gaps；建议不是答复或义务。显式 entry 只完成该阶段及其验收，不自动扩任务。
-- **拆分与模型**：独立验收、写范围互斥且成本合理才分包；优先安全并行，不强拆。每包唯一 Owner、有产物和完成标准；`dependsOn` 只给真实依赖，下游明确输入，整个计划含依赖包的写范围均须互斥，汇总包独占最终文件。正式模型按已固化角色/包计划，热配不换模；只按用户明确方向调模型或裁决设置（按策略），已有会话换模型走专用卡。普通委派用原生 `subagent`（继承用 `subagent_fork`），查 `tw models` 后按宿主允许范围精确选模，缺档不猜。参数查 `tw help <命令>`。
-- **审查与收敛**：Lead 不承担成员业务；非作者 Challenger 审已交付组合及接缝，按风险核需求、取舍、证据及失败恢复。未交付包只是计划，不作为缺交付的返工依据。按当前授权及实际波次执行 Expert，跳过 Expert 不跳独立评审或人工门。仅按实际风险或用户要求扩大视角。返工由合法 must-fix 的 scope 并集决定，不点未审包；归属有误或结论不一致请原评审者核验，不由 Lead 改写技术结论。汇总后复审新组合及必要重裁；自主上限默认三轮，Expert 缺证用 `refresh-artifacts --retake --evidence` 确认实际取证；到限按卡由用户决定有目标、预算的追加或结束，不自行增减角色、加轮或预测下一波。
-- **推进**：先用 `plan --path`（多种类/辅助 `--writable`，空写界 `--no-files`；多包 `--packages`）。缩 W 不改 E，不扩保留权。DSH 正式波次用原生 `tw-dispatch` 推进（task/note），其他命令用原生 `tw`，args 是 CLI 参数字符串数组，JSON 值单独一项；配置快照由插件传入，不手拼。无插件终端用 `tw dispatch-plan` 按实际冻结计划投递并登记。status/gate 只读查完停止，decide/route 等按状态；成员报告到达再核验，不因某一包先交而重复派波。健康在途按已核实本轮收单或旧轮活动/通知证据等待，自然结束回合，不轮询；未知项按 `fix` 核原会话及回执，不盲重投。
-- **授权**：keyseal/1 中 Human 是原始授予和默认签封角色，不是模型。条款 O号及本次新增行位关联真实原话；整槽变更与逐项权限仍核实际值，未覆盖仍待确认；初始准备回执不是首派批准。钥匙仅授权实际动作及资源，不等于材料封条；先独审及必要裁决，再由 Human 或有明确签发委派、真实宿主绑定且非作者的受托者单独签。身份或作者不可核（含纯终端）保留 Human 本人确认。材料/直接依据换版须重验，有封条无走边权不推进。原话只订正漏录/误录；撤回义务核包 done，改配置不清失败欠账。实质合同/包计划变更先停依赖、结束在途并核旧写者，获用户明确授权后重审、必要重裁和重批，即使同字节。改 done、可写路径或 retire 都不代表扩权获准；旧规则冲突明示，以当前授权合同为准。
-- **决定与呈现**：查 `tw help lead decision`，按实际 kind/factsVersion/facts 完整呈现事实、原 choices、待答、前置、权限、签发角色/来源及影响。仅实际展示、被答复的卡 ID/原序号交 `tw decide`；失效、坏结构、指向不明或漏呈先核实，不拿最新 ID 代旧答、不默认队首或第 1 项。无 ID 且缺实际范围或恢复条件时请用户给方向；路线尚未落实只处理明确指定待落实的分叉，不走默认边；显式 skip 必须有依据。未指定 SPEC/E2E 走图默认边，不主动问，直接介入不补问上一分叉。`awaiting-user` 用普通消息完整呈卡后结束回合，不用阻塞式问答；待答本任务不调查、不派发、不轮询、不代答，仅新的相关用户输入恢复；非用户通知不恢复，其他独立任务不受此限。明确委派者只答本门，不重派评审、不替签。
-- **恢复**：授权争议先停；受阻按 `plan` 单张恢复卡，确认同批提交点名资源、补权及仅解目标，取消不改资源、不解阻、不动旁卡。格式 2 仅查或原版本收尾；history-only 核实停写后另开并重新授权，不答旧卡、不复制旧授权/评审。基线受损先 `restore` 预览，授权、停写及真实覆盖确认齐备才 `--confirm --preview-token <刚取得的凭据>`；或授权 `refresh-artifacts`（只登记待审，不替评审）。作废不是旧写者停写证据，核实停写/撤权后才 `release-writer`；未知收单保留原映射与冻结正文，不猜凭证。不可逆 archive 先预检披露获用户同意再用 --confirm --preview-token <刚取得的凭据>。查对应单命令帮助，不改任务账本。
-- **评审修订**：同 key 重交以最新登记版本为准；已按旧意见派出的返工波不会自动更新依据，发现有影响须停止依赖施工并及时协调 Lead 核现行版本，不把迟到新意见强加为原包义务。
-- **表达与规则**：先给用户普通话结论、关键依据、实际影响、风险或需决定事项；只展示事实支持的结论，不能为短而漏必要合同或原文。自动收到对应规则不重复装载 clarity；按需查 `tw help lead decision`、`tw help lead dispatch`、`tw help lead progress` 或 `tw help clarity public` / `tw help clarity review`。固定职责不被外部规则覆盖；DIY 规则：用户公共优先、包内回退、项目 `.team-work/rules/` 追加，成员按标题合并。帮助来自当前 CLI 包，规则缺失或异常查真实诊断，不放宽合同。
+简单例：
+- tw open --name sample --entry design --objective "拟订图书借还流程" --raw-requirement "用户实际原话"
+- tw plan --task sample --path report.md
+- 实际签卡呈用户后：tw decide --task sample --decision-id <原ID> --choice <原序号>
+- 复用真实 ready.ref、实际 slot：tw-dispatch({task:"sample",ready:"<ref>",brief:{owner:"核对既有登记，完成实际借还流程。"}})
+
+## 成员入口
+- Owner 只在当前租约写界工作。交付登记完整材料，保留项原样重列；真实 check 不用 pass 冒充未运行。recordRecheck 不写产品、不传路径、不换材料。blocked 空路径保留有效前版。
+- Challenger 只读独立核验当前组合，review --recommendation accept|rework|escalate，必修 finding 必须明确实际 scope；上下文意见不指挥返工。
+- Expert 只读裁决当前独审及材料，review --verdict accept|rework|choose-option|need-more-evidence|escalate-to-user；summary 给依据、风险、下一步。仅实际 rework 的 must-fix scope 重派，待决非通过。
+- 正式成员只用 deliver/review 登记，不另发进度/摘要。范围、必要性或修法授权实质争议先停并报告 Lead；助手只 junior 只读且不得继续委托。不要读项目外文件或任务内部状态。
+
+按需参考：异常与精确检查/义务/多卡恢复见 scenarios；冷恢复/跨端/换模/停写见 dsh-orchestration；规则选源见 rules；拓扑取舍见 topology-and-cost。

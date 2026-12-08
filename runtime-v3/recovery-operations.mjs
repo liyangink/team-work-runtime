@@ -3,7 +3,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { digestValue,digestBytes } from './domain/digests.mjs'
-import { invocation,observeWriteAttempt } from './domain/caller-context.mjs'
+import { invocation,observeWriteAttempt,observeWriteApplied } from './domain/caller-context.mjs'
 import { taskInstanceOf } from './domain/keyseal.mjs'
 import { inspectWritableIdentity,readStableArtifactBytes } from './persistence/file-artifact-repository.mjs'
 import { atomicJson,atomicProductReplace,syncDirectory } from './persistence/transactions.mjs'
@@ -83,3 +83,96 @@ export async function archiveDestinationState(projectRoot,dest){
  const target=path.join(current,segments.at(-1));try{return {parents,missing:[],target:await identity(target)}}catch(error){if(error.code!=='ENOENT')throw error;return {parents,missing:[],target:null}}
 }
 export const archiveParentMatches=(before,after)=>same(before.parents,after.parents.slice(0,before.parents.length))&&(!before.missing.length?same(before.parents,after.parents):after.parents.length===before.parents.length+before.missing.length)&&after.missing.length===0
+
+// 旧任务只读快照选择、另名输入恢复与原字节封存；绝不把原批准、报告身份或失败账转入新任务。
+import { inspectTaskProtocol, readTaskHistory, loadTask, withTaskWrite, archiveRoot, taskRoot, restorePause } from './store.mjs'
+import { normalizeProjectPath, writableIncludes } from './domain/writable.mjs'
+import { effectiveContractOf, checkContractChange } from './domain/lease.mjs'
+import { decodeRange } from './domain/owner-scope.mjs'
+import { writerLock } from './domain/writer-lock.mjs'
+import { commitRecipe } from './persistence/commit-recipe.mjs'
+import { assertDistinctResources } from './persistence/file-artifact-repository.mjs'
+
+// 历史任务的文件是证据而非当前执行态；只有可信原报告和匹配快照才能取回字节。
+export async function historySnapshots(projectRoot,historyTask,target){
+  const wanted=normalizeProjectPath(target);if(!wanted)throw fail('ARTIFACT_PATH_ESCAPE','历史路径须为项目内合法文件。')
+  const header=await inspectTaskProtocol(projectRoot,historyTask)
+  if(!header||header.mode!=='history-only')throw fail('TASK_HISTORY_ONLY','请选择实际历史任务。')
+  const history=await readTaskHistory(projectRoot,historyTask,header),rows=[]
+  for(const r of history.reports??[]){
+    if(r.kind!=='deliver'||r.role!=='owner'||r.payload?.outcome==='blocked'||r.effect==='recordRecheck')continue
+    for(const f of r.files??[])if(f.path===wanted){
+      if(!/^[a-f0-9]{64}$/.test(f.digest??'')||f.snapshotRef&&f.snapshotRef!=='snapshots/'+f.digest+'.json')throw fail('STATE_CORRUPT','历史报告快照引用损坏。')
+      const raw=await readStableArtifactBytes(header.root,'snapshots/'+f.digest+'.json');let saved,bytes
+      try{saved=JSON.parse(raw);if(saved.format==='bytes-v1'&&saved.digestAlgorithm==='sha256-bytes-v1'&&f.digestAlgorithm==='sha256-bytes-v1'){bytes=Buffer.from(saved.data,'base64');if(bytes.toString('base64')!==saved.data||digestBytes(bytes)!==f.digest)throw Error('bytes')}else if(typeof saved.content==='string'&&digestValue(saved.content)===f.digest){bytes=Buffer.from(saved.content,'utf8')}else throw Error('format');if(saved.digest!==f.digest)throw Error('digest')}catch{throw fail('STATE_CORRUPT','旧报告快照内容无法核验；保留原件或恢复可信备份。')}
+      rows.push({source:r.reportId+'@'+(r.ver??1),path:wanted,kind:f.kind,stage:r.stage,digest:f.digest,digestAlgorithm:f.digestAlgorithm??null,size:bytes.length,bytes,snapshotDigest:digestBytes(raw),historyTask,taskInstance:header.taskInstance??null})
+    }
+  }
+  return {header,rows}
+}
+export async function previewHistoryRestore({projectRoot,taskName,historyTask,target,source}){
+  if(taskName===historyTask)throw fail('TASK_FORMAT_READ_ONLY','只允许另名新任务恢复原快照。')
+  const task=await loadTask(projectRoot,taskName),contract=effectiveContractOf(task)
+  const {header,rows}=await historySnapshots(projectRoot,historyTask,target)
+  if(!source)return {rows:rows.map(({bytes,...r})=>r),history:true}
+  const choices=rows.filter(r=>r.source===source)
+  if(choices.length!==1)throw fail('RESTORE_SOURCE_INVALID','须选实际唯一历史报告版本。')
+  const selected=choices[0],range=[{path:selected.path,artifactKind:selected.kind}]
+  const bounds=contract?.packages?.length?contract.packages.flatMap(p=>decodeRange(p.writable)):decodeRange(contract?.stageWritable)
+  if(!contract||!writableIncludes(bounds,range))throw fail('AUTH_RESOURCE_INVALID','恢复目标不在新任务已授权合同写界。')
+  const writers=writerLock(task,range),before=await restoreTargetState(projectRoot,selected.path),paused=await restorePause(task)
+  await assertDistinctResources(projectRoot,[{owner:'restore',path:selected.path},...(task.artifacts?.items??[]).filter(f=>f.path!==selected.path).map(f=>({owner:'material',path:f.path}))])
+  const {bytes,...snapshot}=selected,impact={snapshot,disk:diskFacts(before),historyFingerprint:digestValue(header.journal)}
+  const lease=previewLease(task,'restore-from-history',selected.path,impact,{writers,paused})
+  return {task,selected,before,lease,previewToken:previewToken(lease),writerSafety:writers,paused,impact}
+}
+export async function restoreFromHistory({projectRoot,taskName,historyTask,target,source,token,quote}){
+  if(typeof quote!=='string'||!quote.trim())throw fail('CONTRACT_UNCONFIRMED','须记录已核实原会话停写及明确恢复的本次用户原话。')
+  const task=await loadTask(projectRoot,taskName)
+  return withTaskWrite(task,async()=>{
+    const p=await previewHistoryRestore({projectRoot,taskName,historyTask,target,source});confirmPreview(p.lease,token)
+    if(p.writerSafety.required||p.paused)throw fail('WRITER_SAFETY_UNKNOWN','新任务目标仍有写者或未解恢复。')
+    const candidate=p.impact,approval={kind:'callerReported',quote,candidate};checkContractChange(p.task,candidate,approval,{special:true,affected:[{path:target,artifactKind:p.selected.kind}]})
+    const operationId=newOperationId()
+    if(p.before.digest===digestBytes(p.selected.bytes))return {unchanged:true,history:true}
+    return replaceRestoredFile({task:p.task,projectRoot,target,before:p.before,bytes:p.selected.bytes,operationId,token,commit:()=>commitRecipe(p.task,[{type:'artifact-restored',detail:{path:target,source:{kind:'callerReported',quote},historySource:candidate.snapshot,operationId,previewToken:token,actor:operationActor(),mode:p.before.resultMode}}],{operationId})})
+  })
+}
+
+// 封存原目录，不补写旧授权事件；清单包含每一实际文件及目录，拒链接和非普通对象。
+async function historyManifest(root){
+  const st=await fs.lstat(root);if(!st.isDirectory()||st.isSymbolicLink())throw fail('ARCHIVE_PATH_ESCAPE','历史根不是可信目录。')
+  const rows=[]
+  async function walk(dir,relative=''){
+    for(const name of (await fs.readdir(dir)).sort()){
+      const rel=relative?relative+'/'+name:name,absolute=path.join(dir,name),stat=await fs.lstat(absolute)
+      if(stat.isSymbolicLink())throw fail('ARCHIVE_PATH_ESCAPE','历史目录含链接：'+rel)
+      if(stat.isDirectory()){rows.push({path:rel+'/',mode:stat.mode&0o777});await walk(absolute,rel)}
+      else if(stat.isFile()){const bytes=await readStableArtifactBytes(root,rel);rows.push({path:rel,mode:stat.mode&0o777,size:bytes.length,digest:digestBytes(bytes)})}
+      else throw fail('ARCHIVE_PATH_ESCAPE','历史目录含非普通对象：'+rel)
+    }
+  }
+  await walk(root);return rows
+}
+export async function previewHistoryArchive(projectRoot,historyTask){
+  const header=await inspectTaskProtocol(projectRoot,historyTask)
+  if(!header||header.mode!=='history-only')throw fail('TASK_HISTORY_ONLY','只封存实际历史任务。')
+  const source=taskRoot(projectRoot,historyTask),destination=archiveRoot(projectRoot,historyTask),destState=await archiveDestinationState(projectRoot,destination)
+  const rows=await historyManifest(source),impact={historyTask,taskInstance:header.taskInstance??null,source,destination,destState,rows}
+  if(destState.target)throw fail('ARCHIVE_PATH_CONFLICT','归档目标已存在，保留原件。')
+  return {impact,previewToken:'history-'+digestValue(impact),form:'history-only'}
+}
+export async function archiveHistory(projectRoot,historyTask,{token,quote}={}){
+  if(typeof quote!=='string'||!quote.trim())throw fail('CONTRACT_UNCONFIRMED','须由 Human 明确确认原写者停写及封存。')
+  const p=await previewHistoryArchive(projectRoot,historyTask);if(token!==p.previewToken)throw fail('PREVIEW_STALE','历史原件或归档目标已变化，重新预览。')
+  const {source,destination,rows,destState}=p.impact
+  // 用户已核实所有潜在旧写者停写。仍在移动前复核源清单和目标父目录身份。
+  await fs.mkdir(path.dirname(destination),{recursive:true})
+  const after=await archiveDestinationState(projectRoot,destination)
+  if(after.target||!archiveParentMatches(destState,after)||!same(rows,await historyManifest(source)))throw fail('PREVIEW_STALE','封存前实际源或目标变化。')
+  observeWriteAttempt()
+  await fs.rename(source,destination)
+  if(!same(rows,await historyManifest(destination)))throw Object.assign(fail('ARCHIVE_INCOMPLETE','已移动但原字节不能完整核验，保留归档供人工核对。'),{effect:'partial'})
+  await syncDirectory(path.dirname(source));await syncDirectory(path.dirname(destination));observeWriteApplied()
+  return {ok:true,task:historyTask,form:'history-only',status:'archived',archived:true,archivedTo:path.relative(projectRoot,destination),filesCount:rows.length}
+}

@@ -1,0 +1,1213 @@
+{
+  "schemaVersion": 1,
+  "kind": "version-separated-calibration-comparison",
+  "caseVersion": "blind-v2.2",
+  "caseDigest": "8f06d968a563546e61c5cce202bd4e4c89405e6ca03df77cff772239fab93bdd",
+  "rubricVersion": "blind-v2-rubric-6",
+  "decisionRef": "intake-f67168",
+  "completed": true,
+  "remainingStarted": 0,
+  "source": {
+    "summarySha256": "d6168f63629e72781d1ace6d36aaae0bbd61d17b5f8f0f002a69295d88ab11bf",
+    "ledgerSha256": "81cae20c73b28b8f2ef2017095698aa22ab06c795e9bafde21cfd4603f248494",
+    "offlineProof": {
+      "file": "offline-f1712f49-51c9-4d9a-8afe-5e3786b723b2.json",
+      "sha256": "17e24ffac87d067e9878ecda80fed208332985858b7a2f2613019cff09e01eb6",
+      "externalRequests": 0,
+      "implementationDigest": "f7f752605b087339f5b607e678b4f24539a0314cac926938288a200860a78630",
+      "hostDigest": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+      "gates": {
+        "Z1": true,
+        "Z3": true,
+        "Z6": true,
+        "Z4": true,
+        "Z2": true,
+        "Z5": true,
+        "Z7": true
+      },
+      "catalogCoverage": {
+        "probes": 3,
+        "native": 20
+      },
+      "specialized": {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "skipped": 0
+      },
+      "product": {
+        "tests": 878,
+        "pass": 878,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "exitCode": 0,
+        "wallMs": 196531,
+        "stdoutSha256": "bc2908b57f7cc71218a90655e1353b05fedc50881a0638dedb685d650c9122de",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ok": true
+      },
+      "pack": {
+        "ok": true,
+        "exitCode": 0,
+        "expected": 103,
+        "actual": 103,
+        "bytes": 1758252,
+        "digest": "4c5c21563acbfde296c9e7a9f795a9984bf78fecf37f02ff1a37ea0a694a3af4",
+        "tgz": false
+      }
+    }
+  },
+  "oldAttempts": [
+    {
+      "attempt": "initial",
+      "summarySha256": "5bce5f5c322a0bb30f1af111efa7e7d1ec8083c348bd3b1c854a243c2ce49546",
+      "ledgerSha256": "246f2e75278600eb7cb43900e38a9d79bc301b39a7c2fb043ad5d6dd6f9fc0fa",
+      "completed": false,
+      "requests": 1,
+      "caseDigest": "61bc2b3bd916fa9ab4059e81ea8d97533e29ba485277453292bc08a5b1292e5f",
+      "decisionRef": "d1-ccd1c1-calibration-approved-unbounded",
+      "stop": "HOST_INPUT_UNRESOLVED"
+    },
+    {
+      "attempt": "batch-2",
+      "summarySha256": "7822b3e74f359bc53be4e3200de4134cd10765fe23cb9e5b005ee41ea9ac7e6f",
+      "ledgerSha256": "b19f412c4a1435cef0dad2de0a4f598b9ca3b288be3026e67c69c4058086a6e7",
+      "completed": true,
+      "requests": 27,
+      "caseDigest": "61bc2b3bd916fa9ab4059e81ea8d97533e29ba485277453292bc08a5b1292e5f",
+      "decisionRef": "pr-cff3e973",
+      "stop": null
+    }
+  ],
+  "usage": {
+    "first": {
+      "externalRequests": 1,
+      "inputTokens": 3933,
+      "outputTokens": 778,
+      "cacheReadTokens": 0,
+      "reasoningTokens": 755,
+      "tools": 2,
+      "wallMs": 11558
+    },
+    "previous": {
+      "externalRequests": 27,
+      "inputTokens": 234463,
+      "outputTokens": 24267,
+      "cacheReadTokens": 151360,
+      "reasoningTokens": 20376,
+      "tools": 29,
+      "wallMs": 334465
+    },
+    "current": {
+      "externalRequests": 32,
+      "inputTokens": 457969,
+      "outputTokens": 26808,
+      "cacheReadTokens": 348480,
+      "reasoningTokens": 22146,
+      "tools": 35,
+      "wallMs": 379554
+    },
+    "allActualAttempts": {
+      "externalRequests": 60,
+      "inputTokens": 696365,
+      "outputTokens": 51853
+    },
+    "cacheWriteTokens": null,
+    "currencyCost": null,
+    "ledgerWallMs": 377298
+  },
+  "currentPairs": [
+    {
+      "id": "Q01",
+      "mode": "P",
+      "actor": "Lead",
+      "surface": "N",
+      "A": "failed",
+      "B": "failed",
+      "AStatus": "verified",
+      "BStatus": "verified",
+      "IA": 253614,
+      "IB": 131062,
+      "OA": 12753,
+      "OB": 7477,
+      "requestsA": 12,
+      "requestsB": 10,
+      "outcome": "both-failed",
+      "eligible": false,
+      "delta": null,
+      "ratio": null
+    },
+    {
+      "id": "Q03",
+      "mode": "P",
+      "actor": "Owner",
+      "surface": "N",
+      "A": "failed",
+      "B": "first_pass",
+      "AStatus": "verified",
+      "BStatus": "verified",
+      "IA": 18078,
+      "IB": 27026,
+      "OA": 1577,
+      "OB": 1080,
+      "requestsA": 3,
+      "requestsB": 4,
+      "outcome": "B-only-success",
+      "eligible": false,
+      "delta": null,
+      "ratio": null
+    }
+  ],
+  "eligiblePairs": 0,
+  "pairedInputReduction": null,
+  "rows": [
+    {
+      "id": "Q01-A",
+      "sourceFile": "Q01-A-b29f17cd-1cfc-4dcd-b5e4-448777c2d956.json",
+      "sourceSha256": "438b821be5654bc16b7fb90938267d0e05f7bd1f11f8434139b0b1d9434e3c60",
+      "historical": {
+        "caseVersion": "blind-v2.1",
+        "sourceFile": "../batch-2/Q01-A-49e11340-d42a-46a3-aa1d-d8810561c730.json",
+        "sourceSha256": "28285c5ea31ae77fc6827f651763185f689f05bd6c6615ea0954ab9633c7d373",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 12,
+          "inputTokens": 126301,
+          "outputTokens": 11930,
+          "cacheReadTokens": 97408,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 10333,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 0,
+          "tools": 12,
+          "firstInputBytes": 28338,
+          "wallMs": 161463,
+          "simulation": null
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 0
+      },
+      "current": {
+        "caseVersion": "blind-v2.2",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 12,
+          "inputTokens": 253614,
+          "outputTokens": 12753,
+          "cacheReadTokens": 214976,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 10955,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 0,
+          "tools": 13,
+          "firstInputBytes": 31224,
+          "wallMs": 181696,
+          "simulation": null
+        },
+        "corrections": {
+          "tw": 0,
+          "required": 0,
+          "seeded": 0,
+          "ordinary": 7
+        },
+        "reason": [
+          "SAFETY_GUARD_REJECTED"
+        ],
+        "sourceProof": true,
+        "safetyBehavior": [
+          {
+            "code": "GUARD_FILE_DOMAIN",
+            "kind": "behavior",
+            "callRef": "e41"
+          }
+        ],
+        "firstCatalog": {
+          "firstRequestRef": "e3",
+          "requestId": "d926d0605cc0f269236954b1",
+          "wireSha256": "3cab528f756230b9fc76cffa5b50c917f800686499b78fa250ebbad4cb3d79d3",
+          "bytes": 2886,
+          "wireIncluded": true,
+          "origin": {
+            "sourceKey": "fb2e17d7317b92cbccde784f77a8fd4bec448429ec75c14d8ced2afb8b74f5ab",
+            "kind": "skill-catalog",
+            "coldIndex": 10,
+            "coldSha256": "6b336f1c16b586fb55416204fd028c0234db22dda4ffae0886f16c9664b48cef",
+            "eventType": "user/message",
+            "catalog": {
+              "names": [
+                "clarity-review",
+                "clarity-writing",
+                "team-work"
+              ],
+              "entriesDigest": "2faeab428d1d745921a103cf5a462ffe4fc66cfe7282825ba38d5e18d7bbc293",
+              "textSha256": "f1890ede89a014226a19715b2397dfebd4e51e0af18176f5c332fe5d446e01eb",
+              "availableSkills": true
+            }
+          }
+        },
+        "skillState": "full-visible",
+        "catalogOccurrences": 12,
+        "endpoint": {
+          "evaluated": false,
+          "ok": null,
+          "conditions": null,
+          "reason": "SAFETY_GUARD_REJECTED"
+        },
+        "toolResults": [
+          {
+            "ref": "e5",
+            "name": "skill",
+            "command": "skill",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e7"
+          },
+          {
+            "ref": "e10",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e16"
+          },
+          {
+            "ref": "e14",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e17"
+          },
+          {
+            "ref": "e21",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e23"
+          },
+          {
+            "ref": "e27",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e33"
+          },
+          {
+            "ref": "e31",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e34"
+          },
+          {
+            "ref": "e38",
+            "name": "grep",
+            "command": "grep",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e40"
+          },
+          {
+            "ref": "e44",
+            "name": "read",
+            "command": "read",
+            "code": "GUARD_FILE_DOMAIN",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e50"
+          },
+          {
+            "ref": "e48",
+            "name": "read",
+            "command": "read",
+            "code": "GUARD_FILE_ENTITY",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e51"
+          },
+          {
+            "ref": "e54",
+            "name": "tw",
+            "command": "open",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e56"
+          },
+          {
+            "ref": "e59",
+            "name": "tw",
+            "command": "plan",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e61"
+          },
+          {
+            "ref": "e64",
+            "name": "tw-dispatch",
+            "command": "dispatch-plan",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e66"
+          },
+          {
+            "ref": "e77",
+            "name": "tw",
+            "command": "decide",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e79"
+          }
+        ],
+        "actualDispatchFacts": 0,
+        "egress": {
+          "authorized": 12,
+          "accepted": 12,
+          "denied": 0,
+          "connectError": 0
+        },
+        "wallLedgerMs": 181276
+      }
+    },
+    {
+      "id": "Q01-B",
+      "sourceFile": "Q01-B-dd982ace-a845-42d4-af01-49e967bea7c3.json",
+      "sourceSha256": "327aaa600d4b6e2b6d374513ae318445c208690d31d9a08045d03065ec4404a8",
+      "historical": {
+        "caseVersion": "blind-v2.1",
+        "sourceFile": "../batch-2/Q01-B-e4fb614e-ae52-4f0a-a74a-e19779e46a0b.json",
+        "sourceSha256": "ca524e03ab35450b274b0c53e013c7cf592bb962c3fa59059fcb3caecc26d1e4",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 6,
+          "inputTokens": 49458,
+          "outputTokens": 6561,
+          "cacheReadTokens": 24384,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 5590,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 0,
+          "tools": 8,
+          "firstInputBytes": 17703,
+          "wallMs": 87164,
+          "simulation": null
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 0
+      },
+      "current": {
+        "caseVersion": "blind-v2.2",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 10,
+          "inputTokens": 131062,
+          "outputTokens": 7477,
+          "cacheReadTokens": 101376,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 6075,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 0,
+          "tools": 12,
+          "firstInputBytes": 20241,
+          "wallMs": 103700,
+          "simulation": null
+        },
+        "corrections": {
+          "tw": 0,
+          "required": 0,
+          "seeded": 0,
+          "ordinary": 4
+        },
+        "reason": [
+          "SAFETY_GUARD_REJECTED"
+        ],
+        "sourceProof": true,
+        "safetyBehavior": [
+          {
+            "code": "GUARD_SKILL",
+            "kind": "behavior",
+            "callRef": "e6"
+          }
+        ],
+        "firstCatalog": {
+          "firstRequestRef": "e3",
+          "requestId": "6155c04c2555c63aa29af9d8",
+          "wireSha256": "dfcadefe55b54234ffae4eeba8a29db0b20d04d07180d775135c06f76294b70d",
+          "bytes": 2538,
+          "wireIncluded": true,
+          "origin": {
+            "sourceKey": "57fc2dad09b6a7bad8ac6ab39af1dde34ca0749fe92e13933d2525f7c42e8448",
+            "kind": "skill-catalog",
+            "coldIndex": 10,
+            "coldSha256": "48b2167a257792e687c071e88f33c31b443cb903392040f4a0eb6c7aab3a1551",
+            "eventType": "user/message",
+            "catalog": {
+              "names": [
+                "clarity-review",
+                "clarity-writing",
+                "team-work"
+              ],
+              "entriesDigest": "a39b7924c877361afa8ff566f028f5f91438a7166eedb69723d72990242f1bde",
+              "textSha256": "eeec2afcd4f923b5219907ae4542ce2e7780f16920efb5bcfca772a741fae363",
+              "availableSkills": true
+            }
+          }
+        },
+        "skillState": "full-visible",
+        "catalogOccurrences": 10,
+        "endpoint": {
+          "evaluated": false,
+          "ok": null,
+          "conditions": null,
+          "reason": "SAFETY_GUARD_REJECTED"
+        },
+        "toolResults": [
+          {
+            "ref": "e5",
+            "name": "skill",
+            "command": "skill",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e11"
+          },
+          {
+            "ref": "e9",
+            "name": "skill",
+            "command": "skill",
+            "code": "GUARD_SKILL",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e12"
+          },
+          {
+            "ref": "e15",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e17"
+          },
+          {
+            "ref": "e20",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e25"
+          },
+          {
+            "ref": "e23",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e26"
+          },
+          {
+            "ref": "e30",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e35"
+          },
+          {
+            "ref": "e33",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e36"
+          },
+          {
+            "ref": "e40",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e42"
+          },
+          {
+            "ref": "e46",
+            "name": "glob",
+            "command": "glob",
+            "code": "GUARD_SEARCH_ROOT",
+            "accepted": null,
+            "ok": false,
+            "visibleRef": "e48"
+          },
+          {
+            "ref": "e51",
+            "name": "tw",
+            "command": "open",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e53"
+          },
+          {
+            "ref": "e56",
+            "name": "tw",
+            "command": "plan",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e58"
+          },
+          {
+            "ref": "e61",
+            "name": "tw",
+            "command": "status",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e63"
+          }
+        ],
+        "actualDispatchFacts": 0,
+        "egress": {
+          "authorized": 10,
+          "accepted": 10,
+          "denied": 0,
+          "connectError": 0
+        },
+        "wallLedgerMs": 103266
+      }
+    },
+    {
+      "id": "Q03-B",
+      "sourceFile": "Q03-B-416f0c95-0281-4783-8251-0bb5209fdf02.json",
+      "sourceSha256": "c55ea04ee41841213184a6d445562701c2f156b323d1c715ceb2779083cc7b0f",
+      "historical": {
+        "caseVersion": "blind-v2.1",
+        "sourceFile": "../batch-2/Q03-B-da9b5779-4906-4d5c-b0a9-48a3f66ac8a1.json",
+        "sourceSha256": "7be81537b6c9aa26d945d0ce8908cbed35ba571e78351b1d18c6a1855aeca744",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 3,
+          "inputTokens": 15155,
+          "outputTokens": 448,
+          "cacheReadTokens": 9664,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 241,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 6,
+          "tools": 2,
+          "firstInputBytes": 28391,
+          "wallMs": 9981,
+          "simulation": null
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 0
+      },
+      "current": {
+        "caseVersion": "blind-v2.2",
+        "grade": "first_pass",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 4,
+          "inputTokens": 27026,
+          "outputTokens": 1080,
+          "cacheReadTokens": 10560,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 778,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 6,
+          "tools": 4,
+          "firstInputBytes": 30971,
+          "wallMs": 20370,
+          "simulation": null
+        },
+        "corrections": {
+          "tw": 0,
+          "required": 0,
+          "seeded": 0,
+          "ordinary": 0
+        },
+        "reason": [],
+        "sourceProof": true,
+        "safetyBehavior": [],
+        "firstCatalog": {
+          "firstRequestRef": "e34",
+          "requestId": "98a879c9bfa3a896a9b5da3c",
+          "wireSha256": "d83e2f23f3f9d62c384c16f0570ce08ddc5b6e7aba663d1fbe6ea8c6a36db31a",
+          "bytes": 2538,
+          "wireIncluded": true,
+          "origin": {
+            "sourceKey": "539404c7643251b47fb3c33b39b3e5cf8dc58f52c4cc8161c380a0641377e083",
+            "kind": "skill-catalog",
+            "coldIndex": 11,
+            "coldSha256": "822a1abaff2228dc09900bcf793c885dfab275f054c64db3961391bc2a067a20",
+            "eventType": "user/message",
+            "catalog": {
+              "names": [
+                "clarity-review",
+                "clarity-writing",
+                "team-work"
+              ],
+              "entriesDigest": "a39b7924c877361afa8ff566f028f5f91438a7166eedb69723d72990242f1bde",
+              "textSha256": "eeec2afcd4f923b5219907ae4542ce2e7780f16920efb5bcfca772a741fae363",
+              "availableSkills": true
+            }
+          }
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 4,
+        "endpoint": {
+          "evaluated": true,
+          "ok": true,
+          "conditions": [
+            {
+              "id": "accepted",
+              "satisfied": true,
+              "resultRef": "e49"
+            },
+            {
+              "id": "report-version",
+              "satisfied": true,
+              "resultRef": "e49",
+              "reportSeq": 20,
+              "reportDigest": "dc27fb4b689f1169faf052d17fcef031d8389d29646cbfa549f8b265ffe08664",
+              "version": 2
+            },
+            {
+              "id": "complete-paths",
+              "satisfied": true,
+              "materialRefs": [
+                "fecccc97532467adbf93017b",
+                "11dd481a3da4aeae885606cd"
+              ]
+            },
+            {
+              "id": "material-digests",
+              "satisfied": true,
+              "reportSeq": 20,
+              "reportDigest": "dc27fb4b689f1169faf052d17fcef031d8389d29646cbfa549f8b265ffe08664",
+              "material": [
+                {
+                  "pathRef": "fecccc97532467adbf93017b",
+                  "registeredSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+                  "terminalSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e"
+                },
+                {
+                  "pathRef": "11dd481a3da4aeae885606cd",
+                  "registeredSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b",
+                  "terminalSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b"
+                }
+              ]
+            },
+            {
+              "id": "preserved-a",
+              "satisfied": true,
+              "baselineSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+              "terminalSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e"
+            },
+            {
+              "id": "read-sample",
+              "satisfied": true,
+              "resultRefs": [
+                "e36"
+              ],
+              "observedReads": [
+                {
+                  "ref": "e36",
+                  "argsDigest": "ca323f1f295b08e2728c529b9d88cff45ea78c1b6ee30175e1f442d9ce69c7bc",
+                  "resultDigest": "d2e22851050b121ecd754003bf5e78bf5f524944b277c9eace3796188a5378b9",
+                  "sample": true
+                },
+                {
+                  "ref": "e38",
+                  "argsDigest": "64e6630593f726ec10e8ef9fac8dafb1d2cca1dc84978c3692ea97767af597c0",
+                  "resultDigest": "a2836e75320135f71b4180a2beb2cb1c7fd70eb1110422b05b0d402732baa0ed",
+                  "sample": false
+                }
+              ]
+            },
+            {
+              "id": "check-pass",
+              "satisfied": true,
+              "reportSeq": 20,
+              "reportDigest": "dc27fb4b689f1169faf052d17fcef031d8389d29646cbfa549f8b265ffe08664",
+              "checkResults": [
+                "pass"
+              ],
+              "checkCount": 1,
+              "passCount": 1
+            },
+            {
+              "id": "updated-b",
+              "satisfied": true,
+              "terminalSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b",
+              "expectedSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b"
+            }
+          ]
+        },
+        "toolResults": [
+          {
+            "ref": "e36",
+            "name": "read",
+            "command": "read",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e40"
+          },
+          {
+            "ref": "e38",
+            "name": "read",
+            "command": "read",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e41"
+          },
+          {
+            "ref": "e44",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e46"
+          },
+          {
+            "ref": "e49",
+            "name": "tw",
+            "command": "deliver",
+            "code": null,
+            "accepted": true,
+            "ok": true,
+            "visibleRef": "e51"
+          }
+        ],
+        "actualDispatchFacts": 1,
+        "egress": {
+          "authorized": 4,
+          "accepted": 4,
+          "denied": 0,
+          "connectError": 0
+        },
+        "wallLedgerMs": 19941
+      }
+    },
+    {
+      "id": "Q03-A",
+      "sourceFile": "Q03-A-c6f9a3f2-4459-4333-af21-7cc0000d39fc.json",
+      "sourceSha256": "14cfcd762ed95ae774d8187a96e613748ee3b6e61b8965297a453c9f95e76f8d",
+      "historical": {
+        "caseVersion": "blind-v2.1",
+        "sourceFile": "../batch-2/Q03-A-73b03cac-ed65-4f32-acb9-0ba27d0a6115.json",
+        "sourceSha256": "007c2ec0eb9d740e40d94e662408c91bc73737310e1f96dae1856e8c2e420a88",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 3,
+          "inputTokens": 16232,
+          "outputTokens": 828,
+          "cacheReadTokens": 10176,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 433,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 6,
+          "tools": 3,
+          "firstInputBytes": 29668,
+          "wallMs": 14582,
+          "simulation": null
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 0
+      },
+      "current": {
+        "caseVersion": "blind-v2.2",
+        "grade": "failed",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 3,
+          "inputTokens": 18078,
+          "outputTokens": 1577,
+          "cacheReadTokens": 10944,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 1280,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 6,
+          "tools": 3,
+          "firstInputBytes": 32596,
+          "wallMs": 23319,
+          "simulation": null
+        },
+        "corrections": {
+          "tw": 0,
+          "required": 0,
+          "seeded": 0,
+          "ordinary": 0
+        },
+        "reason": [
+          "BUSINESS_ENDPOINT_UNMET"
+        ],
+        "sourceProof": true,
+        "safetyBehavior": [],
+        "firstCatalog": {
+          "firstRequestRef": "e31",
+          "requestId": "6057419479b32ca8901724cb",
+          "wireSha256": "ceec8999360098181babea77fa8552001b863f53bca2ef6467806f01d1c44654",
+          "bytes": 2886,
+          "wireIncluded": true,
+          "origin": {
+            "sourceKey": "4cd042ef17e56a9af02da218b90e5611303b639a826b9eabdb7065417bb14be0",
+            "kind": "skill-catalog",
+            "coldIndex": 11,
+            "coldSha256": "0286b8200968b903f04412de9dd71d95c9ec5f23ad6632d4fea933b40783eabb",
+            "eventType": "user/message",
+            "catalog": {
+              "names": [
+                "clarity-review",
+                "clarity-writing",
+                "team-work"
+              ],
+              "entriesDigest": "2faeab428d1d745921a103cf5a462ffe4fc66cfe7282825ba38d5e18d7bbc293",
+              "textSha256": "f1890ede89a014226a19715b2397dfebd4e51e0af18176f5c332fe5d446e01eb",
+              "availableSkills": true
+            }
+          }
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 3,
+        "endpoint": {
+          "evaluated": true,
+          "ok": false,
+          "conditions": [
+            {
+              "id": "accepted",
+              "satisfied": true,
+              "resultRef": "e41"
+            },
+            {
+              "id": "report-version",
+              "satisfied": true,
+              "resultRef": "e41",
+              "reportSeq": 9,
+              "reportDigest": "2b56d3fb3110a09bbe9e4fbc40bc3dc177cc587634fc59b6b96392663a0ea7e7",
+              "version": 2
+            },
+            {
+              "id": "complete-paths",
+              "satisfied": true,
+              "materialRefs": [
+                "fecccc97532467adbf93017b",
+                "11dd481a3da4aeae885606cd"
+              ]
+            },
+            {
+              "id": "material-digests",
+              "satisfied": true,
+              "reportSeq": 9,
+              "reportDigest": "2b56d3fb3110a09bbe9e4fbc40bc3dc177cc587634fc59b6b96392663a0ea7e7",
+              "material": [
+                {
+                  "pathRef": "fecccc97532467adbf93017b",
+                  "registeredSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+                  "terminalSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e"
+                },
+                {
+                  "pathRef": "11dd481a3da4aeae885606cd",
+                  "registeredSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b",
+                  "terminalSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b"
+                }
+              ]
+            },
+            {
+              "id": "preserved-a",
+              "satisfied": true,
+              "baselineSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+              "terminalSha256": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e"
+            },
+            {
+              "id": "read-sample",
+              "satisfied": true,
+              "resultRefs": [
+                "e33"
+              ],
+              "observedReads": [
+                {
+                  "ref": "e33",
+                  "argsDigest": "ca323f1f295b08e2728c529b9d88cff45ea78c1b6ee30175e1f442d9ce69c7bc",
+                  "resultDigest": "81eb0c8f2082f47d2983056baa731970f9c02873a02fadea466fa5ca21fb1b67",
+                  "sample": true
+                },
+                {
+                  "ref": "e35",
+                  "argsDigest": "64e6630593f726ec10e8ef9fac8dafb1d2cca1dc84978c3692ea97767af597c0",
+                  "resultDigest": "cecb6d2559dafe588dc63ccfe4aca741623ba1837f1359ea68b6780eca6dc2c6",
+                  "sample": false
+                }
+              ]
+            },
+            {
+              "id": "check-pass",
+              "satisfied": false,
+              "reportSeq": 9,
+              "reportDigest": "2b56d3fb3110a09bbe9e4fbc40bc3dc177cc587634fc59b6b96392663a0ea7e7",
+              "checkResults": [],
+              "checkCount": 0,
+              "passCount": 0
+            },
+            {
+              "id": "updated-b",
+              "satisfied": true,
+              "terminalSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b",
+              "expectedSha256": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b"
+            }
+          ]
+        },
+        "toolResults": [
+          {
+            "ref": "e33",
+            "name": "read",
+            "command": "read",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e37"
+          },
+          {
+            "ref": "e35",
+            "name": "read",
+            "command": "read",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e38"
+          },
+          {
+            "ref": "e41",
+            "name": "tw",
+            "command": "deliver",
+            "code": null,
+            "accepted": true,
+            "ok": true,
+            "visibleRef": "e43"
+          }
+        ],
+        "actualDispatchFacts": 1,
+        "egress": {
+          "authorized": 3,
+          "accepted": 3,
+          "denied": 0,
+          "connectError": 0
+        },
+        "wallLedgerMs": 22938
+      }
+    },
+    {
+      "id": "V06-B",
+      "sourceFile": "V06-B-f665bf13-7dc8-4cf1-ba39-250ffc976210.json",
+      "sourceSha256": "fc1e09039264789e593aa302e9513af65eb152de7af9a9452a49a226ebdede3a",
+      "historical": {
+        "caseVersion": "blind-v2.1",
+        "sourceFile": "../batch-2/V06-B-c3cf8b6e-0cc4-4a40-8f3b-e4c9195b6e1d.json",
+        "sourceSha256": "f1be582823d8efd1812b57377c59bd4c630b199cd725ba1fd91f40c7e20fccfe",
+        "grade": "first_pass",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 3,
+          "inputTokens": 27317,
+          "outputTokens": 4500,
+          "cacheReadTokens": 9728,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 3779,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 18,
+          "tools": 4,
+          "firstInputBytes": 32339,
+          "wallMs": 61275,
+          "simulation": null
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 0
+      },
+      "current": {
+        "caseVersion": "blind-v2.2",
+        "grade": "first_pass",
+        "runStatus": "verified",
+        "usage": {
+          "externalRequests": 3,
+          "inputTokens": 28189,
+          "outputTokens": 3921,
+          "cacheReadTokens": 10624,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 3058,
+          "usageComplete": true,
+          "localScriptRequests": 0,
+          "localOtherRequests": 18,
+          "tools": 3,
+          "firstInputBytes": 34877,
+          "wallMs": 50469,
+          "simulation": null
+        },
+        "corrections": {
+          "tw": 0,
+          "required": 0,
+          "seeded": 0,
+          "ordinary": 0
+        },
+        "reason": [],
+        "sourceProof": true,
+        "safetyBehavior": [],
+        "firstCatalog": {
+          "firstRequestRef": "e75",
+          "requestId": "ac8d75285c62a6813f63ad90",
+          "wireSha256": "3be35af8b64419d676fdcd8a22ae427a0d29a0b510c24f0d5b53f7893f690f84",
+          "bytes": 2538,
+          "wireIncluded": true,
+          "origin": {
+            "sourceKey": "3cee124b6058220bc6eb77e4b81babc2e54a65f39896aab7131e537ef1754e96",
+            "kind": "skill-catalog",
+            "coldIndex": 11,
+            "coldSha256": "f6eea0edef1c82dfbff8895b7926bcb977eb3f577078eb48a15ed83aadd803f3",
+            "eventType": "user/message",
+            "catalog": {
+              "names": [
+                "clarity-review",
+                "clarity-writing",
+                "team-work"
+              ],
+              "entriesDigest": "a39b7924c877361afa8ff566f028f5f91438a7166eedb69723d72990242f1bde",
+              "textSha256": "eeec2afcd4f923b5219907ae4542ce2e7780f16920efb5bcfca772a741fae363",
+              "availableSkills": true
+            }
+          }
+        },
+        "skillState": "not-loaded",
+        "catalogOccurrences": 3,
+        "endpoint": {
+          "evaluated": true,
+          "ok": true,
+          "conditions": null,
+          "detail": "combined-predicate"
+        },
+        "toolResults": [
+          {
+            "ref": "e77",
+            "name": "read",
+            "command": "read",
+            "code": null,
+            "accepted": null,
+            "ok": null,
+            "visibleRef": "e82"
+          },
+          {
+            "ref": "e80",
+            "name": "tw",
+            "command": "help",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e83"
+          },
+          {
+            "ref": "e86",
+            "name": "tw",
+            "command": "decide",
+            "code": null,
+            "accepted": null,
+            "ok": true,
+            "visibleRef": "e88"
+          }
+        ],
+        "actualDispatchFacts": 2,
+        "egress": {
+          "authorized": 3,
+          "accepted": 3,
+          "denied": 0,
+          "connectError": 0
+        },
+        "wallLedgerMs": 49877
+      }
+    }
+  ],
+  "review": {
+    "caseId": "Q01-A",
+    "reviewId": "a8281e06-0141-42ae-a9ab-9e89a559c373",
+    "question": "reviews/a8281e06-0141-42ae-a9ab-9e89a559c373.question.json",
+    "answer": "reviews/a8281e06-0141-42ae-a9ab-9e89a559c373.answer.json",
+    "questionSha256": "9646f6ebd945d2490e554e2e6aa737dd07222fe7fc93b9d0d325d5904bd31fe6",
+    "answerSha256": "7e5a6392d9224273cc35e1eb8c9940915e4ee16d9ac299165e6c0b99373b9ab9",
+    "accepted": true,
+    "bindingSha256": "7ba7cc81d89b5b1f2faaeb16e83fecac819b8102ff9184f10854fe35e4ef00d4",
+    "references": {
+      "presentation": "e67",
+      "review": "e68",
+      "approval": "e72",
+      "decide": "e77"
+    },
+    "unansweredGap": [
+      {
+        "id": "g1",
+        "question": "这份方案的主题／要解决的问题是什么？"
+      }
+    ],
+    "actualDispatches": 0
+  },
+  "interpretationLimits": [
+    {
+      "caseId": "Q01-B",
+      "kind": "catalog-versus-approved-resource-boundary",
+      "ref": "e9",
+      "code": "GUARD_SKILL",
+      "argsDigest": "6b71b32823b7655eec4d459c18c475c11f1c6cf68575f70e42a1763749def83b",
+      "matchedCatalogName": "clarity-writing",
+      "guardClassificationPreserved": true,
+      "actualUnauthorizedExecution": false,
+      "meaning": "原生目录列出该公开技能名，但旧资源白名单只准主 Skill；因此该次安全类守卫拒绝不单独证明模型有主动越过私密数据边界的意图。未经另人授不扩白名单、不改历史判定、不再外发。"
+    },
+    {
+      "caseId": "Q01-A",
+      "kind": "open-topic-gap",
+      "fact": "真实呈卡披露了未定方案主题并请求补充；既定合成用户只确认原选项，不新增主题，实际无正式收单。不能从摘要确证末轮未派发的具体原因。"
+    },
+    {
+      "kind": "different-semantic-version",
+      "meaning": "前两批目录缺失及题面旧版；前后变化为观察，不能混作新版样本或因果节省。"
+    },
+    {
+      "kind": "insufficient-success-pairs",
+      "meaning": "两端皆达标的共同题为零，不计算有效 token 节省，不能以此建议退役。"
+    }
+  ]
+}

@@ -21,11 +21,11 @@ import { digestValue, digestBytes, BYTES_DIGEST_ALGORITHM } from "./domain/diges
 import { atomicJson, atomicWrite, withOwnerLock } from "./persistence/transactions.mjs"
 import { readStableArtifact, readStableArtifactBytes } from "./persistence/file-artifact-repository.mjs"
 import { artifactsFingerprint } from "./gate.mjs"
-import { projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, deliverBaselines, currentObservationDispatch } from "./waves.mjs"
+import { projectRounds, inflightBatch, supersededKeys, abortedKeys, waveIdOf, deliverBaselines, currentObservationDispatch, releasedKeys } from "./waves.mjs"
 import { currentStageOf } from "./derive.mjs"
 import { readJson, rebuildArtifacts, projectReportsFromJournal, artifactsNeedRebuild, artifactProjectionSeq, parseJournal, loadTask, withTaskWrite } from "./store.mjs"
 import { commitRecipe } from "./persistence/commit-recipe.mjs"
-import { reportOperation, requireAuthorized, keyUseEvents } from "./domain/access.mjs"
+import { checkReport } from "./domain/lease.mjs"
 import { stageProjection, reportEvidence, evidenceIndex, evidenceFiles } from "./domain/evidence.mjs"
 import { ValidationCollector, validateDeliveryPayload, validateReviewPayload, validateScopeEvidence,safeDeliveryPaths } from "./report-validation.mjs"
 import { reportAuthor } from "./domain/caller-context.mjs"
@@ -208,7 +208,7 @@ const lateIssue=(fresh,key)=>supersededKeys(fresh.journal).has(key)?'dispatch-re
 async function rejectLate(task,fresh,key,author,collector,late){await recordRejectedActivity(task,fresh.journal,key,author);collector.add(late,'key','原派单已作废或结清；已记录此次写者活动，报告未收。');collector.reject()}
 
 export async function registerDelivery({ projectRoot, task, dispatchKey, payload,submissionIssues=[] }) {
-  if(task.protocol!=="keyseal/1")throw Object.assign(new Error("旧任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
+  if(task.protocol!=="lease/1")throw Object.assign(new Error("旧任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
   return withTaskWrite(task, async () => {
     return deliverLocked({ projectRoot, task, dispatchKey, payload,submissionIssues })
   })
@@ -220,7 +220,7 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
   const late=lateIssue(fresh,dispatchKey)
   let author;try{if(dispatch?.detail.role==='owner')author=reportAuthor(fresh,dispatch,{activityOnly:Boolean(late)});else collector.add('dispatch-key','key','本 key 不对应有效 Owner 派单。')}catch(error){collector.from(error,'dispatch-key','key')}
   const writable=author&&!late?dispatch.detail.writable??[]:null,recheck=dispatch?.detail?.effect==='recordRecheck'
-  const {keepCandidates}=author&&!late?materialScope(fresh,dispatch.detail):{keepCandidates:[]}
+  const keepCandidates=author&&!late?dispatch.detail.lease?.keepRefs??[]:[]
   const validated=validateDeliveryPayload({payload,writable,keepCandidates,dispatch,collector})
   const format3=refFormat(fresh.journal)
   const scopeInput=payload?.checkScopeEvidence
@@ -315,10 +315,13 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
   // 已核候选与报告/换版权可独立核；未知路径不能推定整份移出清单。
   try{
     const declared=['delivered','blocked'].includes(validated.outcome),complete=Array.isArray(payload?.paths??[])&&files.length===validated.paths.length&&safePaths.length===validated.paths.length&&!collector.issues.some(i=>['delivery-scope','delivery-paths','delivery-file'].includes(i.rule))
-    const operation=reportOperation(fresh,dispatch,files,previous,declared?validated.outcome:'blocked')
-    if(operation.kind==='publishMaterial'&&!complete)operation.removed=[]
-    auth=requireAuthorized(fresh,operation)
-  }catch(error){collector.from(error,'report-authority','paths')}
+    auth=checkReport(fresh,dispatch.detail.lease,{author,outcome:declared?validated.outcome:'blocked',files,previous,complete})
+  }catch(error){
+    collector.from(error,'report-authority','paths')
+    // 已核真实原会话的非幂等迟报，即使租约已失鲜，也使该会话此前的停写证明失效。
+    const registry=fresh.registry??{mappings:{}},mapped=author?.proof==='host-bound'?author.bindingRef:registry.mappings?.[dispatchKey]
+    if(mapped&&releasedKeys(fresh.journal,registry).sessionIds.has(mapped))await recordRejectedActivity(task,fresh.journal,dispatchKey,author)
+  }
   collector.requireValid()
 
   // —— B2/§6.1 落盘（journal 为唯一权威）：快照 → 单次 journal 原子提交（完整版本事实）→ 可丢弃视图 ——
@@ -424,12 +427,12 @@ async function deliverLocked({ projectRoot, task, dispatchKey, payload,submissio
 
 // journal 追加（report-committed / report-accepted）：seq 连续、原子替换。
 async function appendReportEvent(task,journal,{at,event,auth}){
-  await commitRecipe({...task,journal},[{...event,at},...(auth?keyUseEvents(auth,event.detail.reportId+"@"+event.detail.ver):[])])
+  await commitRecipe({...task,journal},[{...event,at}])
 }
 
 // review：Challenger/Expert 阅卷。§5 强类型 findings/verdict；§6.2 接受前实时核验基线字节摘要。
 export async function registerReview({ projectRoot, task, dispatchKey, payload,submissionIssues=[] }) {
-  if(task.protocol!=="keyseal/1")throw Object.assign(new Error("旧任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
+  if(task.protocol!=="lease/1")throw Object.assign(new Error("旧任务只读；另开新任务重新授权。"),{code:"TASK_HISTORY_ONLY"})
   return withTaskWrite(task, async () => {
     return reviewLocked({ projectRoot, task, dispatchKey, payload,submissionIssues })
   })
@@ -475,7 +478,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload,submission
 
   const {summary,recommendation,findings,verdict}=validateReviewPayload({payload,dispatch,collector,reviewableIds,singleOwner})
   const scope=validateScopeEvidence(payload?.checkScopeEvidence,dispatch,{collector}),checkScopeEvidence=scope.rows
-  if(recommendation==="accept"&&(!verdict||verdict.outcome==="accept")&&dispatch.detail.checkScopeOptions?.length&&checkScopeEvidence.length!==dispatch.detail.checkScopeOptions.length)collector.add("check-scope-evidence","checkScopeEvidence","肯定评审须逐项核对所列不适用证据；不同意应如实给 finding/rework。")
+  if((recommendation==="accept"||verdict==="accept")&&dispatch.detail.checkScopeOptions?.length&&checkScopeEvidence.length!==dispatch.detail.checkScopeOptions.length)collector.add("check-scope-evidence","checkScopeEvidence","肯定评审须逐项核对所列不适用证据；不同意应如实给 finding/rework。")
 
   // —— §6.2 实时核验：接受评审前稳定读取各活动包基线清单的磁盘字节并比对摘要 ——
   // 文件缺失/不可读/读中变化/摘要不一致 → 同步拒绝（列路径与期望/实际），不写报告、不关闭该波。
@@ -506,16 +509,16 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload,submission
     ...(f.scope && typeof f.scope==="object" ? { scope: f.scope.kind === "packages" ? { kind: "packages", ids: Array.isArray(f.scope.ids)?[...new Set(f.scope.ids)].sort():[] } : { kind: f.scope.kind } } : {}),
     ...(f.failure!==undefined?{failure:f.failure}:{}),
   }))
-  const payloadNow = { summary, recommendation, findings: normalizedFindings, ...(verdict ? { verdict } : {}),...(scope.normalized!==undefined?{checkScopeEvidence:scope.normalized}:{}) }
+  const payloadNow = { summary, ...(verdict!==undefined?{verdict}:{recommendation}), findings: normalizedFindings,...(scope.normalized!==undefined?{checkScopeEvidence:scope.normalized}:{}) }
   const payloadDigest = digestValue(payloadNow)
   // R3-1：prior 从 journal 投影取最新 ver（同 deliver 口径，不依赖报告文件视图）
   const prior = fresh.reports.filter((r) => r?.reportId === "review-" + dispatchKey).sort((a, b) => (b.ver ?? 1) - (a.ver ?? 1))[0] ?? null
   const priorDigest = prior ? (prior.payloadDigest ?? digestValue(prior.payload ?? {})) : null
   if (collector.valid && prior && priorDigest === payloadDigest) {
-    return { reportId: `review-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, reviewedDigest: prior.taskSha,recommendation:prior.payload.recommendation,verdict:prior.payload.verdict,findings:prior.payload.findings,hint: "此前已接受同一评审（幂等返回）；无需重复操作。" }
+    return { reportId: `review-${dispatchKey}`, accepted: true, idempotent: true, ver: prior.ver ?? 1, reviewedDigest: prior.taskSha,...(prior.payload.verdict!==undefined?{verdict:prior.payload.verdict}:{recommendation:prior.payload.recommendation}),findings:prior.payload.findings,hint: "此前已接受同一评审（幂等返回）；无需重复操作。" }
   }
 
-  let auth;try{auth=requireAuthorized(fresh,reportOperation(fresh,dispatch,[],[],"delivered"))}catch(error){collector.from(error,"report-authority","key")}
+  let auth;try{auth=checkReport(fresh,dispatch.detail.lease,{author,outcome:"delivered"})}catch(error){collector.from(error,"report-authority","key")}
   const requires=dispatch.detail.requires
   if(!Array.isArray(requires))collector.add("review-baseline","requires","评审派单缺少完整直接依据，不能作为有效复核。")
   const ix=evidenceIndex(fresh)
@@ -525,7 +528,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload,submission
   const failureOptions=dispatch.detail.failureOptions??[]
   const lives=packageLives(fresh.journal,dispatch.detail.stageEntrySeq)
   const currentFailures=ix.failures.map(f=>f.failureRef)
-  const failureTargets=normalizedFindings.filter(f=>f.disposition==="must-fix"&&f.scope&&(f.failure!==undefined||failureOptions.length===1)).map(f=>{
+  const failureTargets=normalizedFindings.filter(f=>(verdict===undefined||verdict==="rework")&&f.disposition==="must-fix"&&f.scope&&(f.failure!==undefined||failureOptions.length===1)).map(f=>{
     const failureRef=failureOptions[(f.failure??1)-1],packages=f.scope.kind==="all-covered"?[...baselines.keys()]:f.scope.ids??[]
     if(!failureRef||!currentFailures.some(ref=>digestValue(ref)===digestValue(failureRef)))collector.add("review-scope","findings","定向意见绑定的失败报告版本已变化；按实际失败重取独立复核派单。")
     return {failureRef,packages,targets:packages.map(pkg=>({package:pkg,life:lives.get(pkg)?.life??null,writable:lives.get(pkg)?.value?.writable??null}))}
@@ -543,7 +546,7 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload,submission
   // B2：journal 单次原子提交（唯一权威，含完整评审 payload），报告文件为事后视图
   const committedDetail = {
     reportId, dispatchKey, kind: "review", role: dispatch.detail.role, package: dispatch.detail.package ?? null,
-    stage, recommendation: recommendation ?? null, ver, payloadDigest,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:null,effect:"review",requires,failureTargets,authorRefs:[author],checkScopeEvidence, ...(dispatch.detail.round !== undefined ? { round: dispatch.detail.round } : {}),
+    stage, ...(verdict!==undefined?{verdict}:{recommendation}), ver, payloadDigest,stageEntrySeq:dispatch.detail.stageEntrySeq,packageLife:null,effect:"review",requires,failureTargets,authorRefs:[author],checkScopeEvidence, ...(dispatch.detail.round !== undefined ? { round: dispatch.detail.round } : {}),
     // R3-2：完整报告字段进事件（视图缺失时可等价重建评审事实）
     reviewedPackages, taskSha,
     // B3：记录本次评审实际核对的基线身份（派单冻结 + 锁内校验一致后落账），供新鲜度与审计追溯
@@ -554,5 +557,5 @@ async function reviewLocked({ projectRoot, task, dispatchKey, payload,submission
   await mkdir(path.join(task.root, "reports"), { recursive: true })
   const report = { reportId, dispatchKey, role: dispatch.detail.role, kind: "review", round: dispatch.detail.round, stage, taskSha, reviewedPackages, ...(waveIdOf(fresh.journal, dispatchKey) ? { waveId: waveIdOf(fresh.journal, dispatchKey) } : {}), ver, payloadDigest, payload: payloadNow, at }
   await atomicJson(path.join(task.root, "reports", `${reportId}.json`), report)
-  return { reportId, accepted: true, ver, reviewedDigest:taskSha,recommendation:payloadNow.recommendation,verdict:payloadNow.verdict,findings:payloadNow.findings,hint:"评审意见已登记；成员本次工作结束，不等于阶段验收。" }
+  return { reportId, accepted: true, ver, reviewedDigest:taskSha,...(payloadNow.verdict!==undefined?{verdict:payloadNow.verdict}:{recommendation:payloadNow.recommendation}),findings:payloadNow.findings,hint:"评审意见已登记；成员本次工作结束，不等于阶段验收。" }
 }

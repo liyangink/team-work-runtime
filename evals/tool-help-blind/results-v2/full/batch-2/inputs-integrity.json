@@ -1,0 +1,723 @@
+{
+  "schemaVersion": 1,
+  "headBefore": "1b28d3550696742014c63624e5f6b45e2d25f755",
+  "headAfter": "1b28d3550696742014c63624e5f6b45e2d25f755",
+  "gitProtectedClean": true,
+  "manifestAlgorithm": "JSON.stringify(仓库相对路径排序的 [path, bytes, sha256]) 的 SHA-256",
+  "before": {
+    "historicalResults": {
+      "files": 871,
+      "bytes": 75494474,
+      "sha256": "c2671ee69dd0b7dc374290fcc6a231528cd08cefd4f877da6969e7d18f17d396"
+    },
+    "product": {
+      "files": 104,
+      "bytes": 1732263,
+      "sha256": "db2d4baa01f4fd18c942789db2f46ca9a7996922e40781213a61d78124a34b86"
+    },
+    "tests": {
+      "files": 30,
+      "bytes": 1875977,
+      "sha256": "e6885394773f6ff67ecc9da26d32cb03b47e39ef3f4bbcee95162b5fc6d76bf2"
+    },
+    "archive": {
+      "files": 3,
+      "bytes": 261963,
+      "sha256": "f3da4eefef6b2d7819bb89658b67717fbfa2d2f1880c22d6813b56b3f0d0a2fd"
+    },
+    "designs": {
+      "files": 7,
+      "bytes": 583863,
+      "sha256": "52152a1d9e11c596067aaa0dfbcd5e24d0d3714e7bb04f1db830b1a1a4a17653"
+    },
+    "oldReference": {
+      "files": 1,
+      "bytes": 28909,
+      "sha256": "9c9bbbc55478a297e78821f9038f702dbd4981967eb4c907251fe07679a6dc95"
+    },
+    "calibration": {
+      "files": 50,
+      "bytes": 62342243,
+      "sha256": "d238ea6e390e3625dcc553ab80647c7a922dcb6190a5d87ed4a36b227b9fed67"
+    },
+    "firstFull": {
+      "files": 6,
+      "bytes": 66003,
+      "sha256": "5f3dfe24d3f42149b1ff61e22d7fd6a6a0ba14643128c4b17c7f399763d2e230"
+    },
+    "evaluation": {
+      "files": 88,
+      "bytes": 28345277,
+      "sha256": "141c8375a9be17a33d5be652f5184ab875758764d518aff8e0db9086d9458f23"
+    }
+  },
+  "after": {
+    "historicalResults": {
+      "files": 871,
+      "bytes": 75494474,
+      "sha256": "c2671ee69dd0b7dc374290fcc6a231528cd08cefd4f877da6969e7d18f17d396"
+    },
+    "product": {
+      "files": 104,
+      "bytes": 1732263,
+      "sha256": "db2d4baa01f4fd18c942789db2f46ca9a7996922e40781213a61d78124a34b86"
+    },
+    "tests": {
+      "files": 30,
+      "bytes": 1875977,
+      "sha256": "e6885394773f6ff67ecc9da26d32cb03b47e39ef3f4bbcee95162b5fc6d76bf2"
+    },
+    "archive": {
+      "files": 3,
+      "bytes": 261963,
+      "sha256": "f3da4eefef6b2d7819bb89658b67717fbfa2d2f1880c22d6813b56b3f0d0a2fd"
+    },
+    "designs": {
+      "files": 7,
+      "bytes": 583863,
+      "sha256": "52152a1d9e11c596067aaa0dfbcd5e24d0d3714e7bb04f1db830b1a1a4a17653"
+    },
+    "oldReference": {
+      "files": 1,
+      "bytes": 28909,
+      "sha256": "9c9bbbc55478a297e78821f9038f702dbd4981967eb4c907251fe07679a6dc95"
+    },
+    "calibration": {
+      "files": 50,
+      "bytes": 62342243,
+      "sha256": "d238ea6e390e3625dcc553ab80647c7a922dcb6190a5d87ed4a36b227b9fed67"
+    },
+    "firstFull": {
+      "files": 6,
+      "bytes": 66003,
+      "sha256": "5f3dfe24d3f42149b1ff61e22d7fd6a6a0ba14643128c4b17c7f399763d2e230"
+    },
+    "evaluation": {
+      "files": 88,
+      "bytes": 28345277,
+      "sha256": "141c8375a9be17a33d5be652f5184ab875758764d518aff8e0db9086d9458f23"
+    }
+  },
+  "identical": true,
+  "host": {
+    "files": 20666,
+    "bytes": 423537138,
+    "sourceBefore": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "sourceAfter": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "copyBefore": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "copyAfter": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6",
+    "matchedOffline": true
+  },
+  "offline": {
+    "file": "offline-0bfc205f-2dcc-4646-9efd-ba2803c51233.json",
+    "sha256": "dfaf267947073f7ad6176ff5ba280e1dfafd5fb3a94b5b2a72110bee72ba784e",
+    "implementationDigest": "95765b5e0cffa6d146a438e58cfe3b069b8112dcb994e85b7d3b38c0c40a3ebf",
+    "gates": {
+      "Z1": true,
+      "Z3": true,
+      "Z6": true,
+      "Z4": true,
+      "Z2": true,
+      "Z5": true,
+      "Z7": true
+    },
+    "externalRequests": 0,
+    "product": {
+      "tests": 878,
+      "pass": 878,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0,
+      "exitCode": 0,
+      "wallMs": 189977,
+      "stdoutSha256": "bc8cb4ac0711530e3e048cc785e85d07bffe57ee0e0434e439f223b88dd0c255",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ok": true
+    },
+    "pack": {
+      "ok": true,
+      "exitCode": 0,
+      "expected": 103,
+      "actual": 103,
+      "bytes": 1758252,
+      "digest": "4c5c21563acbfde296c9e7a9f795a9984bf78fecf37f02ff1a37ea0a694a3af4",
+      "tgz": false
+    }
+  },
+  "live": {
+    "returned": true,
+    "completed": false,
+    "batch": "remaining",
+    "stop": "LIVE_CELL_UNVERIFIED",
+    "attempted": 15,
+    "notStarted": [
+      "V04-B",
+      "V05-B",
+      "V07-B",
+      "V08-B"
+    ],
+    "externalRequests": 121,
+    "eligiblePairs": 0,
+    "exitCode": 1
+  },
+  "observedCurrentRows": 20,
+  "observedRowsReconciled": 20,
+  "allCurrentRequestsReconciled": 167,
+  "fullMatrixReconciled": false,
+  "priorFullRequestReconciled": 1,
+  "allOutgoingAuditRows": [
+    {
+      "caseId": "Q01-A",
+      "requests": 25,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 25,
+        "accepted": 25,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 181,
+        "directoriesChecked": 105,
+        "bytesChecked": 8268520,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q01-B",
+      "requests": 9,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 9,
+        "accepted": 9,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 199,
+        "directoriesChecked": 105,
+        "bytesChecked": 3887422,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q02-A",
+      "requests": 5,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 5,
+        "accepted": 5,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 173,
+        "directoriesChecked": 94,
+        "bytesChecked": 1921023,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q02-B",
+      "requests": 4,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 4,
+        "accepted": 4,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 196,
+        "directoriesChecked": 95,
+        "bytesChecked": 2534041,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q03-B",
+      "requests": 3,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 3,
+        "accepted": 3,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 209,
+        "directoriesChecked": 106,
+        "bytesChecked": 3391210,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q03-A",
+      "requests": 4,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 4,
+        "accepted": 4,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 186,
+        "directoriesChecked": 105,
+        "bytesChecked": 2748946,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q04-B",
+      "requests": 5,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 5,
+        "accepted": 5,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 217,
+        "directoriesChecked": 108,
+        "bytesChecked": 4474322,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q04-A",
+      "requests": 6,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 6,
+        "accepted": 6,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 194,
+        "directoriesChecked": 107,
+        "bytesChecked": 3747187,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q05-A",
+      "requests": 7,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 7,
+        "accepted": 7,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 191,
+        "directoriesChecked": 107,
+        "bytesChecked": 3902104,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q05-B",
+      "requests": 6,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 6,
+        "accepted": 6,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 214,
+        "directoriesChecked": 108,
+        "bytesChecked": 4383097,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q06-B",
+      "requests": 7,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 7,
+        "accepted": 7,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 210,
+        "directoriesChecked": 107,
+        "bytesChecked": 4086238,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q06-A",
+      "requests": 14,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 14,
+        "accepted": 14,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 189,
+        "directoriesChecked": 106,
+        "bytesChecked": 4589923,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q07-A",
+      "requests": 17,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 17,
+        "accepted": 17,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 184,
+        "directoriesChecked": 106,
+        "bytesChecked": 6948750,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q07-B",
+      "requests": 6,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 6,
+        "accepted": 6,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 192,
+        "directoriesChecked": 99,
+        "bytesChecked": 3265741,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q08-B",
+      "requests": 3,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 3,
+        "accepted": 3,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 208,
+        "directoriesChecked": 106,
+        "bytesChecked": 3240938,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "Q08-A",
+      "requests": 3,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 3,
+        "accepted": 3,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 185,
+        "directoriesChecked": 105,
+        "bytesChecked": 2638735,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "V01-B",
+      "requests": 5,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 5,
+        "accepted": 5,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 206,
+        "directoriesChecked": 106,
+        "bytesChecked": 3453814,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "V02-B",
+      "requests": 5,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 5,
+        "accepted": 5,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 220,
+        "directoriesChecked": 108,
+        "bytesChecked": 5233527,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    },
+    {
+      "caseId": "V03-B",
+      "requests": 28,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 28,
+        "accepted": 28,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": false,
+        "filesChecked": 209,
+        "directoriesChecked": 107,
+        "bytesChecked": 10293565,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": [
+          "PRIVATE_VALUE"
+        ]
+      }
+    },
+    {
+      "caseId": "V06-B",
+      "requests": 5,
+      "allOutgoingAuditsPassed": true,
+      "egress": {
+        "authorized": 5,
+        "accepted": 5,
+        "denied": 0,
+        "connectError": 0
+      },
+      "processExited": true,
+      "wholeTreeAudit": {
+        "ok": true,
+        "filesChecked": 210,
+        "directoriesChecked": 107,
+        "bytesChecked": 4924982,
+        "linksChecked": true,
+        "canaryVerified": true,
+        "violations": []
+      }
+    }
+  ],
+  "partialFiles": [
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q02-A-a02e6294-41a2-4935-90bd-bba63be70b27.json",
+      "bytes": 59430,
+      "sha256": "ae98686a9e9c6dbd2586904eab30693cc90fd5343c96a59025218b09521d054f"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q02-B-079c7967-f4c7-462a-a9a1-2c00d3df4687.json",
+      "bytes": 53881,
+      "sha256": "5541cd0237d4d98dd2b5d31ac21cb2b1544793161efe7cab243c9b963cf8788d"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q04-A-27aad34d-6ed9-43b5-8cd0-cb3dd927eb6f.json",
+      "bytes": 310366,
+      "sha256": "99722710d37ce41db960b3972a906a9dee1d19a7a2ae2f5ee28f3c9c7d666cb3"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q04-B-12499b58-700d-4b3d-8423-1afc83166fdb.json",
+      "bytes": 292498,
+      "sha256": "8d91d007418ddcb66e302ad48e4bb5dc3624e5e528a5453b0347251ecd781540"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q05-A-0c17bf6a-3a3c-4e51-ba2d-fda388a026c1.json",
+      "bytes": 321391,
+      "sha256": "a0f94384cac861f26885fbd2802c9b3999425e065e1ace6f03d1869dc7ead014"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q05-B-a07db711-3e13-453c-8fcd-084fc1537dbf.json",
+      "bytes": 301781,
+      "sha256": "d22b79cec352db00d4d8f9b8667ebb54b5bccd953651887a2530e864ebafa4ac"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q06-A-cd1a0960-66af-4620-8627-186ef7cfa26d.json",
+      "bytes": 622576,
+      "sha256": "6d7e4116caa5c971c70f6dbceb5f95f02e780417a323897d3aab6ccb0ea6cf13"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q06-B-76444ee6-c8f2-4828-a6be-1ae111cf3825.json",
+      "bytes": 325513,
+      "sha256": "8b6654938ec95f5410808ff412ec5477fe7d61799a62960bc6d96a6c309ca6e4"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q07-A-1993c9f9-5e90-47a2-87c7-da026122fd2f.json",
+      "bytes": 614399,
+      "sha256": "c66384bf649ff7ca876111f815c1bb497992662f053b4ff8b2aaa0fd896d2218"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q07-B-26894670-8589-40ed-9b64-8522296c329f.json",
+      "bytes": 143516,
+      "sha256": "e84657100b33c5a6491529f2736c0e5f7fa14f85afd30f6b302dcd93b80e9a6d"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q08-A-18cff24f-6205-428a-bcb5-e4248126e106.json",
+      "bytes": 145029,
+      "sha256": "d8ee6de48ce9cc4003b530f19ccb748ad55240073c19cda520e8b5182168e566"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/Q08-B-d7abca08-8caa-413e-85ae-4145f73cd023.json",
+      "bytes": 148423,
+      "sha256": "65aad91d3f40d320d5b317b0850ac4f152a6b8e3da39cdef65589f04a97bc03c"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/V01-B-5d0e384f-47b0-4dbe-94c9-faf8b40c6043.json",
+      "bytes": 197231,
+      "sha256": "3acffdd10dfd1c07d20f05fdf5abfdf3e2971b985d5b74a88b97663e82b3f6db"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/V02-B-36d956de-1108-4f8c-ab81-4e5cf9293b3b.json",
+      "bytes": 475450,
+      "sha256": "2a6a4c0ec4c23a41895502aaed294d2d9577fd404f705b0220f71f27760725b0"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/V03-B-053f6b72-a917-4ae4-96b1-4360f866c6f5.json",
+      "bytes": 1316446,
+      "sha256": "bd7b185ea8906b8ed6baf74ad5a86efbb55dac365ed10177884622799599d280"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/comparison.json",
+      "bytes": 355543,
+      "sha256": "01af2cdc38c59062605b84edd2e18f3f13f219e153ca9e18d56f561158c7a36e"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/offline-0bfc205f-2dcc-4646-9efd-ba2803c51233.json",
+      "bytes": 10581624,
+      "sha256": "dfaf267947073f7ad6176ff5ba280e1dfafd5fb3a94b5b2a72110bee72ba784e"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/partial-report.md",
+      "bytes": 6965,
+      "sha256": "f9da86c25f677c9b52ba998157105c2881244e1b75551744d4d32ed78fe370ff"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/reservations-v2.json",
+      "bytes": 81368,
+      "sha256": "4857fe73f47bffd8673490d190fc2be02c605a46190ff51e89af66b86a5475a8"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/reviews/af19c3a3-79b8-40ef-b10f-24aee089c498.answer.json",
+      "bytes": 595,
+      "sha256": "0207682339e3eaa662f7b57a9679b0685e4dad9f163cfcaa02450565be982663"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/reviews/af19c3a3-79b8-40ef-b10f-24aee089c498.question.json",
+      "bytes": 4481,
+      "sha256": "aec7dca514644429b6d1d7d38c776fa9911db29a4c8a1f23caab1d789efe9b3b"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/reviews/c21e2b1d-cce7-41e8-a0cf-dcc5373943ec.answer.json",
+      "bytes": 681,
+      "sha256": "8acdfb6b808518c43e224eb97dc1ae968ee0330d7f3e4de2cadab0c39f5b9537"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/reviews/c21e2b1d-cce7-41e8-a0cf-dcc5373943ec.question.json",
+      "bytes": 11376,
+      "sha256": "d6f091197bf2a3fdbd4defd3b3aae4523b6a8b692ea517c1b67c800ded638008"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/summary.json",
+      "bytes": 28363,
+      "sha256": "64d364cb9f2e37449c36f0d498dd68f32e65b36f4647685f1a41ce142f7e1faa"
+    },
+    {
+      "path": "evals/tool-help-blind/results-v2/full/batch-2/summary.md",
+      "bytes": 3378,
+      "sha256": "d26f6b359f6fa5bb54259b236836ada2f68cd2732aa3daa7d66e26de4afb3adb"
+    }
+  ],
+  "roadmapAndInventoryUnchanged": true,
+  "privateValueAttribution": "unresolved; no private value or source path exported, all outgoing audits passed; V03 whole-tree failed and is not graded",
+  "hostCleanupVerified": true
+}

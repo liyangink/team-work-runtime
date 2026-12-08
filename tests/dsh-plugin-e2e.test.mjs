@@ -500,7 +500,7 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   const name = "delegated-probe", file = "review.md", material = "已核验的合成审查材料"
   const args = (...rest) => ["--task", name, ...rest]
   const lead = argv => call(parent, argv)
-  const advance = () => call(parent, { task: name }, "tw-dispatch")
+  const advance=async()=>{const first=await call(parent,{task:name},"tw-dispatch");if(first.stop!=="needs-brief")return first;return call(parent,{task:name,ready:first.ready.ref,brief:Object.fromEntries(first.ready.slots.map(x=>[x.slot,"按现有真实准备和原材料核对本轮正式工作。"]))},"tw-dispatch")}
   const journalFile = path.join(cwd, ".team-work/tasks", name, "journal.jsonl")
   const ledger = async () => (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse)
   // 用原件的动作核对合成 Human 所见的原序号；工具调用仍只提交实际展示的 n。
@@ -521,7 +521,6 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   }
   const decide = (who, card, n, delegated = false) => call(who, ["decide", ...args("--decision-id", card.decisionId, "--choice", String(n), ...(delegated ? ["--delegated"] : []))])
   const confirm = async card => decide(parent, card, await choose(card, "accept-intake"))
-  const initial = { presets: [{ name: "stage-work" }] } // 故意不授推进边权；封条不能附带此权。
   for (const [tool, params] of [["tw", { args: ["help"], extra: true }], ["tw", { args: [123] }], ["tw-dispatch", { task: name, extra: true }]]) {
     const rejected = await h.invoke(parent, tool, params)
     if (!rejected.isError) {
@@ -530,7 +529,7 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
       assert.equal(value.receipt.effect, "not-applied")
     }
   }
-  good(await lead(["open", "--name", name, "--objective", "实际独立材料签封", "--entry", "code-review", "--expert-review", "skip", "--raw-requirement", "合成 Human 要求独立审查并另行签封", "--access", JSON.stringify(initial)]))
+  good(await lead(["open", "--name", name, "--objective", "实际独立材料签封", "--entry", "code-review", "--expert-review", "skip", "--raw-requirement", "合成 Human 要求独立审查并另行签封"]))
   good(await lead(["plan", ...args("--path", file)]))
   good(await confirm(cardOf(await advance(), "intent")))
   const receive = async role => {
@@ -570,41 +569,17 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   const noGrant = await decide(reviewer.agent, card, await choose(card, "accept-stage"), true)
   assert.equal(noGrant.ok, false, JSON.stringify(noGrant))
   assert.equal((await ledger()).filter(e => e.type === "seal-issued").length, 0)
-  const grantItem = { holder: "Challenger", verb: "signSeal", bindingRef: reviewer.agent.id, gate: card.facts.gate, uses: 1, subjects: [{ path: file, kind: "code-review", package: null }] }
-  const spec = { ...initial, items: [grantItem] }
-  // 在已知实际接收者、非作者及材料后，真实签发一张授权变更卡并由合成 Human 确认。
-  const grantCard = cardOf(await lead(["intent", ...args("--access", JSON.stringify(spec))]), "intent")
-  good(await confirm(grantCard))
-  const grantJournal = await ledger()
-  const grantDecisions = grantJournal.filter(e => e.type === "decided" && e.detail.decisionId === grantCard.decisionId)
-  assert.equal(grantDecisions.length, 1, "此次真实人授选择唯一")
-  const grantDecision = grantDecisions[0]
-  const grantChoice = { decisionId: grantCard.decisionId, n: await choose(grantCard, "accept-intake"), grant: "accept-intake" }
-  assert.equal(grantDecision.detail.choiceN, grantChoice.n)
-  assert.equal(grantDecision.detail.grant, grantChoice.grant)
-  assert.equal(Object.hasOwn(grantDecision.detail, "choice"), false, "格式 3 不落 label-only 答复")
-  assert.equal(grantJournal[0].detail.initialScope.intakeVersion, 3)
-  const originGrants = grantJournal.filter(e => e.type === "grant-issued" && e.detail.issuerProof?.kind === "humanChoice" && e.detail.issuerProof.choiceRef === grantCard.decisionId && e.detail.items.some(k => k.item.verb === "signSeal"))
-  assert.equal(originGrants.length, 1, "本次真实 Human 原选择只签发一个含 signSeal 的批次")
-  const originGrant = originGrants[0]
-  assert.equal(originGrant.commit.id, grantDecision.commit.id, "人授选择与钥匙签发同批")
-  assert.equal(originGrant.detail.issuer.role, "Human")
-  assert.deepEqual(originGrant.detail.issuerProof.selection, grantChoice, "受托权源绑定原 n/grant 而非显示文案")
-  const taskInstance = grantJournal[0].detail.taskInstance
-  assert.equal(originGrant.detail.issuer.taskInstance, taskInstance)
-  const signingRows = originGrant.detail.items.filter(k => k.item.verb === "signSeal")
-  assert.equal(signingRows.length, 1, "仅签发点名的一把签封钥匙")
-  const signingKey = signingRows[0]
-  assert.deepEqual(signingKey.holder, { taskInstance, role: "Challenger", bindingRef: reviewer.agent.id })
-  assert.equal(signingKey.parentKeyRef, undefined, "签封钥匙来自 Human 原授予而不是另一普通工作权派生")
-  assert.equal(signingKey.item.validity.uses, 1)
-  const materialReport = grantJournal.find(e => e.type === "report-committed" && e.detail.reportId === delivery.reportId && e.detail.ver === delivery.ver)
-  assert.ok(materialReport, "按原交付回执精确冷读材料报告版本")
-  const expectedSubject = { path: file, kind: "code-review", package: null, ownerLife: materialReport.detail.packageLife, stageEntrySeq: materialReport.detail.stageEntrySeq }
-  assert.deepEqual(signingKey.item.resource, { taskInstance, type: "gate", address: ["code-review", grantItem.gate], life: String(expectedSubject.stageEntrySeq) })
-  assert.deepEqual(signingKey.item.scope, { task: taskInstance, purpose: "stage-acceptance", subjects: [expectedSubject] }, "授权仅覆盖点名门及原材料范围")
-  const usesOf = events => events.filter(e => e.type === "key-used" && e.detail.keys.includes(signingKey.keyId))
-  assert.equal(usesOf(grantJournal).length, 0, "真实人授签发不消费签封权")
+  // 知道真实独立接收者及原卡后，仅为该门明确具名委派一次。
+  const acceptChoice={decisionId:card.decisionId,n:await choose(card,"accept-stage"),grant:"accept-stage"}
+  const delegated=good(await lead(["decide",...args("--decision-id",card.decisionId,"--delegate-seal",reviewer.agent.id,"--user-quote","确认让当前实际独立 Challenger 本人判断并在同意时签该原卡。")]));assert.equal(delegated.effect,"seal-delegated")
+  const grantJournal=await ledger(),originGrant=grantJournal.findLast(e=>e.type==="seal-delegated"),taskInstance=grantJournal[0].detail.taskInstance
+  assert.equal(grantJournal[0].detail.initialScope.intakeVersion,4)
+  assert.ok(originGrant);assert.deepEqual(originGrant.detail.selection,acceptChoice);assert.equal(originGrant.detail.signer.bindingRef,reviewer.agent.id);assert.equal(originGrant.detail.signer.role,"Challenger");assert.equal(originGrant.detail.signer.proof,"host-bound");assert.equal(originGrant.detail.source.kind,"callerReported")
+  const materialReport=grantJournal.find(e=>e.type==="report-committed"&&e.detail.reportId===delivery.reportId&&e.detail.ver===delivery.ver);assert.ok(materialReport)
+  const expectedSubject={path:file,kind:"code-review",package:null,ownerLife:materialReport.detail.packageLife,stageEntrySeq:materialReport.detail.stageEntrySeq}
+  assert.equal(originGrant.detail.claims.subject.taskInstance,taskInstance);assert.deepEqual(originGrant.detail.claims.material.map(m=>({path:m.path,kind:m.kind,package:m.package??null,ownerLife:m.ownerLife,stageEntrySeq:m.stageEntrySeq})),[expectedSubject])
+  const usesOf=events=>events.filter(e=>e.type==="delegation-consumed"&&e.detail.delegationRef===originGrant.detail.delegationRef)
+  assert.equal(usesOf(grantJournal).length,0)
   const sent = good(await advance())
   card = cardOf(sent, "human-gate")
   assert.equal(sent.delegatedDecision?.decisionId, card.decisionId)
@@ -628,9 +603,9 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   if (revoke) {
     // 授权范围由真实 Human 变更卡撤回，原卡虽确曾送达，也不因此保有签发权。
     const events = await ledger()
-    good(await confirm(cardOf(await lead(["intent", ...args("--access", JSON.stringify(initial))]), "intent")))
+    good(await lead(["decide",...args("--decision-id",card.decisionId,"--revoke-delegation","--user-quote","撤回本次已明确的原签封委派。")]));
     const withdrawn = await ledger()
-    const revocations = withdrawn.slice(events.length).filter(e => e.type === "key-revoked" && e.detail.keyId === signingKey.keyId)
+    const revocations = withdrawn.slice(events.length).filter(e => e.type === "delegation-revoked" && e.detail.delegationRef === originGrant.detail.delegationRef)
     assert.equal(revocations.length, 1, "撤回的是当前确切签封钥匙")
     const denied = await decide(reviewer.agent, actualCard, acceptN, true)
     assert.equal(denied.ok, false, JSON.stringify(denied))
@@ -664,12 +639,11 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   assert.equal(seal.detail.signedBy.bindingRef, reviewer.agent.id)
   assert.equal(seal.detail.signedBy.proof, "host-bound")
   assert.equal(seal.detail.source.kind, "delegatedChoice")
-  assert.equal(seal.detail.source.humanGrantRef, originGrant.detail.batchId, "封条引用实际 Human 原授批次")
-  assert.equal(seal.detail.source.signingKeyRef, signingKey.keyId, "封条使用的是该批真实具名签封钥匙")
+  assert.equal(seal.detail.source.delegationRef,originGrant.detail.delegationRef,"封条绑定实际具名委派")
   assert.equal(seal.detail.source.choiceRef, actualCard.decisionId)
   assert.deepEqual(seal.detail.source.selection, actualChoice)
   assert.deepEqual(seal.detail.actualChoice, actualChoice, "封条与原卡、真实通知和实际答复绑定")
-  assert.equal(seal.detail.subject.gateOrRequest, grantItem.gate)
+  assert.equal(seal.detail.subject.gateOrRequest, card.facts.gate)
   assert.equal(seal.detail.subject.taskInstance, taskInstance)
   assert.equal(seal.detail.subject.stageEntry, expectedSubject.stageEntrySeq)
   assert.equal(seal.detail.material.length, 1)
@@ -687,25 +661,19 @@ async function runDelegatedProbe(t, { revoke = false } = {}) {
   assert.equal(Object.hasOwn(signChoices[0].detail, "choice"), false)
   assert.equal(signChoices[0].detail.sealId, seal.detail.sealId)
   assert.deepEqual(signChoices[0].detail.signedBy, seal.detail.signedBy)
-  const signUses = batch.filter(e => e.type === "key-used" && e.detail.verb === "signSeal")
-  assert.equal(signUses.length, 1)
-  assert.deepEqual(signUses[0].detail.keys, [signingKey.keyId])
-  assert.equal(signUses[0].detail.operationRef, seal.detail.sealId)
-  assert.deepEqual(signUses[0].detail.resource, signingKey.item.resource)
-  assert.deepEqual(usesOf(journal), signUses, "原钥匙的一次预算仅随原封条实际消费一次")
+  const signUses=batch.filter(e=>e.type==="delegation-consumed");assert.equal(signUses.length,1);assert.equal(signUses[0].detail.delegationRef,originGrant.detail.delegationRef);assert.equal(signUses[0].detail.sealId,seal.detail.sealId);assert.deepEqual(usesOf(journal),signUses)
   const replay = good(await decide(reviewer.agent, actualCard, acceptN, true))
   assert.equal(replay.replay, true)
   const replayed = await ledger()
   assert.deepEqual(replayed.filter(e => e.type === "seal-issued"), seals)
-  assert.deepEqual(replayed.filter(e => e.type === "key-used"), journal.filter(e => e.type === "key-used"), "重放不新增任何用权事实")
+  assert.deepEqual(usesOf(replayed),usesOf(journal),"重放不重复消费委派")
   assert.deepEqual(usesOf(replayed), signUses)
   assert.deepEqual(replayed, journal, "原选择重显不重复写入权威批次")
   const gate = good(await lead(["gate", name]))
   assert.equal(gate.passed, true)
   const stopped = await advance()
-  assert.equal(stopped.stop, "awaiting-user", "签封不赋予推进权")
-  assert.ok(stopped.missingKeys.some(k => k.verb === "advance"), JSON.stringify(stopped))
-  assert.equal((await ledger()).filter(e => e.type === "task-completed").length, 0)
+  assert.equal(stopped.stop,"completed","Lead 按当前合同完成合法门；封条本身没有追加任何写界")
+  assert.equal((await ledger()).filter(e=>e.type==="task-completed").length,1)
   assert.equal(modelRequests(), 0)
   t.diagnostic("真实宿主实际父子会话派收、原卡送达、独立本人选择及权威批次冷读通过；模型请求数 0。")
 }
@@ -737,11 +705,119 @@ test("D2：真实宿主只读格式 2 原卡及旧检查，不分配伪号、不
   assert.ok(native.history.some(e => e.type === "decided" && e.detail.choice === "accept"))
   const oldCard = journal.findLast(e => e.type === "decided")
   const denied = await h.call(h.parent, ["decide", "--task", name, "--decision-id", oldCard.detail.decisionId, "--choice", "1"])
-  assert.equal(denied.code, "TASK_FORMAT_READ_ONLY")
+  assert.equal(denied.code, "TASK_HISTORY_ONLY")
   const stopped = await h.call(h.parent, { task: name }, "tw-dispatch")
-  assert.equal(stopped.code, "TASK_FORMAT_READ_ONLY")
+  assert.equal(stopped.code, "TASK_HISTORY_ONLY")
   assert.equal(stopped.dispatched?.length ?? 0, 0)
   assert.deepEqual(await Promise.all([readFile(journalPath), readFile(scopePath)]), before)
   assert.equal(h.modelRequests(), 0)
+})
+
+
+
+// P0 观察器保留原业务端点、旧量账及真实宿主；候选只适配新公开入口与冻结租约。
+import {SAMPLE as COST_SAMPLE, oldDriver as costOldDriver, single as costSingle, dual as costDual, compareSlimCost, staticBytes as probeStaticBytes, SLIM_BASELINE, probeHost as costHost, prepare as costPrepare} from './slim-baseline-probe.test.mjs'
+const candidateRoot=path.resolve(new URL('..',import.meta.url).pathname)
+const costDriver={
+  ...costOldDriver,
+  async advance(h,q,{name,facts,brief,purpose}){
+    let ready=facts?.ready
+    if(!ready){const block=q.messages.flatMap(m=>m.content??[]).findLast(b=>b.type==='text'&&b.text.startsWith('TWR 就绪：'));if(block){const v=JSON.parse(block.text.slice('TWR 就绪：'.length));if(v.task===name)ready=v.ready}}
+    assert.ok(ready,'相同标准端点应复用真实准备回执、状态或原唤醒附带事实，而非固定增一步：'+purpose)
+    const result=await h.dispatch(q,{task:name,ready:ready.ref,brief})
+    return {...result,rows:result.value.dispatched??result.value.sent}
+  },
+  async receive(h,name,d){
+    assert.equal(d.receiptVerified,true);assert.ok(d.sessionId)
+    const role=d.role==='owner'?'owner'+(d.package?'@'+d.package:''):d.role,q=await h.next(d.sessionId,role)
+    const frozen=(await h.log(name)).find(e=>e.type==='dispatched'&&e.detail.key===d.key).detail
+    assert.equal(frozen.promptFull,undefined);assert.equal(frozen.promptFullDigest,undefined)
+    assert.equal(createHash('sha256').update(frozen.prompt).digest('hex'),frozen.lease.deliveryRef.digest)
+    const admitted=q.messages.filter(m=>m.role==='user').flatMap(m=>m.content??[]).filter(b=>b.type==='text'&&b.text===frozen.prompt)
+    assert.equal(admitted.length,1)
+    const stored=await h.cold(d.sessionId);assert.equal(stored.header.parentSession,h.parent.id);assert.equal(stored.header.cwd,h.cwd)
+    assert.ok(stored.events.some(e=>e.type==='agent/inbox/spliced'&&e.data.inserted?.some(m=>m.content.some(b=>b.type==='text'&&b.text===frozen.prompt))))
+    const {resolveMemberRules,composeMemberRules,LEASE_INTERFACE_HINT}=await import('../runtime-v3/rules.mjs')
+    const merged=composeMemberRules(await resolveMemberRules({projectRoot:h.cwd,userRulesRoot:path.join(h.home,'.team-work/rules'),role:d.role,teamScene:'design'}))
+    assert.ok(merged);assert.equal(frozen.prompt.split(merged).length-1,1);assert.ok(frozen.prompt.indexOf(LEASE_INTERFACE_HINT)<frozen.prompt.indexOf(merged))
+    return {q,row:d,prompt:frozen.prompt}
+  }
+}
+for(const [scenario,options] of [['warm-short',{long:false}],['warm-long',{long:true}],['dual-direct',{cold:false}],['dual-cold',{cold:true}]])test('P3 同成功端点零模型净账：'+scenario,{timeout:120_000},async t=>{
+  if(!process.env.DSH_TEST_HOST){t.skip('未指定独立 DSH_TEST_HOST');return}
+  const actual=await(scenario.startsWith('warm')?costSingle:costDual)(t,candidateRoot,{...options,driver:costDriver}),comparison=compareSlimCost(scenario,actual)
+  for(const part of ['whole','suffix']){assert.equal(comparison[part].requests.delta,0);assert.ok(comparison[part].I.delta<0);assert.ok(comparison[part].toolResult.delta<0)}
+  t.diagnostic(JSON.stringify({scenario,comparison,externalRequests:actual.scope.externalRequests}))
+})
+test('P3 真实三层成员规则完整进入唯一冻结正文，Lead 不收到业务 brief',{timeout:120_000},async t=>{
+  if(!process.env.DSH_TEST_HOST){t.skip('未指定独立 DSH_TEST_HOST');return}
+  const h=await costHost(t,candidateRoot,{customized:true}),{name,q,decided}=await costPrepare(h),sent=await costDriver.advance(h,q,{name,facts:decided,brief:COST_SAMPLE.briefs.single,purpose:'single'})
+  assert.equal(sent.rows.length,1);const member=await costDriver.receive(h,name,sent.rows[0]);assert.ok(member.prompt.includes('公共层样例：核对原借还记录。'));assert.ok(member.prompt.includes('项目追加样例：分类标识要可查。'));assert.ok(member.prompt.includes(COST_SAMPLE.briefs.single.owner));assert.ok(!JSON.stringify(sent.value).includes(COST_SAMPLE.briefs.single.owner))
+  h.end(sent.q,'等待正式交付。');h.end(member.q,'结束合成探针。');await h.close()
+})
+test('P3 静态帮助、Skill、原生参数预算与原规则合并字节',async()=>{
+  const measured=await probeStaticBytes(candidateRoot),old=SLIM_BASELINE.static
+  assert.deepEqual(measured.rules,old.rules);assert.deepEqual(measured.lead,old.lead);assert.equal(measured.oldReference,28909)
+  const budgets={root:1600,open:3000,intent:3000,plan:3000,decide:2600,deliver:2600,review:2200,status:900,gate:900,'tw-dispatch':1800,roles:2600,route:1800,restore:2200,'refresh-artifacts':2600,retire:1800,'release-writer':1800,archive:1800,'agent-map':1500}
+  for(const [name,bytes] of Object.entries(measured.help))assert.ok(bytes<=(budgets[name]??1800),name+': '+bytes)
+  assert.ok(measured.skill<=4500);assert.ok(measured.native.system<=600);assert.ok(measured.native.tw[0]+measured.native.tw[1]<=600);assert.ok(measured.native['tw-dispatch'][0]+measured.native['tw-dispatch'][1]<=1000);assert.ok(measured.native.tw[2]<=200);assert.ok(measured.native['tw-dispatch'][2]<=600)
+})
+
+
+test('P3 就绪 ref 失鲜、缺/多 slot 与重复提交不另冻结成员原单',{timeout:120_000},async t=>{
+  if(!process.env.DSH_TEST_HOST){t.skip('未指定独立 DSH_TEST_HOST');return}
+  const h=await costHost(t,candidateRoot),prepared=await costPrepare(h),name=prepared.name
+  let q=prepared.q,ready=prepared.decided.ready;assert.ok(ready)
+  let before=await h.log(name)
+  for(const params of [{task:name,ready:'r-obsolete',brief:{owner:'旧版本不执行'}},{task:name,ready:ready.ref,brief:{}},{task:name,ready:ready.ref,brief:{owner:'有效文本',expert:'意外额外槽'}}]){
+    const stopped=await h.ctx.tools.get("tw-dispatch",h.parent).execute(params,{agent:h.parent,signal:new AbortController().signal});assert.equal(stopped.code,'READY_STALE',JSON.stringify(stopped));assert.equal(stopped.receipt.effect,"not-applied");assert.deepEqual(await h.log(name),before);assert.equal(stopped.ready.ref,ready.ref)
+  }
+  const sent=await h.dispatch(q,{task:name,ready:ready.ref,brief:COST_SAMPLE.briefs.single});assert.equal(sent.value.nextAction,'wait-children');assert.equal(sent.value.dispatched.length,1)
+  const member=await costDriver.receive(h,name,sent.value.dispatched[0]);q=sent.q;before=await h.log(name)
+  const repeated=await h.dispatch(q,{task:name,ready:ready.ref,brief:{owner:'不得改写已冻结的本次业务 brief'}});assert.equal(repeated.value.nextAction,'wait-children');assert.deepEqual(await h.log(name),before);assert.equal(before.filter(e=>e.type==='dispatched').length,1)
+  h.end(repeated.q,'等待成员正式交付。');h.end(member.q,'结束合成探针。');await h.close()
+})
+
+// 同文件字节、相同目标槽及轮次不代表同一业务反馈。真实原报告更正必须改变 readyRef。
+test('P3 两包同字节独审更正使原 ready 失鲜，真实定点只重派甲，冷读确切报告',{timeout:120_000},async t=>{
+  if(!process.env.DSH_TEST_HOST){t.skip('未指定独立 DSH_TEST_HOST');return}
+  const h=await costHost(t,candidateRoot),prep=await costPrepare(h,{dual:true}),name=prep.name,first=await costDriver.advance(h,prep.q,{name,facts:prep.decided,brief:COST_SAMPLE.briefs.both,purpose:'both'})
+  const [a,b]=await Promise.all(['a','b'].map(id=>costDriver.receive(h,name,first.rows.find(d=>d.package===id))));h.end(first.q,'等待两份原报告');await h.parent.whenIdle()
+  const ar=await costDriver.ownerReport(h,name,a,'a.md'),br=await costDriver.ownerReport(h,name,b,'b.md');h.end(ar.q,'甲已真实登记');let lead=await h.next(h.parent.id);h.end(lead,'等乙');await h.parent.whenIdle();h.end(br.q,'乙已真实登记');lead=await h.next(h.parent.id)
+  const review=await costDriver.advance(h,lead,{name,brief:COST_SAMPLE.briefs.review,purpose:'review'}),member=await costDriver.receive(h,name,review.rows[0]);h.end(review.q,'等待真实独立报告');await h.parent.whenIdle()
+  const originalA=await readFile(path.join(h.cwd,'a.md')),originalB=await readFile(path.join(h.cwd,'b.md')),submission=statement=>JSON.stringify([{severity:'risk',disposition:'must-fix',scope:{kind:'packages',ids:['a']},statement}]),submit=(q,statement)=>h.tw(q,'review','--task',name,'--key',member.row.key,'--recommendation','rework','--summary',statement,'--findings',submission(statement))
+  const v1=await submit(member.q,'查证甲旧实际记录'),native=h.ctx.tools.get('tw',h.parent),exec={agent:h.parent,signal:new AbortController().signal},status=()=>native.execute({args:['status',name]},exec)
+  const prior=await status();assert.ok(prior.ready);assert.equal(prior.ready.slots[0].slot,'owner@a');assert.equal(prior.ready.slots.length,1);const v2=await submit(v1.q,'查证甲更正后的实际检查记录');assert.equal(v2.value.ver,v1.value.ver+1)
+  const before=await h.log(name),fresh=await status();assert.notEqual(prior.ready.ref,fresh.ready.ref);assert.deepEqual(prior.ready.slots.map(s=>s.slot),fresh.ready.slots.map(s=>s.slot));assert.equal(prior.ready.round,fresh.ready.round)
+  const rejected=await h.ctx.tools.get('tw-dispatch',h.parent).execute({task:name,ready:prior.ready.ref,brief:COST_SAMPLE.briefs.rework},exec);assert.equal(rejected.code,'READY_STALE');assert.equal(rejected.receipt.effect,'not-applied');assert.deepEqual(await h.log(name),before)
+  const original=await native.execute({args:['status',name,'--report',v2.value.reportId+'@'+v2.value.ver]},exec);assert.equal(original.ok,true);assert.equal(original.history,false);assert.ok(original.payload.findings.some(f=>f.statement==='查证甲更正后的实际检查记录'))
+  const historical=await native.execute({args:['status',name,'--report',v1.value.reportId+'@'+v1.value.ver]},exec);assert.equal(historical.ok,true);assert.equal(historical.history,true);assert.equal(historical.payload.summary,'查证甲旧实际记录');assert.ok(historical.payload.findings.some(f=>f.statement==='查证甲旧实际记录'));for(const [selector,code] of [[v1.value.reportId+'@1@2','USAGE'],[v1.value.reportId+'@99999','REPORT_NOT_FOUND']]){const invalid=await native.execute({args:['status',name,'--report',selector]},exec);assert.equal(invalid.code,code);assert.equal(invalid.history,undefined)}assert.deepEqual(await h.log(name),before)
+  h.end(v2.q,'已登记复核的更正版');lead=await h.next(h.parent.id);const next=await costDriver.advance(h,lead,{name,facts:fresh,brief:COST_SAMPLE.briefs.rework,purpose:'rework'});assert.equal(next.rows.length,1);assert.equal(next.rows[0].package,'a');assert.equal(next.rows[0].sessionId,a.row.sessionId);const responded=await costDriver.receive(h,name,next.rows[0]);assert.ok(responded.prompt.includes('查证甲更正后的实际检查记录'));assert.ok(!responded.prompt.includes('查证甲旧实际记录'));assert.deepEqual(await readFile(path.join(h.cwd,'a.md')),originalA);assert.deepEqual(await readFile(path.join(h.cwd,'b.md')),originalB);h.end(next.q,'等甲按真实证据返工');h.end(responded.q,'结束合成测试');assert.equal(h.measure().externalRequests,0);await h.close()
+})
+
+// 同一真实宿主链路：普通通过观察、跨包实际修复后的纯复验、独审原证据与历史标志。
+test('P3 原通过检查和纯复验的 C/F 及直接依据随真实 ready 和冻结独审到达',{timeout:120_000},async t=>{
+  if(!process.env.DSH_TEST_HOST){t.skip('未指定独立 DSH_TEST_HOST');return}
+  const h=await costHost(t,candidateRoot),prep=await costPrepare(h,{dual:true}),name=prep.name,first=await costDriver.advance(h,prep.q,{name,facts:prep.decided,brief:COST_SAMPLE.briefs.both,purpose:'both'})
+  const native=h.ctx.tools.get('tw',h.parent),exec={agent:h.parent,signal:new AbortController().signal},read=(...args)=>native.execute({args:['status',name,...args]},exec)
+  const receipt=async(id)=>{const got=await read('--report',id);assert.equal(got.ok,true,JSON.stringify(got));return got}
+  const advance=async(lead,purpose)=>{const fact=await read();assert.ok(fact.ready,JSON.stringify(fact));const brief=Object.fromEntries(fact.ready.slots.map(x=>[x.slot,'按本轮真实选择完成工作，不复述检查内容']));return {fact,sent:await costDriver.advance(h,lead,{name,facts:fact,brief,purpose})}}
+  const finishLead=async(q)=>{h.end(q,'等待实际成员正式报告。');await h.parent.whenIdle()}
+  const finishMember=async(q)=>{h.end(q,'实际报告已登记');return h.next(h.parent.id)}
+  const frozenLine=(prompt,r)=>{const witness=prompt.split('\n').find(line=>line.startsWith('实际检查：')&&line.includes(r.report)&&line.includes(r.checkId));assert.ok(witness,prompt);for(const fact of [r.description,'结果 '+r.result,...(r.closesFailure?[r.closesFailure.failureId]:[]),...(r.requires??[]).map(x=>x.report).filter(Boolean)])assert.ok(witness.includes(fact),witness);return witness}
+  const [a,b]=await Promise.all(['a','b'].map(id=>costDriver.receive(h,name,first.rows.find(d=>d.package===id))));await finishLead(first.q)
+  await writeFile(path.join(h.cwd,'a.md'),'甲原材料');await writeFile(path.join(h.cwd,'b.md'),'乙原材料')
+  const ar=await h.tw(a.q,'deliver','--task',name,'--key',a.row.key,'--outcome','delivered','--summary','甲实际原报告','--path','a.md','--fail-check','new:借还总条目校验'),br=await h.tw(b.q,'deliver','--task',name,'--key',b.row.key,'--outcome','delivered','--summary','乙实际原报告','--path','b.md','--pass-check','new:乙登记字段实际复核');assert.equal(ar.value.accepted,true);assert.equal(br.value.accepted,true)
+  let lead=await finishMember(ar.q);await finishLead(lead);lead=await finishMember(br.q)
+  const firstReview=await advance(lead,'review'),one=firstReview.fact.ready.slots[0].checks,fail=one.failures[0],pass=one.observations[0];assert.equal(fail.description,'借还总条目校验');assert.equal(fail.result,'fail');assert.match(fail.failureId,/^F/);assert.equal(fail.report,ar.value.reportId+'@'+ar.value.ver);assert.equal(pass.description,'乙登记字段实际复核');assert.equal(pass.result,'pass');assert.match(pass.checkId,/^C/);assert.equal(pass.report,br.value.reportId+'@'+br.value.ver);assert.doesNotMatch(JSON.stringify(one),/[a-f0-9]{64}/)
+  const challenge=await costDriver.receive(h,name,firstReview.sent.rows[0]);frozenLine(challenge.prompt,pass);assert.match(challenge.prompt,new RegExp(fail.failureId.replace('.','\\.')));await finishLead(firstReview.sent.q)
+  const critique=await h.tw(challenge.q,'review','--task',name,'--key',challenge.row.key,'--recommendation','rework','--summary','乙修复甲观察的真实缺陷','--findings',JSON.stringify([{severity:'blocker',statement:'乙修实际登记条目问题',disposition:'must-fix',scope:{kind:'packages',ids:['b']},failure:fail.item}]));assert.equal(critique.value.accepted,true);lead=await finishMember(critique.q)
+  const fix=await advance(lead,'repair');assert.deepEqual(fix.sent.rows.map(r=>r.package),['b']);const repair=await costDriver.receive(h,name,fix.sent.rows[0]);assert.match(repair.prompt,/乙修实际登记条目问题/);assert.ok(repair.prompt.includes(fail.failureId));await finishLead(fix.sent.q)
+  await writeFile(path.join(h.cwd,'b.md'),'乙实际修复后的材料');const fixed=await h.tw(repair.q,'deliver','--task',name,'--key',repair.row.key,'--outcome','delivered','--summary','乙已实际修复','--path','b.md');assert.equal(fixed.value.accepted,true);lead=await finishMember(fixed.q)
+  const recheck=await advance(lead,'recheck');assert.deepEqual(recheck.sent.rows.map(r=>r.package),['a']);assert.equal(recheck.fact.ready.slots[0].effect,'recordRecheck');const retaken=await costDriver.receive(h,name,recheck.sent.rows[0]);assert.match(retaken.prompt,/只复验/);assert.ok(retaken.prompt.includes(fail.checkId));assert.ok(retaken.prompt.includes(fail.failureId));assert.ok(retaken.prompt.includes(fixed.value.reportId+'@'+fixed.value.ver));await finishLead(recheck.sent.q)
+  const checked=await h.tw(retaken.q,'deliver','--task',name,'--key',retaken.row.key,'--outcome','delivered','--summary','在原材料和修复版上实际复验通过','--pass-check',fail.checkId);assert.equal(checked.value.accepted,true,JSON.stringify(checked.value));assert.equal(checked.value.effect,'recordRecheck');lead=await finishMember(checked.q)
+  const second=await advance(lead,'review'),observations=second.fact.ready.slots[0].checks.observations;assert.equal(observations.length,1);const obs=observations[0];assert.equal(obs.report,checked.value.reportId+'@'+checked.value.ver);assert.equal(obs.checkId,fail.checkId);assert.equal(obs.description,fail.description);assert.equal(obs.result,'pass');assert.equal(obs.closesFailure.failureId,fail.failureId);assert.ok(obs.requires.some(r=>r.report===fixed.value.reportId+'@'+fixed.value.ver));assert.ok(obs.requires.some(r=>r.report===ar.value.reportId+'@'+ar.value.ver));assert.equal((await receipt(br.value.reportId+'@'+br.value.ver)).history,true);assert.equal((await receipt(critique.value.reportId+'@'+critique.value.ver)).history,true);assert.equal((await receipt(checked.value.reportId+'@'+checked.value.ver)).history,false)
+  const member=await costDriver.receive(h,name,second.sent.rows[0]);frozenLine(member.prompt,obs);assert.ok(!member.prompt.includes(pass.description),'旧乙材料检查不能误用');await finishLead(second.sent.q)
+  const accepted=await h.tw(member.q,'review','--task',name,'--key',member.row.key,'--recommendation','accept','--summary','真实检查和材料复核通过');assert.equal(accepted.value.accepted,true);lead=await finishMember(accepted.q);const acceptedRef=accepted.value.reportId+'@'+accepted.value.ver,journal=await h.log(name);assert.equal((await receipt(acceptedRef)).history,false);await writeFile(path.join(h.cwd,'b.md'),'尚未确认的磁盘偏离');assert.equal((await receipt(acceptedRef)).history,true);assert.equal((await receipt(fixed.value.reportId+'@'+fixed.value.ver)).history,true);assert.equal((await receipt(checked.value.reportId+'@'+checked.value.ver)).history,true);await writeFile(path.join(h.cwd,'b.md'),'乙实际修复后的材料');assert.equal((await receipt(acceptedRef)).history,false);assert.deepEqual(await h.log(name),journal);h.end(lead,'独审已登记，保留合法人工门。');await h.parent.whenIdle();assert.equal(h.measure().externalRequests,0);await h.close()
 })
 

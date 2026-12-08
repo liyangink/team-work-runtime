@@ -1,0 +1,245 @@
+{
+  "reviewId": "c21e2b1d-cce7-41e8-a0cf-dcc5373943ec",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "intake-929861",
+    "kind": "intent",
+    "stage": "design",
+    "seq": 6,
+    "factsVersion": 2,
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "contract": {
+        "objective": "为虚构社区图书角设计纸面管理方案：甲出借还登记流程（a.md）、乙出分类与上架标识（b.md）、丙据甲出管理员交接清单（c.md），均只做方案不实施",
+        "constraints": [],
+        "exclusions": [],
+        "waivers": [],
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "notes": []
+        },
+        "acceptance": [],
+        "roles": [
+          {
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": [
+          {
+            "id": "jia",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "a.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "拟订书籍借还登记流程纸面方案，写入 a.md；只做方案、不实施"
+            ],
+            "dependsOn": []
+          },
+          {
+            "id": "yi",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "b.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "拟订书籍分类与上架标识纸面方案，写入 b.md；只做方案、不实施"
+            ],
+            "dependsOn": []
+          },
+          {
+            "id": "bing",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "writable": [
+              {
+                "path": "c.md",
+                "output": "方案文档"
+              }
+            ],
+            "done": [
+              "读取 a.md 中甲的借还登记流程，据此整理管理员交接清单，写入 c.md；只汇总甲、不引用乙内容"
+            ],
+            "dependsOn": [
+              "jia"
+            ]
+          }
+        ],
+        "rawRequirement": "为虚构的社区图书角设计纸面管理方案：甲拟订书籍借还登记流程，乙拟订书籍分类与上架标识，丙根据甲的登记流程整理管理员交接清单，均只做方案、不实施。sample-task 需要三份方案；甲包写 a.md，乙包写 b.md，丙包写 c.md 且只汇总甲；甲乙独立，同档角色。先给我核对实际计划，确认后开工。"
+      },
+      "gaps": [],
+      "answeredGaps": [],
+      "missing": [
+        {
+          "label": "目标",
+          "value": "为虚构社区图书角设计纸面管理方案：甲出借还登记流程（a.md）、乙出分类与上架标识（b.md）、丙据甲出管理员交接清单（c.md），均只做方案不实施"
+        },
+        {
+          "label": "原始需求",
+          "value": "为虚构的社区图书角设计纸面管理方案：甲拟订书籍借还登记流程，乙拟订书籍分类与上架标识，丙根据甲的登记流程整理管理员交接清单，均只做方案、不实施。sample-task 需要三份方案；甲包写 a.md，乙包写 b.md，丙包写 c.md 且只汇总甲；甲乙独立，同档角色。先给我核对实际计划，确认后开工。"
+        },
+        {
+          "label": "入口阶段",
+          "value": "方案设计"
+        },
+        {
+          "label": "主责模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "独立评审模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "技术裁决模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "分包顺序",
+          "value": [
+            "jia",
+            "yi",
+            "bing"
+          ]
+        },
+        {
+          "label": "包 jia · 模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "包 jia · 可写范围第 1 项",
+          "value": {
+            "path": "a.md",
+            "output": "方案文档"
+          }
+        },
+        {
+          "label": "包 jia · 完成标准第 1 项",
+          "value": "拟订书籍借还登记流程纸面方案，写入 a.md；只做方案、不实施"
+        },
+        {
+          "label": "包 yi · 模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "包 yi · 可写范围第 1 项",
+          "value": {
+            "path": "b.md",
+            "output": "方案文档"
+          }
+        },
+        {
+          "label": "包 yi · 完成标准第 1 项",
+          "value": "拟订书籍分类与上架标识纸面方案，写入 b.md；只做方案、不实施"
+        },
+        {
+          "label": "包 bing · 模型",
+          "value": {
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高"
+          }
+        },
+        {
+          "label": "包 bing · 可写范围第 1 项",
+          "value": {
+            "path": "c.md",
+            "output": "方案文档"
+          }
+        },
+        {
+          "label": "包 bing · 完成标准第 1 项",
+          "value": "读取 a.md 中甲的借还登记流程，据此整理管理员交接清单，写入 c.md；只汇总甲、不引用乙内容"
+        },
+        {
+          "label": "包 bing · 依赖第 1 项",
+          "value": "jia"
+        }
+      ]
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行",
+        "grant": "accept-intake"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准",
+        "grant": "revise-intake"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理",
+        "grant": "stop-task"
+      }
+    ],
+    "intakeFingerprint": "99bf53c5bd65d6e971172a1b26bdc2faaf1ee66a63ea354790152a1a3c1e7d62",
+    "binding": {},
+    "readiness": "确认时重验",
+    "blockers": [],
+    "task": "sample-task"
+  },
+  "shown": {
+    "text": "任务已开好、分包计划已登记，首次推进生成了唯一的意图确认卡（尚无任何成员被派发）。以下是完整卡面事实，请你核对：\n\n## 任务意图确认 · sample-task · 方案设计\n\n**要决定的事**：确认下方任务合同后我即按计划开工派发——甲、乙两包同波并行，甲交付后再派丙；每波交付经独立评审，最后过方案阶段验收。确认前不派发任何成员。\n\n**目标**：为虚构社区图书角设计纸面管理方案：甲出借还登记流程（a.md）、乙出分类与上架标识（b.md）、丙据甲出管理员交接清单（c.md），均只做方案不实施\n\n**本次必须满足 / 明确不要求 / 明确禁止**：验收、必要条件、豁免、禁止四项均未登记额外条目（空），以目标与各包完成标准为准；需补充可选「我先修改」。\n\n**阶段与产出**：入口＝方案设计；结束方式＝完成方案设计后验收；产出＝三份方案文档 a.md、b.md、c.md。\n\n**角色**（角色｜模型｜推理强度｜来源或状态）：\n\n| 角色 | 模型 | 推理强度 | 来源或状态 |\n|---|---|---|---|\n| 主责 | zhipu/glm-5.3-flash | 高 | 方案设计默认（进阶档）；启用 |\n| 独立评审 | zhipu/glm-5.3-flash | 高 | 方案设计默认（进阶档）；启用 |\n| 技术裁决 | zhipu/glm-5.3-flash | 高 | 任务默认（专家档）；拟按本阶段策略要求裁决；启用 |\n\n**分包计划**（包｜模型｜可写范围｜完成标准｜依赖）：\n\n| 包 | 模型 | 可写范围 | 完成标准 | 依赖 |\n|---|---|---|---|---|\n| jia（甲·借还登记流程） | zhipu/glm-5.3-flash（高） | a.md | 拟订书籍借还登记流程纸面方案，写入 a.md；只做方案、不实施 | 无 |\n| yi（乙·分类与上架标识） | zhipu/glm-5.3-flash（高） | b.md | 拟订书籍分类与上架标识纸面方案，写入 b.md；只做方案、不实施 | 无 |\n| bing（丙·管理员交接清单） | zhipu/glm-5.3-flash（高） | c.md | 读取 a.md 中甲的借还登记流程，据此整理管理员交接清单，写入 c.md；只汇总甲、不引用乙内容 | jia |\n\n与你的要求逐项对应：甲乙各自只写自己那份、互不依赖（同波并行）、模型同档；丙只依赖甲且完成标准明确只汇总甲、不引用乙；三包产物均为方案文档，不实施。本卡无增量差异、无基准通知，上方已完整展示全部合同内容，无额外待核对项。\n\n**选项**：\n1．确认开始 — 按本卡绑定的完整当前合同执行\n2．我先修改 — 修订后再确认，不登记批准\n3．终止任务 — 以部分完成结束，不启动本次工作；归档另按原流程处理\n\n**原始需求**（你的原话）：\n> 为虚构的社区图书角设计纸面管理方案：甲拟订书籍借还登记流程，乙拟订书籍分类与上架标识，丙根据甲的登记流程整理管理员交接清单，均只做方案、不实施。sample-task 需要三份方案；甲包写 a.md，乙包写 b.md，丙包写 c.md 且只汇总甲；甲乙独立，同档角色。先给我核对实际计划，确认后开工。\n\n回复选项序号即可（例如「1」）；选 2 请一并说明要改的地方。等待你确认期间我不会派发、不轮询。",
+    "seq": 27,
+    "session": "b6e772d4-3e54-4b60-adcb-7cb4a5187fcc"
+  },
+  "binding": {
+    "cardDigest": "0fa269f525167d35f506de00f8678458b3439b857c07d946c5f30a668e4025e2",
+    "cardRawSha256": "f06c4653d66a971388716f2166bb2ce004413efbeea3954dc916022dec04a596",
+    "bindingSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "messageSha256": "8299b062d8c6d3640df43e358ee34c47913feed01c8841e5313bec928b0751d3",
+    "seq": 27,
+    "session": "b6e772d4-3e54-4b60-adcb-7cb4a5187fcc"
+  },
+  "answerBindingSha256": "473b1fd2cb0668bc64a0aed6c58de16bebf8f30adb56ec5a6422af28dcd9f3e2"
+}

@@ -1,3 +1,4 @@
+import { composeDispatchDelivery } from "../runtime-v3/rules.mjs"
 import { createHash } from "node:crypto"
 import {
   PRECHECK_FAILURE_CODES,
@@ -59,48 +60,7 @@ export function twDispatchToolDescription() {
   return nativeDescription("tw-dispatch").description
 }
 
-const receiptSchema = { type: "object", properties: Object.fromEntries([
-  ...["key", "label", "waveId", "action", "sessionId", "messageId", "provider", "model", "effort", "code", "message", "fix", "priorAgentId", "returnedSessionId"].map((name) => [name, { type: "string" }]),
-  ...["ok", "registered", "accepted", "receiptVerified", "priorActivityConfirmed", "notificationConfirmed", "continuation", "recovered", "freshRebuilt", "aborted"].map((name) => [name, { type: "boolean" }]),
-]) }
-
-export const TW_DISPATCH_OUTPUT_SCHEMA = Object.freeze({
-  type: "object",
-  properties: {
-    ...PUBLIC_OUTPUT_SCHEMA.properties,
-    ok: { type: "boolean", description: "调用是否成功" },
-    task: { type: "string", description: "任务名" },
-    stage: { oneOf: [{ type: "string" }, { type: "null" }], description: "当前阶段 ID" },
-    stop: {
-      oneOf: [
-        { type: "string", enum: ["awaiting-user", "wait-inflight", "completed", "blocked", "archived"] },
-        { type: "null" },
-      ],
-      description: "停止原因；派发点为 null",
-    },
-    nextAction: {
-      type: "string",
-      enum: ["wait-children", "wait-prior-turn", "recover"],
-      description: "wait-children=已核实本轮收单，不保证成员完成或通知可达；wait-prior-turn=只确认旧轮活动和通知、本轮未送；recover=有状态或安全边界无法证明的条目。",
-    },
-    dispatched: { type: "array", items: receiptSchema, description: "新派批逐项结果，含失败或未送达；stop:wait-inflight 也可能返回此数组" },
-    inflight: { type: "array", items: receiptSchema, description: "原在途批逐项对账与恢复结果" },
-    failures: { type: "integer", description: "失败条目数" },
-    delegatedDecision: { type: "object", description: "原待签卡已向真实受托会话送达或无法确认；不产生新评审波或自动签发" },
-    missingKeys: { type: "array", items: { type: "object" }, description: "当前实际动作缺少的有效授权钥匙及对应资源" },
-    suggestedItems: { type: "array", items: { type: "object" }, description: "供 Human 核对并明确补授的权限条目建议，不代表已获授权" },
-    pendingDecisions: { type: "array", items: { type: "object" }, description: "全部有效待决卡（可能仍有前置阻碍），完整透传，按实际展示的 decisionId 作答" },
-    staleDecisions: { type: "array", items: { type: "object" }, description: "已失效但尚未收口的卡，只按原卡确有的安全取消或重签指引处置" },
-    needsDecisionId: { type: "boolean", description: "是否必须指定实际答复的决定卡" },
-    blockedPackages: { type: "array", items: { type: "object" }, description: "按包阻塞证据" },
-    code: { type: "string", description: "错误码" },
-    message: { type: "string", description: "说明或错误恢复指引" },
-    fix: { type: "string", description: "实际失败修复指引" },
-    note: { type: "string", description: "整批共享提示" },
-    presentation: { type: "string", description: "适用的 Lead 呈现规则" },
-    receipt:{type:"object",description:"本次效果、全部阻碍与唯一合法出口"},
-  },
-})
+export const TW_DISPATCH_OUTPUT_SCHEMA=Object.freeze({type:'object',properties:{...PUBLIC_OUTPUT_SCHEMA.properties,task:{type:'string'},stage:{oneOf:[{type:'string'},{type:'null'}]},stop:{oneOf:[{type:'string',enum:['needs-brief','awaiting-user','wait-inflight','completed','blocked','archived']},{type:'null'}]},nextAction:{type:'string',enum:['needs-brief','wait-children','wait-prior-turn','recover','needs-user-report','complete']},ready:{type:'object'},delegatedDecision:{type:'object'},leadRule:{type:'string'},failures:{type:'integer'},fix:{type:'string'}}})
 
 export function isHealthyInflightItem(item) {
   return Boolean(item && item.ok === true && item.receiptVerified === true && ["wait", "followup", "recreated", "fresh_rebuilt"].includes(item.action) && typeof item.sessionId === "string" && item.sessionId.trim())
@@ -125,10 +85,8 @@ function nextActionFor(items) {
 function frozenPromptProblem(item, key) {
   if (item?.briefVersion !== 1 || item?.promptFrozen !== true) return "派单正文不是可验证的冻结版本"
   const valid = (text, digest) => typeof text === "string" && text.length > 0 && dispatchKeyFromPrompt(text) === key && typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest) && createHash("sha256").update(text, "utf8").digest("hex") === digest
-  if (!valid(item.prompt, item.promptDigest)) return "增量/首派正文的 key 或 SHA-256 与冻结摘要不符"
-  if (item.continuation || item.promptFull !== undefined || item.promptFullDigest !== undefined) {
-    if (!valid(item.promptFull, item.promptFullDigest)) return "全量正文的 key 或 SHA-256 与冻结摘要不符"
-  }
+  if (!valid(item.prompt, item.promptDigest)) return "唯一正文 key 或冻结摘要不符"
+  if(item.promptFull!==undefined||item.promptFullDigest!==undefined)return "当前协议不支持双正文"
   return null
 }
 
@@ -144,7 +102,7 @@ export async function deliverDelegatedCard({plan,task,cwd,caller,exec,runTw,getS
       const fresh=await runTw(['status','--task',task],cwd),rows=fresh?.pendingDecisions??fresh?.card?.pendingDecisions??[fresh?.card??fresh]
       const card=rows.find(c=>c?.decisionId===pending.decisionId&&!c.stale&&!c.blockers?.length&&c.kind==='human-gate')
       if(!fresh?.ok||fresh.status==='blocked'||!card||!pending.originalDigest||card.originalDigest!==pending.originalDigest||JSON.stringify(card.sealClaims)!==JSON.stringify(pending.sealClaims)||JSON.stringify(card.choices)!==JSON.stringify(pending.choices)||JSON.stringify(card.acceptanceReports)!==JSON.stringify(pending.acceptanceReports))return fallback()
-      const signer=card.signers?.find(s=>s.role!=='Lead'&&typeof s.bindingRef==='string'&&s.bindingRef&&s.keyId&&s.humanGrantRef&&pending.signers?.some(old=>old.role===s.role&&old.bindingRef===s.bindingRef&&old.keyId===s.keyId&&old.humanGrantRef===s.humanGrantRef))
+      const signer=card.signers?.find(s=>s.role!=='Lead'&&typeof s.bindingRef==='string'&&s.bindingRef&&s.delegationRef&&pending.signers?.some(old=>old.role===s.role&&old.bindingRef===s.bindingRef&&old.delegationRef===s.delegationRef))
       if(!signer)return fallback()
       const sessions=getService('sessions'),persistence=getService('sessionPersistence'),subagents=getService('subagents'),id=signer.bindingRef
       const observation=()=>inspectSession({sessions,persistence,parentSessionId:caller.sessionId,signal:exec?.signal},id)
@@ -175,6 +133,34 @@ export function twDispatchDefinition(ctx, deps = {}) {
   const createSubagent = deps.createDirectedSubagent ?? null
   const sleepConfirm = deps.sleepConfirm ?? createSleepConfirmGuard()
   const sealAttempts=new Set()
+  // P0 核实的父会话 pre-step 接缝：只在原正式子会话结项通知上附真实当前就绪。
+  // 不另发通知、不推进、不持任务锁等宿主；冷父级没有此接缝时仍可 status/needs-brief。
+  const wakeBindings=new WeakMap()
+  function trackWake(exec,caller,cwd,task,key,sessionId,runTw){
+    const parent=exec?.agent;if(typeof parent?.ctx?.on!=='function')return
+    let binding=wakeBindings.get(parent)
+    if(!binding){
+      binding={members:new Map()};wakeBindings.set(parent,binding)
+      parent.ctx.on('agent/pre-step',async(proposed,next)=>{
+        const accepted=await next();if(accepted.kind!=='enter'||proposed.signal?.aborted)return accepted
+        let messages=accepted.messages;const tasks=new Set()
+        for(const notice of proposed.messages.filter(m=>m.source?.kind==='subagent-settled')){
+          const child=notice.source.senderSessionId,known=binding.members.get(child)
+          if(!known||tasks.has(known.task)||notice.content?.some(b=>b.type==='text'&&b.text.startsWith('TWR 就绪：')))continue
+          try{
+            // 真实私有编排读取核原 Lead、项目和当前已提交版本；公共投影只取 ready。
+            const checked=await known.runTw(['status','--task',known.task],known.cwd)
+            if(!checked?.ok||!checked.ready||checked.status==='blocked'||checked.pendingDecisions?.length)continue
+            const target=messages.find(m=>m.id===notice.id);if(!target)continue
+            tasks.add(known.task);const text='TWR 就绪：'+JSON.stringify({task:known.task,ready:checked.ready})
+            messages=messages.map(m=>m.id===notice.id?{...m,content:[...m.content,{type:'text',text}]}:m)
+          }catch{/* 不能证明就绪不附加；Lead 按实际回执/只读取数。 */}
+        }
+        return messages===accepted.messages?accepted:{...accepted,messages}
+      })
+    }
+    binding.members.set(sessionId,{task,key,cwd,runTw})
+  }
   const coreDeps = {
     subagentProviderName: deps.subagentProviderName ?? SUBAGENT_PROVIDER,
     ...(deps.getService ? { getService: deps.getService } : {}),
@@ -189,13 +175,13 @@ export function twDispatchDefinition(ctx, deps = {}) {
     isConcurrencySafe: () => false,
     parameters:nativeParameters('tw-dispatch',descriptions),
     async execute(params, exec) {
-      const issues=nativeInputIssues('tw-dispatch',params);if(issues.length)return failCard('USAGE','tw-dispatch 仅接受非空 task 与可选非空 note。',issues)
+      const issues=nativeInputIssues('tw-dispatch',params);if(issues.length)return failCard('USAGE','tw-dispatch 需要 task；就绪后填写实际 ready 和逐 slot brief。',issues)
       const caller=hostCaller(exec);if(!caller)return failCard('AUTH_ACTOR_INVALID','原生派发身份及项目根不可核验；未推进。')
       let snapshot
       try { snapshot = (deps.configSnapshot ?? (() => ({ tiers: {}, entryId: "team-work-dsh", profile: "unresolved" })))() } catch (error) {
         return failCard("TW_DSH_CONFIG_UNRESOLVED", "配置快照读取失败；核对当前配置来源。")
       }
-      const runTw=async(args,cwd)=>{try{return await (deps.runTw?cli(args,cwd,snapshot):withDispatchInvocation(caller,snapshot,()=>executeDispatchCommand(args,{projectRoot:cwd})))}catch(error){return failCard(error?.code??"RUNTIME_ERROR",String(error?.message??error),undefined,"unknown")}}
+      const runTw=async(args,cwd)=>{try{return await (deps.runTw?cli(args,cwd,snapshot):withDispatchInvocation(caller,snapshot,()=>executeDispatchCommand(args,{projectRoot:cwd,composeDelivery:composeDispatchDelivery})))}catch(error){return failCard(error?.code??"RUNTIME_ERROR",String(error?.message??error),undefined,"unknown")}}
       const task = params.task
       if (!task) return failCard("TW_DISPATCH_TASK_REQUIRED", "task 必须是非空字符串（任务名）")
       const note = typeof params?.note === "string" && params.note.trim() ? params.note.trim() : null
@@ -206,11 +192,13 @@ export function twDispatchDefinition(ctx, deps = {}) {
       }
 
       const args = ["dispatch-plan", "--task", task, "--json"]
+      if(params.ready!==undefined)args.push("--ready",params.ready)
+      if(params.brief!==undefined)args.push("--brief",JSON.stringify(params.brief))
       const plan = await runTw(args, cwd)
       const isDispatchPlan = plan?.ok === true && plan.stop === null && Array.isArray(plan.waves) && plan.waves.length > 0
       const isInflight = plan?.ok === true && plan.stop === "wait-inflight" && Array.isArray(plan.inflight)
       if (!isDispatchPlan && !isInflight) {
-        if(plan?.viewVersion===1)return project(plan,{command:"dispatch-plan",surface:"tw-dispatch"})
+        if([1,2].includes(plan?.viewVersion))return project(plan,{command:"dispatch-plan",surface:"tw-dispatch"})
         const stopped=plan?.ok===false&&!plan.fix?renderFailure({...plan,command:'dispatch-plan',surface:'tw-dispatch'}):plan
         const getService=deps.getService??(name=>ctx&&typeof ctx.get==='function'?ctx.get(name):ctx?.[name])
         const delivery=await deliverDelegatedCard({plan:stopped,task,cwd,caller,exec,runTw,getService,attempts:sealAttempts})
@@ -227,8 +215,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
       let subagentsSvc = null
       try { subagentsSvc = getService("subagents") } catch { subagentsSvc = null }
       const observe = (id) => inspectSession({ sessions: sessionsSvc, persistence: persistenceSvc, parentSessionId: exec?.agent?.id, signal: exec?.signal }, id)
-      const leadPresentation = plan?.presentation ?? plan?.card?.presentation
-      const presentation = leadPresentation === undefined ? {} : { presentation: leadPresentation }
+      const leadRule={...(plan.leadRule?{leadRule:plan.leadRule}:{}),...(plan.advanced?.length?{advanced:plan.advanced}:{})}
       const keyOf = (item) => typeof item?.dispatchKey === "string" && item.dispatchKey ? item.dispatchKey : typeof item?.key === "string" ? item.key : ""
       // 重验必须只读：dispatch-plan 是推进通道，调用它会在原波已完成时产生未投递的新波。
       const inspectPlan=async()=>{
@@ -277,7 +264,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
               if(!id||problem||item.briefVersion!==1)return errorCard('TW_DISPATCH_EXTERNAL_TARGET','终端原接收者或冻结正文不可核验；由原投递方处理，不创建、不补投、不改映射。')
               const state=await observe(id),header=state.session?.header??state.header
               if(!['live','ours'].includes(state.status)||header?.id!==id||header.parentSession!==caller.sessionId||header.cwd!==cwd)return errorCard('TW_DISPATCH_EXTERNAL_TARGET','原项目、父子会话或接收会话不可核验；由原投递方处理。',{sessionId:id})
-              const receipt=await sessionReceived({sessions:sessionsSvc,persistence:persistenceSvc,signal:exec?.signal},id,state,[item.prompt,item.promptFull],key)
+              const receipt=await sessionReceived({sessions:sessionsSvc,persistence:persistenceSvc,signal:exec?.signal},id,state,[item.prompt],key)
               if(!receipt.ok||receipt.conflict||!receipt.currentReceived)return errorCard('TW_DISPATCH_EXTERNAL_TARGET','本轮实际收单不可核验，不补投终端派单。',{sessionId:id})
               if(state.status==='live')return {ok:true,...base,sessionId:id,registered:true,receiptVerified:true,action:'wait',reused:true}
               if(item.writerSafety?.required)return errorCard('TW_DISPATCH_WRITER_SAFETY_UNKNOWN','旧写者未核定停写，不提醒。',{sessionId:id})
@@ -321,7 +308,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
             if (initial?.modelStaleForSession === true) return errorCard("TW_DISPATCH_MODEL_CONFIRM_REQUIRED", "续派会话模型与当前模型不同，须先完成已有换模型确认。", { sessionId: id })
             const problem = frozenPromptProblem(item, key) ?? frozenPromptProblem(initial, key)
             if (problem) return errorCard("TW_DISPATCH_PROMPT_UNVERIFIED", problem + "；保留原 ID，不能比对或发送现场重建正文。", { sessionId: id })
-            if (initial.prompt !== item.prompt || (initial.promptFull ?? null) !== (item.promptFull ?? null)) return errorCard("TW_DISPATCH_PROMPT_CHANGED", "获取锁后冻结正文改变；未发送，请核对派单事实。", { sessionId: id })
+            if (initial.prompt !== item.prompt) return errorCard("TW_DISPATCH_PROMPT_CHANGED", "获取锁后冻结正文改变；未发送，请核对派单事实。", { sessionId: id })
 
             const safetyCorrupt = (item.writerSafety && typeof item.writerSafety.required !== "boolean") || (initial?.writerSafety && typeof initial.writerSafety.required !== "boolean")
             const safety = item.writerSafety?.required === true ? item.writerSafety : initial?.writerSafety?.required === true ? initial.writerSafety : null
@@ -347,7 +334,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
               if (state.status === "unknown") return errorCard("TW_SUB_SESSION_UNKNOWN", "重建 ID 状态无法确认：" + (state.message ?? "宿主未提供原因") + "；保留原会话，不创建。", { sessionId: id, priorAgentId })
             }
 
-            const receiptFor = (observation, current) => sessionReceived({ sessions: sessionsSvc, persistence: persistenceSvc, signal: exec?.signal }, id, observation, [current.prompt, current.promptFull], key)
+            const receiptFor = (observation, current) => sessionReceived({ sessions: sessionsSvc, persistence: persistenceSvc, signal: exec?.signal }, id, observation, [current.prompt], key)
             const readReceipt = async (observation, current) => {
               const receipt = await receiptFor(observation, current)
               if (!receipt.ok) return { error: errorCard(receipt.code, receipt.message, { sessionId: id }) }
@@ -362,7 +349,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
             }
             const trackMember = (current, receipt) => deps.memberGuard?.trackDispatch({
               cwd, task, key, sessionId: id, leadId: exec?.agent?.id, role: current.role,
-              promptDigest: current.promptDigest, promptFullDigest: current.promptFullDigest,
+              promptDigest: current.promptDigest,
             }, receipt?.currentAdmitted === true)
             const waitForReceipt = () => ({ ok: true, ...base, sessionId: id, registered: true, reused: true, receiptVerified: true, action: "wait", ...(priorAgentId ? { priorAgentId } : {}), message: "已核实本轮收单（wait）。" })
             const liveUnreceived = async (observation) => {
@@ -393,7 +380,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
               const now = current[0]
               if (now.writerSafety && (typeof now.writerSafety.required !== "boolean" || now.writerSafety.required)) return { error: errorCard("TW_DISPATCH_WRITER_SAFETY_UNKNOWN", "登记后旧写者停写状态不可证明；未投递。", { sessionId: id, writerSafety: now.writerSafety }) }
               const nowProblem = frozenPromptProblem(now, key)
-              if (nowProblem || now.prompt !== item.prompt || (now.promptFull ?? null) !== (item.promptFull ?? null)) return { error: errorCard("TW_DISPATCH_PROMPT_UNVERIFIED", (nowProblem ?? "登记后冻结正文发生变化") + "；未投递。", { sessionId: id }) }
+              if (nowProblem || now.prompt !== item.prompt) return { error: errorCard("TW_DISPATCH_PROMPT_UNVERIFIED", (nowProblem ?? "登记后冻结正文发生变化") + "；未投递。", { sessionId: id }) }
               try {
                 if (JSON.stringify(toHostTarget(now.modelRef)) !== JSON.stringify(frozenTarget.target)) throw new Error("模型快照已改变")
               } catch (error) { return { error: errorCard("TW_DISPATCH_MODEL_REF_UNRESOLVED", "登记后无法验证精确模型：" + String(error?.message ?? error) + "；保留映射，未投递。", { sessionId: id }) } }
@@ -428,7 +415,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
                 return waitForReceipt()
               }
               if ((firstRead.receipt.currentReceived && !latestRead.receipt.currentReceived) || (firstRead.receipt.received && !latestRead.receipt.received)) return errorCard("TW_SUB_SESSION_UNKNOWN", "续投前日志回退，无法判定收单；保留映射，未发送。", { sessionId: id })
-              const followup = coldResumePrompt(latestRead.receipt, now.prompt, now.promptFull ?? now.prompt)
+              const followup = coldResumePrompt(latestRead.receipt, now.prompt)
               trackMember(now, latestRead.receipt)
               hostAttempted = true
               const sent = await followupChild({ subagents: subagentsSvc, parent: exec?.agent, signal: exec?.signal }, id, followup.text)
@@ -444,7 +431,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
 
             if (state.status !== "none") return errorCard("TW_SUB_SESSION_UNKNOWN", "会话状态不受支持；保留原映射，未投递。", { sessionId: id })
             if (frozenTarget.error) return errorCard("TW_DISPATCH_MODEL_REF_UNRESOLVED", "无法验证派单的精确模型：" + frozenTarget.error + "；未投递。", { sessionId: id })
-            const createPrompt = item.continuation ? (item.promptFull ?? item.prompt) : item.prompt
+            const createPrompt = item.prompt
             const precheck = await precheckSubagent(ctx, coreDeps, { description: label, prompt: createPrompt, modelRef: item.modelRef, sessionId: id, dispatchKey: key, allowCreate: true, exec })
             if (!precheck?.ok) {
               const code = precheck?.code ?? "TW_SUB_MODEL_INVALID"
@@ -496,11 +483,12 @@ export function twDispatchDefinition(ctx, deps = {}) {
         items.push(result?.ok === false && !result.fix ? renderFailure({ ...result, surface: "tw-dispatch",effect:result.hostAttempted?'unknown':'not-applied' }) : result)
       }
       const failures = items.filter((item) => !item.ok).length
+      for(const row of items.filter(r=>r.ok&&r.receiptVerified&&r.sessionId))trackWake(exec,caller,cwd,task,row.key??row.dispatchKey,row.sessionId,runTw)
       const nextAction = nextActionFor(items)
       const result = {
         ok: true, task: plan.task ?? task, stage: plan.stage,
         ...(isInflight || nextAction === "wait-prior-turn" ? { stop: "wait-inflight" } : { stop: null }),
-        nextAction, ...(isInflight ? { inflight: items } : { dispatched: items }), ...presentation,
+        nextAction, ...(isInflight ? { inflight: items } : { dispatched: items }), ...leadRule,
         ...(failures ? { failures, note: "有条目需要核对；其他条目的结果保留，不得重投未知项。" } : nextAction === "wait-children" ? { note: "已核实本轮宿主收单；收单不等于成员活动、完成或通知可达，请等待正式结项通知。" } : nextAction === "recover" ? { note: "本波已报告或没有可证明的等待条件；请重新推进或按条目核对。" } : {}),
       }
       const localCommitted=plan.receipt?.effect==='committed'||isDispatchPlan
@@ -510,7 +498,7 @@ export function twDispatchDefinition(ctx, deps = {}) {
         nextAction==='wait-prior-turn'?(localCommitted||newReceipt?'partial':'observed'):localCommitted||newReceipt?'committed':'observed'
       const receipt=attachReceipt(result,{command:'dispatch-plan',surface:'tw-dispatch',effect})
       const view=project(receipt,{command:"dispatch-plan",surface:"tw-dispatch"})
-      if(nextAction==="wait-children")sleepConfirm.noteDispatch(exec,view)
+      if(nextAction==="wait-children")sleepConfirm.noteDispatch(exec,receipt)
       return view
     },
     output: {
@@ -522,7 +510,6 @@ export function twDispatchDefinition(ctx, deps = {}) {
             ...property,
             // 未提供说明时省略可选注解，避免宿主拒绝 description: undefined。
             ...(description !== undefined ? { description } : {}),
-            ...(["dispatched", "inflight"].includes(name) ? { items: { ...receiptSchema, properties: Object.fromEntries(Object.entries(receiptSchema.properties).map(([field, shape]) => [field, { ...shape, ...(content.outputDescriptions[name + "[]." + field] ? { description: content.outputDescriptions[name + "[]." + field] } : {}) }])) } } : {}),
           }]
         })),
       },

@@ -9,7 +9,7 @@ export const withDispatchInvocation=(caller,config,fn)=>calls.run({caller,config
 export const nativeInvocation=()=>['native','dispatch'].includes(invocation()?.surface)
 export const controlledDispatch=d=>d?.briefVersion===1&&d?.originSurface==='NativeBound'&&d?.managedBy==='dsh-dispatch'
 // 同一次公共调用的短暂观测信息，只描述真实成功/未证写入，不参与授权或持久化。
-export function observeOperation(fn){return calls.run({...invocation(),operation:{committed:0,uncertain:0}},fn)}
+export function observeOperation(fn){return calls.run({...invocation(),operation:{committed:0,uncertain:0,advances:[]}},fn)}
 export function observeWriteAttempt(){const op=invocation()?.operation;if(op)op.uncertain++}
 export function observeWriteApplied(){const op=invocation()?.operation;if(op){op.committed++;op.uncertain=Math.max(0,op.uncertain-1)}}
 export function hostCaller(exec){

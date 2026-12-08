@@ -104,7 +104,7 @@ test("§3 五处同源指纹：未授权拟议隔离，跳过→要求作废旧�
   const refused = await call(["intent", "--task", name, "--expert-review", "skip"])
   assert.equal(refused.code, "USAGE", "在途 Expert 不允许改变裁决设置")
   assert.equal(await readFile(journalFile, "utf8"), inflight)
-  const verdictArgs = ["review", "--task", name, "--key", verdict.dispatchKey, "--recommendation", "accept", "--summary", "裁决接受", "--verdict", JSON.stringify({ outcome: "accept", rationale: "证据充分", confidence: "high", recommendedAction: "用户验收" })]
+  const verdictArgs = ["review", "--task", name, "--key", verdict.dispatchKey, "--summary", "裁决接受；证据充分；用户验收", "--verdict", "accept"]
   assert.equal((await call(verdictArgs)).accepted, true)
   const next = await advance()
   assert.equal(next.stop, "awaiting-user")
@@ -125,7 +125,7 @@ test("§3 五处同源指纹：未授权拟议隔离，跳过→要求作废旧�
   assert.equal(accepted.expertRequired, true)
   assert.equal((await gate()).passed, true, "gateCheck 与签发/读取/答复共同认可同一链")
   // 在完成前重交 Expert 裁决版本，批准须失效，防止旧技术裁决复活。
-  assert.equal((await call(verdictArgs.map((v) => v === "裁决接受" ? "修订裁决证据" : v))).accepted, true)
+  assert.equal((await call(verdictArgs.map((v) => v === "裁决接受；证据充分；用户验收" ? "修订裁决证据；真实依据变化须重新验收" : v))).accepted, true)
   assert.equal((await gate()).passed, false)
   const renewed = cardView((await advance()))
   assert.equal(renewed.kind, "human-gate")
@@ -149,7 +149,7 @@ test("历史 Expert 设置和人工门只读，不进入新任务裁决链", asy
   for (const cmd of [
     ["intent", "--expert-review", "skip"],
     ["dispatch-plan"],
-    ["decide", "--decision-id", "old-gate", "--choice", "2", "--user-direction", JSON.stringify({ quote: "跳过裁决", fields: { "intent.expertReview.default": "skip" }, amend: { expertReview: "skip" } })],
+    ["decide", "--decision-id", "old-gate", "--choice", "2", "--fixture-direction", JSON.stringify({ quote: "跳过裁决", fields: { "intent.expertReview.default": "skip" }, amend: { expertReview: "skip" } })],
   ]) assert.equal((await call([cmd[0], "--task", name, ...cmd.slice(1)])).code, "TASK_HISTORY_ONLY")
   assert.equal(await readFile(journalFile, "utf8"), before)
   assert.equal(await readFile(intentFile, "utf8"), intent)
@@ -374,7 +374,7 @@ test("人工门 rework → 回 Owner 回应波次（回归：该分支曾静默�
 test("I8：tw restore 从最后注册快照恢复被污染制品", async () => {
   const root = await makeProject()
   const call = autoCaller(root)
-  await openTask(root, "restore-t", { extra: ["--access", JSON.stringify({ presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [{ holder: "Lead", verb: "restore", path: "R.md", kind: "code-review", mode: "current" }] })] })
+  await openTask(root, "restore-t", { extra: ["--fixture-access", JSON.stringify({ presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [{ holder: "Lead", verb: "restore", path: "R.md", kind: "code-review", mode: "current" }] })] })
   const d = await call(["dispatch-plan", "--task", "restore-t", "--fixture-plan", "R.md:code-review"])
   await writeFile(path.join(root, "R.md"), "正确内容", "utf8")
   await call(["deliver", "--task", "restore-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
@@ -443,7 +443,7 @@ test("retire 遇损坏账本不挡死：作废成功并重建账本（retire 是
   const task = await loadTask(root, "retc-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
   assert.equal((await call(["agent-map","--task","retc-t","--key",d.waves[0].dispatchKey,"--agent","original-retc-owner"])).ok,true)
   await writeFile(path.join(task.root,"agents.json"),"{corrupt","utf8")
-  const r=await call(["retire","--task","retc-t", "--wave", d.waves[0].waveId, "--reason", "作废场景"])
+  const r=await call(["retire","--task","retc-t", "--wave", d.waves[0].waveId, "--reason", "作废场景", "--fixture-retire"])
   assert.equal(r.ok, true, "损坏账本不挡 retire（兜底恢复工具）")
   assert.ok(r.writerSafety?.required, "新契约：作废回执带旧写者停写安全提示（映射状态未知）")
   // 新契约：retire 不猜测重建损坏账本（保留原字节），由人工核对后恢复
@@ -476,17 +476,17 @@ test("E2E-07b v3：单包 review 与 verdict 派单内嵌被审制品清单、Ow
   await call(["deliver", "--task", "verdict-ctx", "--key", d1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成 calc 审查", "--paths", "R.md"])
   const d2 = await call(["dispatch-plan", "--task", "verdict-ctx"])
   assert.equal(d2.waves[0].role, "challenger")
-  assert.match(d2.waves[0].prompt, /被审制品清单：（当前阶段登记产出物：R\.md）/)
-  assert.match(d2.waves[0].prompt, /本阶段交付：完成 calc 审查（产出：R\.md）/)
+  assert.match(d2.waves[0].prompt, /被审制品清单：R\.md/)
+  assert.match(d2.waves[0].prompt, /Owner 交付[^\n]*完成 calc 审查/)
   await call(["review", "--task", "verdict-ctx", "--key", d2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "独立复现通过，无阻塞问题"])
   const d3 = await call(["dispatch-plan", "--task", "verdict-ctx"])
   assert.equal(d3.waves[0].role, "expert")
   assert.equal(d3.waves[0].kind, "verdict")
-  assert.match(d3.waves[0].prompt, /被审制品清单：（当前阶段登记产出物：R\.md）/)
-  assert.match(d3.waves[0].prompt, /本阶段交付：完成 calc 审查（产出：R\.md）/)
-  assert.match(d3.waves[0].prompt, /Challenger 评审结论（accept）/)
+  assert.match(d3.waves[0].prompt, /被审制品清单：R\.md/)
+  assert.match(d3.waves[0].prompt, /Owner 交付[^\n]*完成 calc 审查/)
+  assert.match(d3.waves[0].prompt, /Challenger 意见（accept）/)
   assert.match(d3.waves[0].prompt, /独立复现通过，无阻塞问题/)
-  assert.match(d3.waves[0].prompt, /无待裁决分歧/)
+  assert.match(d3.waves[0].prompt,/独立复现通过，无阻塞问题/)
 })
 
 test("作废未结包波后实际重新派发，组合评审只看到新材料与当轮摘要", async () => {
@@ -532,15 +532,15 @@ test("作废未结包波后实际重新派发，组合评审只看到新材料�
   assert.ok(current.reports.some(r => r.reportId === old.reportId && r.payload.summary === "旧作废交付"))
   const reviewer = (await call(["dispatch-plan", "--task", name])).waves[0]
   assert.equal(reviewer.role, "challenger")
-  for (const body of [reviewer.prompt, ...(reviewer.continuation ? [reviewer.ledger.promptFull] : [])]) {
+  for (const body of [reviewer.prompt]) {
     assert.equal(typeof body, "string", "续派须同时校验冷恢复全文")
-    const list = body.split("被审制品清单：")[1]?.split("## 本轮被审交付")[0]
+    const list = body.split('\n').filter(line=>/^包 [^：]+：/.test(line)).join('\n')
     assert.ok(list, "实际复评派单须列当前被审制品")
     assert.match(list, /包 p1：NEW\.md/)
     assert.match(list, /包 p2：B\.md/)
     assert.doesNotMatch(list, /OLD\.md/, "原范围仍允许旧路径，但旧作废材料不是本轮被审制品")
-    assert.match(body, /包「p1」：甲新有效交付（产出：NEW\.md）/)
-    assert.match(body, /包「p2」：乙新有效交付（产出：B\.md）/)
+    assert.match(body, /Owner 交付[^\n]*包 p1：甲新有效交付/)
+    assert.match(body, /Owner 交付[^\n]*包 p2：乙新有效交付/)
     assert.doesNotMatch(body, /旧作废交付/)
   }
   assert.equal((await call(["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", "accept", "--summary", "独立复核新材料组合"])).accepted, true)
@@ -591,13 +591,13 @@ test("合法移出包的登记后再移包，当前组合复评不携带已退�
   const reviewer = (await call(["dispatch-plan", "--task", name])).waves[0]
   assert.equal(reviewer.role, "challenger", "变更后的实际组合需新的独立评审")
   assert.notEqual(reviewer.dispatchKey, firstReview.dispatchKey)
-  for (const body of [reviewer.prompt, ...(reviewer.continuation ? [reviewer.ledger.promptFull] : [])]) {
+  for (const body of [reviewer.prompt]) {
     assert.equal(typeof body, "string", "续派须同时校验冷恢复全文")
-    const list = body.split("被审制品清单：")[1]?.split("## 本轮被审交付")[0]
+    const list = body.split('\n').filter(line=>/^包 [^：]+：/.test(line)).join('\n')
     assert.ok(list)
     assert.match(list, /包 p1：A\.md/)
     assert.doesNotMatch(list, /包 p2|B\.md/)
-    assert.match(body, /包「p1」：甲仍有效交付（产出：A\.md）/)
+    assert.match(body, /Owner 交付[^\n]*包 p1：甲仍有效交付/)
     assert.doesNotMatch(body, /乙随后退出的交付|用户明确移出乙全部登记/, "历史 Owner 或刷新摘要都不能混入新评审")
   }
   assert.equal((await call(["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", "accept", "--summary", "独立复核现行甲包组合"])).accepted, true)

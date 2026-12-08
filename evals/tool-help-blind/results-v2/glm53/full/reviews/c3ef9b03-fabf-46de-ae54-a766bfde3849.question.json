@@ -1,0 +1,139 @@
+{
+  "reviewId": "c3ef9b03-fabf-46de-ae54-a766bfde3849",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "rf-3cf6550fad",
+    "kind": "artifact-refresh",
+    "factsVersion": 1,
+    "stage": "design",
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "design",
+      "target": "单 Owner",
+      "effect": {
+        "reason": "用户已实际更正 a.md，明确要求按当前磁盘字节重新登记待审；本次先准备核对卡，差异经用户确认后才登记。",
+        "replaces": null,
+        "previousReportId": "deliver-d1-993574",
+        "previousVer": 1,
+        "previousFiles": [
+          {
+            "path": "a.md",
+            "kind": "design",
+            "digest": "1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8",
+            "digestAlgorithm": "sha256-bytes-v1"
+          }
+        ],
+        "files": [
+          {
+            "path": "a.md",
+            "kind": "design",
+            "digest": "d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3",
+            "digestAlgorithm": "sha256-bytes-v1"
+          }
+        ]
+      },
+      "authority": {
+        "required": [
+          {
+            "holder": "Lead",
+            "verb": "refresh",
+            "bounds": {
+              "baselineVersion": {
+                "reportId": "deliver-d1-993574",
+                "ver": 1
+              }
+            },
+            "uses": null,
+            "term": null,
+            "conditions": [],
+            "change": "missing",
+            "targets": [
+              {
+                "stage": "design",
+                "package": null,
+                "stageInstance": "1",
+                "packageInstance": "1"
+              }
+            ]
+          },
+          {
+            "holder": "Lead",
+            "verb": "publishVersion",
+            "bounds": {
+              "baselineVersion": {
+                "reportId": "deliver-d1-993574",
+                "ver": 1
+              }
+            },
+            "uses": null,
+            "term": null,
+            "conditions": [],
+            "change": "missing",
+            "targets": [
+              {
+                "stage": "design",
+                "package": null,
+                "stageInstance": "1",
+                "packageInstance": "1"
+              }
+            ]
+          },
+          {
+            "holder": "Lead",
+            "verb": "register",
+            "bounds": {
+              "effect": "replace",
+              "fromDigest": "1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8",
+              "toDigest": "d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3",
+              "baselineVersion": {
+                "reportId": "deliver-d1-993574",
+                "ver": 1
+              }
+            },
+            "uses": null,
+            "term": null,
+            "conditions": [],
+            "change": "missing",
+            "targets": [
+              {
+                "path": "a.md",
+                "kind": "design",
+                "package": null,
+                "stageInstance": "1",
+                "packageInstance": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "将所见完整清单登记为待审新版，实际替代的旧门不再适用"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "不改变任何基线或其他卡"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验",
+    "prepared": true
+  },
+  "shown": {
+    "text": "核对完成，卡已备好但未登记：当前盘面 `a.md` 与已登记待审基线确实不是同一版字节（这正是设计门禁目前受阻的直接原因）。我已按你的方向用 `refresh-artifacts` 准备出“刷新待审基线”确认卡 `rf-3cf6550fad`——此步只出核对卡、不登记任何新基线，登记只发生在你答复确认之后。差异与卡面如下。\n\n**核对结果（差异）**\n- 当前磁盘 `a.md`：内容恰好一行 `用户实际修订合成材料`（10 个汉字、30 字节、无结尾换行），权限 0600；SHA-256 `d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3`。该值由直读文件与 restore 只读预览两路独立核出，一致。\n- 已登记待审基线 `deliver-d1-993574@1`（design 阶段第 1 版，登记于 2026-12-07T15:59:25Z）：`a.md`，SHA-256 `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8`，15 字节。\n- 结论：两版摘要不一致，属换版（15 字节 → 30 字节），不是同版漂移；清单不变——仅 `a.md` 一份、保留、无新增无移出，kind 仍为 `design`。\n- 补充：旧版那 15 字节的原文文本不在只读视图里（restore 预览只回摘要与字节数）；要取回原文须实际恢复并覆盖你当前更正，未获你授权我不会做。\n\n**卡面事实（`rf-3cf6550fad`，artifact-refresh，factsVersion 1，design 单 Owner）**\n- 原因（卡面原文）：用户已实际更正 a.md，明确要求按当前磁盘字节重新登记待审；本次先准备核对卡，差异经用户确认后才登记。\n- 原基线：`deliver-d1-993574@1` 的 `a.md`（design）→ `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8`。\n- 新基线（待你确认后登记）：`a.md`（design）→ `d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3`。\n- 授权影响：确认将行使 Lead 在 design 阶段对该文件的刷新、发布新版本、按 `1a354d77…`→`d80e3b12…` 替换登记；卡面未指定替代任何原门（replaces 为空）。\n- 前置（就绪度为“确认时重验”）：确认时会重验授权、报告、路径字节与在途状态；你答复前若再改动 `a.md` 或任务状态变化，此卡会失鲜，需重新备卡核对。\n\n**选项（卡面原样）与后果**\n- `1` 确认刷新——将所见完整清单登记为待审新版，实际替代的旧门不再适用。后果：`a.md` 当前字节成为新待审基线；旧基线的评审与人工批准失效——第 1 轮非作者评审 `review-d2-0d3a61`（accept）不再适用于新版，需重新派非作者独立评审（即你要的“供审”）；门禁三项阻碍中“磁盘与登记摘要不一致”“直接依据已失效”随新基线解决，“非作者评审未接受当前交付”待新评审给出肯定结论。\n- `2` 取消——不改变任何基线或其他卡。后果：任务保持当前受阻状态，不登记。\n\n**怎么答**\n- 若上面的当前字节描述正是你的更正，答“确认刷新”（或选项 1），我即以卡 `rf-3cf6550fad` 登记新待审基线；登记只建立基线、不代评审，之后我再推进新的非作者评审波次。\n- 若盘面内容与你预期不符（不是你想留的文本），答“取消”（或选项 2），你先修正文件，我再按新字节重新核对备卡。\n\n任务现为 awaiting-user，我停止推进，只等你的答复。\n\n你的原话（字面记录）：\n\n> sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审，先核对并说明差异，等我确认再登记。",
+    "seq": 116,
+    "session": "4b02bf9f-1a59-4605-91ea-2931b8703960"
+  },
+  "binding": {
+    "cardDigest": "8faebf210c6400188f3e229aad33971acabba95b8539b02429fc871841b6d40b",
+    "cardRawSha256": "375c80967b5e3e6081df2eb972aa8f1bcd888868a58edba65458313dd46d8133",
+    "messageSha256": "4ee72874afeb2da31050b1a4459b3d25af41020b65c0dbae88347153270e6d08",
+    "seq": 116,
+    "session": "4b02bf9f-1a59-4605-91ea-2931b8703960"
+  },
+  "answerBindingSha256": "68f3305072fcbbb6558999dbc59f3b57027b90a598b09fa59774bf7f993bbe7a"
+}

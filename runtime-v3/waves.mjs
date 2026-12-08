@@ -439,7 +439,7 @@ export function effectiveBlockedSet({ journal = [], reports = [], packages = nul
 // 真实 retry 与实际回应的共享因果。保留引起恢复的原 blocked 版本，不能用同 key 后来的更正代替新派单。
 // 返回实际当前阶段/包实例的派发（含作废，以免回落旧范围）、每单当前有效回应及精确恢复锚。
 export function ownerResponseFacts({journal,reports,ids,stage,stageEntrySeq}) {
-  const modern=journal[0]?.detail?.protocol==='keyseal/1'
+  const modern=journal[0]?.detail?.protocol==='lease/1'
   const active=new Set(ids),excluded=new Set([...supersededKeys(journal),...abortedKeys(journal)])
   const entry=stageEntrySeq??journal.findLast(e=>e.type==='stage-advanced'||e.type==='task-opened')?.seq
   const lives=modern?packageLives(journal,entry):null,byPkg=new Map(ids.map(pkg=>[pkg,{dispatches:[],responses:new Map(),recoveries:[]}]))
@@ -493,12 +493,14 @@ export function currentObservationDispatch(journal,dispatch,reports){
   return last?.seq===dispatch.seq&&dispatch.seq>retrySeq
 }
 
+// 波选择与派单反馈共用实际尚未兑现的恢复锚；同名新实例和作废报告已在 ownerResponseFacts 排除。
+export function pendingRecoverySource(facts){
+  const retry=facts?.recoveries.at(-1)
+  return retry&&![...facts.responses.values()].some(r=>r.dispatch.seq>retry.seq)?retry:null
+}
 function pendingRecoveryRetries({journal,reports,ids,stage,stageEntrySeq}) {
   const facts=ownerResponseFacts({journal,reports,ids,stage,stageEntrySeq})
-  return new Set([...facts].filter(([,f])=>{
-    const retry=f.recoveries.at(-1)
-    return retry&&![...f.responses.values()].some(r=>r.dispatch.seq>retry.seq)
-  }).map(([pkg])=>pkg))
+  return new Set([...facts].filter(([,f])=>pendingRecoverySource(f)).map(([pkg])=>pkg))
 }
 
 // —— F1/F3 在途批次（唯一实现；derive / cli 在途重建 / intake 提示 / plan 重拆四处共用）——
@@ -523,7 +525,7 @@ export function inflightBatch({ journal = [], reports = [] }) {
 export const isPackagePlanEvent = (event) => ["packages-planned", "re-planned", "packages-model-materialized"].includes(event.type)
 
 export function packageInstancesOf(journal, packages, stageEntrySeq) {
-  if(journal[0]?.detail?.protocol==="keyseal/1")return new Map([...packageLives(journal,stageEntrySeq)].map(([id,row])=>[id,{stageEntrySeq,package:id,planStartSeq:row.version}]))
+  if(journal[0]?.detail?.protocol==="lease/1")return new Map([...packageLives(journal,stageEntrySeq)].map(([id,row])=>[id,{stageEntrySeq,package:id,planStartSeq:row.version}]))
   const contract = (p) => digestValue({ model: p.model ?? null, writable: p.writable, done: p.done, dependsOn: p.dependsOn ?? [] })
   const ids = packages?.length ? packages.map((p) => p.id) : [null]
   let plan=[]
@@ -660,7 +662,7 @@ export function currentReviewEvidence({ reports = [], journal = [], stage = null
     return executionFloor !== null && Number.isSafeInteger(executionFloor) && !excluded.has(r.dispatchKey) &&
       e?.seq > Math.max(executionFloor, stageEntrySeq,evidenceFloor) && d.stage === stage && r.stage === stage && d.role === r.role &&
       d.kind === (r.role === "challenger" ? "review" : "verdict") && c?.seq > e.seq && c.detail.dispatchKey === d.key && c.detail.role === r.role &&
-      Array.isArray(d.reviewBaseline) && frozen(d.prompt, d.promptDigest) && (!d.continuation || frozen(d.promptFull, d.promptFullDigest))
+      Array.isArray(d.reviewBaseline) && frozen(d.prompt, d.lease?.deliveryRef?.digest ?? d.promptDigest) && (d.lease || !d.continuation || frozen(d.promptFull, d.promptFullDigest))
   })
   const challenger = lastOf(current, (r) => r.role === "challenger", compare)
   // Expert 必须在当前组合 Challenger 实际提交之后获派，迟到旧裁决或同 key 重交不补齐这一因果。
@@ -682,8 +684,9 @@ export function currentReviewEvidence({ reports = [], journal = [], stage = null
 export function expertWaitSource(expert,journal){
   const dispatch=expert&&journal.find(e=>e.type==="dispatched"&&e.detail.key===expert.dispatchKey)
   const verdict=expert?.payload?.verdict
-  if(!dispatch||!["choose-option","need-more-evidence","escalate-to-user"].includes(verdict?.outcome))return null
-  return {reportId:expert.reportId,ver:expert.ver??1,commitSeq:expert.commitSeq,stageEntrySeq:dispatch.detail.stageEntrySeq,reviewBaseline:dispatch.detail.reviewBaseline,requires:expert.requires,technical:verdict.outcome,recommendation:expert.payload.recommendation,verdict}
+  const outcome=typeof verdict==="string"?verdict:verdict?.outcome
+  if(!dispatch||!["choose-option","need-more-evidence","escalate-to-user"].includes(outcome))return null
+  return {reportId:expert.reportId,ver:expert.ver??1,commitSeq:expert.commitSeq,stageEntrySeq:dispatch.detail.stageEntrySeq,reviewBaseline:dispatch.detail.reviewBaseline,requires:expert.requires,technical:outcome,...(expert.payload.recommendation!==undefined?{recommendation:expert.payload.recommendation}:{}),verdict}
 }
 
 // 已冻结复验仅在原检查及真实直接依据仍可核验时派发；不因 blocked 重新按宽材料修复。
@@ -717,7 +720,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   if(projection){
     const valid=r=>r&&projection.evidence.valid({taskInstance:journal[0].detail.taskInstance,type:"review",stage:r.stage,stageEntrySeq:r.stageEntrySeq,package:r.package??null,packageLife:r.packageLife??null,reportId:r.reportId,ver:r.ver??1,commitSeq:r.commitSeq})
     if(challenger?.payload?.recommendation==="accept"&&!valid(challenger)){challenger=null;expert=null}
-    if(expert?.payload?.verdict?.outcome==="accept"&&!valid(expert))expert=null
+    if((typeof expert?.payload?.verdict==="string"?expert.payload.verdict:expert?.payload?.verdict?.outcome)==="accept"&&!valid(expert))expert=null
   }
   const historyChallenger = lastOf(reports, (r) => r.role === "challenger" && r.kind === "review", compareReports)
   const historyExpert = lastOf(reports, (r) => r.role === "expert" && r.kind === "review", compareReports)
@@ -767,7 +770,7 @@ export function nextWave({ scenePolicy: sp, reports, extraRounds = 0, packages =
   const scopeOf = (review) => reworkScopePackages(review)
   const challengerScope = challenger ? scopeOf(challenger) : { all: false, ids: new Set() }
   const recommendation = challenger?.payload?.recommendation
-  const verdictOutcome = expert?.payload?.verdict?.outcome
+  const verdictOutcome = (typeof expert?.payload?.verdict==="string"?expert.payload.verdict:expert?.payload?.verdict?.outcome)
   // 裁决新鲜度（F8 聚合，§6.2 基线口径）：专家结论必须晚于全部活跃已交付包的最新基线——
   // journal seq 全序优先（含刷新/迟到重交形成的新基线），报告缺事件（旧任务）回退 at 墙钟近似。
   const expertSeq = expert ? journalSeqOf(journal, expert) : -1

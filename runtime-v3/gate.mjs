@@ -120,7 +120,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   if (modern && executionFloor === undefined) executionFloor = null
   const stageEntrySeq = journal.findLast((e) => e.type === "stage-advanced" || e.type === "task-opened")?.seq ?? 0
   const view={workflow,policy,scope,intent,journal,reports:allReports??reports,decisions,packages,stageId,artifactVerification,executionFloor}
-  if(journal[0]?.detail?.protocol==="keyseal/1")projection??=stageProjection(view)
+  if(journal[0]?.detail?.protocol==="lease/1")projection??=stageProjection(view)
   if(projection)reports=projection.reports
   const failurePlan=projection?planFailureActions(view,projection):null
   const reviewInput = { reports, journal, stage: stageId, stageEntrySeq, executionFloor }
@@ -193,7 +193,7 @@ export function gateCheck({ workflow, policy, stageId, scope, intent, artifacts,
   // 4. 按有效意图判定 Expert 裁决义务；独立评审与人工门不受覆盖开关影响。
   const sp = scenePolicy(policy, stageDef.teamScene, { intent, stageId, stageDef })
   if (sp.core) {
-    if (!expert || expert.payload?.verdict?.outcome !== "accept" || projection&&!projection.evidence.valid(reportEvidence(view,expert,"review"))) {
+    if (!expert || (typeof expert.payload?.verdict==="string"?expert.payload.verdict:expert.payload?.verdict?.outcome) !== "accept" || projection&&!projection.evidence.valid(reportEvidence(view,expert,"review"))) {
       blockers.push({
         requirement: (sp.policyCore ? "核心场景" : "当前阶段") + "缺少非作者 Expert 接受裁决",
         evidence: expert ? [expert.reportId] : [],

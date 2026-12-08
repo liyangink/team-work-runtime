@@ -4,7 +4,8 @@ import { INTAKE_VERSION, REF_VERSION } from "./domain/task-format.mjs"
 import { digestValue } from './domain/digests.mjs'
 import { normalizeProjectPath,writableMatch } from './domain/writable.mjs'
 import { shortLiteral } from './help/errors.mjs'
-import { EXPERT_FORMS,expertCombinationError,FINDING_SPEC } from './help/contract.mjs'
+import { FINDING_SPEC } from './help/contract.mjs'
+import { VERDICTS } from './domain/lease.mjs'
 import { inspectWritableIdentity,writableIdentityOverlap } from './persistence/file-artifact-repository.mjs'
 
 export class ValidationCollector {
@@ -129,7 +130,8 @@ export function validateReviewPayload({payload,dispatch,collector=new Validation
   const findingsOk = Array.isArray(findings)
   if (!findingsOk) add("review-shape", "findings", "findings 必须是数组")
   if (typeof summary !== "string" || summary.trim() === "") add("review-shape", "summary", "summary 必填")
-  if (!["accept", "rework", "escalate"].includes(recommendation)) {
+  const expert=dispatch?.detail.role==="expert"||!dispatch&&verdict!==undefined
+  if (!expert&&!["accept", "rework", "escalate"].includes(recommendation)) {
     add("review-shape", "recommendation", "recommendation 必填：accept（这版交付合格）/ rework（这版交付必须重做）/ escalate（升级用户）。它只评价被审的这版交付，不评价产品本身；产品缺陷写 findings。")
   }
   if (!Array.isArray(findings)) add("review-shape", "findings", "findings 必须是数组")
@@ -157,43 +159,19 @@ export function validateReviewPayload({payload,dispatch,collector=new Validation
       if (!f.scope) add("review-scope", "findings[" + i + "].scope", `${label} 是 must-fix 但缺 scope：返工范围是必须显式给出的语义判断——整组 {"kind":"all-covered"} 或点名 {"kind":"packages","ids":[...]}`)
     }
   }
-  // —— §5 角色与 verdict ——
-  if (dispatch?.detail.role === "expert" || !dispatch&&verdict!==undefined) {
-    if (!verdict || typeof verdict !== "object" || Array.isArray(verdict)) {
-      add("review-verdict", "verdict", "Expert 裁决必填 verdict 对象：{outcome, rationale, confidence, recommendedAction, risks?}")
-    } else {
-      for (const reason of unknownFields(verdict, VERDICT_FIELDS, "verdict")) add("review-verdict", "verdict", reason)
-      if (!Object.hasOwn(EXPERT_FORMS,verdict.outcome)) {
-        add("review-verdict", "verdict.outcome", "verdict.outcome 只能是 accept|rework|choose-option|need-more-evidence|escalate-to-user")
-      }
-      if (typeof verdict.rationale !== "string" || verdict.rationale.trim() === "") add("review-verdict", "verdict.rationale", "verdict.rationale 必填（非空）")
-      if (!["low", "medium", "high"].includes(verdict.confidence)) add("review-verdict", "verdict.confidence", "verdict.confidence 只能是 low|medium|high")
-      if (typeof verdict.recommendedAction !== "string" || verdict.recommendedAction.trim() === "") {
-        add("review-verdict", "verdict.recommendedAction", "verdict.recommendedAction 必填（非空，说明建议的下一步）")
-      }
-      if (verdict.risks !== undefined && (!Array.isArray(verdict.risks) || verdict.risks.some((r) => typeof r !== "string" || r.trim() === ""))) {
-        add("review-verdict", "verdict.risks", "verdict.risks 必须是非空字符串数组")
-      }
-      if (verdict.outcome && recommendation) {
-        const combo = expertCombinationError(verdict.outcome,recommendation)
-        if (combo) add("review-combination", "verdict.outcome", combo)
-      }
-      if (verdict.outcome === "rework" && !(mustFixCount > 0 && hasScopedMustFix)) {
-        add("review-rework", "findings", "verdict=rework 必须有至少一条 must-fix finding 且每条显式 scope（技术返工目标 = must-fix 范围的并集，不用文字暗示全组）")
-      }
-      if (verdict.outcome === "accept" && mustFixCount > 0) {
-        add("review-accept", "findings", "verdict=accept 是纯通过结论，不得携带 must-fix finding（非阻塞建议用 disposition=context）")
-      }
-    }
-  } else if (dispatch&&verdict !== undefined) {
-    add("review-verdict", "verdict", "verdict 只能由 Expert 填写；Challenger 请用 findings + recommendation")
-  }
+  // Expert 只提交一个技术结论；三种待决不能承担返工或通过。
+  if(expert){
+    if(recommendation!==undefined)add('review-verdict','recommendation','Expert 仅使用 verdict，不能同时提交 recommendation。')
+    if(!VERDICTS.includes(verdict))add('review-verdict','verdict','verdict 须为 accept|rework|choose-option|need-more-evidence|escalate-to-user 单值。')
+    if(verdict==='rework'&&!(mustFixCount>0&&hasScopedMustFix))add('review-rework','findings','verdict=rework 必须有明确 scope 的 must-fix。')
+    if(verdict!=='rework'&&mustFixCount)add('review-accept','findings','非 rework 技术结论不得携带 must-fix；实际顾虑写 context 或 summary。')
+  }else if(verdict!==undefined)add('review-verdict','verdict','Challenger 不得提交 verdict。')
   // Challenger 纯 accept 不得携带 must-fix；rework 必须有显式 scope 的 must-fix（§5）。
   if (dispatch?.detail.role === "challenger") {
     if (recommendation === "rework" && !(mustFixCount > 0 && hasScopedMustFix)) {
       add("review-rework", "findings", 'recommendation=rework 必须有至少一条 must-fix finding 且每条显式 scope（返工目标 = must-fix 范围并集；整组 {"kind":"all-covered"} 或点名 {"kind":"packages","ids":[...]}）')
     }
-    if (recommendation === "accept" && mustFixCount > 0) {
+    if (recommendation !== "rework" && mustFixCount > 0) {
       add("review-accept", "findings", "recommendation=accept 是纯通过结论，不得携带 must-fix finding（非阻塞建议用 disposition=context）")
     }
   }

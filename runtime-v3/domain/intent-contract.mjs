@@ -3,6 +3,29 @@
 import { clauseList, clauseInputList } from "./clauses.mjs"
 import { INTAKE_VERSION, REF_VERSION, protectedIntake } from "./task-format.mjs"
 import { digestValue } from "./digests.mjs"
+import { applyPackageChanges } from "./resource-edits.mjs"
+
+// 正常合同只使用后继业务字段；旧输入/历史仅作读兼容，不能与另一份新字段并存而取其一。
+export function successorsOf(intent={}) {
+  const rows=intent.successors??intent.access?.successors??[]
+  if(!Array.isArray(rows)||intent.successors!==undefined&&intent.access?.successors!==undefined&&!sameValue(intent.successors,intent.access.successors))throw Object.assign(new Error("后继范围不是唯一明确的业务候选。"),{code:"USAGE"})
+  return rows
+}
+
+// 生效合同的实际业务差额只有这一处解释；投影、冷读与条款核对共用。不处理拟议值。
+export function applyConfirmedContractEffect(snapshot,event){
+  const d=event.detail
+  if(!snapshot)return snapshot
+  if(event.type==="stage-advanced"&&d.activation)return d.activation.snapshot
+  if(event.type==="route-recorded"&&d.requestCreated)return {...snapshot,intent:{...snapshot.intent,routeRequests:[...(snapshot.intent.routeRequests??[]).filter(x=>x.stage!==d.stage),d.requestCreated]}}
+  if(event.type==="package-resources-committed"&&!d.proposedOnly){
+    const packages=snapshotPackages(applyPackageChanges(snapshot.packages,d.delta))
+    const next={...snapshot,packages,intent:{...snapshot.intent,...(d.scopeChanges?.length?{checkScopeChanges:[...(snapshot.intent.checkScopeChanges??[]),...d.scopeChanges]}:{})}}
+    if(packages.length&&snapshot.intent.successors===undefined)delete next.firstWritable
+    return next
+  }
+  return snapshot
+}
 
 export const ROLE_KEYS = ["owner", "challenger", "expert"]
 
@@ -29,7 +52,7 @@ export const newSemantics = (intent) => intent?.semanticsVersion === 1
 export function validIntentSemantics(intent, version,format=2) {
   if (!recordObject(intent)) return false
   if (version === undefined) return !Object.hasOwn(intent, "semanticsVersion") && !Object.hasOwn(intent, "waivers")
-  return version === 1 && intent.semanticsVersion === 1 && [intent.acceptance, intent.constraints, intent.waivers, intent.exclusions, intent.scope?.notes].every(format===REF_VERSION?clauseList:validTextList)
+  return version === 1 && intent.semanticsVersion === 1 && [intent.acceptance, intent.constraints, intent.waivers, intent.exclusions, intent.scope?.notes].every(format>=3?clauseList:validTextList)
 }
 
 export function assertTaskSemantics(intent, journal) {
@@ -42,7 +65,7 @@ export function assertTaskSemantics(intent, journal) {
 }
 
 export function validateReplace(value,{canonical=false,format=INTAKE_VERSION}={}) {
-  if (!recordObject(value) || Object.entries(value).some(([key, list]) => !Object.hasOwn(REPLACE_FIELDS, key) || !(format===REF_VERSION?(canonical?clauseList(list):clauseInputList(list)):validTextList(list)))) {
+  if (!recordObject(value) || Object.entries(value).some(([key, list]) => !Object.hasOwn(REPLACE_FIELDS, key) || !(format>=3?(canonical?clauseList(list):clauseInputList(list)):validTextList(list)))) {
     throw Object.assign(new Error("--replace 需要 JSON 对象，仅接受 acceptance/constraints/waivers/exclusions/scopeNotes 的完整有序条款数组（新文字或 ref/redeclare）；缺省不改，[] 清空，不接受重复条目。"), { code: "USAGE", issues: [{ flag: "--replace", rule: "replace-shape" }] })
   }
   return value
@@ -74,7 +97,7 @@ export function intakeSnapshot({ task, roles, packages, includeExpert = protecte
         // 全流程内实际阶段产出也属于机械合同；签全表，比较时只取当前适用阶段。
         ...(newSemantics(intent) && task.scope.completion?.mode === "workflow" ? { stageOutputs: Object.fromEntries((task.workflow?.stages ?? []).map((stage) => [stage.id, (stage.outputs ?? []).map(String)])) } : {}),
       },
-      ...(!(Array.isArray(packages) && packages.length) ? { firstWritable: task.scope.firstWritable ?? null } : {}),
+      ...((intent.successors!==undefined||!(Array.isArray(packages) && packages.length)) ? { firstWritable: task.scope.firstWritable ?? null } : {}),
     } : (task.scope?.firstWritable ? { firstWritable: task.scope.firstWritable } : {})),
     ...(task.scope?.writableByStage ? { writableByStage: task.scope.writableByStage } : {}),
     intent: {
@@ -88,7 +111,7 @@ export function intakeSnapshot({ task, roles, packages, includeExpert = protecte
       risk: String(intent.risk ?? "normal"),
       ...(newSemantics(intent) ? { semanticsVersion: 1, waivers: intent.waivers } : {}),
       ...(intent.expertReview && includeExpert ? { expertReview: intent.expertReview } : {}),
-      ...(intent.access!==undefined?{access:intent.access}:{}), routeRequests:intent.routeRequests??[],...(intent.checkScopeChanges?{checkScopeChanges:intent.checkScopeChanges}:{}),
+      ...(intent.successors!==undefined?{successors:successorsOf(intent)}:intent.access!==undefined?{access:intent.access}:{}), routeRequests:intent.routeRequests??[],...(intent.checkScopeChanges?{checkScopeChanges:intent.checkScopeChanges}:{}),
     },
     roles: Object.fromEntries(ROLE_KEYS.map((role) => [role, canonicalModelRef(roles?.[role])])),
     packages: snapshotPackages(packages),
@@ -100,7 +123,7 @@ export function intakeBusinessFields(snapshot) {
   if (!snapshot) return fields
   const put = (field, value) => { if (value !== undefined && value !== null) fields.set(field, value) }
   const intent = snapshot.intent
-  for (const key of ["objective", "rawRequirement", "constraints", "exclusions", "acceptance", "waivers", "gaps", "access", "routeRequests", "checkScopeChanges"]) put("intent." + key, intent[key])
+  for (const key of ["objective", "rawRequirement", "constraints", "exclusions", "acceptance", "waivers", "gaps", "successors", "access", "routeRequests", "checkScopeChanges"]) put("intent." + key, intent[key])
   put("intent.risk", intent.risk)
   put("intent.expertReview.default", intent.expertReview?.default)
   for (const [stage, value] of Object.entries(intent.expertReview?.stages ?? {})) put("intent.expertReview.stages." + stage, value)

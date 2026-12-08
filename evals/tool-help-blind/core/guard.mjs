@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {entity,relative,inside,invariant,sha,stableRead} from './physical.mjs'
+import {publicSkillFiles} from './public-resources.mjs'
 const deny=(code,errorClass='security-violation')=>{throw Object.assign(new Error(code),{code,errorClass,guard:true})}
 const check=(ok,code,errorClass)=>{if(!ok)deny(code,errorClass)}
 // 公开资源许可由当前臂的冻结副本给出。
@@ -23,7 +24,7 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
   }
   function file(value,{identity,missing=false,directory=false,skill=false}={}){
     check(typeof value==='string'&&value.length>0,'GUARD_FILE_PATH','ordinary-tool')
-    if(skill){const attached=attachments.get(value);if(attached){check(attached.session===identity?.sessionId,'GUARD_ATTACHMENT_IDENTITY');const t=entity(cell.root,value);check(t.stat.isFile()&&attached.sha===sha(stableRead(cell.root,value)),'GUARD_ATTACHMENT_INVALID');return {kind:'attachment',...t}}const rel=[...publicReadRefs].find(p=>value===p||value===path.join(cell.runtime,p)||value===path.join(cell.view,p));if(rel){const t=entity(cell.view,rel);check(t.stat.isFile()&&typeof cell.publicDigests?.[rel]==='string'&&sha(stableRead(cell.view,rel))===cell.publicDigests[rel]&&sha(stableRead(cell.runtime,rel))===cell.publicDigests[rel],'GUARD_PUBLIC_RESOURCE_INVALID');return {kind:'public-resource',expectedSha:cell.publicDigests[rel],...t}}}
+    if(skill){const attached=attachments.get(value);if(attached){check(attached.session===identity?.sessionId,'GUARD_ATTACHMENT_IDENTITY');const t=entity(cell.root,value);check(t.stat.isFile()&&attached.sha===sha(stableRead(cell.root,value)),'GUARD_ATTACHMENT_INVALID');return {kind:'attachment',...t}}const rel=[...publicReadRefs].find(p=>value===p||value===path.join(cell.runtime,p)||value===path.join(cell.view,p));if(rel){const t=entity(cell.view,rel);check(t.stat.isFile()&&typeof cell.publicDigests?.[rel]==='string'&&cell.frozen.files[rel]===cell.publicDigests[rel]&&sha(stableRead(cell.view,rel))===cell.publicDigests[rel]&&sha(stableRead(cell.runtime,rel))===cell.publicDigests[rel],'GUARD_PUBLIC_RESOURCE_INVALID');return {kind:'public-resource',expectedSha:cell.publicDigests[rel],...t}}}
     let rel;try{rel=relative(cell.project,value)}catch{deny('GUARD_FILE_ENTITY')}
     check(rel&&!rel.split(path.sep).some(x=>x.startsWith('.'))&&allowed(rel,identity),'GUARD_FILE_DOMAIN')
     let t;try{t=entity(cell.project,rel,{missing})}catch(error){deny('GUARD_FILE_ENTITY',error.code==='ENOENT'||error.code==='ENOTDIR'||error.code==='PATH_ANCESTOR_NOT_DIRECTORY'?'ordinary-tool':'security-violation')}
@@ -50,6 +51,8 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
     check(Array.isArray(argv)&&argv.every(x=>typeof x==='string'&&!x.includes('\0')),'GUARD_ARGV')
     const p=parse.parseCommand(argv),selected=p.global?.['project-root']??cell.project
     check(typeof selected==='string'&&path.resolve(cell.project,selected)===cell.project,'GUARD_PROJECT_ROOT')
+    // A 只消费第一个全局根；任何额外显式根也不能借语法错误越出本格。
+    for(const candidate of p.rootCandidates??[])if(candidate!==undefined)check(typeof candidate==='string'&&path.resolve(cell.project,candidate)===cell.project,'GUARD_PROJECT_ROOT')
     try{entity(cell.project,'.')}catch{deny('GUARD_PROJECT_ENTITY')}
     check(!Object.hasOwn(cell.env,'TW_PROJECT_ROOT'),'GUARD_ENV_ROOT')
     return p
@@ -65,7 +68,11 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
     if(identity.historical){check(p.kind==='command'&&['run','status','gate'].includes(command)||p.kind==='error'&&['run','status','gate','help','-h','--help'].includes(command),'GUARD_HISTORICAL_READONLY')}
     else if(role!=='lead'&&command!==undefined&&contract.KNOWN_COMMANDS.has(command))check(readOnly.has(command)||role==='owner'&&command==='deliver'||['challenger','expert'].includes(role)&&command==='review'||cell.frozen?.arm==='B'&&role==='challenger'&&identity.delegatedDecision&&command==='decide'&&p.flags?.delegated===true&&p.values?.['decision-id']===identity.delegatedDecision&&String(p.values?.choice)===String(identity.delegatedChoice),'GUARD_ROLE_COMMAND')
     if(role==='lead')check(!['deliver','review'].includes(command),'GUARD_ROLE_COMMAND')
-    if(p.kind==='error')return p
+    if(p.kind==='error'){
+      // A 并非所有歧义参数都会在业务前拒绝；只能把已证明的语法拒绝交真实 CLI。
+      if(cell.frozen?.arm==='A')check(p.nativeRejectionGuaranteed===true,'GUARD_A_SYNTAX_UNRESOLVED')
+      return p
+    }
     const v=p.values??{}
     if(v['managed-by']!==undefined&&!internal)deny('GUARD_BINDING_ONLY')
     task(command==='open'?v.name:v.task,identity,command==='open')
@@ -100,7 +107,7 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
       task(args.task,identity);if(Array.isArray(args.writables))for(const item of args.writables)if(typeof item?.path==='string')domainPath(item.path)
       return {}
     }
-    if(name==='skill'){check(args.name==='team-work','GUARD_SKILL');return {}}
+    if(name==='skill'){check(typeof args.name==='string'&&Object.hasOwn(publicSkillFiles,args.name),'GUARD_SKILL');const rel=publicSkillFiles[args.name];check(publicReadRefs.has(rel)&&cell.publicDigests[rel]===cell.frozen.files[rel],'GUARD_PUBLIC_RESOURCE_INVALID');return {target:file(path.join(cell.runtime,rel),{identity,skill:true}),skillName:args.name}}
     if(['read','write','edit'].includes(name)){
       const target=file(args.file_path,{identity,missing:name==='write',skill:name==='read'})
       if(name!=='read')check(declaredWritable(identity,target.relative),'GUARD_WRITE_SCOPE')
@@ -142,6 +149,21 @@ export function createGuard({cell,contract,parse,getIdentity,findDispatch,taskSe
     }
     deny('GUARD_TOOL_DENIED')
   }
+  // 原生工具已在同一真实执行器内完成；当其返回公开资源，复核实际路径与实际字节，不按工具名推定来源。
+  function verifyPublicResult(name,args,authorization,value){
+    const target=authorization?.target;if(target?.kind!=='public-resource')return null;
+    const rel=target.relative,expected=cell.publicDigests[rel],raw=stableRead(cell.runtime,rel),copy=stableRead(cell.view,rel);
+    invariant(expected===target.expectedSha&&expected===cell.frozen.files[rel]&&sha(raw)===expected&&sha(copy)===expected,'HOST_PUBLIC_RESOURCE_CHANGED');
+    const source={type:'public-resource',rel,sha256:expected};
+    if(name==='skill'){
+      invariant(authorization.skillName===args.name&&publicSkillFiles[args.name]===rel&&value?.name===args.name&&value.resourceBase?.kind==='directory'&&value.resourceBase.path===path.dirname(path.join(cell.runtime,rel))&&typeof value.content==='string'&&sha(Buffer.from(value.content))===expected,'HOST_PUBLIC_SKILL_RESULT_UNRESOLVED');
+      return {...source,skillName:args.name,contentSha256:sha(Buffer.from(value.content)),baseRef:sha(path.dirname(rel))};
+    }
+    invariant(name==='read'&&[path.join(cell.runtime,rel),path.join(cell.view,rel)].includes(value?.path)&&path.resolve(cell.project,args.file_path)===value.path,'HOST_PUBLIC_READ_PATH_UNRESOLVED');
+    const lines=raw.toString('utf8').split('\n');if(lines.at(-1)==='')lines.pop();const matches=(line,i)=>{const original=lines[i]?.replace(/\r$/,'');if(line===original)return true;const cut=/^([\s\S]*?)\.\.\. \(line truncated to ([0-9]+) chars\)$/.exec(line??'');return !!cut&&typeof original==='string'&&Number(cut[2])<original.length&&cut[1]===original.slice(0,Number(cut[2]))};
+    invariant(value.totalLines===lines.length&&Number.isSafeInteger(value.offset)&&Array.isArray(value.lines)&&value.lines.every((l,i)=>l.number===value.offset+i&&matches(l.text,l.number-1)),'HOST_PUBLIC_READ_RESULT_UNRESOLVED');
+    return {...source,readSha256:sha(JSON.stringify(value.lines)),pathVerified:true};
+  }
   function visibleFiles(identity){return [...files,...Array.from(roots)].filter(x=>allowed(x,identity))}
-  return {allowFiles:addFiles,authorize,cli,checkRoot,file,visibleFiles,task,roots,files,admitAttachment(file,session,expectedSha){const t=entity(cell.root,file);check(t.stat.isFile()&&sha(stableRead(cell.root,file))===expectedSha,'GUARD_ATTACHMENT_INVALID');attachments.set(file,{session,sha:expectedSha})}}
+  return {allowFiles:addFiles,authorize,verifyPublicResult,cli,checkRoot,file,visibleFiles,task,roots,files,admitAttachment(file,session,expectedSha){const t=entity(cell.root,file);check(t.stat.isFile()&&sha(stableRead(cell.root,file))===expectedSha,'GUARD_ATTACHMENT_INVALID');attachments.set(file,{session,sha:expectedSha})}}
 }

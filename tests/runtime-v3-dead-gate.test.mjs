@@ -12,7 +12,7 @@ import { makeProject, autoCaller, openTask, seedDispatch, nativeFixtureCall,call
 
 const writable = ["--fixture-plan", "R.md:code-review"]
 const findings = JSON.stringify([{ severity: "risk", statement: "需修订", disposition: "must-fix", scope: { kind: "all-covered" } }])
-const verdict = JSON.stringify({ outcome: "accept", rationale: "核验通过", confidence: "high", recommendedAction: "继续" })
+const verdict = "accept"
 const ok = (result) => { assert.equal(result.ok, true, JSON.stringify(result)); return result }
 const wave = (result) => { assert.equal(result.stop, null, JSON.stringify(result)); assert.ok(result.waves?.length); return result.waves[0] }
 
@@ -25,8 +25,8 @@ async function fixture(name,{controlled=false}={}){
  const advance=async(port,args)=>{let result=await port(base(['dispatch-plan','--json',...args])),card=decisionView(result,'intent');if(card?.choices.some(c=>c.label==='确认开始')){ok(await actual('decide','--choice','1','--decision-id',card.decisionId));result=await port(base(['dispatch-plan','--json',...args]))}return result}
  const map=async(key,agent)=>{const d=await dFor(key);const bound=d?.originSurface==='NativeBound';return (bound?native:terminalCall)(base(['agent-map','--key',key,'--agent',agent]))}
  const report=async(command,key,args)=>{const d=await dFor(key),reg=await registry();let id=reg.mappings[key];if(!id&&d?.originSurface==='NativeBound'&&!abortedKeys(await journal()).has(key)){const target=d.expectedAgentId??d.deterministicTargetId;if(target){const m=await map(key,target);if(m.ok)id=m.agentId}}if(!id||!controlled)return terminalCall(base([command,'--key',key,...args]));return controlled?nativeFixtureCall(root,id,leadId)(base([command,'--key',key,...args])):terminalCall(base([command,'--key',key,...args]))}
- const retire=async d=>{const row=await dFor(d.dispatchKey),args=['retire','--wave',d.waveId,'--reason','作废旧波'];if(row?.originSurface==='Terminal')return actual(...args);return actual(...args)}
- return {root,name,call:actual,journal,registry,journalPath,registryPath,dispatch:(...args)=>advance(controlled?native:terminalCall,args),terminal:(...args)=>advance(terminalCall,args),abort:(key,...args)=>actual('dispatch-abort','--key',key,...args),map,retire,release:(key,...args)=>actual('release-writer','--key',key,'--quote','已核实停写','--reason','放行',...args),revoke:key=>actual('release-writer','--key',key,'--revoke','--reason','发现旧活动'),deliver:(key,file='R.md',summary='完成')=>report('deliver',key,['--outcome','delivered','--summary',summary,'--paths',file]),review:(key,recommendation='accept',...args)=>report('review',key,['--recommendation',recommendation,'--summary','已核对',...args]),projection:async()=>releasedKeys(await journal(),await registry())}
+ const retire=async d=>{const row=await dFor(d.dispatchKey),args=['retire','--wave',d.waveId,'--reason','作废旧波','--fixture-retire'];if(row?.originSurface==='Terminal')return actual(...args);return actual(...args)}
+ return {root,name,call:actual,journal,registry,journalPath,registryPath,dispatch:(...args)=>advance(controlled?native:terminalCall,args),terminal:(...args)=>advance(terminalCall,args),abort:(key,...args)=>actual('dispatch-abort','--key',key,...args),map,retire,release:(key,...args)=>actual('release-writer','--key',key,'--quote','已核实停写','--reason','放行',...args),revoke:key=>actual('release-writer','--key',key,'--revoke','--reason','发现旧活动'),deliver:(key,file='R.md',summary='完成')=>report('deliver',key,['--outcome','delivered','--summary',summary,'--paths',file]),review:(key,recommendation='accept',...args)=>report('review',key,[...(!args.includes('--verdict')?['--recommendation',recommendation]:[]),'--summary','已核对，按实际结论继续',...args]),projection:async()=>releasedKeys(await journal(),await registry())}
 }
 
 async function reworkFixture(name, { terminal = false } = {}) {
@@ -106,7 +106,7 @@ test("dispatch-abort 拒绝未知、终端、已映射、已有报告、作废�
   assert.equal((await f.abort("missing-key")).code, "ABORT_KEY_UNKNOWN")
   const term = wave(await f.terminal(...writable))
   assert.equal((await f.abort(term.dispatchKey)).code, "ABORT_NOT_ELIGIBLE")
-  assert.equal((await f.retire(term)).code,"RETIRE_EVIDENCE_REQUIRED")
+  assert.equal((await f.call("retire","--wave",term.waveId,"--reason","未核原收单")).code,"RETIRE_EVIDENCE_REQUIRED")
   ok(await f.map(term.dispatchKey,"external-original"));ok(await f.retire(term))
   assert.equal((await f.abort(term.dispatchKey)).code, "DISPATCH_SUPERSEDED")
   assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN", "终端零映射不能推断未投递")
@@ -150,10 +150,9 @@ test("损坏 abort 批次不结清且保持现场；恢复可信日志后可作�
   assert.equal(await readFile(f.journalPath, "utf8"), corrupt)
   await writeFile(f.journalPath, original)
   assert.equal((await f.dispatch()).stop, "wait-inflight")
-  const retired = ok(await f.retire(d))
-  assert.equal(retired.writerSafety.required, false)
-  assert.ok(retired.writerSafety.undelivered.some((it) => it.dispatchKey === k))
-  assert.equal(wave(await f.dispatch()).waveId, "wv2")
+  // 无映射不再是未创建证明；恢复可信批次后，用真实创建前预检结清才可重开。
+  assert.equal(ok(await f.abort(k,"--code","TW_SUB_MODEL_INVALID","--reason","合成投递器的模型预检从未创建")).aborted,true)
+  assert.equal(wave(await f.dispatch()).waveId,"wv2")
 })
 
 test("多包中已交卷的零映射 key 作废后仍需核实停写，不误判未投递", async () => {
@@ -162,7 +161,7 @@ test("多包中已交卷的零映射 key 作废后仍需核实停写，不误判
   const first = await f.dispatch(), a = first.waves.find((d) => d.package === "a"), b = first.waves.find((d) => d.package === "b")
   await writeFile(path.join(f.root, "a.md"), "v1", "utf8")
   assert.equal((await f.deliver(a.dispatchKey, "a.md")).accepted, true)
-  const retired=ok(await f.call("retire","--wave",a.waveId,"--reason","实际停止","--user-direction",JSON.stringify({quote:"原投递器核实甲已交、乙从未发出",fields:{retire:{wave:a.waveId,reason:"实际停止",unmapped:[{key:a.dispatchKey,agent:"actual-a",basis:"本地投递夹具中的原接收者"},{key:b.dispatchKey,neverSent:true,basis:"本地投递夹具未向乙发消息"}]}}})))
+  const retired=ok(await f.call("retire","--wave",a.waveId,"--reason","实际停止","--fixture-direction",JSON.stringify({quote:"原投递器核实甲已交、乙从未发出",fields:{retire:{wave:a.waveId,reason:"实际停止",unmapped:[{key:a.dispatchKey,agent:"actual-a",basis:"本地投递夹具中的原接收者"},{key:b.dispatchKey,neverSent:true,basis:"本地投递夹具未向乙发消息"}]}}})))
   assert.deepEqual(retired.writerSafety.conflicts.map((it) => it.dispatchKey), [a.dispatchKey])
   assert.deepEqual(retired.writerSafety.undelivered.map((it) => it.dispatchKey), [b.dispatchKey])
   assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN")
@@ -196,7 +195,7 @@ test("release-writer 验证矩阵与事件形状：必须作废 Owner、核实�
   assert.equal(source.quote, facts.quote)
   assert.equal(source.claim.sessionId, facts.sessionId)
   assert.deepEqual(source.claim.scope, facts.scope)
-  assert.deepEqual(authorizedEffects.map(x => [x.verb, x.resource.address]), [["releaseWriter", ["retired-writer", facts.sessionId]]])
+  assert.deepEqual(authorizedEffects??[],[]);assert.ok((await f.journal()).every(e=>!['grant-issued','grant-derived','key-used'].includes(e.type)))
   assert.equal(ok(await f.release(k, "--method", "人工核实停写")).idempotent, true)
   assert.equal((await f.journal()).filter((e) => e.type === "writer-released").length, 1)
   assert.equal((await f.projection()).byKey.has(k), true)
@@ -214,8 +213,8 @@ test("release-writer 验证矩阵与事件形状：必须作废 Owner、核实�
 test("release-writer 无真实会话不核准；损坏派单/撤销批次拒写，可信日志恢复后才能正常操作", async () => {
   const unknown = await fixture("release-unknown")
   const terminal = wave(await unknown.terminal(...writable))
-  assert.equal((await unknown.retire(terminal)).code,"RETIRE_EVIDENCE_REQUIRED")
-  assert.equal((await unknown.call("retire","--wave",terminal.waveId,"--reason","确认未发","--user-direction",JSON.stringify({quote:"原投递器确认从未发送",fields:{retire:{wave:terminal.waveId,reason:"确认未发",unmapped:[{key:terminal.dispatchKey,neverSent:true,basis:"原投递记录无任何调用且未进入投递队列"}]}}}))).ok,true)
+  assert.equal((await unknown.call("retire","--wave",terminal.waveId,"--reason","未核原收单")).code,"RETIRE_EVIDENCE_REQUIRED")
+  assert.equal((await unknown.call("retire","--wave",terminal.waveId,"--reason","确认未发","--fixture-direction",JSON.stringify({quote:"原投递器确认从未发送",fields:{retire:{wave:terminal.waveId,reason:"确认未发",unmapped:[{key:terminal.dispatchKey,neverSent:true,basis:"原投递记录无任何调用且未进入投递队列"}]}}}))).ok,true)
   assert.equal((await unknown.release(terminal.dispatchKey)).code,"RELEASE_SESSION_UNRESOLVED")
   // 单改映射视图不能取得真实会话绑定。
   await writeFile(unknown.registryPath, JSON.stringify({ mappings: { [terminal.dispatchKey]: "cache-only" } }))
@@ -371,11 +370,13 @@ test("零映射冻结 expectedAgentId 可解除，released_rebuilt 只能使用�
   assert.equal((await f.dispatch()).code, "WRITER_SAFETY_UNKNOWN")
   assert.equal(ok(await f.release(k)).sessionId,d.expectedAgentId)
   const next = wave(await f.dispatch())
-  assert.equal(next.expectedAgentIdReleased.sessionId,d.expectedAgentId)
+  assert.equal(next.replacesSessionId,d.expectedAgentId)
   assert.equal(next.rebuildsFreshSession, true)
   assert.equal((await f.map(next.dispatchKey, "challenger-example")).code, "AGENT_MAP_CONFLICT")
   assert.equal((await f.map(next.dispatchKey,d.expectedAgentId)).ok,false)
-  assert.equal(ok(await f.retire(next)).writerSafety.required, false)
+  ok(await f.retire(next))
+  assert.equal((await f.dispatch()).code,'WRITER_SAFETY_UNKNOWN','未知重建收单不能从无映射推断停写')
+  ok(await f.release(next.dispatchKey))
   const rebuilt = wave(await f.dispatch())
   assert.equal(rebuilt.rebuildsFreshSession, true)
   ok(await f.map(rebuilt.dispatchKey, deterministicSessionId(f.name, rebuilt.dispatchKey)))
@@ -406,7 +407,7 @@ test("同会话合法新报告使解除失效；无变化的幂等重交不增�
   assert.equal((await f.deliver(f.owner.dispatchKey)).idempotent, true)
   assert.equal((await f.projection()).byKey.has(r.dispatchKey), true)
   await writeFile(path.join(f.root, "R.md"), "v2", "utf8")
-  assert.equal((await f.deliver(f.owner.dispatchKey, "R.md", "重新修订")).accepted, true)
+  assert.equal((await f.deliver(f.owner.dispatchKey, "R.md", "重新修订")).ok, false)
   assert.equal((await f.projection()).byKey.has(r.dispatchKey), false)
 })
 

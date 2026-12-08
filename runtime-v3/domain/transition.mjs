@@ -16,11 +16,10 @@ function effectiveRequests(journal,stage,feature){
   let current=null,version=journal[0]?.seq??1
   for(const e of journal){
     let rows
-    if(e.type==="intent-authorized")rows=e.detail?.snapshot?.intent?.routeRequests
-    else if(e.type==="decided")rows=acceptedContractEvent(journal,e)?.intent?.routeRequests
-    else if(e.type==="route-recorded"&&e.detail?.requestCreated){
+    if(e.type==="route-recorded"&&e.detail?.requestCreated){
       if(e.detail.stage===stage&&e.detail.route===feature){current=e.detail.requestCreated;version=e.seq}continue
     }
+    rows=acceptedContractEvent(journal,e)?.intent?.routeRequests
     if(!Array.isArray(rows))continue
     const row=rows.find(r=>r.stage===stage&&r.feature===feature)??null
     if(!same(current,row)){current=row;version=e.seq}

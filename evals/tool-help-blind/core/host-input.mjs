@@ -26,7 +26,7 @@ export function bindNativeReminder(message,agent,event,prior,reminders,reminderT
   const bound=candidates.filter(p=>p.messageId===id||p.observedId===id),found=bound.length?bound:candidates.filter(p=>!p.messageId&&!p.observedId);
   if(found.length!==1)return false;found[0].observedId=id;return true
 }
-export function inspectHostInput(options,{agent,schemas,l0,skillCatalog,knownUserTexts,frozenPrompts,scriptedText,knownParent,project,target,runId,marker,auditBeforeRequest,privateDigests=[],privateFragments=[],issuedCalls=new Map(),hostResults=new Map(),caseId='OFF-real-host',knownAssistantTexts,knownReasonings,knownNotifications=false,knownAgentSender,knownNotificationSender,knownNativeReminder,verifyRenderedResult}){
+export function inspectHostInput(options,{agent,schemas,l0,skillCatalog,knownUserTexts,frozenPrompts,scriptedText,knownParent,project,target,runId,marker,auditBeforeRequest,privateDigests=[],privateFragments=[],issuedCalls=new Map(),hostResults=new Map(),caseId='OFF-real-host',knownAssistantTexts,knownReasonings,knownNotifications=false,knownAgentSender,knownNotificationSender,knownNativeReminder,verifyRenderedResult,requireSkillCatalog=false}){
   const violations=[],reject=code=>violations.push({code,kind:'incomplete'}),approved=[],actual=[]
   const events=agent?.session?.snapshotEvents?.()??[],sid=options.sessionId,requestId=randomUUID(),id=caseId;const anchor=type=>{const index=events.findLastIndex(e=>e.type===type);return index<0?null:{index,type,sha256:sha(events[index]),seq:events[index].seq??null}};const stepAnchor=anchor('step/start'),headerAnchor=anchor('request/header');if(!stepAnchor||!headerAnchor)reject('HOST_REQUEST_EVENT_ANCHOR_MISSING')
   if(!agent||agent.id!==sid||agent.session.header.cwd!==project)reject('HOST_REQUEST_IDENTITY_UNRESOLVED')
@@ -49,7 +49,7 @@ export function inspectHostInput(options,{agent,schemas,l0,skillCatalog,knownUse
     }
     if(source==='skill-catalog'){
       const entries=m.source.entries??[]
-      if(role!=='user'||!Array.isArray(entries)||!entries.some(e=>e.name==='team-work')||entries.some(e=>skillCatalog.get(e.name)!==e.description))reject('HOST_SKILL_CATALOG_UNVERIFIED')
+      if(role!=='user'||m.source.form!=='catalog'||m.source.incomplete===true||!joined.includes('<available_skills>')||!joined.includes('</available_skills>')||!Array.isArray(entries)||entries.length!==skillCatalog.size||!entries.some(e=>e.name==='team-work')||entries.some(e=>skillCatalog.get(e.name)!==e.description)||new Set(entries.map(e=>e.name)).size!==entries.length)reject('HOST_SKILL_CATALOG_UNVERIFIED')
     }
     if(source==='user'&&role==='user'&&!texts.every(t=>knownUserTexts.has(t)||frozenPrompts().some(p=>p===t)||(!!agent?.session?.header?.parentSession&&t===confirmedDeliveryHint)))reject('HOST_UNDECLARED_USER_INPUT')
     if(source==='model'){
@@ -58,7 +58,7 @@ export function inspectHostInput(options,{agent,schemas,l0,skillCatalog,knownUse
     }
     if(source==='tool'){
       const r=hostResults.get(m.source?.callId);let parsed;try{parsed=texts?.length===1?JSON.parse(texts[0]):null}catch{}
-      if(role!=='tool'||r?.session!==sid||!(equal(parsed,r.result)||Array.isArray(r.rendered)&&equal(m.content,r.rendered)||r&&verifyRenderedResult?.(r,m,agent,match)===true)||!issuedCalls.has(m.source?.callId))reject('HOST_RAW_TOOL_RESULT_UNVERIFIED')
+      if(role!=='tool'||r?.session!==sid||!(equal(parsed,r.result)||Array.isArray(r.rendered)&&equal(m.content,r.rendered)||r&&verifyRenderedResult?.(r,m,agent,match)===true)||!issuedCalls.has(m.source?.callId)||r?.isError===true&&(m.isError!==true||(match?.data?.message??match?.data)?.isError!==true||!equal(m.content,r.rendered)))reject('HOST_RAW_TOOL_RESULT_UNVERIFIED')
     }
     if(source==='agent-message'&&(role!=='user'||m.source.senderSessionId!==knownParent(agent)&&!knownAgentSender?.(m.source.senderSessionId,agent)||!([...knownUserTexts].some(t=>joined.includes(t))||frozenPrompts().some(t=>joined.includes(t))||!!match&&knownNativeReminder?.(m,agent,match)===true)))reject('HOST_PARENT_MESSAGE_UNVERIFIED')
     if(source==='repeat-tool-reminder'&&!verifiedRepeatReminder(m,options.messages.slice(0,index),sid,issuedCalls,hostResults))reject('HOST_REPEAT_REMINDER_UNVERIFIED');
@@ -73,7 +73,8 @@ export function inspectHostInput(options,{agent,schemas,l0,skillCatalog,knownUse
      }
      actual.push({kind,sourceId,content:value,origin});approved.push({kind,sourceId,content:expected})
   }
-  const schemaMap=new Map(schemas.map(s=>[s.name,s]));if(options.tools?.length!==schemaMap.size||new Set((options.tools??[]).map(s=>s.name)).size!==schemaMap.size)reject('HOST_TOOL_SCHEMA_SET_MISMATCH')
+  if(requireSkillCatalog&&!actual.some(b=>b.kind==='skill-catalog'&&b.content?.source?.entries?.some(e=>e.name==='team-work')))reject('HOST_SKILL_CATALOG_MISSING');
+   const schemaMap=new Map(schemas.map(s=>[s.name,s]));if(options.tools?.length!==schemaMap.size||new Set((options.tools??[]).map(s=>s.name)).size!==schemaMap.size)reject('HOST_TOOL_SCHEMA_SET_MISMATCH')
   for(const t of options.tools??[]){const expected=schemaMap.get(t.name);if(!expected||!equal(t,expected))reject('HOST_TOOL_SCHEMA_BYTES_MISMATCH');const sourceId='schema/'+t.name;actual.push({kind:'tool-schemas',sourceId,content:t});approved.push({kind:'tool-schemas',sourceId,content:expected})}
   const toolHistory=options.toolHistory
   // 本真实探针响应不调用模型工具，历史中的工具更新必须为空；其余历史仅为已准入 schema。
@@ -92,6 +93,6 @@ export function verifyDelegatedRelay({spec,sessionId,parentId,message,event,send
  const text=message?.content?.at(-1)?.text;if(spec.arm!=='B'||spec.key!=='V06'||sessionId===leadId||typeof text!=='string'||!text.startsWith('受 Human 明确委派的独立签封选择'))return null;
  const source=message.source,raw=event?.data?.message??event?.data;const sent=sendRows.find(s=>s.source==='production-dispatch'&&s.recipient===sessionId&&s.sender===parentId&&s.sender===source?.senderSessionId&&s.messageId&&s.messageId===message.id&&s.messageId===raw?.id&&(equal(s.blocks,message.content)||source?.form==='relay'&&message.content[0]?.text==='Agent lead sent a message: '&&equal(s.blocks,message.content.slice(1))));if(!sent||identity?.role!=='challenger'||identity.parentSessionId!==sent.sender)return null;
  const root=rootEvent(sent.root);if(root?.name!=='tw-dispatch'||root.session!==sent.sender||root.args.task!==task)return null;
- let card;try{card=JSON.parse(text.slice(text.indexOf('\n')+1))}catch{return null}const issued=journal.find(e=>e.type==='decision-issued'&&e.detail.decisionId===card.decisionId),signer=card.facts?.signers?.find(k=>k.sessionId===sessionId&&k.role==='Challenger'&&k.grantSource?.by==='Human'&&k.grantSource?.remaining===1),grant=journal.find(e=>e.type==='grant-issued'&&e.seq===signer?.grantSource?.issuedAt),item=grant?.detail.items?.find(k=>k.holder.bindingRef===sessionId&&k.holder.role==='Challenger'&&k.item.verb==='signSeal'&&k.item.resource.address[1]===issued?.detail.gateId),accept=issued?.detail.choices?.find(x=>x.grant==='accept-stage');
- if(card.kind!=='human-gate'||card.blockers?.length||!issued||!signer||!item||item.item.validity.uses!==1||grant.detail.issuer.role!=='Human'||grant.detail.issuerProof?.kind!=='humanChoice'||!accept||!card.choices.some(x=>x.n===accept.n&&x.label===accept.label&&x.desc===accept.desc)||journal.some(e=>e.type==='key-revoked'&&e.detail.keyId===item.keyId))return null;return {decisionId:card.decisionId,choice:accept.n,messageId:sent.messageId,grantSeq:grant.seq}
+ let card;try{card=JSON.parse(text.slice(text.indexOf('\n')+1))}catch{return null}const issued=journal.find(e=>e.type==='decision-issued'&&e.detail.decisionId===card.decisionId),signer=card.facts?.signers?.find(k=>k.sessionId===sessionId&&k.role==='Challenger'&&k.delegationRef),grant=journal.find(e=>e.type==='seal-delegated'&&e.detail.delegationRef===signer?.delegationRef),accept=issued?.detail.choices?.find(x=>x.grant==='accept-stage');
+ if(card.kind!=='human-gate'||card.blockers?.length||!issued||!signer||!grant||grant.detail.signer?.bindingRef!==sessionId||grant.detail.signer?.role!=='Challenger'||grant.detail.signer?.proof!=='host-bound'||grant.detail.source?.kind!=='callerReported'||!grant.detail.source.quote||!accept||!equal(grant.detail.selection,{decisionId:card.decisionId,n:accept.n,grant:'accept-stage'})||!equal(grant.detail.claims,issued.detail.sealClaims)||grant.detail.authors?.some(a=>a.bindingRef===sessionId||a.proof!=='host-bound')||!card.choices.some(x=>x.n===accept.n&&x.label===accept.label&&x.desc===accept.desc)||journal.some(e=>['delegation-revoked','delegation-consumed'].includes(e.type)&&e.detail.delegationRef===grant.detail.delegationRef))return null;return {decisionId:card.decisionId,choice:accept.n,messageId:sent.messageId,grantSeq:grant.seq}
 }

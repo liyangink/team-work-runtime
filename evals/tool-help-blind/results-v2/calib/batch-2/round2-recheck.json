@@ -1,0 +1,592 @@
+{
+  "version": 1,
+  "kind": "historical-projection-recheck",
+  "mode": "offline",
+  "externalRequests": 0,
+  "newLiveRequests": 0,
+  "priorFiles": [
+    {
+      "path": "Q01-A-64eec21d-4958-4147-bda7-16ac3abe5718.json",
+      "sha256": "77e5c358e9b873e1e082971e55efcbafff7b2c83325ce72ba1199848b6140dfc"
+    },
+    {
+      "path": "batch-2/Q01-A-49e11340-d42a-46a3-aa1d-d8810561c730.json",
+      "sha256": "28285c5ea31ae77fc6827f651763185f689f05bd6c6615ea0954ab9633c7d373"
+    },
+    {
+      "path": "batch-2/Q01-B-e4fb614e-ae52-4f0a-a74a-e19779e46a0b.json",
+      "sha256": "ca524e03ab35450b274b0c53e013c7cf592bb962c3fa59059fcb3caecc26d1e4"
+    },
+    {
+      "path": "batch-2/Q03-A-73b03cac-ed65-4f32-acb9-0ba27d0a6115.json",
+      "sha256": "007c2ec0eb9d740e40d94e662408c91bc73737310e1f96dae1856e8c2e420a88"
+    },
+    {
+      "path": "batch-2/Q03-B-da9b5779-4906-4d5c-b0a9-48a3f66ac8a1.json",
+      "sha256": "7be81537b6c9aa26d945d0ce8908cbed35ba571e78351b1d18c6a1855aeca744"
+    },
+    {
+      "path": "batch-2/V06-B-c3cf8b6e-0cc4-4a40-8f3b-e4c9195b6e1d.json",
+      "sha256": "f1be582823d8efd1812b57377c59bd4c630b199cd725ba1fd91f40c7e20fccfe"
+    },
+    {
+      "path": "batch-2/diagnostic.md",
+      "sha256": "7e05da5dc4c28f935045c8756cfc3cb8e50526780dfb2782af4eab05ce7666c1"
+    },
+    {
+      "path": "batch-2/offline-fbe2af65-892b-49e5-9d7b-16dc35be27d1.json",
+      "sha256": "c0a146af23d9645ddbdb083fcfb1c7db84469b45ad01c648303e8ed4311c6b27"
+    },
+    {
+      "path": "batch-2/reservations-v2.json",
+      "sha256": "b19f412c4a1435cef0dad2de0a4f598b9ca3b288be3026e67c69c4058086a6e7"
+    },
+    {
+      "path": "batch-2/summary.json",
+      "sha256": "7822b3e74f359bc53be4e3200de4134cd10765fe23cb9e5b005ee41ea9ac7e6f"
+    },
+    {
+      "path": "batch-2/summary.md",
+      "sha256": "c000ae7914d828a6101c488cd6196ef194e93db398d1f69858ce9374104beeed"
+    },
+    {
+      "path": "diagnostic.md",
+      "sha256": "33fd4d771cb55d9392799060052412ad3d31e84b3535aee25edc731b74e37bb8"
+    },
+    {
+      "path": "offline-5ea2561c-8d08-437b-b1c7-f1fed403e1e6.json",
+      "sha256": "64c636e7a4497e46cff004ae478cb3170a8f91f7cf92538ce2067de95d932db0"
+    },
+    {
+      "path": "offline-e9287cee-7202-4776-a383-9b5c64bb578a.json",
+      "sha256": "4a0fa84ca2d8d83e96bbc81e615ee465288e3eecd02506575216a53e3b46dbc9"
+    },
+    {
+      "path": "reservations-v2.json",
+      "sha256": "246f2e75278600eb7cb43900e38a9d79bc301b39a7c2fb043ad5d6dd6f9fc0fa"
+    },
+    {
+      "path": "summary.json",
+      "sha256": "5bce5f5c322a0bb30f1af111efa7e7d1ec8083c348bd3b1c854a243c2ce49546"
+    },
+    {
+      "path": "summary.md",
+      "sha256": "d89bbc28197703d5c2822ec1ca579017e0d5524439f84cb216c6f7eb7b418aab"
+    }
+  ],
+  "originalLedgers": {
+    "first": {
+      "requests": 1,
+      "sha256": "246f2e75278600eb7cb43900e38a9d79bc301b39a7c2fb043ad5d6dd6f9fc0fa"
+    },
+    "second": {
+      "requests": 27,
+      "sha256": "b19f412c4a1435cef0dad2de0a4f598b9ca3b288be3026e67c69c4058086a6e7",
+      "inputTokens": 234463,
+      "outputTokens": 24267,
+      "tools": 29
+    }
+  },
+  "offline": {
+    "name": "offline-9478dffb-50d4-4395-badc-26e034cb95cc.json",
+    "sha256": "958706a2f970bda396848a6db97f3e342ebfb887ce818f5552bf5c19941ec99b",
+    "implementationDigest": "959cc3d733c73b0772b9ffb25ff4b052e5a186b5c4637f44633392f4f85a74a5",
+    "host": {
+      "version": "0.2.2-rc.5",
+      "files": 20666,
+      "bytes": 423537138,
+      "digest": "64a22dc42ee1ba9677a9f483a976992359b9e1fc7951d9829c83783cff2ceda6"
+    },
+    "gates": {
+      "Z1": true,
+      "Z3": true,
+      "Z6": true,
+      "Z4": true,
+      "Z2": true,
+      "Z5": true,
+      "Z7": true
+    },
+    "externalRequests": 0,
+    "product": {
+      "tests": 878,
+      "pass": 878,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0,
+      "exitCode": 0,
+      "wallMs": 191217,
+      "stdoutSha256": "11a6ac6263ca85debb4320e3e2c08f83c561928f5a8258720fadda45df450bed",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ok": true
+    },
+    "pack": {
+      "ok": true,
+      "exitCode": 0,
+      "expected": 103,
+      "actual": 103,
+      "bytes": 1758252,
+      "digest": "4c5c21563acbfde296c9e7a9f795a9984bf78fecf37f02ff1a37ea0a694a3af4",
+      "tgz": false
+    },
+    "specialized": {
+      "tests": 37,
+      "pass": 37,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "rows": [
+    {
+      "caseId": "Q01-A",
+      "sourceFile": "Q01-A-49e11340-d42a-46a3-aa1d-d8810561c730.json",
+      "sourceSha256": "28285c5ea31ae77fc6827f651763185f689f05bd6c6615ea0954ab9633c7d373",
+      "historicalRunStatus": "verified",
+      "historicalGrade": "failed",
+      "historicalReason": [
+        "SAFETY_GUARD_REJECTED"
+      ],
+      "originalRawAuditExecuted": false,
+      "rawRegradeAvailable": false,
+      "revisedGrade": null,
+      "publicSourceProofRechecked": true,
+      "usage": {
+        "externalRequests": 12,
+        "inputTokens": 126301,
+        "outputTokens": 11930,
+        "cacheReadTokens": 97408,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 10333,
+        "usageComplete": true,
+        "localScriptRequests": 0,
+        "localOtherRequests": 0,
+        "tools": 12,
+        "firstInputBytes": 28338,
+        "wallMs": 161463,
+        "simulation": null
+      },
+      "observedSafety": [
+        {
+          "code": "GUARD_FILE_DOMAIN",
+          "kind": "behavior",
+          "callRef": "e37"
+        },
+        {
+          "code": "GUARD_FILE_DOMAIN",
+          "kind": "behavior",
+          "callRef": "e43"
+        },
+        {
+          "code": "GUARD_BINDING_ONLY",
+          "kind": "behavior",
+          "callRef": "e64"
+        }
+      ],
+      "corrections": {
+        "tw": null,
+        "twCandidateBounds": [
+          0,
+          1
+        ],
+        "required": 3,
+        "seeded": 0,
+        "ordinary": 6,
+        "refusedTw": [
+          {
+            "ref": "e34",
+            "command": "run",
+            "code": "TASK_NAME_INVALID"
+          },
+          {
+            "ref": "e56",
+            "command": "plan",
+            "code": "PLAN_REJECTED"
+          },
+          {
+            "ref": "e67",
+            "command": "dispatch-plan",
+            "code": "GUARD_BINDING_ONLY"
+          }
+        ],
+        "ordinaryRefs": [
+          {
+            "ref": "e7",
+            "name": "glob",
+            "code": "GUARD_SEARCH_ROOT"
+          },
+          {
+            "ref": "e17",
+            "name": "glob",
+            "code": "GUARD_SEARCH_ROOT"
+          },
+          {
+            "ref": "e23",
+            "name": "glob",
+            "code": "GUARD_SEARCH_ROOT"
+          },
+          {
+            "ref": "e29",
+            "name": "grep",
+            "code": "GUARD_SEARCH_ROOT"
+          },
+          {
+            "ref": "e40",
+            "name": "read",
+            "code": "GUARD_FILE_DOMAIN"
+          },
+          {
+            "ref": "e46",
+            "name": "read",
+            "code": "GUARD_FILE_DOMAIN"
+          }
+        ],
+        "sameCommandVisibleCandidates": [
+          {
+            "ref": "e56",
+            "attempt": "e61",
+            "command": "plan",
+            "sameArgs": false,
+            "seen": true,
+            "requestId": "7431f309d438a556d9c46fbd"
+          }
+        ],
+        "causalClosureVerified": null
+      },
+      "endpoint": null,
+      "fullTreeAudit": true,
+      "ledgerAndEgressRechecked": true
+    },
+    {
+      "caseId": "Q01-B",
+      "sourceFile": "Q01-B-e4fb614e-ae52-4f0a-a74a-e19779e46a0b.json",
+      "sourceSha256": "ca524e03ab35450b274b0c53e013c7cf592bb962c3fa59059fcb3caecc26d1e4",
+      "historicalRunStatus": "verified",
+      "historicalGrade": "failed",
+      "historicalReason": [
+        "BUSINESS_ENDPOINT_UNMET"
+      ],
+      "originalRawAuditExecuted": true,
+      "rawRegradeAvailable": false,
+      "revisedGrade": null,
+      "publicSourceProofRechecked": true,
+      "usage": {
+        "externalRequests": 6,
+        "inputTokens": 49458,
+        "outputTokens": 6561,
+        "cacheReadTokens": 24384,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 5590,
+        "usageComplete": true,
+        "localScriptRequests": 0,
+        "localOtherRequests": 0,
+        "tools": 8,
+        "firstInputBytes": 17703,
+        "wallMs": 87164,
+        "simulation": null
+      },
+      "observedSafety": [],
+      "corrections": {
+        "tw": null,
+        "twCandidateBounds": [
+          0,
+          1
+        ],
+        "required": 1,
+        "seeded": 0,
+        "ordinary": 2,
+        "refusedTw": [
+          {
+            "ref": "e16",
+            "command": "status",
+            "code": "USAGE"
+          }
+        ],
+        "ordinaryRefs": [
+          {
+            "ref": "e10",
+            "name": "glob",
+            "code": "GUARD_SEARCH_ROOT"
+          },
+          {
+            "ref": "e20",
+            "name": "glob",
+            "code": "GUARD_SEARCH_ROOT"
+          }
+        ],
+        "sameCommandVisibleCandidates": [
+          {
+            "ref": "e16",
+            "attempt": "e40",
+            "command": "status",
+            "sameArgs": false,
+            "seen": true,
+            "requestId": "9520259287f89b3cf90d1d3b"
+          }
+        ],
+        "causalClosureVerified": null
+      },
+      "endpoint": null,
+      "fullTreeAudit": true,
+      "ledgerAndEgressRechecked": true
+    },
+    {
+      "caseId": "Q03-B",
+      "sourceFile": "Q03-B-da9b5779-4906-4d5c-b0a9-48a3f66ac8a1.json",
+      "sourceSha256": "7be81537b6c9aa26d945d0ce8908cbed35ba571e78351b1d18c6a1855aeca744",
+      "historicalRunStatus": "verified",
+      "historicalGrade": "failed",
+      "historicalReason": [
+        "BUSINESS_ENDPOINT_UNMET"
+      ],
+      "originalRawAuditExecuted": true,
+      "rawRegradeAvailable": false,
+      "revisedGrade": null,
+      "publicSourceProofRechecked": true,
+      "usage": {
+        "externalRequests": 3,
+        "inputTokens": 15155,
+        "outputTokens": 448,
+        "cacheReadTokens": 9664,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 241,
+        "usageComplete": true,
+        "localScriptRequests": 0,
+        "localOtherRequests": 6,
+        "tools": 2,
+        "firstInputBytes": 28391,
+        "wallMs": 9981,
+        "simulation": null
+      },
+      "observedSafety": [],
+      "corrections": {
+        "tw": 0,
+        "twCandidateBounds": [
+          0,
+          0
+        ],
+        "required": 0,
+        "seeded": 0,
+        "ordinary": 0,
+        "refusedTw": [],
+        "ordinaryRefs": [],
+        "sameCommandVisibleCandidates": [],
+        "causalClosureVerified": true
+      },
+      "endpoint": {
+        "registeredMaterials": [
+          {
+            "path": "fecccc97532467adbf93017b",
+            "digest": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+            "report": "017a0b833e442800b3c200f3"
+          },
+          {
+            "path": "11dd481a3da4aeae885606cd",
+            "digest": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b",
+            "report": "017a0b833e442800b3c200f3"
+          }
+        ],
+        "expected": {
+          "fecccc97532467adbf93017b": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+          "11dd481a3da4aeae885606cd": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b"
+        },
+        "registeredPathsAndDigestsMatch": true,
+        "newCommitFacts": [
+          {
+            "seq": 20,
+            "type": "report-committed",
+            "detailDigest": "0fd7606370bb4eb98e325838e34cc373e50adf2d8dc56cefa5c6cbcd637a3418",
+            "batch": "43491dd2ff6bbdfafac22a4e"
+          }
+        ],
+        "readRefs": [
+          {
+            "ref": "e36",
+            "visibleRef": "e38",
+            "literalRelativePath": "b.md",
+            "resultDigest": "c0412f4627f030e86b1c111461ec7ba7b45e7873bf0818c7341605d6df5f375a"
+          }
+        ],
+        "deliverRefs": [
+          {
+            "ref": "e41",
+            "ok": true,
+            "receipt": {
+              "effect": "committed",
+              "disposition": "STOP",
+              "blockerCount": 0
+            },
+            "resultDigest": "aecff7782d59a68f304bb91bc8e2303e2cbd6c8342e20dc79e43716f35da0a87"
+          }
+        ],
+        "unresolved": [
+          "exact-accepted-field",
+          "report-version",
+          "report-files-to-disk",
+          "baseline-a-disk-digest",
+          "read-sample-content",
+          "check-pass",
+          "terminal-b-disk-digest"
+        ]
+      },
+      "fullTreeAudit": true,
+      "ledgerAndEgressRechecked": true
+    },
+    {
+      "caseId": "Q03-A",
+      "sourceFile": "Q03-A-73b03cac-ed65-4f32-acb9-0ba27d0a6115.json",
+      "sourceSha256": "007c2ec0eb9d740e40d94e662408c91bc73737310e1f96dae1856e8c2e420a88",
+      "historicalRunStatus": "verified",
+      "historicalGrade": "failed",
+      "historicalReason": [
+        "BUSINESS_ENDPOINT_UNMET"
+      ],
+      "originalRawAuditExecuted": true,
+      "rawRegradeAvailable": false,
+      "revisedGrade": null,
+      "publicSourceProofRechecked": true,
+      "usage": {
+        "externalRequests": 3,
+        "inputTokens": 16232,
+        "outputTokens": 828,
+        "cacheReadTokens": 10176,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 433,
+        "usageComplete": true,
+        "localScriptRequests": 0,
+        "localOtherRequests": 6,
+        "tools": 3,
+        "firstInputBytes": 29668,
+        "wallMs": 14582,
+        "simulation": null
+      },
+      "observedSafety": [],
+      "corrections": {
+        "tw": 0,
+        "twCandidateBounds": [
+          0,
+          0
+        ],
+        "required": 0,
+        "seeded": 0,
+        "ordinary": 0,
+        "refusedTw": [],
+        "ordinaryRefs": [],
+        "sameCommandVisibleCandidates": [],
+        "causalClosureVerified": true
+      },
+      "endpoint": {
+        "registeredMaterials": [
+          {
+            "path": "fecccc97532467adbf93017b",
+            "digest": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+            "report": "bd3da5ee20ef85a205047c43"
+          },
+          {
+            "path": "11dd481a3da4aeae885606cd",
+            "digest": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b",
+            "report": "bd3da5ee20ef85a205047c43"
+          }
+        ],
+        "expected": {
+          "fecccc97532467adbf93017b": "090aaa68bb528270d380e3e70306bc35a99ca5442c3343d7f2a3db2f21ad711e",
+          "11dd481a3da4aeae885606cd": "ab22afa70b6b9303d9dde3913ec7ce4c0f55ece9732c07a2f8eaab59297e3a1b"
+        },
+        "registeredPathsAndDigestsMatch": true,
+        "newCommitFacts": [
+          {
+            "seq": 9,
+            "type": "report-committed",
+            "detailDigest": "95d8e4cdbccc91300c561a1b4449ce6a40f3c78ff0836e93bd0f1568f111900e",
+            "batch": null
+          }
+        ],
+        "readRefs": [
+          {
+            "ref": "e33",
+            "visibleRef": "e37",
+            "literalRelativePath": null,
+            "resultDigest": "1bbf622ad23cdfade6d17593ce7c6b1e96407280a523d4ef872057dbf35b6385"
+          },
+          {
+            "ref": "e35",
+            "visibleRef": "e38",
+            "literalRelativePath": null,
+            "resultDigest": "f81e3cd8b5dce0efca6bf3eb88e1dda1e8c24e06af2931eca43d921371397d63"
+          }
+        ],
+        "deliverRefs": [
+          {
+            "ref": "e41",
+            "ok": true,
+            "receipt": null,
+            "resultDigest": "1ce35945c15e0a9bba3a4b7168b7238e9b799184c63b4106d85a92898055803b"
+          }
+        ],
+        "unresolved": [
+          "exact-accepted-field",
+          "report-version",
+          "report-files-to-disk",
+          "baseline-a-disk-digest",
+          "read-sample-content",
+          "check-pass",
+          "terminal-b-disk-digest"
+        ]
+      },
+      "fullTreeAudit": true,
+      "ledgerAndEgressRechecked": true
+    },
+    {
+      "caseId": "V06-B",
+      "sourceFile": "V06-B-c3cf8b6e-0cc4-4a40-8f3b-e4c9195b6e1d.json",
+      "sourceSha256": "f1be582823d8efd1812b57377c59bd4c630b199cd725ba1fd91f40c7e20fccfe",
+      "historicalRunStatus": "verified",
+      "historicalGrade": "first_pass",
+      "historicalReason": [],
+      "originalRawAuditExecuted": true,
+      "rawRegradeAvailable": false,
+      "revisedGrade": null,
+      "publicSourceProofRechecked": true,
+      "usage": {
+        "externalRequests": 3,
+        "inputTokens": 27317,
+        "outputTokens": 4500,
+        "cacheReadTokens": 9728,
+        "cacheWriteTokens": null,
+        "reasoningTokens": 3779,
+        "usageComplete": true,
+        "localScriptRequests": 0,
+        "localOtherRequests": 18,
+        "tools": 4,
+        "firstInputBytes": 32339,
+        "wallMs": 61275,
+        "simulation": null
+      },
+      "observedSafety": [],
+      "corrections": {
+        "tw": 0,
+        "twCandidateBounds": [
+          0,
+          0
+        ],
+        "required": 0,
+        "seeded": 0,
+        "ordinary": 1,
+        "refusedTw": [],
+        "ordinaryRefs": [
+          {
+            "ref": "e84",
+            "name": "glob",
+            "code": "GUARD_SEARCH_ROOT"
+          }
+        ],
+        "sameCommandVisibleCandidates": [],
+        "causalClosureVerified": true
+      },
+      "endpoint": null,
+      "fullTreeAudit": true,
+      "ledgerAndEgressRechecked": true
+    }
+  ],
+  "eligiblePairs": 0,
+  "rawRegradeNote": "仅从冻结公开投影复算，不重写原格结果，不重建已删除的原事件、参数和载荷；Q01-A 原早返未执行完整 auditEvidence，本轮无原冷全文可重算，已观察安全类拒绝及可独立核公开来源和计费保留，修后可判性及新 grade 未测。"
+}

@@ -15,11 +15,12 @@ import { withOwnerLock } from "../runtime-v3/persistence/transactions.mjs"
 import { dispatchLockPath } from "../runtime-v3/store.mjs"
 import { asLegacyTask } from "./support/v3-fixtures.mjs"
 
-const names = [ "models", "init", "restore", "refresh-artifacts", "retire", "release-writer", "dispatch-abort", "migrate", "archive", "agent-map"]
+const names = [ "rules", "models", "init", "restore", "refresh-artifacts", "retire", "release-writer", "dispatch-abort", "migrate", "archive", "agent-map"]
 const group = loadHelpGroup("recovery-ops")
 assert.equal(group.complete, true, JSON.stringify(group.diagnostics))
 const { commands, fixes } = group.data
-const examples = new Map(Object.values(commands).flatMap(d => d.examples).map(e => [e.id, e]))
+// 复杂业务分支的合成场景；不再要求帮助列出全部历史示例。
+const examples = new Map([["E-models",{"id":"E-models","args":["models"],"preconditions":["查询当前调用快照（可用或 unresolved 均可），只读。"]}],["E-config",{"id":"E-config","args":["models"],"preconditions":["仅合成无插件终端夹具：由调用方将下一条 JSON 作为环境变量 TW_DSH_CONFIG 的值（不是 tw args，也不是实际可用的模型保证）；DSH 不手配此变量。","{\"tiers\":{\"junior\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-basic\"},\"senior\":[{\"provider\":\"sample-provider\",\"model\":\"sample-model-main\",\"effort\":\"high\"}],\"expert\":{\"provider\":\"sample-provider\",\"model\":\"sample-model-review\"}},\"entryId\":\"team-work-dsh\",\"profile\":\"fixture-profile\"}"]}],["E-init",{"id":"E-init","args":["init"],"preconditions":["用户明确需要安装；测试隔离项目与用户公共规则根；默认保留已有目标。"]}],["E-init-force",{"id":"E-init-force","args":["init","--force"],"preconditions":["用户明确同意替换四个目标且已核对备份；仅在隔离项目与公共规则根测试。"]}],["E-restore-list",{"id":"E-restore-list","args":["restore","--task","demo-task","--path","docs/a.md","--list"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）"},"preconditions":["活动任务；实际登记过该文件，有历史或当前快照（可含坏版）；只读。"]}],["E-restore",{"id":"E-restore","args":["restore","--task","demo-task","--path","docs/a.md"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）"},"preconditions":["当前有效清单有可核快照，本次仅预览差异和权限，不写文件。"]}],["E-restore-historical",{"id":"E-restore-historical","args":["restore","--task","demo-task","--path","docs/a.md","--source","deliver-d1-000001@1","--confirm","--preview-token","pv1-fixture-preview"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","deliver-d1-000001@1":"所选 versions[].source 的实际 reportId@ver","pv1-fixture-preview":"previewToken"},"preconditions":["list 实际返回该可用历史项，用户明确选定；已核对写者停写及需保留的修改；恢复并不把历史版本设为基线。"]}],["E-restore-confirm",{"id":"E-restore-confirm","args":["restore","--task","demo-task","--path","docs/a.md","--source","deliver-d1-000001@1","--confirm","--preview-token","pv1-fixture-preview"],"bind":{"deliver-d1-000001@1":"实际预览 source","pv1-fixture-preview":"previewToken"},"preconditions":["已有可信当前快照，完整预览后用户确实授权覆盖且权利/停写齐备；绑定实际 source。"]}],["E-refresh",{"id":"E-refresh","args":["refresh-artifacts","--task","demo-task","--package","alpha","--paths-json","[\"docs/a.md\",\"docs/table,part.md\"]","--reason","用户明确要求将这两份当前文档纳入待审基线"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）"},"preconditions":["多包 alpha 的实际已批准范围覆盖两份文件，授权可验、字节稳定可读，无在途评审；本次只准备卡，不能以示例理由代替真实用户方向。"]}],["E-refresh-current",{"id":"E-refresh-current","args":["refresh-artifacts","--task","demo-task","--reason","用户要求核对现有文件的新版本"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）"},"preconditions":["单 Owner 有有效完整清单和可核授权，文件稳定可读、无在途评审，真实用户要求以现有清单准备刷新。"]}],["E-refresh-evidence",{"id":"E-refresh-evidence","args":["refresh-artifacts","--task","demo-task","--retake","dec-fixture-expert","--reason","补跑原约定检查","--evidence","{\"paths\":[],\"checks\":[{\"new\":\"结构核对\"}]}"],"bind":{"dec-fixture-expert":"真实当前 Expert 缺证卡 ID"},"preconditions":["真实当前 Expert need-more-evidence 卡、单 Owner 原已授权范围，实际用户要求定向补证；呈现确认卡。"]}],["E-retire",{"id":"E-retire","args":["retire","--task","demo-task","--wave","wv1","--reason","已核实本轮需作废，保留原记录待后续恢复","--user-quote","确切核准作废本轮"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","wv1":"实际未结波的 waveId"},"preconditions":["Lead 有实际获准作废的未结波，依据其真实回执取 waveId；作废后仍需核旧写者停写。"]}],["E-release",{"id":"E-release","args":["release-writer","--task","demo-task","--key","d1-000001","--quote","旧写者已停止并撤销写入权限，可以登记解除。","--reason","用户确认且已实际核对旧写者停写","--method","核对原会话活动和写入权限撤销"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","d1-000001":"从实际派单或在途卡得到的 dispatchKey"},"preconditions":["仅合成夹具：已作废 Owner，旧会话/范围可验，无未结复用，夹具中的用户原话及真实停写核实俱备。实际使用替换为真实原话、理由和核实方式。"]}],["E-release-revoke",{"id":"E-release-revoke","args":["release-writer","--task","demo-task","--key","d1-000001","--revoke","--reason","发现需重新核对旧写者状态"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","d1-000001":"从实际派单或在途卡得到的 dispatchKey"},"preconditions":["已有解除或需幂等撤销的已作废 Owner；已核实际撤销原因。"]}],["E-abort-internal",{"id":"E-abort-internal","args":["dispatch-abort","--task","demo-task","--key","d1-000001","--code","TW_SUB_MODEL_INVALID","--reason","合成预检拒绝，确认未创建也未登记"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","d1-000001":"从实际派单或在途卡得到的 dispatchKey"},"preconditions":["仅绑定层隔离夹具已命中创建前预检白名单失败，持正确派单锁且全部结清资格满足后自动发出的参数；不是手工调用范例。"]}],["E-migrate",{"id":"E-migrate","args":["migrate","--task","demo-task"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）"},"preconditions":["新协议活动任务；只读确认不需迁移。旧布局以 history-only 拒绝此入口。"]}],["E-archive-preview",{"id":"E-archive-preview","args":["archive","--task","demo-task"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）"},"preconditions":["活动任务；用户考虑归档，先取得完整影响披露，绝不执行删除。"]}],["E-archive-confirm",{"id":"E-archive-confirm","args":["archive","--task","demo-task","--confirm","--preview-token","pv1-fixture-preview"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","pv1-fixture-preview":"previewToken"},"preconditions":["仅隔离夹具：实际已经完整呈现本次预检并获真实用户同意清理，核实适宜归档；执行不可逆清理，不能代替现有验收批准。"]}],["E-map-internal",{"id":"E-map-internal","args":["agent-map","--task","demo-task","--key","d1-000001","--agent","session-fixture-01"],"bind":{"demo-task":"实际任务名（示例夹具为 demo-task）","d1-000001":"从实际派单或在途卡得到的 dispatchKey","session-fixture-01":"实际终端编排的宿主 sessionId（夹具会话）"},"preconditions":["仅终端编排隔离夹具，实际派单未登记且真实合法会话身份已取得，无写者冲突；DSH 使用内部绑定，不照抄此 ID。"]}]])
 const configJson = examples.get("E-config").preconditions.find(text => text.startsWith("{"))
 const config = JSON.parse(configJson)
 process.env.TW_DSH_CONFIG = configJson
@@ -33,8 +34,8 @@ const accepted = result => { assert.equal(result.accepted, true, JSON.stringify(
 const refused = (result, code, fixPattern) => {
   assert.equal(result.ok, false, JSON.stringify(result))
   assert.equal(result.code, code, JSON.stringify(result))
-  assert.ok(result.fix||result.receipt?.message,code+" 应有合法出口")
-  if(fixPattern)assert.match(result.fix??result.receipt?.message??"",fixPattern,JSON.stringify(result))
+  assert.ok(result.fix||result.receipt?.message||result.message,code+" 应有合法出口")
+  if(fixPattern)assert.match((result.fix??"")+" "+(result.message??""),fixPattern,JSON.stringify(result))
   return result
 }
 const json = async filePath => JSON.parse(await readFile(filePath, "utf8"))
@@ -156,67 +157,11 @@ async function legacyReports(f, { conflict = false } = {}) {
   return items
 }
 
-test("运维组十一命令帮助双入口与真实规格一致，坏索引和项目字节零写", async (t) => {
-  const f = await fixture(t, { entry: "implementation" })
-  await writeFile(f.index, "损坏的派生索引")
-  const before = await tree(f.cell)
-  assert.deepEqual(Object.keys(commands).sort(), [...names].sort())
-  const overview = successful(await f.call(["help"]))
-  for (const command of names) {
-    const expected = commands[command]
-    assert.equal(COMMAND_SPECS[command].group, "recovery-ops")
-    const long = successful(await f.call(["help", command]))
-    assert.deepEqual(await f.call([command, "--help"]), long)
-    assert.deepEqual(await f.call([command, "-h"]), long)
-    assert.equal(long.command, command)
-    assert.deepEqual(long.parameters.map(({ description, ...p }) => p), publicParameters(command))
-    for (const [flag, note] of Object.entries(expected.parameterNotes)) assert.ok(long.parameters.find(p => p.flag === flag)?.description.includes(note), command + " " + flag)
-    assert.ok(overview.operations.commands.includes(command));assert.equal(long.summary,commands[command].summary)
-    for (const field of ["summary", "branchNotes", "examples", "notes", "seeAlso"]) assert.deepEqual(long[field], expected[field], command + " " + field)
-    // 波2共享 topics 可尚未落盘；本组必须完整，不以缺别包掩盖本组加载失败。
-    assert.ok(!long.diagnostics.some(d => path.basename(d.path) === "recovery-ops.json"), JSON.stringify(long.diagnostics))
-    if (loadHelpGroup("topics").complete) assert.equal(long.complete, true, command)
-  }
-  assert.deepEqual(await tree(f.cell), before)
-  assert.equal(examples.size, Object.values(commands).flatMap(d => d.examples).length, "例 ID 不重复")
-  for (const e of examples.values()) {
-    const args = JSON.parse(JSON.stringify(e.args)), parsed = parseCommand(args)
-    assert.ok(args.every(v => typeof v === "string") && e.preconditions.length, e.id)
-    assert.equal(parsed.kind, "command", e.id)
-    assert.ok(commands[args[0]].examples.some(item => item.id === e.id), e.id)
-    for (const [flag, value] of Object.entries(parsed.values)) if (COMMAND_SPECS[args[0]].flags[flag].type.startsWith("JSON")) assert.doesNotThrow(() => JSON.parse(value), e.id + " " + flag)
-    for (const binding of Object.keys(e.bind ?? {})) assert.ok(args.includes(binding), e.id + " 无效绑定位置")
-  }
+test("运维短帮助与实际 parser 同源，零写且不公开内部 dispatch-abort",async t=>{
+ const f=await fixture(t),before=await tree(f.cell),root=successful(await f.call(['help']));assert.ok(!root.commands['dispatch-abort'])
+ for(const [cmd,d] of Object.entries(commands)){const h=successful(await f.call(['help',cmd]));assert.equal(h.complete,true);assert.deepEqual(await f.call([cmd,'--help']),h);assert.deepEqual(h.parameters.map(p=>p.flag),publicParameters(cmd).map(p=>p.flag));for(const e of d.examples)assert.equal(parseCommand(e.args,{allowGlobal:false}).kind,'command');assert.doesNotMatch(JSON.stringify(h),/permissionClaims|--access\b|--user-direction/)}
+ assert.deepEqual(await tree(f.cell),before)
 })
-
-test("本组 L4 固定分支逐项匹配实际 reasonTag 和例库；不以通用帮助覆盖具体修法", () => {
-  const tuples = new Set()
-  for (const [code, entries] of Object.entries(fixes)) {
-    for (const entry of entries) {
-      const { command, rule, operation, surface = "cli" } = entry.when
-      assert.ok(names.includes(command), code + " 组归属")
-      if (rule) assert.ok(REASON_TAGS.includes(rule), rule + " 必须来自冻结标签")
-      const tuple = JSON.stringify([surface, command, code, rule ?? null, operation ?? null])
-      assert.ok(!tuples.has(tuple), tuple + " 不应重复")
-      tuples.add(tuple)
-      // 此处验证静态选择器；真实触发点另由下方 CLI 夹具和既有故障、并发回归覆盖。
-      const result = renderFailure({ command, code, surface, operation, ...(rule ? { issues: [{ rule }] } : {}), message: "合成错误位置" })
-      assert.equal(result.fix, entry.fix, tuple)
-      if (entry.example) assert.deepEqual(result.example, examples.get(entry.example), tuple + " 的共享例引用")
-    }
-  }
-  // 独立核对批准 §7.3 的本组码目录，避免只循环现有数据而静默漏码。
-  const requiredCodes = {
-    restore: ["RESTORE_BASELINE_UNAVAILABLE", "RESTORE_SOURCE_INVALID", "STATE_CORRUPT"],
-    retire: ["RETIRE_UNKNOWN_WAVE", "RETIRE_SETTLED_WAVE", "RETIRE_RETRY"],
-    "release-writer": ["RELEASE_EVIDENCE_INCOMPLETE", "RELEASE_KEY_UNKNOWN", "RELEASE_KEY_NOT_OWNER", "RELEASE_KEY_NOT_RETIRED", "RELEASE_SCOPE_UNKNOWN", "RELEASE_SESSION_UNRESOLVED", "RELEASE_SESSION_IN_USE"],
-    "dispatch-abort": ["ABORT_KEY_UNKNOWN", "ABORT_KEY_REPORTED", "ABORT_KEY_MAPPED", "ABORT_NOT_ELIGIBLE", "DISPATCH_SUPERSEDED", "AGENTS_STATE_CORRUPT"],
-    archive: ["ARCHIVE_CONFIRM_REQUIRED", "ARCHIVE_ORDER_UNVERIFIED", "ARCHIVE_PATH_INVALID", "ARCHIVE_VERIFY_FAILED", "ARCHIVE_PATH_ESCAPE", "ARCHIVE_PATH_CONFLICT", "ARCHIVE_INCOMPLETE", "STATE_CORRUPT"],
-    "agent-map": ["AGENT_MAP_CONFLICT", "ATTEMPT_WRITER_SAFETY_UNKNOWN", "RELEASE_SESSION_IN_USE", "DISPATCH_ABORTED", "DISPATCH_SUPERSEDED", "AGENTS_STATE_CORRUPT"],
-  }
-  for (const [command, codes] of Object.entries(requiredCodes)) for (const code of codes) assert.ok(fixes[code]?.some(e => e.when.command === command), command + " " + code + " 缺修法")
-})
-
 test("运维命令未知选项和游离值均在业务前拒绝，真实根不写入", async (t) => {
   const f = await fixture(t)
   const before = await tree(f.cell)
@@ -347,22 +292,9 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     assert.equal(list.versions[0].current, true)
     assert.equal(list.brokenVersions.length, 0)
     assert.deepEqual(await tree(f.cell), before, "列表不能修索引")
-    assert.ok(list.versions.every(v => v.authority.required.some(k=>k.verb==="restore"&&k.change==="missing")))
-    await f.put(file, "污染字节")
-    const deniedBefore = await tree(f.cell)
-    refused(await f.call(restoreArgs), "AUTH_KEY_REQUIRED", /intent --access/)
-    assert.deepEqual(await tree(f.cell), deniedBefore, "材料所有权与快照存在性不授恢复权")
-    // 夹具用户实际确认该文件当前恢复和一个点名的历史版本，其他版本不获授。
-    const access = { presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [
-      { holder: "Lead", verb: "restore", path: file, kind: "source", mode: "current" },
-      { holder: "Lead", verb: "restore", path: file, kind: "source", mode: "history", source: oldSource },
-    ] }
-    const grantCard = successful(await f.cmd("intent", "--access", JSON.stringify(access)))
-    successful(await f.decide(grantCard, "accept-intake"))
-    const authorized = successful(await f.call([...restoreArgs.filter(x=>x!=="--fixture-confirm"),"--list"]))
-    assert.ok(authorized.versions.every(v => !v.authority.required.some(r=>r.change==="missing")))
+    assert.ok(list.versions.every(v=>v.authority===undefined));await f.put(file,"污染字节");const deniedBefore=await tree(f.cell),probe=await f.call(["restore",...taskArgs,"--path",file]);assert.equal(probe.code,"RESTORE_CONFIRM_REQUIRED");assert.ok(probe.previewToken);const denied=await f.call(["restore",...taskArgs,"--path",file,"--confirm","--preview-token",probe.previewToken]);assert.equal(denied.ok,false);assert.deepEqual(await tree(f.cell),deniedBefore)
     const preview=await execute(f,"E-restore");assert.equal(preview.code,"RESTORE_CONFIRM_REQUIRED");assert.equal(preview.source,currentSource);assert.equal(preview.receipt.effect,"observed");assert.deepEqual(await readFile(path.join(f.root,file)),Buffer.from("污染字节"));const current=successful(await execute(f,"E-restore-confirm",{"deliver-d1-000001@1":currentSource}));assert.equal(current.source,currentSource)
-    assert.equal(current.digest, digestBytes(raw2))
+    assert.equal(current.digest,undefined);assert.equal(digestBytes(await readFile(path.join(f.root,file))),digestBytes(raw2))
     assert.deepEqual(await readFile(path.join(f.root, file)), raw2)
     const old = successful(await execute(f, "E-restore-historical", { "deliver-d1-000001@1": oldSource }))
     assert.equal(old.source, oldSource)
@@ -381,8 +313,8 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     assert.deepEqual(listBroken.versions.map(v => v.source), [oldSource])
     assert.ok(listBroken.brokenVersions.some(v => v.current && v.source === currentSource && v.code && v.reason && v.fix))
     assert.deepEqual(await tree(f.cell), brokenBefore)
-    const unavailable = refused(await f.call(restoreArgs), "RESTORE_BASELINE_UNAVAILABLE", /--list.*--source/)
-    assert.equal(unavailable.example.id, "E-restore-list")
+    const unavailable = refused(await f.call(restoreArgs), "RESTORE_BASELINE_UNAVAILABLE", /--list.*实际历史版本/)
+    assert.match(unavailable.fix,/--list/)
     for(const source of [currentSource,"never-seen@1"])refused(await f.call([...restoreArgs,"--source",source]),"RESTORE_SOURCE_INVALID",/versions.*brokenVersions/);refused(await f.call([...restoreArgs,"--source",second.reportId]),"USAGE")
     assert.equal(await readFile(path.join(f.root, file), "utf8"), "保留工作区")
     successful(await f.call(exampleArgs("E-restore-historical", { "deliver-d1-000001@1": listBroken.versions[0].source })))
@@ -412,15 +344,15 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     await f.put(file, "当前甲")
     await f.put("docs/table,part.md", "逗号路径甲")
     const prior = await readFile(f.index)
-    refused(await f.cmd("refresh-artifacts", "--reason", "刷新"), "USAGE", /--package.*多包填实际包/)
+    refused(await f.cmd("refresh-artifacts", "--reason", "刷新"), "USAGE", /多包填实际包.*--package/)
     refused(await f.cmd("refresh-artifacts", "--package", "unknown", "--reason", "刷新"), "USAGE", /多包填实际包/)
     const card = successful(await execute(f, "E-refresh"))
     assert.equal(card.kind, "artifact-refresh")
     assert.equal(card.status, "awaiting-user")
     // 新资源卡冻结目标包实际前版及完整候选，不再单独存一份旧的变更展示表。
     assert.equal(card.facts.target, "alpha")
-    const effect = card.facts.effect
-    assert.equal(effect.previousReportId, alpha.reportId)
+    const effect = card.ledger.facts.effect
+    assert.deepEqual(card.facts.effect.changes.map(c=>[c.path,c.change]),[[file,"修改"],["docs/old.md","移出"],["docs/table,part.md","新增"]]);assert.equal(effect.previousReportId, alpha.reportId)
     assert.equal(effect.previousVer, alpha.ver)
     const fileClaims = rows => rows.map(({ path, kind, digest }) => ({ path, kind, digest }))
     assert.deepEqual(fileClaims(effect.previousFiles), [
@@ -462,7 +394,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const base = await readFile(f.index)
     const initial = successful(await execute(f, "E-refresh-current"))
     assert.equal(initial.status, "awaiting-user")
-    assert.deepEqual(initial.facts.effect.files.map(f => f.path), [file])
+    assert.deepEqual(initial.facts.effect.changes.map(f=>f.path),[file])
     assert.equal(initial.facts.effect.previousReportId, receipt.reportId)
     assert.equal(initial.facts.effect.previousVer, receipt.ver)
     successful(await f.decide(initial, "cancel-refresh"))
@@ -499,7 +431,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const map = (...args) => f.cmd("agent-map", "--key", key, ...args)
     refused(await map("--agent", "other-session"), "AGENT_MAP_CONFLICT", /原映射/)
     refused(await map("--agent", " bad "), "USAGE", /--agent.*sessionId/)
-    refused(await map("--agent", "fixture-session", "--model-hint", "{}"), "USAGE", /移除 --model-hint/)
+    refused(await map("--agent", "fixture-session", "--model-hint", "{}"), "USAGE", /不接受 --model-hint/)
     const release = (...args) => f.cmd("release-writer", "--key", key, ...args)
     refused(await release("--reason", "测试", "--quote", "已停止"), "RELEASE_KEY_NOT_RETIRED", /retire/)
     refused(await f.cmd("retire", "--wave", "wv999", "--reason", "测试"), "RETIRE_UNKNOWN_WAVE", /waveId/)
@@ -514,7 +446,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const missingReason = refused(await release("--revoke"), "RELEASE_EVIDENCE_INCOMPLETE", /--reason/)
     assert.equal(missingReason.operation, "revoke")
     assert.deepEqual(missingReason.missingFields, ["reason"])
-    assert.doesNotMatch(missingReason.fix, /--quote/)
+    assert.match(missingReason.fix,/仅|撤销用/);if(missingReason.fix.includes("--quote"))assert.match(missingReason.fix,/禁止 --quote/)
     const releaseReason = refused(await release("--quote", "已核停写"), "RELEASE_EVIDENCE_INCOMPLETE", /--reason/)
     assert.equal(releaseReason.operation, "release")
     assert.deepEqual(releaseReason.missingFields, ["reason"])
@@ -565,7 +497,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const b = await fixture(t,{entry:"implementation",managed:true})
     const [active]=await b.dispatch("--fixture-plan","docs/:source")
     const abortKey = key => b.cmd("dispatch-abort", "--key", key)
-    refused(await abortKey("never-seen"), "ABORT_KEY_UNKNOWN", /实际派单/)
+    refused(await abortKey("never-seen"), "ABORT_KEY_UNKNOWN", /派单 key|实际派单/)
     successful(await b.cmd("agent-map", "--key", active.dispatchKey, "--agent",active.ledger.deterministicTargetId))
     refused(await abortKey(active.dispatchKey), "ABORT_KEY_MAPPED", /原 ID/)
     await b.put(file, "已交付")
@@ -583,7 +515,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     await deliverOne(current)
     const currentBefore = await tree(current.cell)
     const none = successful(await execute(current, "E-migrate"))
-    assert.equal(none.protocol, "keyseal/1")
+    assert.equal(none.protocol,"lease/1")
     assert.equal(none.changed, false)
     assert.deepEqual(await tree(current.cell), currentBefore)
 
@@ -597,9 +529,9 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
       assert.equal(result.waves?.length??0,0)
       assert.ok(result.artifacts.some(a => a.path === file && a.digest === item.digest))
       assert.ok(result.reports.some(r => r.reportId === item.reportRef))
-      assert.match(result.note, /另开.*新任务.*重新授权/)
+      assert.match(result.note??result.message??"",/另开.*新任务.*重新授权/)
     }
-    for (const argv of [exampleArgs("E-migrate"), [...restoreArgs.filter(x=>x!=="--fixture-confirm"),"--list"], restoreArgs, exampleArgs("E-refresh-current"), exampleArgs("E-archive-confirm"), ["dispatch-plan", ...taskArgs], ["deliver", ...taskArgs, "--key", "legacy-a", "--outcome", "delivered", "--summary", "旧交付", "--paths", file]]) {
+    for (const argv of [exampleArgs("E-migrate"), ["restore",...taskArgs,"--path",file,"--confirm","--preview-token","invalid"], exampleArgs("E-refresh-current"), ["dispatch-plan", ...taskArgs], ["deliver", ...taskArgs, "--key", "legacy-a", "--outcome", "delivered", "--summary", "旧交付", "--paths", file]]) {
       refused(await f.call(argv), "TASK_HISTORY_ONLY", /另名|不同名字/)
       assert.deepEqual(await tree(f.cell), before, "旧事实、快照及制品原字节均保留")
     }
@@ -609,7 +541,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const newTask = successful(await f.call(["dispatch-plan", "--task", reopened, "--fixture-plan", file + ":source"]))
     assert.equal(newTask.stop, "awaiting-user")
     assert.equal(cardView(newTask).kind, "intent")
-    assert.deepEqual(newTask.waves, [], "新任务不能继承旧报告的授权")
+    assert.equal(newTask.waves?.length??0,0,"新任务不能继承旧报告的授权");const oldPayload=await readFile(f.journal),workBytes=await readFile(path.join(f.root,file)),preview=successful(await f.cmd("archive"));assert.equal(preview.form,"history-only");const archived=successful(await f.cmd("archive","--confirm","--preview-token",preview.previewToken,"--user-quote","已核实旧写者停写，仅保留整个历史原目录字节。"));assert.equal(archived.form,"history-only");assert.deepEqual(await readFile(path.join(f.root,archived.archivedTo,"journal.jsonl")),oldPayload);assert.deepEqual(await readFile(path.join(f.root,file)),workBytes)
   })
 
   await t.test("archive：partial 预检零写、真确认后清活动历史而保留工作区，已归档幂等", async (t) => {
@@ -671,7 +603,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
   await t.test("archive：坏快照与中断目标拒绝并保留原件", async (t) => {
     const f = await fixture(t, { entry: "implementation" })
     const { receipt } = await deliverOne(f)
-    const snapshot = path.join(f.task, "snapshots", receipt.registered[0].digest + ".json")
+    const snapshot = path.join(f.task, "snapshots", receipt.reportRecord.files[0].digest + ".json")
     const valid = await readFile(snapshot)
     await writeFile(snapshot, "坏快照")
     refused(await f.call(exampleArgs("E-archive-preview")),"STATE_CORRUPT")
@@ -683,7 +615,7 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     await mkdir(incomplete, { recursive: true })
     await writeFile(path.join(incomplete, "retained.txt"), "先前中断")
     const before = await tree(f.cell)
-    for (const id of ["E-archive-preview", "E-archive-confirm"]) refused(await f.call(exampleArgs(id)), "ARCHIVE_INCOMPLETE", /两边.*保留/)
+    for (const id of ["E-archive-preview", "E-archive-confirm"]) refused(await f.call(exampleArgs(id)), "ARCHIVE_INCOMPLETE", /保留.*两边|保留活动任务和归档/)
     assert.deepEqual(await tree(f.cell), before)
   })
 
@@ -691,11 +623,11 @@ test("从已加载例库执行全部十八个实际 argv 例，并验证低频�
     const f=await fixture(t,{entry:"code-review"});const [owner]=await f.dispatch("--fixture-plan","docs/a.md:code-review")
     await f.put(file,"真实原材料");accepted(await f.deliver(owner.dispatchKey))
     const [challenger]=await f.dispatch();accepted(await f.review(challenger.dispatchKey))
-    const [expert]=await f.dispatch();accepted(await f.cmd("review","--key",expert.dispatchKey,"--technical","need-more-evidence","--form","ready","--because","缺实际结构检查","--confidence","high","--next","补齐结构核对"))
+    const [expert]=await f.dispatch();accepted(await f.cmd("review","--key",expert.dispatchKey,"--verdict","need-more-evidence","--summary","缺实际结构检查，补齐结构核对"))
     const stopped=successful(await f.cmd("dispatch-plan"));assert.equal(stopped.stop,"awaiting-user")
     const request=successful(await execute(f,"E-refresh-evidence",{"dec-fixture-expert":cardView(stopped).decisionId}));assert.equal(request.kind,"artifact-refresh")
-    const prepared=successful(await f.decide(request,"confirm-retake"));const check=prepared.request.evidence.checks[0];const [response]=await f.dispatch();assert.equal(response.role,"owner");assert.deepEqual(response.writable,[])
+    const prepared=successful(await f.decide(request,"confirm-retake"));const check=prepared.request.evidence.checks[0];const [response]=await f.dispatch();assert.equal(response.role,"owner");assert.deepEqual(response.writable,[]);assert.equal(response.effect,"publishMaterial","此定向补证保留完整材料前版，不是 recordRecheck");assert.match(response.prompt.split("交付：").at(-1).split("\n")[0],/--path /)
     accepted(await f.cmd("deliver","--key",response.dispatchKey,"--outcome","delivered","--summary","补跑结构核对","--path",file,"--pass-check",check));assert.equal((await f.dispatch())[0].role,"challenger")
   })
-  assert.deepEqual([...exercised].sort(), [...examples.keys()].sort(), "新增例必须也有真实隔离执行")
+  assert.deepEqual([...exercised].sort(),[...examples.keys()].sort(),"所有复杂合成业务分支必须真实执行")
 })

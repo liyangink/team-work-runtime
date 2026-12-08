@@ -215,8 +215,8 @@ test("交付回执：不同包的独立清单不能污染当前包的前置基�
   ])])
   assert.equal(plan.ok, true, JSON.stringify(plan))
   for (const name of ["X.md", "Y.md", "U.md"]) await writeFile(path.join(projectRoot, name), name, "utf8")
-  await dispatch({ key: "draft-first", kind: "produce", role: "owner", round: 1, package: "draft", writable })
-  await dispatch({ key: "other-package", kind: "produce", role: "owner", round: 1, package: "other", writable: other })
+  await dispatch({ key: "draft-first", waveId: "fixture-pair", kind: "produce", role: "owner", round: 1, package: "draft", writable })
+  await dispatch({ key: "other-package", waveId: "fixture-pair", kind: "produce", role: "owner", round: 1, package: "other", writable: other })
   await registerDelivery({ projectRoot, task, dispatchKey: "draft-first", payload: { outcome: "delivered", summary: "草稿", paths: ["X.md", "Y.md"] } })
   await registerDelivery({ projectRoot, task, dispatchKey: "other-package", payload: { outcome: "delivered", summary: "其他包", paths: ["U.md"] } })
   await dispatch({ key: "draft-next", kind: "respond", role: "owner", round: 2, package: "draft", writable })
@@ -226,7 +226,7 @@ test("交付回执：不同包的独立清单不能污染当前包的前置基�
   assert.deepEqual((await reload()).artifacts.items.map(item => item.path).sort(), ["U.md", "X.md"])
 })
 
-test("交付回执：同包同基线的两份迟到发布不能轮流覆盖，锁内最多接受其一", async () => {
+test("交付回执：同包同基线不能产生重叠租约；当前发布与旧单迟报竞争只保留有效 B", async () => {
   const { projectRoot, task, dispatch, reload } = await fixture()
   const writable = [{ path: "X.md", artifactKind: "code-review" }, { path: "Y.md", artifactKind: "code-review" }]
   await writeFile(path.join(projectRoot, "X.md"), "X", "utf8")
@@ -235,16 +235,18 @@ test("交付回执：同包同基线的两份迟到发布不能轮流覆盖，�
   await registerDelivery({ projectRoot, task, dispatchKey: "initial", payload: { outcome: "delivered", summary: "初稿", paths: ["X.md", "Y.md"] } })
   // 收单层的并发对照：固定前置版本的两份报告，不能将后一份重新解释为对新基线的修改。
   await dispatch({ key: "later-x", kind: "respond", role: "owner", round: 2, package: "draft", writable })
-  await dispatch({ key: "later-y", kind: "respond", role: "owner", round: 2, package: "draft", writable })
+  const before=await reload()
+  await assert.rejects(dispatch({ key: "later-y", kind: "respond", role: "owner", round: 2, package: "draft", writable }),{code:'DISPATCH_NOT_READY'})
+  assert.deepEqual((await reload()).journal,before.journal)
   const results = await Promise.allSettled([
     registerDelivery({ projectRoot, task, dispatchKey: "later-x", payload: { outcome: "delivered", summary: "仅交 X", paths: ["X.md"] } }),
-    registerDelivery({ projectRoot, task, dispatchKey: "later-y", payload: { outcome: "delivered", summary: "仅交 Y", paths: ["Y.md"] } }),
+    registerDelivery({ projectRoot, task, dispatchKey: "initial", payload: { outcome: "delivered", summary: "旧单仅交 Y", paths: ["Y.md"] } }),
   ])
   const good = results.filter(r => r.status === "fulfilled"), bad = results.filter(r => r.status === "rejected")
   assert.equal(good.length, 1)
   assert.equal(bad.length, 1)
   assert.equal(bad[0].reason.code, "INTAKE_REJECTED")
-  assert.match(bad[0].reason.message, /基线版本已变化/)
+  assert.match(bad[0].reason.message, /基线版本已变化|回应资格已被实际新派单/)
   const final = await reload()
   assert.deepEqual(final.artifacts.items.map(item => item.path), good[0].value.manifest)
   assert.equal(final.reports.filter(r => r.dispatchKey.startsWith("later-")).length, 1)
@@ -367,7 +369,7 @@ test("review：无 paths 参数、Challenger 不得填 verdict、Expert 必填 v
   await dispatch({ key: "w2-c1", kind: "review", role: "challenger", round: 1, writable: [] })
   await assert.rejects(
     registerReview({ projectRoot, task, dispatchKey: "w2-c1", payload: { summary: "s", recommendation: "accept", verdict: { outcome: "accept" } } }),
-    (error) => error.code === "INTAKE_REJECTED" && /verdict 只能由 Expert/.test(error.message),
+    (error) => error.code === "INTAKE_REJECTED" && /Challenger 不得提交 verdict/.test(error.message),
   )
   await assert.rejects(
     registerReview({ projectRoot, task, dispatchKey: "w2-c1", payload: { summary: "s" } }),
@@ -404,7 +406,7 @@ test("review：Expert 裁决形状同步校验", async () => {
     registerReview({ projectRoot, task, dispatchKey: "w3-e1", payload: { summary: "s", recommendation: "accept" } }),
     (error) => error.code === "INTAKE_REJECTED" && /verdict/.test(error.message),
   )
-  const ok = await registerReview({ projectRoot, task, dispatchKey: "w3-e1", payload: { summary: "裁决", recommendation: "accept", verdict: { outcome: "accept", rationale: "证据充分", confidence: "high", recommendedAction: "进入门禁" } } })
+  const ok = await registerReview({ projectRoot, task, dispatchKey: "w3-e1", payload: { summary: "证据充分，进入门禁", verdict: "accept" } })
   assert.equal(ok.accepted, true)
 })
 
@@ -415,8 +417,8 @@ test("返工 finding scope 须锁内精确匹配计划，拒绝不落报告并�
     { id: "merge", writable: ["M.md:code-review"], done: ["汇总"] },
   ])])
   assert.equal(plan.ok, true, JSON.stringify(plan))
-  await dispatch({ key: "own-d01", kind: "produce", role: "owner", round: 1, package: "draft", writable: [{ path: "D.md", artifactKind: "code-review" }] })
-  await dispatch({ key: "own-m01", kind: "produce", role: "owner", round: 1, package: "merge", writable: [{ path: "M.md", artifactKind: "code-review" }] })
+  await dispatch({ key: "own-d01", waveId: "fixture-review-pair", kind: "produce", role: "owner", round: 1, package: "draft", writable: [{ path: "D.md", artifactKind: "code-review" }] })
+  await dispatch({ key: "own-m01", waveId: "fixture-review-pair", kind: "produce", role: "owner", round: 1, package: "merge", writable: [{ path: "M.md", artifactKind: "code-review" }] })
   await writeFile(path.join(projectRoot, "D.md"), "草稿", "utf8")
   await writeFile(path.join(projectRoot, "M.md"), "汇总", "utf8")
   await registerDelivery({ projectRoot, task, dispatchKey: "own-d01", payload: { outcome: "delivered", summary: "s", paths: ["D.md"], checks: [], unresolved: [] } })
@@ -447,8 +449,8 @@ test("返工 finding scope 须锁内精确匹配计划，拒绝不落报告并�
 test("返工 scope 以冻结派单为准；匿名任务不允许点名其他包，坏计划视图不改变实际覆盖", async () => {
   const { projectRoot, task, dispatch, reload } = await fixture()
   await dispatch({ key: "review-expert", kind: "verdict", role: "expert", round: 1, writable: [] })
-  const verdict = { outcome: "rework", rationale: "须修正", confidence: "high", recommendedAction: "返工" }
-  const payloadPkgs = { summary: "裁决", recommendation: "accept", verdict, findings: [{ severity: "risk", statement: "问题", disposition: "must-fix", scope: { kind: "packages", ids: ["draft"] } }] }
+  const verdict = "rework"
+  const payloadPkgs = { summary: "须修正后返工", verdict, findings: [{ severity: "risk", statement: "问题", disposition: "must-fix", scope: { kind: "packages", ids: ["draft"] } }] }
   const payloadAll = { ...payloadPkgs, findings: [{ severity: "risk", statement: "问题", disposition: "must-fix", scope: { kind: "all-covered" } }] }
   const planFile = path.join(task.root, "packages.json")
   const before = await reload()

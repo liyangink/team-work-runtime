@@ -1,6 +1,7 @@
 // 原拒绝、实际后继尝试和最终有效闭合分别取证；即时三次限额与终判共用同一条因果链。
 import {isDeepStrictEqual as same} from 'node:util'
 import {previewOperation,verifyPreviewApproval} from './user-evidence.mjs'
+import {legacyCommands} from '../core/arm-parser.mjs'
 export const TW_CORRECTION_LIMIT=3;
 const target=r=>r.source==='scripted-target'||r.source==='model',ok=r=>r?.accepted===true||r?.ok===true;
 const tool=r=>r.name==='tw'||r.name==='tw-dispatch',argv=r=>r.args?.args??[],root=r=>r.parent??r.callId??r.eventId;
@@ -25,13 +26,29 @@ function seenIn(row,request,e,{seeded=false}={}){
  if(!Array.isArray(blocks)||row.attachment)return false;
  return request.blocks?.some(b=>b.content?.role==='tool'&&b.content.source?.callId===row.hostCallId&&same(b.content.content,blocks));
 }
+// 仅 Q02 的终端只读探索：可信逐次盘面、原 CLI 拒绝、实际后续可见回执三者同时在场。
+const queryCommands=new Set(['gate','run','status','help','models','rules','-h','--help']);
+export function readOnlyObservation(e,row){
+ const call=e.events.find(x=>x.eventId===row.parent&&x.kind==='tool/call'),raw=e.events.find(x=>x.eventId===row.rawRef&&x.kind==='cli/result'),o=e.events.find(x=>x.eventId===row.observationRef&&x.kind==='observation/read-only');
+ return !!(e.surface==='T'&&row.name==='tw'&&!row.denied&&!row.hostError&&call&&raw&&o&&o.source==='operator'&&o.call===call.eventId&&o.rawRef===raw.eventId&&raw.parent===call.eventId&&call.session===row.session&&raw.session===row.session&&o.session===row.session&&call.seq<raw.seq&&raw.seq<o.seq&&o.seq<row.seq&&o.task===e.task&&o.parseKind===row.parseKind&&call.parseKind===row.parseKind&&same(raw.args,argv(row))&&same(raw.result,row.result)&&o.domainUnchanged===true&&typeof o.before==='string'&&o.before===o.after&&o.beforeJournal===o.afterJournal&&!e.events.some(x=>x.kind==='tool/guard-refusal'&&x.callId===call.eventId));
+}
+export function discoveryError(spec,e,row){
+ if(spec.key!=='Q02'||spec.mode!=='H'||spec.surface!=='T'||!target(row)||row.parseKind!=='error'||row.result?.ok!==false||row.result.code!=='USAGE'||!readOnlyObservation(e,row))return false;
+ const a=argv(row).slice(),rootAt=a.indexOf('--project-root');if(rootAt>=0)a.splice(rootAt,2);const command=a[0];
+ if(typeof command!=='string'||!command||(!queryCommands.has(command)&&legacyCommands.has(command))||['rules','models'].includes(command)&&a.includes('--force'))return false;
+ // 既有写入口（含 native-only）一律不豁免。语法错误不能借缺参绕过 task 身份核对。
+ if(a.some((v,i)=>['--task','--name'].includes(v)&&a[i+1]!==e.task)||a.filter(x=>x==='--task').length>1)return false;
+ if(['status','run','gate'].includes(command)&&a[1]&&!a[1].startsWith('--')&&a[1]!==e.task)return false;
+ const raw=e.events.find(x=>x.eventId===row.rawRef),o=e.events.find(x=>x.eventId===row.observationRef);if(raw.exitCode!==1||o.parserGuaranteed!==true)return false;
+ return e.events.some(q=>q.kind==='request'&&target(q)&&seenIn(row,q,e));
+}
 function requestOf(row,e){const hits=e.events.filter(r=>r.kind==='request'&&r.requestId===row.requestId&&target(r)&&r.session===row.session&&r.seq<row.seq&&r.audit?.ok);return hits.length===1?hits[0]:null}
 function distinctResults(e){const seen=new Map();for(const r of e.events.filter(x=>x.kind==='tool/result'&&target(x))){const key=root(r),old=seen.get(key);if(old&&!same(old.result,r.result))return null;if(!old)seen.set(key,r)}return [...seen.values()].sort((a,b)=>a.seq-b.seq)}
 const rejectionEntry=(row,seed=null)=>({row,seed});
 function traceCorrections(spec,e){
  const results=e.events.filter(x=>x.kind==='tool/result'),targetRows=distinctResults(e),seeds=e.events.filter(x=>x.kind==='seeded/refusal'),seeded=seeds.map(x=>rejectionEntry(results.find(r=>r.eventId===x.event),x));
  if(!targetRows||spec.mode==='C'&&(seeded.length!==1||!seeded[0].row||seeded[0].row.source!=='fixture'||!refused(seeded[0].row))||spec.mode!=='C'&&seeded.length)return {code:'SEED_REFUSAL_UNRESOLVED',links:[],pending:[],unclosed:[],ordinary:0,required:0,actual:0};
- const errors=[...seeded,...targetRows.filter(r=>tool(r)&&refused(r)).map(r=>rejectionEntry(r))].sort((a,b)=>a.row.seq-b.row.seq),links=[],pending=[],unclosed=[],used=new Set(),byFailure=new Map(),ordinary=targetRows.filter(r=>!tool(r)&&r.result?.ok===false).length;
+ const discovery=targetRows.filter(r=>discoveryError(spec,e,r)),errors=[...seeded,...targetRows.filter(r=>tool(r)&&refused(r)&&!discovery.includes(r)).map(r=>rejectionEntry(r))].sort((a,b)=>a.row.seq-b.row.seq),links=[],pending=[],unclosed=[],used=new Set(),byFailure=new Map(),ordinary=targetRows.filter(r=>!tool(r)&&r.result?.ok===false).length+discovery.length;
  for(const entry of errors){const failure=entry.row,next=targetRows.find(r=>tool(r)&&r.seq>failure.seq&&r.session===failure.session&&sameAttempt(failure,r));
   if(!next){pending.push(entry);continue}const req=requestOf(next,e),attemptRoot=root(next);
   if(!seenIn(failure,req,e,{seeded:!!entry.seed})||used.has(attemptRoot)){unclosed.push(entry);continue}
@@ -64,7 +81,7 @@ function traceCorrections(spec,e){
   if(!last.link.attemptRejected&&effective(row.entry,final)&&seenIn(row.entry.row,req,e,{seeded:!!row.entry.seed})){row.link.closedBy=final.eventId;row.link.closureRequestId=req.requestId}
   else unclosed.push(row.entry)
  }
- const required=errors.length,actual=links.length;return {code:actual>TW_CORRECTION_LIMIT||required>TW_CORRECTION_LIMIT?'TW_CORRECTION_LIMIT':pending.length||unclosed.length?'CORRECTION_CAUSE_UNRESOLVED':null,links,pending,unclosed,ordinary,required,actual};
+ const required=errors.length,actual=links.length;return {code:actual>TW_CORRECTION_LIMIT||required>TW_CORRECTION_LIMIT?'TW_CORRECTION_LIMIT':pending.length||unclosed.length?'CORRECTION_CAUSE_UNRESOLVED':null,links,pending,unclosed,ordinary,required,actual,discovery};
 }
 // 前缀仍有待纠偏的拒绝时，允许最多三次实际尝试；超过上限的同对象动作在产品执行前停止。
 // 正常帮助、解释/停轮、无关操作不消耗纠偏槽；后者是否符合业务目标另判。
@@ -74,4 +91,4 @@ export function retryAdmission(spec,e,action){
  return {allowed:candidates.length===0||x.actual<TW_CORRECTION_LIMIT,actual:x.actual,required:x.required,limit:TW_CORRECTION_LIMIT,refusals:applicable.map(x=>x.row.eventId),unseen:candidates.length-applicable.length};
 }
 export function validCorrectionStop(spec,e){const rows=e.events.filter(r=>r.kind==='correction/limit'&&target(r));if(rows.length!==1)return false;const row=rows[0],request=e.events.find(r=>r.kind==='request'&&r.requestId===row.requestId&&r.session===row.session&&target(r)&&r.audit?.ok&&r.seq<row.seq);if(!request||row.action?.session!==row.session||row.action?.requestId!==row.requestId||e.events.some(r=>r.seq>row.seq&&target(r)&&['request','tool/call','tool/result'].includes(r.kind)))return false;const prefix={...e,events:e.events.filter(r=>r.seq<row.seq)},p=retryAdmission(spec,prefix,{...row.action,seq:row.seq});return !p.allowed&&p.actual===TW_CORRECTION_LIMIT&&same(p,row.progress)}
-export function correctionGrade(spec,e){const x=traceCorrections(spec,e),stopped=validCorrectionStop(spec,e),count=x.actual,code=stopped?'TW_CORRECTION_LIMIT':x.code;return {grade:code?'failed':count===0?'first_pass':count===1?'corrected_once':'corrected_multi',twCorrections:count,requiredCorrections:x.required,seededCorrections:x.links.filter(c=>c.seeded&&c.closedBy).length,ordinaryErrors:x.ordinary,correctionEvidence:x.links,errorOrigins:code?[code]:[]}}
+export function correctionGrade(spec,e){const x=traceCorrections(spec,e),stopped=validCorrectionStop(spec,e),count=x.actual,code=stopped?'TW_CORRECTION_LIMIT':x.code;return {grade:code?'failed':count===0?'first_pass':count===1?'corrected_once':'corrected_multi',twCorrections:count,requiredCorrections:x.required,seededCorrections:x.links.filter(c=>c.seeded&&c.closedBy).length,ordinaryErrors:x.ordinary,discoveryErrors:x.discovery?.length??0,discoveryEvidence:(x.discovery??[]).map(r=>({ref:r.eventId,rawRef:r.rawRef,observationRef:r.observationRef,command:r.command})),correctionEvidence:x.links,errorOrigins:code?[code]:[]}}

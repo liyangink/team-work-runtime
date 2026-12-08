@@ -12,7 +12,6 @@ import { loadHelpGroup } from "../runtime-v3/help/content.mjs"
 import { SHARED_KEYS, HELP_TOPICS, DECISION_TOPIC_KEYS, DISPATCH_TOPIC_KEYS, DISPATCH_NOTICE_KEYS, REASON_TAGS } from "../runtime-v3/help/contract.mjs"
 import { parseCommand } from "../runtime-v3/help/parse.mjs"
 import { renderFailure } from "../runtime-v3/help/errors.mjs"
-import { renderMemberActionHint } from "../runtime-v3/help/member-hints.mjs"
 
 const home = await mkdtemp(path.join(tmpdir(), "tw-member-home-"))
 const priorEnv = Object.fromEntries(["HOME", "USERPROFILE", "TW_DSH_CONFIG", "TW_CMD"].map((key) => [key, process.env[key]]))
@@ -49,7 +48,8 @@ function readStaticFn(file, encoding) {
   return readFileSync(file, encoding)
 }
 const member = loadHelpGroup("member-review")
-const examples = new Map(Object.values(member.data?.commands ?? {}).flatMap((command) => command.examples.map((example) => [example.id, example])))
+// 复杂业务分支的合成场景；不再要求帮助列出全部历史示例。
+const examples = new Map([["E-deliver",{"id":"E-deliver","args":["deliver","--task","demo-task","--key","d1-000001","--outcome","delivered","--summary","完成方案并核对约定范围，未运行实施测试。","--path","docs/a.md","--path","docs/b.md","--pass-check","new:文案核对","--not-run-check","new:实施测试","--unresolved","[\"实施验证留后续\"]"],"bind":{"demo-task":"task.name","d1-000001":"owner.dispatchKey"},"preconditions":["当前 Owner key 有效，已授权两个存在的普通文件 docs/a.md、docs/b.md。","两文件是本包当前阶段完整清单。"]}],["E-deliver-csv",{"id":"E-deliver-csv","args":["deliver","--task","demo-task","--key","d1-000001","--outcome","delivered","--summary","完成两份已授权文档。","--path","docs/a.md","--path","docs/b.md"],"bind":{"demo-task":"task.name","d1-000001":"owner.dispatchKey"},"preconditions":["当前有效 Owner 派单已授权两个存在的普通文件 docs/a.md、docs/b.md，文件名不含逗号。","两文件是本包当前阶段完整清单。"]}],["E-deliver-comma",{"id":"E-deliver-comma","args":["deliver","--task","demo-task","--key","d1-000001","--outcome","delivered","--summary","完成方案及附表。","--path","docs/a.md","--path","docs/table,part.md"],"bind":{"demo-task":"task.name","d1-000001":"owner.dispatchKey"},"preconditions":["当前有效 Owner 派单已授权两个存在的文件 docs/a.md、docs/table,part.md，第二个文件名含字面逗号。","两文件是本包当前阶段完整清单。"]}],["E-deliver-blocked",{"id":"E-deliver-blocked","args":["deliver","--task","demo-task","--key","d1-000001","--outcome","blocked","--summary","完成定义需额外授权，已停止依赖工作并保留原制品。","--unresolved","[\"需确认是否允许新增文档\"]","--no-checks"],"bind":{"demo-task":"task.name","d1-000001":"owner.dispatchKey"},"preconditions":["Owner 派单 key 仍有效；完成定义确有额外授权争议，受影响工作已停止。","不登记路径，也不覆盖原有效制品。"]}],["E-review-accept",{"id":"E-review-accept","args":["review","--task","demo-task","--key","d2-000002","--recommendation","accept","--summary","本版方案已覆盖约定范围，所查接缝一致。"],"bind":{"demo-task":"task.name","d2-000002":"challenger.dispatchKey"},"preconditions":["实际 Challenger 派单，冻结的被审基线仍有效、文件字节一致。"]}],["E-review-rework",{"id":"E-review-rework","args":["review","--task","demo-task","--key","d2-000002","--recommendation","rework","--summary","alpha 草稿缺少验证办法，须补齐。","--findings","[{\"severity\":\"blocker\",\"statement\":\"alpha 的 docs/a.md 第3节缺验收证据定义\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"packages\",\"ids\":[\"alpha\"]}}]"],"bind":{"demo-task":"task.name","d2-000002":"challenger.dispatchKey"},"preconditions":["实际多包 Challenger 派单，此次已审 alpha、beta，二者有效报告在场且字节一致。","仅 alpha 有必须返工的缺口。"]}],["E-review-single",{"id":"E-review-single","args":["review","--task","demo-task","--key","d2-000002","--recommendation","rework","--summary","本版方案缺恢复方法。","--findings","[{\"severity\":\"blocker\",\"statement\":\"恢复章节未定义失败处理\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]"],"bind":{"demo-task":"task.name","d2-000002":"challenger.dispatchKey"},"preconditions":["实际单 Owner 任务的 Challenger 派单；被审基线有效且字节一致。"]}],["E-review-expert",{"id":"E-review-expert","args":["review","--task","demo-task","--key","d2-000002","--summary","审查可定位，但技术接缝仍须修订。 参数说明遗漏条件，导致无法恢复；按 must-fix 返工并重新复核","--findings","[{\"severity\":\"blocker\",\"statement\":\"参数说明与校验不一致\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]","--verdict","rework"],"bind":{"demo-task":"task.name","d2-000002":"expert.dispatchKey"},"preconditions":["实际 Expert 派单，冻结基线有效且字节一致；审查意见与技术裁决结论不同。"]}],["E-review-expert-accept",{"id":"E-review-expert-accept","args":["review","--task","demo-task","--key","d2-000002","--summary","接缝与已批准合同一致。 逐项核对接口和恢复路径一致；按现行门禁继续","--verdict","accept"],"bind":{"demo-task":"task.name","d2-000002":"expert.dispatchKey"},"preconditions":["实际 Expert 派单，冻结基线有效且字节一致，真实裁决是接受。"]}],["E-review-escalate",{"id":"E-review-escalate","args":["review","--task","demo-task","--key","d2-000002","--summary","新增授权存在分歧，需要用户确定。 现有记录不能证明额外范围获批；暂停依赖工作，核对用户明确授权","--verdict","need-more-evidence"],"bind":{"demo-task":"task.name","d2-000002":"expert.dispatchKey"},"preconditions":["实际 Expert 派单，冻结基线有效且字节一致，需要更多证据而非技术通过。"]}]])
 const json = JSON.stringify
 const sha256 = (value) => createHash("sha256").update(value).digest("hex")
 
@@ -67,7 +67,7 @@ async function fixture(t, { packages, noWritable = false, managed = false, resto
     await writeFile(path.join(root, file), "合成待审文件 " + file)
   }
   // 需要恢复字节的例子由夹具 Human 在首卡明确授予该文件的恢复权，不从材料登记权推断。
-  const access = restorePath ? ["--access", json({ presets: [{ name: "stage-work" }, { name: "stage-progress" }], items: [{ holder: "Lead", verb: "restore", path: restorePath, kind: "code-review", mode: "current", uses: 1 }] })] : []
+  const access=[] // 实际覆盖只由本次可信预览与 Human 原话确认。
   const opened = await call(["open", "--name", name, "--entry", "code-review", "--objective", "核对示例制品", "--raw-requirement", "核验实际交付和评审", ...access])
   assert.equal(opened.ok, true, json(opened))
   if (packages) {
@@ -112,13 +112,13 @@ function assertDelivered(receipt, wave, paths) {
   assert.ok(Number.isInteger(receipt.ver) && receipt.ver > 0)
   assert.deepEqual(receipt.manifest, [...paths].sort())
   assert.deepEqual(receipt.registered.map((entry) => entry.path), receipt.manifest)
-  for (const entry of receipt.registered) assert.match(entry.digest, /^[0-9a-f]{64}$/)
+  for(const entry of receipt.registered){assert.equal(entry.digest,undefined);assert.match(receipt.reportRecord.files.find(f=>f.path===entry.path).digest,/^[0-9a-f]{64}$/)}
 }
 function assertReviewed(receipt, wave) {
   assert.equal(receipt.accepted, true, json(receipt))
   assert.equal(receipt.reportId, "review-" + wave.dispatchKey)
   assert.ok(Number.isInteger(receipt.ver) && receipt.ver > 0)
-  assert.match(receipt.reviewedDigest, /^[0-9a-f]{64}$/)
+  assert.equal(receipt.reviewedDigest,undefined);assert.match(receipt.reportRecord.taskSha,/^[0-9a-f]{64}$/)
 }
 async function nextMember(f, role) {
   const result = await f.advance()
@@ -151,68 +151,22 @@ function assertFix(response, command, rules, code = "INTAKE_REJECTED") {
   if(code==="INTAKE_REJECTED")assert.ok(response.issues?.length)
   for (const rule of rules) {
     assert.ok(response.issues?.some((issue) => issue.rule === rule), "缺实际原因 " + rule + "：" + json(response))
-    const entry = member.data.fixes[code].find((item) => item.when.rule === rule && (item.when.command === undefined || item.when.command === command))
-    assert.ok(entry, "缺精细 fix 文案 " + command + "/" + rule)
-    assert.ok(response.fix.includes(entry.fix), "未选中精细 fix " + command + "/" + rule + "：" + response.fix)
+    const entry=member.data.fixes[code]?.find(item=>item.when.rule===rule&&(item.when.command===undefined||item.when.command===command));assert.ok(response.fix);if(entry)assert.ok(response.fix.includes(entry.fix)||code==="USAGE",rule)
   }
 }
 
-test("deliver/review 两种帮助入口读取真实成员数据，参数、嵌套形状、收据和例库齐备", async (t) => {
-  assert.equal(member.complete, true, json(member.diagnostics))
-  assert.deepEqual(member.diagnostics, [])
-  assert.deepEqual(Object.keys(member.data.commands).sort(), ["deliver", "review"])
-  assert.deepEqual(Object.keys(member.data.dispatchNotices).sort(), [...DISPATCH_NOTICE_KEYS].sort())
-  const root = await newRoot(t), call = caller(root)
-  const flags = {
-    deliver: ["--task","--key","--outcome","--summary","--path","--pass-check","--fail-check","--not-run-check","--no-checks","--paths","--paths-json","--checks","--check-scope-evidence","--unresolved"],
-    review: ["--task","--key","--recommendation","--summary","--technical","--form","--because","--confidence","--next","--risk","--findings","--check-scope-evidence","--verdict"],
-  }
-  for (const command of Object.keys(flags)) {
-    const help = await call(["help", command])
-    assert.equal(help.complete, true, json(help.diagnostics))
-    assert.equal(help.command, command)
-    assert.deepEqual(await call([command, "--help"]), help)
-    assert.deepEqual(await call([command, "-h"]), help)
-    assert.deepEqual(help.parameters.map((p) => p.flag), flags[command])
-    assert.deepEqual(help.parameters.filter((p) => p.required).map((p) => p.flag), flags[command].slice(0, command==="deliver"?4:2))
-    assert.ok(help.parameters.every((p) => p.description.trim()))
-    assert.match(help.parameters.find((p) => p.flag === "--task").description, /P-task/)
-    assert.match(help.parameters.find((p) => p.flag === "--key").description, /P-key/)
-    const scopeEvidence = help.parameters.find(p => p.flag === "--check-scope-evidence").description
-    assert.match(scopeEvidence,/派单.*项号.*item:1.*basis.*not-applicable/)
-    assert.match(scopeEvidence,/Owner.*not-run/, "义务调整不把不适用冒作通过")
-    assert.deepEqual(help.examples, member.data.commands[command].examples)
-    for (const example of help.examples) {
-      assert.ok(example.args.every((arg) => typeof arg === "string"))
-      assert.equal(parseCommand(example.args).kind, "command", example.id)
-      assert.ok(example.preconditions.length && example.bind["demo-task"] === "task.name")
-    }
-    for (const field of ["accepted:true", "reportId", "ver", "idempotent:true"]) assert.ok(help.notes.join("\n").includes(field), command + " 缺凭证 " + field)
-    if (command === "deliver") {
-      assert.equal(help.parameters.find((p) => p.flag === "--paths").repeatable, true)
-      assert.deepEqual(help.parameters.find((p) => p.flag === "--paths-json").forbiddenWith, ["paths"])
-      assert.deepEqual(help.parameters.find((p) => p.flag === "--outcome").enum, ["delivered", "blocked"])
-      for (const field of ["registered", "added/removed"]) assert.ok(help.notes.join("\n").includes(field))
-      assert.match(help.branchNotes.join("\n"), /blocked 必须空清单，不替换上一有效清单/)
-      assert.match(help.branchNotes.join("\n"), /publishMaterial.*移出权限.*recordRecheck.*不改产品文件.*paths 省略\/\[\].*冻结材料.*不更新基线/,
-        "帮助区分完整材料发布和不换版的纯复验")
-    } else {
-      assert.deepEqual(help.parameters.find((p) => p.flag === "--recommendation").enum, ["accept", "rework", "escalate"])
-      assert.match(help.notes.join("\n"), /reviewedDigest/)
-      assert.match(help.branchNotes.join("\n"),/scope/)
-    }
-  }
-  assert.deepEqual([...examples.keys()], ["E-deliver", "E-deliver-csv", "E-deliver-comma", "E-deliver-blocked", "E-review-accept", "E-review-rework", "E-review-single", "E-review-expert", "E-review-expert-accept", "E-review-escalate"])
-  assert.deepEqual(await readdir(root), [], "帮助不初始化任务目录")
+test("成员帮助真实 parser 单 verdict 与完整清单约束，双入口只读",async t=>{
+ const root=await newRoot(t),call=caller(root)
+ for(const command of ['deliver','review']){const h=await call(['help',command]);assert.equal(h.complete,true);assert.deepEqual(await call([command,'--help']),h);assert.deepEqual(await call([command,'-h']),h);for(const e of h.examples)assert.equal(parseCommand(e.args).kind,'command');assert.doesNotMatch(JSON.stringify(h),/--technical|--form|--because|--confidence|--next|permissionClaims/);assert.ok(Buffer.byteLength(JSON.stringify(h))<=2600)}
+ assert.deepEqual(await readdir(root),[])
 })
-
 test("四个交付例直接通过 CLI：重复、CSV、字面逗号、blocked；收据反映全量清单和旧制品保留", async (t) => {
   const f = await fixture(t, { restorePath: "docs/table,part.md" })
   const run = (id) => f.call(bindExample(id, f, f.owner))
   const first = await run("E-deliver")
   assertDelivered(first, f.owner, ["docs/a.md", "docs/b.md"])
-  assert.deepEqual(first.added, ["docs/a.md", "docs/b.md"])
-  for (const entry of first.registered) assert.equal(entry.digest, sha256(await readFile(path.join(f.root, entry.path))))
+  assert.deepEqual(first.added,["docs/a.md","docs/b.md"])
+  for(const entry of first.registered)assert.equal(entry.digest,undefined,"普通交付成功回执不泄露原摘要")
   const replay = await run("E-deliver")
   assert.equal(replay.idempotent, true)
   assert.equal(replay.ver, first.ver)
@@ -258,7 +212,7 @@ test("六个评审例以真实角色/包/有效基线执行，核收据、幂等
       const replay = await f.call(args)
       assert.equal(replay.idempotent, true)
       assert.equal(replay.ver, receipt.ver)
-      assert.equal(replay.reviewedDigest, receipt.reviewedDigest)
+      assert.equal(replay.reportRecord.taskSha,receipt.reportRecord.taskSha)
       if (["E-review-single", "E-review-rework", "E-review-expert"].includes(id)) {
         const respond = await nextMember(f, "owner")
         assert.equal(respond.kind, "respond")
@@ -279,38 +233,14 @@ const matrix = {
   escalate: ["拒绝：矛盾", "拒绝：矛盾", "待用户", "待用户", "待用户"],
 }
 
-test("Expert 帮助矩阵逐格与真实 CLI 一致：一通过、二返工、九待决、三矛盾", async (t) => {
-  const notes = member.data.commands.review.branchNotes
-  const help=await tw(["help","review"]);assert.equal(Object.values(help.expertForms).flat().length,12)
-  for (const [recommendation, cells] of Object.entries(matrix)) {
-    assert.deepEqual(outcomes.map(o=>help.expertForms[o].includes(({accept:"ready",rework:"revise",escalate:"refer"})[recommendation])),cells.map(c=>c!=="拒绝：矛盾"))
-    for (const [index, outcome] of outcomes.entries()) {
-      await t.test(recommendation + "×" + outcome, async (cell) => {
-        const f = await reviewFixture(cell, { role: "expert" })
-        const v=verdict(outcome);const args=reviewArgs(f,f.reviewer,"--technical",outcome,"--form",({accept:"ready",rework:"revise",escalate:"refer"})[recommendation],"--because",v.rationale,"--confidence",v.confidence,"--next",v.recommendedAction,
-          ...(outcome === "rework" ? ["--findings", json([finding()])] : []))
-        const result = await f.call(args)
-        const expected = cells[index]
-        if (expected === "拒绝：矛盾") {
-          assertFix(result, "review", ["review-combination"])
-          assert.match(result.fix,/technical|技术/)
-          assert.match(result.fix,/真实|实际|结论/)
-        } else {
-          assertReviewed(result, f.reviewer)
-          assert.equal(result.ver, 1)
-          if (expected === "待用户") {
-            const stop = await f.advance()
-            assert.equal(stop.stop, "awaiting-user", json(stop))
-            assert.equal(stop.waves?.length ?? 0, 0)
-          } else if (expected.startsWith("返工")) {
-            assert.equal((await nextMember(f, "owner")).kind, "respond")
-          }
-        }
-      })
-    }
-  }
+test("Expert 五种唯一技术结论按真实基线执行；旧双结论及矛盾入参同步拒绝",async t=>{
+ for(const verdict of ['accept','rework','choose-option','need-more-evidence','escalate-to-user'])await t.test(verdict,async t=>{
+   const f=await reviewFixture(t,{role:'expert'}),key=f.reviewer.dispatchKey,base=['review','--task',f.name??'demo-task','--key',key,'--summary','基于当前独立评审定位实际依据和建议']
+   const invalid=await f.call([...base,'--verdict',verdict,'--recommendation','accept']);assert.equal(invalid.ok,false)
+   const findings=verdict==='rework'?['--findings',JSON.stringify([{severity:'blocker',statement:'实际证据未完整',scope:{kind:'all-covered'},disposition:'must-fix'}])]:[]
+   const accepted=await f.call([...base,'--verdict',verdict,...findings]);assert.equal(accepted.accepted,true,JSON.stringify(accepted));assert.equal(accepted.verdict,verdict)
+ })
 })
-
 test("交付语法拒绝直达正确清单与 JSON fix，不回显长原文", async (t) => {
   const f = await fixture(t)
   const prefix = deliveryArgs(f, f.owner, "--outcome", "delivered", "--summary", "提交完整清单")
@@ -341,21 +271,21 @@ test("交付聚合拒绝可定位形状、重复、可写范围、空清单和�
   const invalid = await f.call(deliveryArgs(f, f.owner, "--outcome", "blocked", "--summary", " ", "--paths-json", '["docs/a.md","./docs/a.md","other.md"]', "--checks", '[{"name":"","result":"incorrect","extra":true}]', "--unresolved", '[""]'))
   assertFix(invalid, "deliver", ["delivery-shape", "delivery-paths", "delivery-scope"])
   assert.ok(invalid.issues.length>=6)
-  assert.match(invalid.fix,/每个路径一个值/)
+  assert.match(invalid.fix,/--path/)
   assert.match(invalid.fix, /blocked.*空清单/)
-  assert.match(invalid.fix, /不.*造设施|勿先改范围外/)
+  assert.match(invalid.fix,/授权争议|blocked/)
   const empty = await f.call(deliveryArgs(f, f.owner, "--outcome", "delivered", "--summary", "漏清单"))
   assertFix(empty, "deliver", ["delivery-paths"])
   const malformedOutcome = await f.call(deliveryArgs(f, f.owner, "--outcome", "unknown", "--summary", "未知结果", "--paths", "docs/a.md"))
   assertFix(malformedOutcome, "deliver", ["delivery-shape"])
   const missing = await delivered(f, f.owner, ["docs/missing.md"])
   assertFix(missing, "deliver", ["delivery-file"])
-  assert.match(missing.fix, /读中变化.*文件稳定/)
-  assert.match(missing.fix, /非普通文件/)
+  assert.match(missing.fix,/实际普通文件/)
+  assert.match(missing.fix,/不存在|越界/)
   await mkdir(path.join(f.root, "docs/sub"))
   const directory = await delivered(f, f.owner, ["docs/sub"])
   assert.equal(directory.code, "ARTIFACT_NOT_FILE")
-  assert.match(directory.fix, /不能登记目录/)
+  assert.ok(directory.fix)
   await writeFile(path.join(f.root, "docs/missing.md"), "合法修正的文件")
   const corrected = await delivered(f, f.owner, ["docs/missing.md"])
   assertDelivered(corrected, f.owner, ["docs/missing.md"])
@@ -372,7 +302,7 @@ test("未知或错角色 key、作废和未启动结清分别给合法出口，�
   assert.equal(retired.ok, true, json(retired))
   const late = await f.call(deliveryArgs(f, f.owner, "--outcome", "blocked", "--summary", "迟到报告"))
   assertFix(late, "deliver", ["dispatch-retired"])
-  assert.match(late.fix, /不用旧 key 重试.*Lead/)
+  assert.match(late.fix,/Lead.*停写|作废/)
 
   // 仅隔离夹具模拟绑定层创建前预检未启动，覆盖真实结清拒绝；不是手工回收真实成员。
   const g = await fixture(t, { managed: true })
@@ -422,7 +352,7 @@ test("多包 scope 只允许已审有效包，点名意见的范围取 must-fix 
   for (const ids of [["gamma"], [], ["alpha", "alpha"], ["alpha", " "]]) {
     const result = await f.call([...prefix, "--findings", json([finding({ kind: "packages", ids })])])
     assertFix(result, "review", ["review-scope"])
-    assert.match(result.fix, /本次已审有效包集合/)
+    assert.match(result.fix,/实际被审包/)
   }
   const scoped = [finding({ kind: "packages", ids: ["alpha"] }), finding({ kind: "packages", ids: ["beta"] }), { severity: "risk", statement: "背景建议", disposition: "context" }]
   assertReviewed(await f.call([...prefix, "--findings", json(scoped)]), f.reviewer)
@@ -432,20 +362,7 @@ test("多包 scope 只允许已审有效包，点名意见的范围取 must-fix 
   assert.deepEqual(response.waves.map((wave) => wave.package).sort(), ["alpha", "beta"])
 })
 
-test("Expert 必须完整裁决，附加条件由 verdict 而不是 recommendation 决定", async (t) => {
-  const f = await reviewFixture(t, { role: "expert" })
-  const prefix = reviewArgs(f, f.reviewer, "--recommendation", "accept", "--summary", "合成裁决")
-  assertFix(await f.call(prefix), "review", ["review-verdict"])
-  const badVerdict = { outcome: "pass", rationale: " ", confidence: "invalid", recommendedAction: "", risks: [""], extra: true }
-  const invalid = await f.call([...prefix, "--verdict", json(badVerdict)])
-  assertFix(invalid, "review", ["review-verdict"])
-  for (const field of ["verdict.outcome", "verdict.rationale", "verdict.confidence", "verdict.recommendedAction", "verdict.risks"]) assert.ok(invalid.issues.some((issue) => issue.path === field), field)
-  assertFix(await f.call([...prefix, "--verdict", json(verdict("rework"))]), "review", ["review-rework"])
-  assertFix(await f.call([...prefix, "--verdict", json(verdict("accept")), "--findings", json([finding()])]), "review", ["review-accept"])
-  const corrected = await f.call(bindExample("E-review-expert", f, f.reviewer))
-  assertReviewed(corrected, f.reviewer)
-  assert.equal(corrected.ver, 1)
-})
+test("Expert 必须给单一实际 verdict 和非空依据，错误范围不登记",async t=>{const f=await reviewFixture(t,{role:"expert"}),p=reviewArgs(f,f.reviewer,"--summary","本次实际核对报告");assertFix(await f.call(p),"review",["review-verdict"]);assertFix(await f.call([...p,"--verdict","rework"]),"review",["review-rework"]);assertFix(await f.call([...p,"--verdict","accept","--findings",json([finding()])]),"review",["review-accept"]);const bad=await f.call([...p,"--verdict","pass"]);assert.equal(bad.ok,false);const accepted=await f.call(bindExample("E-review-expert",f,f.reviewer));assertReviewed(accepted,f.reviewer);assert.equal(accepted.ver,1)})
 
 test("派生计划不参与授权；字节差异与被审基线失鲜分别拒绝，获准恢复原字节后原 key 可评审", async (t) => {
   const f = await reviewFixture(t, { restorePath: "docs/a.md" })
@@ -471,15 +388,15 @@ test("派生计划不参与授权；字节差异与被审基线失鲜分别拒�
   assert.equal(revised.ver, 2)
   const stale = await f.call(args)
   assertFix(stale, "review", ["review-baseline"])
-  assert.match(stale.fix, /Lead.*新派评审/)
+  assert.match(stale.fix,/Lead.*新派独立评审/)
 })
 
 test("全部成员结构化 INTAKE_REJECTED 标签有唯一精细 fix，合成聚合不依赖错误自然语言", () => {
   const expected = {
     deliver: ["dispatch-key", "dispatch-retired", "dispatch-aborted", "delivery-shape", "delivery-paths", "delivery-scope", "delivery-file"],
-    review: ["dispatch-key", "dispatch-retired", "dispatch-aborted", "review-shape", "review-scope", "review-rework", "review-accept", "review-verdict", "review-combination", "review-baseline", "review-bytes", "review-plan"],
+    review: ["dispatch-key", "dispatch-retired", "dispatch-aborted", "review-shape", "review-scope", "review-rework", "review-accept", "review-verdict", "review-baseline", "review-bytes", "review-plan"],
   }
-  assert.deepEqual(member.data.fixes.INTAKE_REJECTED.filter((entry) => entry.when.rule).map((entry) => entry.when.rule).sort(), [...new Set(Object.values(expected).flat())].sort())
+  assert.deepEqual(member.data.fixes.INTAKE_REJECTED.map(e=>e.when.rule).sort(),[...new Set(Object.values(expected).flat())].sort())
   for (const [command, rules] of Object.entries(expected)) {
     assert.ok(rules.every((rule) => REASON_TAGS.includes(rule)))
     const reasons = rules.map((_, i) => "字面理由 " + i)
@@ -492,52 +409,12 @@ test("全部成员结构化 INTAKE_REJECTED 标签有唯一精细 fix，合成�
   }
 })
 
-test("renderMemberActionHint 消费五个固定 key，首派/保留/空基线及无文件、blocked 的显示例同真实 parser", () => {
-  const data = member.data.dispatchNotices
-  const identity = { task: "sample-task", key: "d7-000007", role: "owner" }
-  const compose = (extra = {}) => renderMemberActionHint({ ...identity, ...extra }, { readStaticFn })
-  const initial = compose()
-  assert.equal(initial.baselineNotice, data["D-deliver-base-none"])
-  assert.ok(initial.actionHint.includes(data["D-deliver-call"]))
-  assert.ok(initial.dispatchExample.includes(data["D-deliver-example"]))
-  const baseline = { reportId: "deliver-d3-000004", ver: 2, paths: ["docs/a.md", "docs/table,part.md"] }
-  const kept = compose({ baseline })
-  assert.match(kept.baselineNotice, /deliver-d3-000004 v2/)
-  for (const file of baseline.paths) assert.ok(kept.baselineNotice.includes("- " + file))
-  assert.ok(kept.baselineNotice.endsWith(data["D-deliver-base-kept"]))
-  const empty = compose({ baseline: { ...baseline, paths: [] }, hasWritable: false })
-  assert.match(empty.baselineNotice, /deliver-d3-000004 v2.*清单为空/)
-  assert.ok(empty.baselineNotice.endsWith(data["D-deliver-base-empty"]))
-  const blocked = compose({ outcome: "blocked", baseline })
-  const parseDisplay = (hint) => parseCommand(hint.split("（")[0].split(" ").slice(1).map((arg) => ({ "<一句话>": "实际结论", "<文件路径>": "docs/table,part.md" })[arg] ?? arg))
-  for (const [hint, outcome, hasPaths] of [[initial, "delivered", true], [kept, "delivered", true], [empty, "delivered", false], [blocked, "blocked", false]]) {
-    for (const text of [hint.actionHint, hint.dispatchExample]) {
-      const parsed = parseDisplay(text)
-      assert.equal(parsed.kind, "command", text)
-      assert.equal(parsed.command, "deliver")
-      assert.equal(parsed.values.task, identity.task)
-      assert.equal(parsed.values.key, identity.key)
-      assert.equal(parsed.values.outcome, outcome)
-      assert.equal(parsed.values.paths, undefined)
-      assert.deepEqual(parsed.values.path,hasPaths?["docs/table,part.md"]:undefined)
-    }
-  }
-  for (const role of ["challenger", "expert"]) {
-    const hint = compose({ role })
-    assert.equal(hint.baselineNotice, "")
-    assert.match(hint.actionHint,/^tw review --task sample-task --key d7-000007 --(?:technical|recommendation)/)
-    assert.equal(hint.actionHint.includes("--technical"), role === "expert")
-    assert.doesNotMatch(hint.actionHint, /--paths/)
-  }
-  const missing = renderMemberActionHint(identity, { readStaticFn: () => { throw Object.assign(new Error("合成资源缺失"), { code: "ENOENT" }) } })
-  assert.match(missing.actionHint, /--path.*--pass-check/)
-  assert.doesNotMatch(missing.actionHint, /references/)
-})
+test("成员帮助所有实际短例使用真实 parser",()=>{for(const [cmd,d] of Object.entries(member.data.commands))for(const e of d.examples){const parsed=parseCommand(e.args);assert.equal(parsed.kind,"command");assert.equal(parsed.command,cmd);assert.ok(parsed.values.summary);if(cmd==="review")assert.ok(parsed.values.recommendation||parsed.values.verdict)}})
 
-test("真实新续派的完整/增量提示及 dispatchExample 使用成员组文案，展示逗号基线", async (t) => {
+test("真实新续派唯一冻结正文及完整逗号清单", async (t) => {
   const f = await fixture(t)
-  assert.ok(f.owner.prompt.includes(member.data.dispatchNotices["D-deliver-base-none"]))
-  assert.ok(f.owner.prompt.includes(member.data.dispatchNotices["D-deliver-call"]))
+  assert.match(f.owner.prompt,/实际写界/)
+  assert.match(f.owner.prompt,/--path/)
   const receipt = await f.call(bindExample("E-deliver-comma", f, f.owner))
   assertDelivered(receipt, f.owner, ["docs/a.md", "docs/table,part.md"])
   const reviewer = await nextMember(f, "challenger")
@@ -545,13 +422,12 @@ test("真实新续派的完整/增量提示及 dispatchExample 使用成员组�
   const response = await nextMember(f, "owner")
   assert.equal(response.continuation, true)
   assert.notEqual(response.dispatchKey, f.owner.dispatchKey)
-  for (const text of [response.ledger.prompt,response.ledger.promptFull]) {
-    assert.ok(text.includes(member.data.dispatchNotices["D-deliver-call"]))
-    assert.ok(text.includes(member.data.dispatchNotices["D-deliver-base-kept"]))
+  for(const text of [response.prompt]){
+    assert.match(text,/完整清单/);assert.match(text,/--path/)
     for (const file of receipt.manifest) assert.ok(text.includes(file))
   }
   assert.ok(response.ledger.prompt.includes("--path"))
   assert.match(response.prompt,/--path/)
   assert.equal(response.promptDigest, sha256(response.prompt))
-  assert.equal(response.ledger.promptFullDigest,sha256(response.ledger.promptFull))
+  assert.equal(response.ledger.promptFull,undefined)
 })

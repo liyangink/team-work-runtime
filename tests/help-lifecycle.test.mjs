@@ -178,10 +178,16 @@ async function blockTask(f, { single = false, independentBeta = false } = {}) {
 test("生命周期帮助双入口、实际 parser 规格和示例唯一且只读",async t=>{
   const f=await fixture(t),before=await tree(f.projectRoot),root=ok(await f.call(['help']))
   assert.equal(root.complete,true);assert.ok(Buffer.byteLength(JSON.stringify(root))<=1600)
+  for(const cmd of ['status','gate'])assert.match(root.commands[cmd],/必填.*--task <名>.*位置/,cmd+' 总览须明示必需任务名及位置写法')
   assert.ok(!JSON.stringify(root).includes('dispatch-abort'));const ids=new Set()
   for(const [command,detail] of Object.entries(commands)){
     const help=ok(await f.call(['help',command]));assert.equal(help.complete,true);assert.deepEqual(await f.call([command,'--help']),help);assert.deepEqual(await f.call([command,'-h']),help)
     assert.equal(help.summary,root.commands[command]);assert.equal(help.usage.includes('tw '+command),true)
+    if(command==='open'){
+      const note=help.notes.find(x=>x.includes('--replace'));assert.match(note,/acceptance\/constraints\/waivers\/exclusions\/scopeNotes.*字符串数组 string\[\]/)
+      const argv=help.examples.find(e=>e.id==='open-example').args,index=argv.indexOf('--replace');assert.ok(index>=0,'开单示例须实际展示整槽数组')
+      const replace=JSON.parse(argv[index+1]);assert.ok(Object.keys(replace).length);for(const list of Object.values(replace))assert.ok(Array.isArray(list)&&list.length&&list.every(x=>typeof x==='string'&&x.trim()))
+    }
     assert.deepEqual(help.parameters.map(p=>p.flag),Object.entries(COMMAND_SPECS[command].flags).filter(([,x])=>!x.legacyRejected&&!x.internal).map(([k])=>'--'+k))
     for(const example of detail.examples){assert.ok(!ids.has(example.id));ids.add(example.id);assert.equal(parseCommand(example.args,{allowGlobal:false}).kind,'command',example.id)}
     assert.doesNotMatch(JSON.stringify(help),/permissionClaims|--access\b|--user-direction|technical\/form|promptFull/)
@@ -207,6 +213,7 @@ test("生命周期 L4：开单整槽与 gap、意图答复、roles 模式、run 
   const syntax = await rejectedWithoutWrite(f, [...base, "--replace", '{"acceptance":["' + canary + '",}'], "USAGE", "json-syntax", /--replace.*waivers/)
   assert.ok(!JSON.stringify(syntax).includes(canary), "不用完整原始输入纠错")
   await rejectedWithoutWrite(f, [...base, "--replace", '{"waivers":[],"waivers":["旧值"]}'], "USAGE", "replace-duplicate", /重复.*槽/)
+  for(const slot of ['acceptance','constraints','waivers','exclusions','scopeNotes'])await rejectedWithoutWrite(f,[...base,'--replace',JSON.stringify({[slot]:'误把条款写成字符串'})],'USAGE','replace-shape')
   await rejectedWithoutWrite(f, [...base, "--constraint", "示例"], "USAGE", "unknown-flag", /不支持|参数|帮助/)
   await rejectedWithoutWrite(f, [...base, "--gap", '{"id":"format","question":"问一"}', "--gap", '{"id":"format","question":"问二"}'], "GAP_ID_DUPLICATE", "gap-duplicate", /唯一 id/)
   ok(await open(f))

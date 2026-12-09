@@ -3338,6 +3338,26 @@ test("盲测 B′ 注册表、5+19 批次与 L 新墙钟为同一实际约束，
  assert.throws(()=>parseRunOptions([...live,'--keep-cells','--keep-cells'],{}),{code:'OPTION_DUPLICATE'});
 })
 
+test('盲测产品副本原样保留历史与普通输入，模式及独立实体不共享写入',async()=>{
+ const {copyProductInputs}=await import('../evals/tool-help-blind/verify/product.mjs'),{sha}=await import('../evals/tool-help-blind/core/physical.mjs'),{chmod,lstat,realpath,symlink,link}=await import('node:fs/promises')
+ const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'blind-product-copy-'))),repo=path.join(root,'source'),project=path.join(root,'candidate');await mkdir(repo);await mkdir(project)
+ try{
+  const inputs=[['evals/tool-help-blind/results/record.md',Buffer.from('历史记录'),0o444],['evals/tool-help-blind/results-v2/slim/proof.json',Buffer.from('{"sample":true}'),0o600],['bin/sample.mjs',Buffer.from('示例程序'),0o755]]
+  for(const [rel,bytes,mode] of inputs){const file=path.join(repo,rel);await mkdir(path.dirname(file),{recursive:true});await writeFile(file,bytes);await chmod(file,mode)}
+  const names=inputs.map(([rel])=>rel),frozen=copyProductInputs(repo,project,names)
+  assert.deepEqual(frozen,inputs.map(([rel,bytes])=>[rel,bytes.length,sha(bytes)]).sort((a,b)=>a[0]<b[0]?-1:1))
+  for(const [rel,bytes,mode] of inputs){const a=path.join(repo,rel),b=path.join(project,rel),src=await lstat(a),dst=await lstat(b);assert.deepEqual(await readFile(b),bytes);assert.equal(dst.mode&0o777,mode);assert.equal(src.nlink,1);assert.equal(dst.nlink,1);assert.ok(src.dev!==dst.dev||src.ino!==dst.ino,'候选须有独立 inode')
+   await chmod(b,0o600);await writeFile(b,'候选写入');assert.deepEqual(await readFile(a),bytes,'写候选不得改变原件');assert.equal((await lstat(a)).mode&0o777,mode)}
+  assert.throws(()=>copyProductInputs(repo,project,[names[0]]),{code:'EEXIST'},'不得覆写候选既有文件')
+  assert.equal(await readFile(path.join(project,names[0]),'utf8'),'候选写入')
+  const partial=path.join(root,'partial');await mkdir(partial);const omitted='evals/tool-help-blind/results-v2/slim/ignored.json';await writeFile(path.join(repo,omitted),'名单外文件')
+  copyProductInputs(repo,partial,[names[1]]);assert.deepEqual(await readFile(path.join(partial,names[1])),inputs[1][1]);await assert.rejects(access(path.join(partial,omitted)),{code:'ENOENT'},'只复制冻结名单，不顺手带入历史树的其他文件')
+  const aliased=path.join(root,'aliased');await mkdir(aliased);await symlink(path.join(repo,'evals'),path.join(aliased,'evals'));assert.throws(()=>copyProductInputs(repo,aliased,[names[1]]),{code:'PATH_LINK_OR_SPECIAL'})
+  await symlink(path.join(repo,names[0]),path.join(repo,'alias'));assert.throws(()=>copyProductInputs(repo,project,['alias']),{code:'PATH_LINK_OR_SPECIAL'})
+  await link(path.join(repo,names[0]),path.join(repo,'hardlink'));assert.throws(()=>copyProductInputs(repo,project,['hardlink']),{code:'PATH_LINK_OR_SPECIAL'})
+ }finally{await rm(root,{recursive:true,force:true})}
+})
+
 test('盲测 Q02 明确区分盘面、动作、逐次只读、可见阻碍和中文解释；所有业务题均有分项契约',async()=>{
  const {businessEndpointEvidence,ENDPOINT_CONDITION_IDS}=await import('../evals/tool-help-blind/cases/oracle.mjs');
  const {goals,listCases}=await import('../evals/tool-help-blind/cases/index.mjs');

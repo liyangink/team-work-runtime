@@ -125,6 +125,7 @@ test("公共 CLI 和原生真实错参取得对应修法，平台错误目录覆
 test("主 Skill 不超过 4500 B，入口/角色/授权/实际 ready 与低频引用自足",async()=>{
  const text=await readFile(path.join(repo,'skills/team-work-v3/SKILL.md'),'utf8');assert.ok(Buffer.byteLength(text)<=4500);for(const word of ['research','design','implementation','code-review','test','Lead','Owner','Challenger','Expert','ready','brief','deliver','review','--user-quote','待用户','不轮询','指向不明','references/dsh-orchestration.md'])assert.ok(text.includes(word),word);assert.doesNotMatch(text,/--user-direction|--access|--technical|permissionClaims/)
  assert.match(text,/wait-children（WAIT_MEMBER）/);assert.match(text,/wait-prior-turn/);assert.match(text,/立即向用户一句话简报并结束本轮/);for(const word of ['tw status','list_agents','send_message','重复派发'])assert.ok(text.includes(word),word);assert.match(text,/禁止例行调用全量 tw rules lead/);assert.match(text,/仅排查规则源时按具体时点/);assert.doesNotMatch(text,/规则入口 tw rules lead/);
+ const cardGuide=text.split('\n').find(line=>line.startsWith('3. '));assert.match(cardGuide,/呈卡时每个角色的模型、推理强度与来源均须逐行完整写出，不因同源省略/)
  assert.equal(Buffer.byteLength(await readFile(path.join(repo,'skills/team-work-v3/references/dsh-orchestration.md'),'utf8')),28909)
 })
 

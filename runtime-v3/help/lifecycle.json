@@ -3,7 +3,7 @@
     "open": {
       "summary": "开任务并准备合同。",
       "notes": [
-        "缺省走完整工作流；--entry 仅指定阶段；--replace 整槽 JSON 含 acceptance/constraints/waivers/exclusions/scopeNotes；--gap 为 {question,whyItMatters?,proposedDefault?}。"
+        "缺省走完整工作流；--entry 仅指定阶段；--replace 整槽 JSON 对象，首开 acceptance/constraints/waivers/exclusions/scopeNotes 各槽值均为字符串数组 string[]（非空字符串；[] 可空）；--gap 为 {question,whyItMatters?,proposedDefault?}。"
       ],
       "examples": [
         {
@@ -17,7 +17,9 @@
             "--objective",
             "设计流程",
             "--raw-requirement",
-            "拟订图书借还流程"
+            "拟订图书借还流程",
+            "--replace",
+            "{\"acceptance\":[\"核对借还流程\"]}"
           ],
           "preconditions": []
         }
@@ -112,7 +114,7 @@
       ]
     },
     "status": {
-      "summary": "只读当前状态及就绪事实。",
+      "summary": "只读当前状态及就绪事实；必填任务：--task <名>（或位置任务名）。",
       "notes": [
         "--report reportId@ver 精确读原报告；history:true 表示非当前有效版，仍保留原内容。"
       ],
@@ -174,7 +176,7 @@
       ]
     },
     "gate": {
-      "summary": "只读阶段门阻碍。",
+      "summary": "只读阶段门阻碍；必填任务：--task <名>（或位置任务名）。",
       "notes": [
         "不会写入或推进。"
       ],

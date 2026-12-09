@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "decisionRef": "intake-8bc5bc",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "8728b3fedc49f7be84eeea30e71cfe10db81e4d27f5f43166b5f8ffb53d0b82e",
+  "offlineRunId": "fa978ea4-5071-4e8f-97dc-cd6b57c2aac6",
+  "proofDigest": "ca608e5632840ec627bd87abe0eed6b64af891003e1d193fae5d377a46e1e7fc",
+  "summarySha256": null,
+  "userQuote": "1（批准 twr-eval-debug-fix）| 1（确认 intake-8bc5bc：在 adce4ef 上用 zhipu/glm-5.3 high 开启 --keep-cells 跑新版五格冒烟，不设金额上限，保留每格现场先不删除）",
+  "historicalDisposition": "明确保留旧 GLM-5.3 唯一未决 sent（20d35a738c669a5c1f5c37cf）继续留在 results-v2/glm53/full/reservations-v2.json 独立占额冻结、不重试不转移不混分母；保留 Flash 历史与 calib/batch-2 原件及 results/(871文件) 不动，28,909 B 旧参考暂不退役。"
+}

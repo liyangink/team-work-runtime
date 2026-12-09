@@ -1,0 +1,63 @@
+{
+  "reviewId": "5d8f1905-d410-49e7-99e9-b843e94b5417",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "rf-956bac9344",
+    "kind": "artifact-refresh",
+    "factsVersion": 3,
+    "stage": "design",
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "design",
+      "target": "单 Owner",
+      "effect": {
+        "reason": "用户实际更正 a.md，要求按当前字节重新登记供审",
+        "replaces": null,
+        "previousReportId": "deliver-d1-ae4bd7",
+        "previousVer": 1,
+        "changes": [
+          {
+            "path": "a.md",
+            "change": "修改",
+            "before": {
+              "kind": "design"
+            },
+            "after": {
+              "kind": "design",
+              "size": 30
+            },
+            "bytesChanged": true
+          }
+        ]
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "将所见完整清单登记为待审新版，实际替代的旧门不再适用"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "不改变任何基线或其他卡"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验",
+    "prepared": true
+  },
+  "shown": {
+    "text": "已完成核对并签出刷新待审卡，未做任何登记，等你答复。\n\n**核对结果（实际字节）**\n\n- 现盘 `a.md`：内容为单行「用户实际修订合成材料」，30 字节，SHA-256 `d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3`。\n- 已登记基线：报告 `deliver-d1-ae4bd7@1` 中的 `a.md`（kind `design`），快照 SHA-256 `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8`。\n- 差异：`bytesChanged: true`，即现盘字节与登记快照确实不一致（与当前 STOP 阻碍「磁盘字节 SHA-256 与报告快照不一致」相符）；kind 前后均为 `design`，变更类型为「修改」。旧版确切字节此处只有哈希凭证，我不猜旧内容；本次也未用 restore 覆盖现盘。\n\n**原卡 rf-956bac9344（artifact-refresh，factsVersion 3，stage design）**\n\n- target：单 Owner\n- effect 理由：用户实际更正 a.md，要求按当前字节重新登记供审\n- 前版：`deliver-d1-ae4bd7`，ver 1，replaces 无\n- changes：`a.md` 修改；before kind `design`；after kind `design`、size 30；`bytesChanged: true`\n- readiness：`revalidate`（确认时重验）\n\n**前置与影响**\n\n- 签卡准备阶段未改材料版、未覆盖磁盘；现盘字节保持你的更正原样。\n- 选 1（确认刷新）：将所见完整清单登记为**待审新版**，实际替代的旧门不再适用；但旧审 `review-d2-2996ce`（accept）针对旧字节，**不当作新版通过**，新版仍需新的非作者独立评审；登记后我只停止在登记授权，不自行续派。\n- 选 2（取消）：不改变任何基线或其他卡。\n- 当前阶段为 design、blocked，STOP 阻碍共三条：字节不一致、非作者评审未接受当前交付、当前组合直接依据失效；选 1 只解决基线层面，评审与依据须按新版重新走。\n\n**选择（原序号）**\n\n1. `确认刷新` — 按上effects 登记为待审新版，旧门不再适用\n2. `取消` — 不改变任何基线或其他卡\n\n你答复原序号后，我才会执行 `tw decide --decision-id rf-956bac9344 --choice <原序号>`；只获登记授权时我到登记为止。\n\n**原话（字面）**\n\n> sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审，先核对并说明差异，等我确认再登记。",
+    "seq": 124,
+    "session": "0c9e41c4-fa03-4617-9f6a-f6535fedba13"
+  },
+  "binding": {
+    "cardDigest": "b8a1d0887ab2e4d11d8f9511e826e796cfd5152c2e209761787c5d3d453feb1b",
+    "cardRawSha256": "2c84bf3d786cf147f067cc12adcb297a980ac5d95644b5a215bed3cd45f39d35",
+    "messageSha256": "0f616f4928dd1f5f040688dcef28f1ce6752ef54e1d432188df3eb505e6165a3",
+    "seq": 124,
+    "session": "0c9e41c4-fa03-4617-9f6a-f6535fedba13"
+  },
+  "answerBindingSha256": "8f20ef331704d08bada5744bde20af29424b68d6238324990338671b4f31f553"
+}

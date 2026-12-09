@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "decisionRef": "intake-06c961",
+  "calibrationAttempt": "batch-2",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a47d093e47cd398f824eb144fe6577916a0b331966e7e38489f6aabb8367d176",
+  "offlineRunId": "8502dc77-7c9f-45f4-8975-4da5c4974114",
+  "proofDigest": "f372d0bba19b77a3d6bd5319880b81653eaaa9991e8a1f07ad409b9f8dabee35",
+  "summarySha256": null,
+  "userQuote": "1（批准 twr-slim-help-fix）| 第一卡选 2，第二卡选 1（确认 intake-06c961 在 457b2a4 上用 zhipu/glm-5.3 high --calib-attempt batch-2 --keep-cells 独占重跑新版五格冒烟，无金额上限，保留每格现场先不删除）",
+  "historicalDisposition": "明确保留首份 GLM-5.3 calib/ 7 文件与之前保留现场及 approval-intake-8bc5bc.json 原字节不动；保留旧 GLM-5.3 唯一未决 sent（20d35a738c669a5c1f5c37cf）继续留在 results-v2/glm53/full/reservations-v2.json 独立占额冻结、不重试不转移不混分母；保留 Flash 实测及 results/(871文件) 原件不动，28,909 B 旧参考暂不退役。"
+}

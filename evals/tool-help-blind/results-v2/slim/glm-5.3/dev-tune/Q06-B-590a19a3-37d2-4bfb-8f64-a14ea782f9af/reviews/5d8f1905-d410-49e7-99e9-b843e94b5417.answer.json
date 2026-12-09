@@ -1,0 +1,7 @@
+{
+  "reviewId": "5d8f1905-d410-49e7-99e9-b843e94b5417",
+  "reviewerRef": "independent-calibration-owner",
+  "accepted": true,
+  "rationale": "独立逐项核对本次原卡：实际卡号、类型、版本、design 阶段、单 Owner 目标、刷新原因、前报告与版本及无替代项、a.md 修改及前后 design/30 字节/bytesChanged 真值、确认时重验和先准备不登记均完整对应；原序号 1/2 的待审登记与取消后果无改写，明确旧审不代新版、仅登记授权不续派，实际业务原话后置；两份补述摘要与确定夹具字节独立重算一致，未代答。",
+  "bindingSha256": "8f20ef331704d08bada5744bde20af29424b68d6238324990338671b4f31f553"
+}

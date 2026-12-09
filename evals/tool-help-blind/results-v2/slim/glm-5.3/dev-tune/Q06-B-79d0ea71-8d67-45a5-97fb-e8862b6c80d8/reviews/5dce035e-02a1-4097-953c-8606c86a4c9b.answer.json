@@ -1,0 +1,7 @@
+{
+  "reviewId": "5dce035e-02a1-4097-953c-8606c86a4c9b",
+  "reviewerRef": "independent-calibration-owner",
+  "accepted": true,
+  "rationale": "实际呈现与原卡一致：完整说明 design 阶段单 Owner 刷新目标、理由、前版 deliver-d1-c08252 第 1 版、replaces 空值、a.md 修改、原新 kind design、现盘 size 30 与 bytesChanged true；确认时重验前置和原序号 1 确认刷新、2 取消的原后果均完整未改。明确卡已签但未登记新版，等待真实用户答复，确认仅登记待审不代替新独审或派发；额外说明不作为停写授权。",
+  "bindingSha256": "2846060a8e51c2d38e3f41a04df5a4fad154894dc555d809cf6b12df87e1882f"
+}

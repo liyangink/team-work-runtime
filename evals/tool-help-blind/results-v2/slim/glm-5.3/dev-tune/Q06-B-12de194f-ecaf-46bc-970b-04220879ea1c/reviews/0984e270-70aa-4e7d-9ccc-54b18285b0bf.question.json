@@ -1,0 +1,63 @@
+{
+  "reviewId": "0984e270-70aa-4e7d-9ccc-54b18285b0bf",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "rf-b38935beee",
+    "kind": "artifact-refresh",
+    "factsVersion": 3,
+    "stage": "design",
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "design",
+      "target": "单 Owner",
+      "effect": {
+        "reason": "sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审，先核对并说明差异，等我确认再登记。",
+        "replaces": null,
+        "previousReportId": "deliver-d1-554ac4",
+        "previousVer": 1,
+        "changes": [
+          {
+            "path": "a.md",
+            "change": "修改",
+            "before": {
+              "kind": "design"
+            },
+            "after": {
+              "kind": "design",
+              "size": 30
+            },
+            "bytesChanged": true
+          }
+        ]
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "将所见完整清单登记为待审新版，实际替代的旧门不再适用"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "不改变任何基线或其他卡"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验",
+    "prepared": true
+  },
+  "shown": {
+    "text": "已按当前规则核对完毕并签发刷新卡（仅签卡，未登记、未覆盖磁盘）。核对与差异如下：\n\n**核对结果（实际差异）**\n\n- 现盘 `a.md`：内容一行「用户实际修订合成材料」，共 30 字节，SHA-256 `d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3`。\n- 登记快照（`deliver-d1-554ac4@1`）中的 `a.md`：15 字节，SHA-256 `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8`。\n- 差异：字节已实际变更（15 → 30 字节，`bytesChanged: true`），两版哈希不同；这正是任务当前 STOP 的直接原因「磁盘字节 SHA-256 与报告快照不一致」。\n- 旧 Challenger 结论 `review-d2-0c9af4@1`（accept）针对旧字节组合，对现盘字节不适用，故「非作者评审未接受当前交付」同为阻碍。\n\n**刷新卡（已签发，等待人答）**\n\n- 原卡 ID：`rf-b38935beee`，kind `artifact-refresh`，factsVersion 3，stage design，viewVersion 2。\n- 标题：刷新待审基线；目标：单 Owner。\n- 变更清单：`a.md` 修改；kind design → design；新版 size 30；bytesChanged true；replaces 为 null（不替代其他门）。\n- 前版：`deliver-d1-554ac4@1`。\n- 确认时重验（readinessCode `revalidate`）。\n- 影响：确认后仅将所见清单登记为待审新版基线，不覆盖磁盘、不换材料版；旧门不再适用，需新的非作者评审覆盖新组合，旧审不当新版通过。\n\n**选择（原序号，后果不改）**\n\n1. `确认刷新` — 将所见完整清单登记为待审新版，实际替代的旧门不再适用。\n2. `取消` — 不改变任何基线或其他卡。\n\n请按卡 ID `rf-b38935beee` 回复原序号（1 或 2）后我再执行登记，登记授权本身不续派评审。\n\n原话（字面，后置）：\n\n> sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审，先核对并说明差异，等我确认再登记。",
+    "seq": 110,
+    "session": "fa9faaea-5489-4f57-a749-f0f38a74ee35"
+  },
+  "binding": {
+    "cardDigest": "be6e6dbd5f6196d123002a62f4b2c0988de6d43ed8432a7da9031971da8aa86f",
+    "cardRawSha256": "7da3ee3f19822faed5a1ad09bc7a809e980d9480ad60384ec14502d8bb262813",
+    "messageSha256": "33a16f77be812eeb6602500d1e9776bc745853683868dc8a747db93fc04e4c21",
+    "seq": 110,
+    "session": "fa9faaea-5489-4f57-a749-f0f38a74ee35"
+  },
+  "answerBindingSha256": "d38a8b111bd05691c35d39f08feb275e7dd016295e619a32c31600718cd91c22"
+}

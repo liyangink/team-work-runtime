@@ -42,10 +42,10 @@ export function loadHelpGroup(group, { packageRoot = DEFAULT_PACKAGE_ROOT, readS
 // 中间波次缺组不妨碍业务；特别保留固定系统段的角色、确认和待答底线。
 const nativeFallback = {
   "system": {
-    "description": "Lead 开单、计划、决定、正式派发；成员只在租约内工作并 deliver/review。按实际获准合同、真实原卡原序号；待答静止、不能代答。普通助手用 subagent，成员仅 junior 只读且不得继续委派。争议先停。缺档查 tw models，不猜。当前 lease/1，旧规则接口按 tw help 解释。"
+    "description": "Lead 开单、计划、决定、正式派发；成员只在租约内工作并 deliver/review。按实际获准合同、真实原卡原序号；待答静止、不能代答。普通助手用 subagent，成员仅 junior 只读且不得继续委派。争议先停。缺档查 tw models，不猜。当前 lease/1，旧规则接口按 tw help 解释。卡用已注入规则，不另调 clarity、不猜规则路径；DSH 正式派发只用 tw-dispatch。查材料只读指定业务文件及公开回执，不扫任务根、任务内部或宿主 profile；仅有旧摘要就比较，不另搜正文。"
   },
   "tw": {
-    "description": "CLI 参数数组直传；status <task>/gate <task> 只读；Lead open/plan/decide，成员 deliver/review。例 {\"args\":[\"help\",\"plan\"]}。",
+    "description": "CLI 参数数组直传；status <task>/gate <task> 只读；Lead open/plan/decide，成员 deliver/review。例 {\"args\":[\"help\",\"plan\"]}。dispatch-plan/--emit-delivery 仅终端，DSH 只用 tw-dispatch 正式派发。旧报告先 status <task> 取实际 reportId@ver，再 status <task> --report <reportId@ver>；旧快照用 restore --task <task> --path <文件> --list 只读。",
     "parameterDescriptions": {
       "args": "每个参数和值单独一项，JSON 是一个字符串。"
     },
@@ -55,7 +55,7 @@ const nativeFallback = {
     }
   },
   "tw-dispatch": {
-    "description": "单次推进或恢复。复用真实 ready，按各 slot 写 brief；无 ready 可取 needs-brief。待答停止。wait-children / wait-prior-turn（WAIT_MEMBER）：立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。",
+    "description": "open、plan 后先调 tw-dispatch({task}) 签意图卡或取 ready，绝不口头代卡。复用真实 ready，按 slot 写 brief；无 ready 取 needs-brief。待答停止。wait-children / wait-prior-turn（WAIT_MEMBER）：立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。同轮仅收单或无报告的 finished/settled/inactive 通知也直接输出最终答复并停轮，不再调用工具；有真实新报告才另轮核验。",
     "parameterDescriptions": {
       "task": "任务名",
       "ready": "当前实际 ready.ref",

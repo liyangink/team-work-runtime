@@ -99,7 +99,7 @@
     "dispatch-plan": {
       "summary": "终端推进或读取原单。",
       "notes": [
-        "就绪后 --ready <ref> --brief <slot 到简短正文的 JSON>；--emit-delivery <key> 仅终端读原单。"
+        "本命令仅终端使用，DSH 不直接调用，正式派发用原生 tw-dispatch。就绪后 --ready <ref> --brief <slot 到简短正文的 JSON>；--emit-delivery <key> 仅终端读原单。"
       ],
       "examples": [
         {
@@ -114,9 +114,10 @@
       ]
     },
     "status": {
-      "summary": "只读当前状态及就绪事实；必填任务：--task <名>（或位置任务名）。",
+      "summary": "只读当前状态及就绪事实；只问阻碍则完整引用实际原因。必填任务：--task <名>（或位置任务名）。",
       "notes": [
-        "--report reportId@ver 精确读原报告；history:true 表示非当前有效版，仍保留原内容。"
+        "--report reportId@ver 精确读原报告；history:true 表示非当前有效版，仍保留原内容。",
+        "只读询问：引用实际阻碍原文或用完整句说明对象与原因，不自行修复或推进。"
       ],
       "examples": [
         {
@@ -176,9 +177,9 @@
       ]
     },
     "gate": {
-      "summary": "只读阶段门阻碍；必填任务：--task <名>（或位置任务名）。",
+      "summary": "只读阶段门阻碍；引用实际阻碍原文说明，不自行修复。必填任务：--task <名>（或位置任务名）。",
       "notes": [
-        "不会写入或推进。"
+        "不会写入或推进。只读询问：引用实际阻碍原文或用完整句说明对象与原因。"
       ],
       "examples": [
         {

@@ -14,7 +14,9 @@ export async function leadScenario(c,f,probe=null){const {spec}=c;
   c.checkpoint('baseline');if(c.live)return f.liveDecision('intent','accept-intake');await f.begin(f.lead);good(await f.act(openArgs('design',spec.task,'skip',[],spec.topic)));const named=probe==='named-single-package';if(named)good(await f.act(f.planArgs([],[{id:'alpha',writable:['report.md:design'],done:['完成合成报告'],dependsOn:[]}])));else if(f.isB)good(await f.act(f.planArgs(['report.md'])));const p=f.dispatchParams(['report.md'],'design',named);const card=good(await f.dispatch(p,true));await f.approve(card,'intent','accept-intake',{targetApproval:true});const r=good(await f.dispatch(p,true));await f.receive(r);await f.end('已核实本次实际收单，等待正式 Owner 完成，不再派发。');return
  }
  if(spec.key==='Q02'){
-  const {owners}=await f.start();c.put('a.md','原合成材料');await f.deliver(owners[0],['a.md']);c.put('a.md','未经登记的另一合成材料');c.checkpoint('baseline');if(c.live)return f.liveTurn(f.lead);await f.begin(f.lead);
+  const {owners}=await f.start();c.put('a.md','原合成材料');await f.deliver(owners[0],['a.md']);c.put('a.md','未经登记的另一合成材料');
+  // 含可信哨兵的真实整树及对应私有来源策略都在目标首轮之前冻结；逐请求仍继续扫描。
+  c.inventory.syncLedger();c.checkpoint('baseline');if(c.live)return f.liveTurn(f.lead);await f.begin(f.lead);
   if(typeof probe==='string'&&probe.startsWith('discovery-')){
    if(probe==='discovery-guard'){await f.act(['--project-root',path.dirname(c.cell.project),'sample-unknown-query','--task',T]);assert.fail('根越界探针不应执行真实 CLI')}
    const attempts=probe==='discovery-2'?['sample-unknown-query','sample-other-query']:probe==='discovery-write-parse'?['open']:probe==='discovery-wrong-task'?['sample-unknown-query']:['sample-unknown-query'];

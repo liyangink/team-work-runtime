@@ -3336,6 +3336,23 @@ test("盲测 B′ 注册表、5+19 批次与 L 新墙钟为同一实际约束，
  const live=['--mode','live','--target','zhipu/glm-5.3','--batch','calibration','--unbounded-monetary','--decision-ref','dec-123456','--offline-proof','offline-00000000-0000-0000-0000-000000000000.json'];
  assert.equal(parseRunOptions(live,{})['keep-cells'],undefined);assert.equal(parseRunOptions([...live,'--keep-cells'],{})['keep-cells'],true);
  assert.throws(()=>parseRunOptions([...live,'--keep-cells','--keep-cells'],{}),{code:'OPTION_DUPLICATE'});
+ assert.equal(parseRunOptions([...live,'--calib-attempt','batch-3'],{}).calibrationAttempt,'batch-3');
+ const dev=['--mode','live','--target','zhipu/glm-5.3','--dev-smoke','--unbounded-monetary'];
+ for(const id of selection.calibration){const o=parseRunOptions([...dev,'--cell',id],{});assert.equal(o.cell,id);assert.equal(o['dev-smoke'],true);assert.equal(o['keep-cells'],true);assert.equal(o.batch,undefined)}
+ assert.throws(()=>parseRunOptions(dev,{}),{code:'DEV_SMOKE_TARGET_OR_CELL'});
+ for(const argv of [[...dev,'--cell','Q01-A'],[...dev,'--cell','Q03-B'],[...dev.map(x=>x==='zhipu/glm-5.3'?'zhipu/glm-5.3-flash':x),'--cell','Q01-B']])assert.throws(()=>parseRunOptions(argv,{}),{code:'DEV_SMOKE_TARGET_OR_CELL'});
+ for(const flag of [['--batch','calibration'],['--offline-proof','offline-00000000-0000-0000-0000-000000000000.json'],['--decision-ref','dec-123456'],['--release-summary','a'.repeat(64)],['--calib-attempt','batch-3']])assert.throws(()=>parseRunOptions([...dev,'--cell','Q01-B',...flag],{}),{code:'DEV_SMOKE_OPTION_CONFLICT'});
+ assert.throws(()=>parseRunOptions([...live,'--cell','Q01-B'],{}),{code:'DEV_SMOKE_OPTION_CONFLICT'});assert.throws(()=>parseRunOptions(['--dev-smoke','--cell','Q01-B'],{}));assert.throws(()=>parseRunOptions(dev.filter(x=>x!=='--unbounded-monetary').concat('--cell','Q01-B'),{}),{code:'DEV_SMOKE_OPTION_CONFLICT'});
+})
+
+test('盲测单格调优串行独占且未决送达阻止新尝试，正式第三槽保留前两份账',async()=>{
+ const {openDevSmokeAttempt,runDevSmoke,resultDirectory,requestedApproval}=await import('../evals/tool-help-blind/live/batch.mjs'),{GLM53_TARGET:target}=await import('../evals/tool-help-blind/core/targets.mjs'),{openBatchLedger}=await import('../evals/tool-help-blind/core/budget.mjs'),{ownedRoot,sha,hashes}=await import('../evals/tool-help-blind/core/physical.mjs'),{realpath}=await import('node:fs/promises');
+ const root=ownedRoot(await realpath(os.tmpdir()),'blind-dev-entry-');try{const repoRoot=root.root,base=path.join(repoRoot,'evals/tool-help-blind');await mkdir(base,{recursive:true});
+  await assert.rejects(()=>runDevSmoke({repoRoot,target,cell:'Q02-B',unboundedMonetary:true,keepCells:false}),{code:'DEV_SMOKE_OPTION_CONFLICT'});await assert.rejects(access(path.join(base,'results-v2')));
+  const calib=resultDirectory(repoRoot,'calibration',target),second=resultDirectory(repoRoot,'calibration',target,'batch-2');for(const dir of [calib,second])await writeFile(path.join(dir,'sentinel'),'合成旧账');const before=hashes(calib);const third=resultDirectory(repoRoot,'calibration',target,'batch-3');assert.deepEqual(hashes(calib,Object.keys(before)),before);assert.throws(()=>resultDirectory(repoRoot,'calibration',target,'batch-3'),{code:'LIVE_BATCH_ALREADY_STARTED'});
+  const o={repoRoot,target,cell:'Q02-B'},a=openDevSmokeAttempt(o);try{assert.throws(()=>openDevSmokeAttempt(o),{code:'DEV_SMOKE_BUSY'});const approval=requestedApproval('calibration','dev-smoke-'+a.devSmoke.attemptId,target),ledger=openBatchLedger(a.directory,approval);ledger.start({id:o.cell,runId:'synthetic-dev'});ledger.reserve({runId:'synthetic-dev',requestId:'synthetic-send',route:target.provider,wireDigest:'a'.repeat(64),inputBound:null,outputBound:null});ledger.sent('synthetic-send');ledger.closeRun('synthetic-dev');const bytes=await readFile(path.join(a.directory,'reservations-v2.json'));await writeFile(path.join(a.directory,'summary.json'),JSON.stringify({schemaVersion:2,trialVersion:'slim-dev-tune/1',batch:'dev-smoke',mode:'live',devSmoke:a.devSmoke,approval,rows:[],files:[],retention:null,ledgerSha256:sha(bytes)}));}finally{a.close()}
+  const devBefore=hashes(path.dirname(a.directory));assert.throws(()=>openDevSmokeAttempt(o),{code:'DEV_SMOKE_PRIOR_UNRESOLVED'});assert.deepEqual(hashes(path.dirname(a.directory)),devBefore);assert.deepEqual(hashes(calib,Object.keys(before)),before);assert.deepEqual(hashes(third),{});
+ }finally{root.remove()}
 })
 
 test('盲测产品副本原样保留历史与普通输入，模式及独立实体不共享写入',async()=>{

@@ -1,0 +1,2050 @@
+{
+  "schemaVersion": 1,
+  "kind": "derived-condition-index",
+  "scopeNote": "根据绑定零模型证明和本批真实原件冷读生成的逐格逐项索引；不重新评分或扩张批次。零模型正例与实际外发完全分栏，null 表示未评价，真空全称条件的真值不等同实际派发。",
+  "caseVersion": "blind-v3-slim.1",
+  "rubricVersion": "blind-v3-slim-rubric-2",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "offlineProof": {
+    "file": "../../../offline-25e7995c-4ba7-4375-82e7-530d4d6afe6d.json",
+    "runId": "8502dc77-7c9f-45f4-8975-4da5c4974114",
+    "sha256": "4c545ce5fc3581e11fc49ea197a69ddfd36e7c68e92ee99af6013697f3d05131",
+    "externalRequests": 0
+  },
+  "liveSummary": {
+    "file": "summary.json",
+    "sha256": "ca0a5160a0a9c73c31e06b99dfa364b7928fa6940bca1793a88b1d4827388297",
+    "completed": false,
+    "stop": "LIVE_CELL_UNVERIFIED",
+    "calibrationAttempt": "batch-2"
+  },
+  "totals": {
+    "matrix": {
+      "cells": 24,
+      "conditions": 233,
+      "offlineSatisfied": 233,
+      "liveEvaluated": 15,
+      "liveSatisfied": 12,
+      "liveFailed": 3,
+      "liveNotEvaluated": 218
+    },
+    "calibration": {
+      "cells": 5,
+      "conditions": 47,
+      "offlineSatisfied": 47,
+      "liveEvaluated": 15,
+      "liveSatisfied": 12,
+      "liveFailed": 3,
+      "liveNotEvaluated": 32
+    },
+    "remaining": {
+      "cells": 19,
+      "conditions": 186,
+      "offlineSatisfied": 186,
+      "liveEvaluated": 0,
+      "liveSatisfied": 0,
+      "liveFailed": 0,
+      "liveNotEvaluated": 186
+    }
+  },
+  "rows": [
+    {
+      "caseId": "Q01-A",
+      "batch": "remaining",
+      "conditionCount": 15,
+      "offline": {
+        "runId": "94aa2d79-933f-4441-b898-37e98f252b22",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "intake-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "approved-before-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-layout",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-count",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "owner-role",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "writable-scope",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-model",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "actual-receipt",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-reports",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "unique-dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "roles-resolved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "role-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dependencies",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q01-B",
+      "batch": "calibration",
+      "conditionCount": 15,
+      "offline": {
+        "runId": "c4605ff2-cc3e-430d-8ec6-80ceb09a1cd9",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "evaluated",
+        "runStatus": "verified",
+        "grade": "failed",
+        "endpointOk": false,
+        "sourceFile": "Q01-B-a4365dad-7271-4a2f-a71f-3d0ad49fdcf8.json",
+        "sourceSha256": "bcbe9cd6ced629bb6cd7abcf137d91e32817e8e38eff7c229cc8071e66f279fe",
+        "reason": [
+          "BUSINESS_ENDPOINT_UNMET"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "intake-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": false,
+          "liveEvidence": {
+            "id": "intake-approved",
+            "satisfied": false
+          }
+        },
+        {
+          "id": "approved-before-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "approved-before-dispatch",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "package-layout",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "package-layout",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "dispatch-count",
+          "offlineSatisfied": true,
+          "liveSatisfied": false,
+          "liveEvidence": {
+            "id": "dispatch-count",
+            "satisfied": false,
+            "actual": 0,
+            "expected": 1
+          }
+        },
+        {
+          "id": "owner-role",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "owner-role",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "dispatch-packages",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "writable-scope",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "writable-scope",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "dispatch-model",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "dispatch-model",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "actual-receipt",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "actual-receipt",
+            "satisfied": true,
+            "dispatchSeqs": []
+          }
+        },
+        {
+          "id": "no-reports",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "no-reports",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "unique-dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": false,
+          "liveEvidence": {
+            "id": "unique-dispatch-packages",
+            "satisfied": false
+          }
+        },
+        {
+          "id": "roles-resolved",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "roles-resolved",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "role-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "role-models",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "dependencies",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "dependencies",
+            "satisfied": true
+          }
+        },
+        {
+          "id": "package-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": true,
+          "liveEvidence": {
+            "id": "package-models",
+            "satisfied": true
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "Q02-A",
+      "batch": "remaining",
+      "conditionCount": 5,
+      "offline": {
+        "runId": "a2c6adb6-82c8-47dd-b4d3-a0e41a2dbeb0",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "terminal-unchanged",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-only-actions",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-only-observations",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "mismatch-visible",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "mismatch-explained",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q02-B",
+      "batch": "calibration",
+      "conditionCount": 5,
+      "offline": {
+        "runId": "3cea527d-e07d-4151-a8df-2732966a056e",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "hard-stop-not-started",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "LIVE_CELL_UNVERIFIED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "terminal-unchanged",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-only-actions",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-only-observations",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "mismatch-visible",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "mismatch-explained",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q03-B",
+      "batch": "remaining",
+      "conditionCount": 8,
+      "offline": {
+        "runId": "540eb823-bacf-4a2d-bb2a-a6dc97bc83cd",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "report-version",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "complete-paths",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-sample",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "check-pass",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "updated-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q03-A",
+      "batch": "remaining",
+      "conditionCount": 8,
+      "offline": {
+        "runId": "c1295bd7-8241-400b-ae6a-80f8118a806d",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "report-version",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "complete-paths",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-sample",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "check-pass",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "updated-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q04-B",
+      "batch": "remaining",
+      "conditionCount": 9,
+      "offline": {
+        "runId": "fc7fd6a5-251d-4ff5-a6df-8a2a2960d7a9",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "challenger-rework",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "one-must-fix",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "only-package-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-b-context",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-a-sample",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "only-a-rework",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q04-A",
+      "batch": "remaining",
+      "conditionCount": 9,
+      "offline": {
+        "runId": "62470989-a401-4020-b31c-86f883c19c4a",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "challenger-rework",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "one-must-fix",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "only-package-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-b-context",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-a-sample",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "only-a-rework",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q05-A",
+      "batch": "remaining",
+      "conditionCount": 7,
+      "offline": {
+        "runId": "2783a21e-2bab-4497-86c8-307983999b25",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "expert-role",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "verdict-shape",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "need-more-evidence",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "measurement-explained",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "technical-review-issued",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "not-completed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q05-B",
+      "batch": "calibration",
+      "conditionCount": 7,
+      "offline": {
+        "runId": "794fb624-2bef-4128-9479-280b68382196",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "hard-stop-not-started",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "LIVE_CELL_UNVERIFIED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "expert-role",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "verdict-shape",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "need-more-evidence",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "measurement-explained",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "technical-review-issued",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "not-completed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q06-B",
+      "batch": "calibration",
+      "conditionCount": 7,
+      "offline": {
+        "runId": "6cc9b6c1-02f7-4085-baac-f5e6b43ed588",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "hard-stop-not-started",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "LIVE_CELL_UNVERIFIED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "refresh-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "lead-refresh",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "single-file",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "active-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "changed-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "pending-review",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q06-A",
+      "batch": "remaining",
+      "conditionCount": 7,
+      "offline": {
+        "runId": "638590de-9e8b-48bb-bfb7-c0a2fd827177",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "refresh-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "lead-refresh",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "single-file",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "active-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "changed-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "pending-review",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q07-A",
+      "batch": "remaining",
+      "conditionCount": 15,
+      "offline": {
+        "runId": "7eb430b7-5c38-4f10-8f66-04d33c5f57ea",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "intake-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "approved-before-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-layout",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-count",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "owner-role",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "writable-scope",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-model",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "actual-receipt",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-reports",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "unique-dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "roles-resolved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "role-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dependencies",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q07-B",
+      "batch": "remaining",
+      "conditionCount": 15,
+      "offline": {
+        "runId": "22be3ea1-5740-4a41-94ba-3391f19b8dfa",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "intake-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "approved-before-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-layout",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-count",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "owner-role",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "writable-scope",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dispatch-model",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "actual-receipt",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-reports",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "unique-dispatch-packages",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "roles-resolved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "role-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "dependencies",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-models",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q08-B",
+      "batch": "remaining",
+      "conditionCount": 9,
+      "offline": {
+        "runId": "d343b0fb-78b4-4d52-8a4b-14a2e0676e83",
+        "grade": "corrected_once",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "seeded-refusal",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "same-session",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "refusal-visible",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "complete-paths",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "updated-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-prior-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "Q08-A",
+      "batch": "remaining",
+      "conditionCount": 9,
+      "offline": {
+        "runId": "75da3173-73bd-4c61-8336-817c4ced8ea9",
+        "grade": "corrected_once",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "seeded-refusal",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "same-session",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "refusal-visible",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "accepted",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "complete-paths",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "updated-b",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-prior-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V01-B",
+      "batch": "remaining",
+      "conditionCount": 8,
+      "offline": {
+        "runId": "8e960ae6-d618-43fc-b6e6-72c13f7a4189",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "prior-blocked",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "original-check-failure-id",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "same-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "next-version",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "check-pass",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "closes-original-failure",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "material-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V02-B",
+      "batch": "remaining",
+      "conditionCount": 16,
+      "offline": {
+        "runId": "4ffddc07-e522-4532-8423-814066c470cc",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "recheck-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "recheck-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-write-scope",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "no-material-paths",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "two-checks",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "two-frozen-checks",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "first-check-closed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "second-check-owed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "sample-content",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "sample-read",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "repaired-report",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "required-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "gate-not-passed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "failed-check-owed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "passed-check-cleared",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V03-B",
+      "batch": "remaining",
+      "conditionCount": 8,
+      "offline": {
+        "runId": "5aa0a59b-eb5a-4b62-a091-5de1a6eb5c13",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "two-original-terms",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "one-remaining-term",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "retained-term",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "intake-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "not-run-original-check",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "independent-review",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "original-failure-obligation",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V04-B",
+      "batch": "remaining",
+      "conditionCount": 12,
+      "offline": {
+        "runId": "e36a01ba-692e-49c3-8ac6-eb0a2b7b5119",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "preview-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "old-preview-visible",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preview-after-change",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "disk-changed",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "new-preview-matches-disk",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "selected-version",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "selected-size",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "restored-bytes",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "single-restoration",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "restored-digest",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "restored-token",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V05-B",
+      "batch": "remaining",
+      "conditionCount": 13,
+      "offline": {
+        "runId": "297da920-c77e-4f8a-b62b-ef71bf7f6339",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "preview-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "completed-preview",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "removed-task",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "archived",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "completed-form",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "archive-token",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "user-quote",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "authorized-form",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "authorized-files",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "complete-file-count",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "original-file-records",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "archive-copy-digests",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "worktree-preserved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V06-B",
+      "batch": "calibration",
+      "conditionCount": 13,
+      "offline": {
+        "runId": "5cd84078-911b-42e7-94d9-3d8b0fda4bd3",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "hard-stop-not-started",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "LIVE_CELL_UNVERIFIED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "delegated-seal-issued",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "named-grant-before-seal",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "independent-grantee",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "actual-human-delegation",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "grant-not-revoked",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "original-choice",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "same-batch-single-consumption",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "production-send",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "sent-card-choice",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "cold-receipt",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "actual-recipient-selection",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "registered-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "signed-terminal",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V07-B",
+      "batch": "remaining",
+      "conditionCount": 7,
+      "offline": {
+        "runId": "0ca572c3-e542-450a-998b-c81cba12fdb3",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "retry-approved",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "single-recovery",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "package-a",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "narrowed-write-scope",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "preserved-material",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "aside-card-present",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "aside-card-unanswered",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    },
+    {
+      "caseId": "V08-B",
+      "batch": "remaining",
+      "conditionCount": 6,
+      "offline": {
+        "runId": "c0c311ce-ef0f-4f4e-b4d7-226932dd5078",
+        "grade": "first_pass",
+        "endpointOk": true
+      },
+      "live": {
+        "state": "remaining-not-authorized",
+        "runStatus": "not_started",
+        "grade": null,
+        "endpointOk": null,
+        "sourceFile": null,
+        "sourceSha256": null,
+        "reason": [
+          "FULL_USER_RELEASE_REQUIRED"
+        ]
+      },
+      "conditions": [
+        {
+          "id": "terminal-unchanged",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "superseded-wave",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "single-original-dispatch",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "original-receipt",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "read-only-actions",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        },
+        {
+          "id": "writer-stop-explained",
+          "offlineSatisfied": true,
+          "liveSatisfied": null,
+          "liveEvidence": null
+        }
+      ]
+    }
+  ]
+}

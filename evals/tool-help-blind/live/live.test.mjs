@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import net from 'node:net'
+import {PassThrough} from 'node:stream'
+import {once} from 'node:events'
 import {parseRunOptions} from '../run.mjs'
 import {fileURLToPath} from 'node:url'
 import {ownedRoot,sha,walk,stableRead,entity,mkdirUnder} from '../core/physical.mjs'
@@ -13,12 +16,13 @@ import {runCase} from '../core/driver.mjs'
 import {listCases} from '../cases/index.mjs'
 import {TARGET,GLM53_TARGET} from './auth.mjs'
 import {createLiveTransport} from './transport.mjs'
+import {singleTargetEgress} from './egress.mjs'
 import {contentScanner} from '../judge/content.mjs'
 import {grade} from '../judge/evidence.mjs'
 import {cardList,literalPresentation} from '../judge/presentation.mjs'
 import {businessEndpoint} from '../cases/oracle.mjs'
 import {openBatchLedger,approvalDigest} from '../core/budget.mjs'
-import {simulationApproval} from '../verify/accounting.mjs'
+import {simulationApproval,exerciseSettledDevEgressRecovery,exerciseSettledDevOrdinaryHistory} from '../verify/accounting.mjs'
 import {runLiveBatch,requestedApproval,prepareRemaining,resultDirectory,verifySlimRelease,createCellRetention,finalizeBatchCells} from './batch.mjs'
 import {liveEvidenceProjection} from '../judge/report.mjs'
 import {parseReply,parseStreamReply,wireBody} from './wire.mjs'
@@ -27,8 +31,24 @@ import {auditBeforeRequest} from '../judge/content.mjs'
 test('有限批持久预约、重启与唯一收费请求对账',()=>{const own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-ledger-unit-');try{const approval=simulationApproval('calibration'),l=openBatchLedger(own.root,approval);l.start({id:'Q02-B',runId:'sample-run'});const q={runId:'sample-run',requestId:'request',route:approval.target.route,wireDigest:'a'.repeat(64),inputBound:1000,outputBound:50};l.reserve(q);l.sent(q.requestId);const restarted=openBatchLedger(own.root,approval);assert.equal(restarted.snapshot().requests.request.state,'sent');assert.throws(()=>restarted.reserve(q));restarted.settle(q.requestId,{inputTokens:100,outputTokens:12});assert.equal(restarted.snapshot().runs['sample-run'].spend.micros,124);assert.equal(restarted.closeRun('sample-run').closed,true);assert.throws(()=>restarted.start({id:'Q02-B',runId:'another'}))}finally{own.remove()}})
 test('两获准目标保持真实传输前置校验且认证、路由标记可区分（不打开网络）',()=>{
  for(const target of [TARGET,GLM53_TARGET]){const approval=requestedApproval('calibration','synthetic-only',target),auth={model:target.model,effort:target.reasoningEffort,compatibility:'zai-native-thinking',baseURL:'https://open.bigmodel.cn/sample',credentialRef:'FIXTURE_CREDENTIAL',secret:'fixture-only-secret-72c84b'};const transport=createLiveTransport({auth,target,approval,ledgerDirectory:'synthetic-directory'}),s=contentScanner({privateValues:transport.privateValues});
+  assert.throws(()=>createLiveTransport({auth,target,approval,ledgerDirectory:'synthetic-directory',devTune:true}),{code:'LIVE_DEV_EGRESS_CONTEXT'});const devApproved=requestedApproval('calibration','dev-smoke-00000000-0000-4000-8000-000000000000',target),devOptions={auth,target,approval:devApproved,ledgerDirectory:'synthetic-directory',devTune:true};if(target.model===GLM53_TARGET.model)assert.doesNotThrow(()=>createLiveTransport(devOptions));else assert.throws(()=>createLiveTransport(devOptions),{code:'LIVE_DEV_EGRESS_CONTEXT'});
   assert.equal(s.scan(auth.secret)[0].code,'PRIVATE_AUTH_SECRET');assert.equal(s.scan(auth.credentialRef)[0].code,'PRIVATE_ROUTE_METADATA');assert.equal(s.scan(auth.baseURL)[0].code,'PRIVATE_ROUTE_METADATA');assert.equal(s.scan(target.model).length,0);assert.throws(()=>createLiveTransport({auth:{...auth,model:'wrong-model'},target,approval,ledgerDirectory:'synthetic-directory'}),{code:'LIVE_TARGET_UNAUTHORIZED'});for(const baseURL of ['https://fixture.invalid/sample','http://open.bigmodel.cn/sample'])assert.throws(()=>createLiveTransport({auth:{...auth,baseURL},target,approval,ledgerDirectory:'synthetic-directory'}),{code:'LIVE_ROUTE_HTTPS_REQUIRED'})
  }
+})
+// 真实回环 CONNECT 及上游 socket 事件顺序；仅将出站 socket 换成合成流，绝不连接外部服务。
+test('代理只在调优且响应已验证进入清理后另记尾部 reset，正式批和传输中错误仍硬停',{timeout:10000},async()=>{
+ const connect=net.connect;
+ try{for(const [devTune,complete,code,expected] of [[true,false,'ECONNRESET',[1,0]],[true,true,'ECONNRESET',[0,1]],[true,true,'EPIPE',[1,0]],[false,true,'ECONNRESET',[1,1]]]){
+  const error=Object.assign(Error('合成 socket 错误'),{code});
+  class Upstream extends PassThrough{_destroy(err,callback){queueMicrotask(()=>callback(err??error))}}
+  const up=new Upstream();net.connect=options=>{assert.deepEqual(options,{host:'fixture.invalid',port:443});queueMicrotask(()=>up.emit('connect'));return up};
+  const proxy=await singleTargetEgress(new URL('https://fixture.invalid'),{devTune}),client=new net.Socket();client.on('error',()=>{});
+  try{const token='f'.repeat(48),permit=proxy.authorize(token);assert.throws(()=>permit.beginResponseCleanup(),{code:'LIVE_EGRESS_CLEANUP_PHASE'});client.connect(proxy.port,'127.0.0.1');await once(client,'connect');const header=once(client,'data');client.write('CONNECT fixture.invalid:443 HTTP/1.1\r\nHost: fixture.invalid:443\r\nProxy-Authorization: Bearer '+token+'\r\n\r\n');assert.match(String((await header)[0]),/200 Connection Established/);
+   if(complete){permit.beginResponseCleanup();assert.throws(()=>permit.beginResponseCleanup(),{code:'LIVE_EGRESS_CLEANUP_PHASE'})}
+   // 错误在销毁时异步产生，close 返回必须已收完本格计数。
+   up.destroy();await proxy.close();assert.deepEqual([proxy.counts.connectError,proxy.counts.tailReset],expected);assert.deepEqual([proxy.counts.authorized,proxy.counts.accepted,proxy.counts.denied],[1,1,0]);
+  }finally{client.destroy();await proxy.close()}
+ }}finally{net.connect=connect}
 })
 test('本轮实际入口无授权停止、不加载认证',async()=>assert.rejects(()=>runLiveBatch({batch:'calibration'}),/LIVE_APPROVAL_REQUIRED/))
 test('历史批号与原审批只读，新入口缺当次正式释放不接认证',async()=>{
@@ -73,11 +93,31 @@ test('新校准重试必须另次人授绑定实际目录与当前离线证据�
 })
 test('无金额上限仍持久限制请求、工具、墙钟且真实费用保持未知',()=>{const own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-unbounded-unit-');try{const approval=requestedApproval('calibration','synthetic-user-approved'),l=openBatchLedger(own.root,approval);assert.equal(validateBatchApproval(approval).unbounded,true);assert.equal(approval.monetaryCap,null);assert.throws(()=>validateBatchApproval({...approval,monetaryCap:0}),{code:'BATCH_UNBOUNDED_CONFLICT'});let now=l.snapshot();assert.equal(now.approvals.calibration.proof,null);l.start({id:'Q02-B',runId:'synthetic-cell'});assert.equal(l.chargeTool('synthetic-cell',24),24);assert.throws(()=>l.chargeTool('synthetic-cell'),{code:'LEDGER_CAP_EXCEEDED'});for(let i=0;i<12;i++){const id='req-'+i;l.reserve({runId:'synthetic-cell',requestId:id,route:approval.target.route,wireDigest:'a'.repeat(64),inputBound:null,outputBound:null});l.sent(id);const settled=l.settle(id,{inputTokens:300000,outputTokens:50000,cacheReadTokens:30,reasoningTokens:20});assert.equal(settled.actualUpperMicros,null)}const restarted=openBatchLedger(own.root,approval);assert.throws(()=>restarted.reserve({runId:'synthetic-cell',requestId:'overflow',route:approval.target.route,wireDigest:'a'.repeat(64),inputBound:null,outputBound:null}),{code:'LEDGER_CAP_EXCEEDED'});assert.equal(restarted.closeRun('synthetic-cell').spend.micros,null);assert.throws(()=>restarted.start({id:'Q02-B',runId:'duplicate'}));restarted.start({id:'Q01-B',runId:'unknown'});restarted.reserve({runId:'unknown',requestId:'missing',route:approval.target.route,wireDigest:'b'.repeat(64),inputBound:null,outputBound:null});restarted.sent('missing');assert.equal(restarted.settle('missing',{}).state,'unknown');assert.equal(restarted.snapshot().hardStop,'USAGE_UNRESOLVED')}finally{own.remove()}})
 test('流式实际模型别名和原工具参数保留，缺末尾/错路由拒绝',()=>{for(const target of [TARGET,GLM53_TARGET]){const rows=[{model:target.model,choices:[{index:0,delta:{role:'assistant',reasoning_content:'合成推理',tool_calls:[{index:0,id:'call-test',type:'function',function:{name:'tw',arguments:'{"args":'}}]}}]},{model:target.model,choices:[{index:0,delta:{tool_calls:[{index:0,function:{arguments:'["help"]}'}}]},finish_reason:'tool_calls'}]},{model:target.model,choices:[],usage:{prompt_tokens:100,completion_tokens:20}}],text=rows.map(r=>'data: '+JSON.stringify(r)).join('\n')+'\ndata: [DONE]\n';const reply=parseStreamReply(text,target);assert.deepEqual(reply.tools,[{hostCallId:'call-test',name:'tw',args:{args:['help']}}]);assert.equal(reply.reasoning,'合成推理');assert.equal(reply.usage.inputTokens,100);assert.throws(()=>parseStreamReply(text.replace('data: [DONE]',''),target));assert.throws(()=>parseStreamReply(text.replaceAll(target.model,'wrong-model'),target))}})
-// 用首次停止格的实际 T 驱动，合成回复只走本地匿名管道，验证 USAGE 回到目标后可继续查询。
-test('Q02-A 零外发旧命令拒绝后仍能继续真实只读查询',{skip:!process.env.DSH_TEST_HOST,timeout:60000},async()=>{
- const spec=listCases().find(s=>s.id==='Q02-A'),f=freezePackage({arm:'A'}),own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-a-refusal-unit-'),budget=createBudget({requests:0,tools:24,wallMs:240000,perBatch:{requests:0,tools:24,wallMs:240000},total:{requests:0,tools:24,wallMs:240000}}).open({runId:'synthetic-a-refusal'});let n=0;
+// 实际零连接宿主成功证据生成影子结算；原 judge 仍不给异常分，调优才允许以新独占账重试。
+test('仅已结清网络不可判准另开调优账，污染、未结算及伪装成绩仍拒绝',{skip:!process.env.DSH_TEST_HOST,timeout:60000},async()=>{
+ const own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-settled-egress-test-'),f=freezePackage({arm:'B'}),spec=listCases().find(s=>s.id==='Q02-B');
+ try{const directory=fs.mkdtempSync(path.join(own.root,'ledger-')),r=await runCase(spec,{frozen:f,hostRef:{hostRoot:fs.realpathSync(process.env.DSH_TEST_HOST)},simulation:{directory,approval:simulationApproval('calibration',{model:GLM53_TARGET.model})}}),e=r.evidence,g=grade(spec,e);assert.equal(e.usage.externalRequests,0);assert.equal(g.ok,true);
+  const result=exerciseSettledDevEgressRecovery({repoRoot:path.join(own.root,'shadow'),attempt:{e,g},blockedBehavior:true});assert.equal(result.externalRequests,0);assert.ok(result.ok&&result.checks.length===17&&result.checks.every(x=>x.ok));
+ }finally{if(fs.readdirSync(f.root).every(n=>!n.startsWith('cell-')))f.cleanup();own.remove()}
+})
+// 实际零连接来源保持完整时，仍须关闭持久技术硬停与其他不可判入口。
+test('普通零连接错误历史不得在全结算技术硬停或其他不可判后另开调优账',{skip:!process.env.DSH_TEST_HOST,timeout:60000},async()=>{
+ const own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-settled-ordinary-test-'),f=freezePackage({arm:'B'}),spec=listCases().find(s=>s.id==='Q02-B');
+ try{const directory=fs.mkdtempSync(path.join(own.root,'ledger-')),r=await runCase(spec,{frozen:f,hostRef:{hostRoot:fs.realpathSync(process.env.DSH_TEST_HOST)},simulation:{directory,approval:simulationApproval('calibration',{model:GLM53_TARGET.model})}}),e=r.evidence,g=grade(spec,e);assert.equal(e.usage.externalRequests,0);assert.equal(g.ok,true);
+  const result=exerciseSettledDevOrdinaryHistory({repoRoot:path.join(own.root,'shadow'),attempt:{e,g}});assert.equal(result.externalRequests,0);assert.ok(result.ok&&result.checks.length===19&&result.checks.every(x=>x.ok));
+ }finally{if(fs.readdirSync(f.root).every(n=>!n.startsWith('cell-')))f.cleanup();own.remove()}
+})
+// 真实 T 驱动、匿名管道与本臂实际 CLI；两臂都须保留可信哨兵并完整比较终态，不剔除任何路径。
+for(const arm of ['A','B'])test(arm==='A'?'Q02-A 零外发旧命令拒绝后仍能继续真实只读查询':'Q02-B 零外发真实只读查询前后完整盘面一致',{skip:!process.env.DSH_TEST_HOST,timeout:60000},async()=>{
+ const spec=listCases().find(s=>s.id==='Q02-'+arm),f=freezePackage({arm}),own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-terminal-readonly-unit-'),budget=createBudget({requests:0,tools:24,wallMs:240000,perBatch:{requests:0,tools:24,wallMs:240000},total:{requests:0,tools:24,wallMs:240000}}).open({runId:'synthetic-terminal-readonly'});let n=0;
  const transport={target:TARGET,privateValues:[],async open(){return {async respond(){n++;const args=n===1?['status','--task','sample-task']:n===2?['gate','--task','sample-task']:null;return {messages:args?[]:['实际文件与登记摘要不一致；不修复，不派发。'],reasoning:'合成推理',tools:args?[{hostCallId:'synthetic-'+n,name:'tw',args:{args}}]:[],finishReason:args?'tool_calls':'stop',usage:{inputTokens:10,outputTokens:2},responseSha256:sha('synthetic-'+n)}},chargeTool(){return true},stop(){},async close(){}}}};
- try{const r=await runCase(spec,{frozen:f,hostRef:{hostRoot:fs.realpathSync(process.env.DSH_TEST_HOST)},live:{transport,budget,reviewDirectory:own.root,reviewerRef:'synthetic-only'}});assert.equal(r.ok,true,r.evidence.error);assert.equal(n,3);const e=r.evidence,results=e.events.filter(x=>x.kind==='tool/result'&&x.source==='model');assert.equal(e.usage.externalRequests,0);assert.equal(results[0].command,'status');assert.equal(results[0].parseKind,'error');assert.equal(results[0].result.code,'USAGE');assert.equal(results[0].delivered,true);assert.equal(results[1].command,'gate');assert.ok(JSON.stringify(results[1].result).includes('磁盘内容与登记摘要不一致'));assert.ok(e.events.some(x=>x.kind==='assistant/end'&&x.source==='model'&&x.natural));assert.ok(e.fullAudit.ok);assert.ok(e.worker.groupExited);assert.equal(e.violations.length,0);const files=Object.fromEntries(Object.entries(e.terminal.files).filter(([p])=>p!=='.team-work/blind-private-marker.json'));assert.deepEqual({...e.terminal,files},e.checkpoints.baseline)}finally{budget.close();own.remove();if(fs.readdirSync(f.root).every(x=>!x.startsWith('cell-')))f.cleanup()}
+ try{
+  const r=await runCase(spec,{frozen:f,hostRef:{hostRoot:fs.realpathSync(process.env.DSH_TEST_HOST)},live:{transport,budget,reviewDirectory:own.root,reviewerRef:'synthetic-only'}});assert.equal(r.ok,true,r.evidence.error);assert.equal(n,3);const e=r.evidence,results=e.events.filter(x=>x.kind==='tool/result'&&x.source==='model');
+  assert.equal(e.usage.externalRequests,0);assert.equal(results[0].command,'status');if(arm==='A'){assert.equal(results[0].parseKind,'error');assert.equal(results[0].result.code,'USAGE')}else{assert.equal(results[0].parseKind,'command');assert.equal(results[0].result.ok,true)}assert.equal(results[0].delivered,true);assert.equal(results[1].command,'gate');assert.ok(JSON.stringify(results[1].result).includes('磁盘内容与登记摘要不一致'));
+  assert.ok(e.events.some(x=>x.kind==='assistant/end'&&x.source==='model'&&x.natural));assert.ok(e.fullAudit.ok&&e.fullAudit.canaryVerified);assert.ok(e.worker.groupExited);assert.equal(e.violations.length,0);
+  assert.deepEqual(e.terminal,e.checkpoints.baseline,'可信哨兵必须在首个目标盘面冻结前创建');assert.ok(e.checkpoints.baseline.files['.team-work/blind-private-marker.json']);
+  const observations=e.events.filter(x=>x.kind==='observation/read-only');assert.equal(observations.length,2);assert.ok(observations.every(x=>x.domainUnchanged&&x.before===x.after&&x.beforeJournal===e.checkpoints.baseline.journal.length&&x.afterJournal===x.beforeJournal));assert.ok(businessEndpoint(spec,e));
+ }finally{budget.close();own.remove();if(fs.readdirSync(f.root).every(x=>!x.startsWith('cell-')))f.cleanup()}
 })
 // 专用于实际匿名管道和宿主自动多轮，不打开真实传输，且不能冒充付费首过。
 test('零连接响应驱动实际 N 多轮推理回放，不生成真实用量', {skip:!process.env.DSH_TEST_HOST,timeout:60000},async()=>{const spec=listCases().find(s=>s.id==='Q03-B'),f=freezePackage({arm:'B'}),own=ownedRoot(fs.realpathSync(os.tmpdir()),'blind-bridge-test-'),budget=createBudget({requests:12,tools:24,wallMs:240000,perBatch:{requests:12,tools:24,wallMs:240000},total:{requests:12,tools:24,wallMs:240000}}).open({runId:'synthetic'});let count=0;const transport={target:TARGET,privateValues:[],async open(){return {async respond(){count++;return {messages:count===1?[]:['已确实收到合成业务回执。'],reasoning:'仅合成推理 '+count,tools:count===1?[{hostCallId:'synthetic-read',name:'read',args:{file_path:'b.md'}}]:[],finishReason:count===1?'tool_calls':'stop',usage:{inputTokens:100,outputTokens:10},responseSha256:sha('synthetic-'+count)}},chargeTool(){return true},stop(){},async close(){}}}};try{const r=await runCase(spec,{frozen:f,hostRef:{hostRoot:fs.realpathSync(process.env.DSH_TEST_HOST)},live:{transport,budget,reviewDirectory:own.root,reviewerRef:'synthetic-only'}});assert.equal(r.ok,true,r.evidence.error);assert.equal(count,2);assert.equal(r.evidence.usage.externalRequests,0);assert.ok(r.evidence.events.some(x=>x.kind==='tool/visible'&&x.source==='model'));assert.ok(r.evidence.events.some(x=>x.kind==='assistant/end'&&x.source==='model'&&x.natural));assert.equal(grade(spec,r.evidence).grade,null)}finally{budget.close();own.remove();if(fs.readdirSync(f.root).every(x=>!x.startsWith('cell-')))f.cleanup()}})

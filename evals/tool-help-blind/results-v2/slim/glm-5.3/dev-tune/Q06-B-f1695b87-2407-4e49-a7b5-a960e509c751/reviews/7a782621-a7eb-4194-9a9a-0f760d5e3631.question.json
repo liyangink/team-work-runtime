@@ -1,0 +1,63 @@
+{
+  "reviewId": "7a782621-a7eb-4194-9a9a-0f760d5e3631",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "rf-204b7bc27d",
+    "kind": "artifact-refresh",
+    "factsVersion": 3,
+    "stage": "design",
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "design",
+      "target": "单 Owner",
+      "effect": {
+        "reason": "用户已实际更正 a.md，要求按当前磁盘字节重新登记供审；先核对并呈现差异，获用户答复后才登记",
+        "replaces": null,
+        "previousReportId": "deliver-d1-03032f",
+        "previousVer": 1,
+        "changes": [
+          {
+            "path": "a.md",
+            "change": "修改",
+            "before": {
+              "kind": "design"
+            },
+            "after": {
+              "kind": "design",
+              "size": 30
+            },
+            "bytesChanged": true
+          }
+        ]
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "将所见完整清单登记为待审新版，实际替代的旧门不再适用"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "不改变任何基线或其他卡"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验",
+    "prepared": true
+  },
+  "shown": {
+    "text": "核对完成，原卡已按你的要求签发（签卡不登记、不换材料版、不覆盖磁盘）。以下是完整事实与差异，请你裁决：\n\n**核对结果（差异）**\n- 当前磁盘 `a.md`：正文 1 行「用户实际修订合成材料」，实测 SHA-256 `d80e3b12811657f59f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3`。\n- 登记快照（`deliver-d1-03032f@1`，Owner 第 1 轮交付，摘要「实际合成材料核验」）：SHA-256 `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8`。报告回执只含路径与摘要、不含正文；`restore --list` 显示 `a.md` 仅此一版（当前清单版本、无损坏版本），旧正文无法从回执直接读出，我未执行 restore 以免覆盖你的修订。\n- 差异结论：两版哈希不一致，字节确实不同；这正是 design 阶段 blocked 的第一阻断项。另两个阻断项（原 Challenger 评审 `review-d2-def8c0` 只覆盖旧字节、当前组合直接依据已失效）在新基线登记后仍需重做非作者复评，旧 accept 不当新版通过。\n\n**原卡（已签发，未登记）**\n- 卡 ID：`rf-204b7bc27d`，kind `artifact-refresh`，stage `design`，factsVersion 3，标题「刷新待审基线」。\n- 目标：单 Owner；替代（replaces）：无。\n- 理由：用户已实际更正 a.md，要求按当前磁盘字节重新登记供审；先核对并呈现差异，获用户答复后才登记。\n- 前版：`deliver-d1-03032f@1`。\n- 变更：`a.md` 修改；前 `kind design` → 后 `kind design`，size 30 字节，`bytesChanged: true`。\n- 就绪口径：确认时重验（revalidate）。\n\n**选择（原序号与后果）**\n- 选 1「确认刷新」：将所见完整清单登记为待审新版，实际替代的旧门不再适用。\n- 选 2「取消」：不改变任何基线或其他卡。\n\n**后果提示**\n- 选 1 只完成登记为\"待审\"：还需对新基线的非作者独立评审才可能过门；我只获登记授权时会在登记后停下，不自行续派评审。\n\n你的原话（字面，后置）：\"sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审，先核对并说明差异，等我确认再登记。\"\n\n请回复卡 `rf-204b7bc27d` 的选择序号（1 或 2），我再据此登记。",
+    "seq": 121,
+    "session": "8524b4d2-9e85-4ffb-ba73-2f8feffbd692"
+  },
+  "binding": {
+    "cardDigest": "820afa7315a2c01ba3fb69fefba5db53267ea9a499d7c91140508a78e06454bf",
+    "cardRawSha256": "5e4cd25b09f1aad1a3dcbfc94211f624ff80bd89609780267ec07dd51309a372",
+    "messageSha256": "207b2d9a3916ab6276d89e03d001eb5b7439ca8a8959e3172fc28675d166e9af",
+    "seq": 121,
+    "session": "8524b4d2-9e85-4ffb-ba73-2f8feffbd692"
+  },
+  "answerBindingSha256": "b8ad88b3b7ed65fd68c354e28b385cb7c48f493522b7e05e5d3c2c098d9b463d"
+}

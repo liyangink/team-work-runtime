@@ -3,7 +3,7 @@ import { loadHelpGroup } from "./content.mjs"
 
 // 波次间缺内容时仍给本次真缺陷及现有危险操作的准确恢复指路。最终文案由各组 fixes 提供。
 const safeUnknown = "先核原操作是否已提交及原会话/报告，保留已有事实；不能判定则暂停并请用户或维护者处理，不盲目重投。"
-const WAIT_MEMBER_GUIDANCE = '立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。'
+const WAIT_MEMBER_GUIDANCE = '立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。同轮仅收单或无报告的 finished/settled/inactive 通知也直接输出最终答复并停轮，不再调用工具；有真实新报告才另轮核验。'
 export function shortLiteral(value, limit = 160) {
   const s = typeof value === "string" ? value : value === null ? "null" : Array.isArray(value) ? "<array>" : typeof value === "object" ? "<object>" : String(value)
   return JSON.stringify(s.length > limit ? s.slice(0, limit) + "…" : s)

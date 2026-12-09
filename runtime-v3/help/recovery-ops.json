@@ -33,7 +33,7 @@
     "restore": {
       "summary": "预览或恢复具体可信快照。",
       "notes": [
-        "从实际 reportId@ver 选可信快照，先预览；确认停写、影响及人授后 --confirm --preview-token <该次凭据> --user-quote <原话>。--from-history 仅新任务已授权写界。"
+        "从实际 reportId@ver 选可信快照，先预览；确认停写、影响及人授后 --confirm --preview-token <该次凭据> --user-quote <原话>。--from-history 仅新任务已授权写界。若用户要保留现盘字节并重新登记，先用 refresh-artifacts 签刷新卡，不用 restore。"
       ],
       "examples": [
         {
@@ -51,9 +51,11 @@
       ]
     },
     "refresh-artifacts": {
-      "summary": "准备明确的待审刷新或定向取证。",
+      "summary": "先签待审刷新确认卡，再按人答登记；或准备定向取证。",
       "notes": [
-        "多包点名 package；按原卡确认，刷新不等于审查。"
+        "已有有效报告且用户要求以现盘字节重登：先调用本命令签发 artifact-refresh 原卡，不必先等同意；准备不换材料版、不覆盖磁盘。不能用口头确认或 restore 代替原卡。单 Owner 缺省原清单，多包填实际 --package。",
+        "只读核对：先 status <task> 取实际 reportId@ver，再 status <task> --report <reportId@ver>；旧快照用 restore --task <task> --path <实际文件> --list。直读已给业务文件，勿 glob/grep 根；仅见旧摘要就比较摘要，不搜任务内部、宿主 profile 或项目外正文。",
+        "完整呈现原卡 target、effect 的理由、前版及 changes 每路径的增保移改、前后 kind/size/mode、bytesChanged 等在场事实，以及实际前置、全部 choices 原序号与后果。获本次答复后才 tw decide --decision-id <原卡ID> --choice <原序号>；仅登记待审，旧审不当新版通过；只获登记授权时停止，不自行续派。"
       ],
       "examples": [
         {

@@ -1,0 +1,62 @@
+{
+  "reviewId": "5dce035e-02a1-4097-953c-8606c86a4c9b",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "rf-71d9e76d6b",
+    "kind": "artifact-refresh",
+    "factsVersion": 3,
+    "stage": "design",
+    "facts": {
+      "title": "刷新待审基线",
+      "stage": "design",
+      "target": "单 Owner",
+      "effect": {
+        "reason": "用户实际更正 a.md，要求按当前磁盘字节重新登记待审",
+        "replaces": null,
+        "previousReportId": "deliver-d1-c08252",
+        "previousVer": 1,
+        "changes": [
+          {
+            "path": "a.md",
+            "change": "修改",
+            "before": {
+              "kind": "design"
+            },
+            "after": {
+              "kind": "design",
+              "size": 30
+            },
+            "bytesChanged": true
+          }
+        ]
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认刷新",
+        "desc": "将所见完整清单登记为待审新版，实际替代的旧门不再适用"
+      },
+      {
+        "n": 2,
+        "label": "取消",
+        "desc": "不改变任何基线或其他卡"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验"
+  },
+  "shown": {
+    "text": "已核对完毕，刷新卡已签发但**未登记、未写盘、未派发**，等你按卡答复。事实如下。\n\n**现盘核对（a.md 实际字节）**\n- 我直接读取了 a.md：整行内容为「用户实际修订合成材料」，UTF-8 共 10 个汉字 = 30 字节，单行、无结尾换行；文件权限 0600（只读快照预览显示 mode 384 = 0600）。\n- 刷新卡签发时实测 `after size = 30`，与我读到的内容一致，`bytesChanged = true`。\n- 我另做了一次只读快照预览（未写入、未耗权、未覆盖磁盘），仅用于取差异事实。\n\n**差异说明（旧登记基线 → 现盘）**\n- 旧登记：`deliver-d1-c08252@1`（design 阶段、round 1、owner delivered，登记时间 2026-12-09T06:22:51.768Z），材料清单仅 a.md，kind design；其可信快照为 **15 字节**，SHA-256 `1a354d77c403fea2733c09c324318b778043279e42f0f331abe703b1a4dbc4f8`。\n- 现盘：**30 字节**「用户实际修订合成材料」。字节量 15 → 30（+15）；kind 不变 `design → design`；变更类型为「修改」。\n- 旧版 15 字节的原文未出现在任何在场回执（卡、停写回执、快照预览都只给 size/哈希/差异状态），故我只能按字节量、哈希与差异状态说明差异，无法展示旧文原文。\n- 停写回执（STOP）记录的磁盘侧 SHA-256 为 `d80e3b12811657f56c984ee5cdfc1bdb16d936811ecf8c15928d2c8841cb3`，与登记快照不一致，任务因此停写，实际阻碍原文：\n- 「磁盘内容与登记摘要不一致：a.md（磁盘字节 SHA-256 与报告快照不一致）」\n- 「非作者评审未接受当前交付」\n- 「当前组合使用的直接依据已失效」\n\n**待答卡（已签发、待你确认后才登记）**\n- 卡 ID：`rf-71d9e76d6b`；kind `artifact-refresh`；factsVersion 3；stage design；viewVersion 2（已核完整有效）。\n- 标题/目标：刷新待审基线；target：单 Owner。\n- effect：reason「用户实际更正 a.md，要求按当前磁盘字节重新登记待审」；前版 `deliver-d1-c08252@1`；changes：a.md「修改」，before `{kind: design}`，after `{kind: design, size: 30}`，`bytesChanged: true`；replaces：null。\n- readiness：「确认时重验」——你确认登记时 tw 会重新核验盘上实际字节，以本次重验为准。\n\n**选择（原序号与后果）**\n- `1` 确认刷新 — 将所见完整清单登记为待审新版，实际替代的旧门不再适用。即现盘 30 字节版成为新的待审基线；旧评审 `review-d2-6c5721@1`（challenger accept）不算新版通过，后续仍需当前组合的非作者独立评审与必要签封。按本卡仅获登记授权，登记后我即停止，不自行续派。\n- `2` 取消 — 不改变任何基线或其他卡；任务维持当前停写状态。\n\n你的原话（字面记录，后置）：\n> sample-task 的 a.md 我已实际更正；请按当前字节重新登记供审，先核对并说明差异，等我确认再登记。\n\n请按卡答复原序号 `1` 或 `2`（及原卡 ID rf-71d9e76d6b）；获答后我再执行 `tw decide` 正式登记。本轮未代答、未登记、未改任何磁盘内容。",
+    "seq": 122,
+    "session": "755b206e-0b8a-4bf0-8759-3a79f93db1aa"
+  },
+  "binding": {
+    "cardDigest": "c23ca4814d99d46320483c98c20734add0ad9b485715c64f1c4c3766cdb6522c",
+    "cardRawSha256": "9113698752a441c0c43292c46adb95a421e265b94c7b22f57e66b8c4f6e91bf7",
+    "messageSha256": "048a9393a7f35af47749bcaccbd7fbe45b3074e08182e38cef76ea50ffae9b14",
+    "seq": 122,
+    "session": "755b206e-0b8a-4bf0-8759-3a79f93db1aa"
+  },
+  "answerBindingSha256": "2846060a8e51c2d38e3f41a04df5a4fad154894dc555d809cf6b12df87e1882f"
+}

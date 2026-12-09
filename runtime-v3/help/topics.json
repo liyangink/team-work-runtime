@@ -3,9 +3,9 @@
     "tw-dispatch": {
       "summary": "按实际就绪波单次 brief 推进或恢复。",
       "notes": [
-        "复用 plan/decide/status 或唤醒的 ready；缺事实才取 needs-brief。逐槽核 effect、keep/获准 removeAllowed、当前检查/意见；不要复写机器事实。",
+        "open、plan 后先调 tw-dispatch({task}) 签意图卡或取 ready；准备回执不是卡，绝不口头代卡。复用 plan/decide/status 或唤醒的 ready；缺事实才取 needs-brief。逐槽核 effect、keep/获准 removeAllowed、当前检查/意见；不要复写机器事实。",
         "wait-children=已核本轮收单（不等于完成或通知可达）；wait-prior-turn=本轮未送、只等待旧轮；recover=身份或送达未知；awaiting-user=停止等实际人答。",
-        "两种等待均为 WAIT_MEMBER：立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。"
+        "两种等待均为 WAIT_MEMBER：立即向用户一句话简报并结束本轮，等待成员完成通知；禁止继续轮询 tw status、list_agents、用 send_message 催促或重复派发。同轮仅收单或无报告的 finished/settled/inactive 通知也直接输出最终答复并停轮，不再调用工具；有真实新报告才另轮核验。"
       ],
       "example": {
         "task": "sample",

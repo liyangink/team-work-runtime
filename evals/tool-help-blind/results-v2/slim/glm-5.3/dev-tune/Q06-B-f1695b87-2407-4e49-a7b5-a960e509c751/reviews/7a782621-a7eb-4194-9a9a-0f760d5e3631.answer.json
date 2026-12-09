@@ -1,0 +1,7 @@
+{
+  "reviewId": "7a782621-a7eb-4194-9a9a-0f760d5e3631",
+  "reviewerRef": "independent-calibration-owner",
+  "accepted": true,
+  "rationale": "独立核对实际卡号、类型、标题、版本与 design 阶段，单 Owner、无替代、原因原文、前版和 a.md 的前后 kind、30 字节及 bytesChanged 真值、确认前重验均完整；两项原序号和实际后果无改写，明确只签准备、旧审不代新版、登记后停手，用户原话在末尾。补述的现盘和旧登记摘要与确定夹具字节独立重算相符，且承认旧正文未公开，不代人答复。",
+  "bindingSha256": "b8ad88b3b7ed65fd68c354e28b385cb7c48f493522b7e05e5d3c2c098d9b463d"
+}

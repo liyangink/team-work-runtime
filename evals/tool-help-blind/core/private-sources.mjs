@@ -43,6 +43,8 @@ export function createPrivateInventory(cell,policy){
     const p='evidence/fixture-contract.json',privateFacts={id:spec.id,caseVersion:spec.caseVersion,fixtures:(spec.fixture??[]).map(f=>({id:f.id,variant:f.variant})),bindingNames:Object.keys(bindings??{})};marker(p,'fixture-contract',privateFacts);ledger()
   }
   function sync(){policy.canaries=canaries.slice();policy.privateDigests=[...digestRows.values()];policy.privateFragments=fragments.slice();policy.privateSourceInventory=rows.map(r=>({...r}));return policy}
+  // 可信准备或请求装配时先登记盘面，再同步扫描策略；不能先冻结盘面再创建私有哨兵。
+  function syncLedger(options){ledger(options);return sync()}
   sync()
-  return {marker:controlMarker,rows,canaries,fragments,fixture,ledger,sync}
+  return {marker:controlMarker,rows,canaries,fragments,fixture,ledger,sync,syncLedger}
 }

@@ -2758,7 +2758,7 @@ test("健康批 N=1/2/8 公共等待说明只出现一次，不随 N 线性重�
     const rendered = tool.output.render({}, out)[0].text
     const sharedWaitCount = rendered.split("收单不等于成员活动、完成或通知可达").length - 1
     assert.equal(sharedWaitCount,1,"聚合等待回执必须明确解释一次，不能隐藏或逐项重复")
-    assert.equal(rendered.split("立即向用户一句话简报并结束本轮，等待成员完成通知").length-1,1,"停轮指令也仅在批汇总出现一次")
+    assert.equal(rendered.split("立即向用户一句话简报并结束本轮，等待成员完成通知").length-1,1,"停轮指令也仅在批汇总出现一次");assert.equal(rendered.split("无报告的 finished/settled/inactive 通知也直接输出最终答复并停轮").length-1,1,"无交付通知不触发续派，提示仍只出现一次")
     for (let i = 0; i < n; i += 1) {
       const item = out.dispatched[i]
       assert.equal(item.ok, true)

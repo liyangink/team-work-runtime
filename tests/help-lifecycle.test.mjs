@@ -205,6 +205,15 @@ test("生命周期短例在实际隔离任务完整执行（准备、意图、�
   const journal=JSON.parse('['+(await readFile(path.join(f.projectRoot,'.team-work/tasks/sample/journal.jsonl'),'utf8')).trim().split('\n').join(',')+']');assert.equal(journal.filter(e=>e.type==='dispatched').length,1)
   assert.equal(journal.find(e=>e.type==='dispatched').detail.lease.key,sent.waves[0].key)
 })
+test("只读状态与门查询如实说明实际阻碍，保持停止及零业务写入", async t => {
+  const f=await fixture(t);await open(f,'implementation','--expert-review','skip');await confirm(f,await prepare(f,'--writable','docs/a.md:source'));const [owner]=await nextWave(f,'owner');
+  await f.write('docs/a.md','合成原材料');accepted(await f.task('deliver','--key',owner.dispatchKey,'--outcome','delivered','--summary','核验示例','--path','docs/a.md'));await f.write('docs/a.md','合成修订材料');
+  const before=await tree(f.projectRoot);
+  for(const cmd of ['status','gate']){
+    const result=ok(await f.task(cmd)),help=ok(await f.call(['help',cmd]));assert.match(JSON.stringify(result.receipt.blockers),/磁盘内容与登记摘要不一致/);assert.equal(result.receipt.effect,'observed');assert.equal(result.receipt.disposition,'STOP');assert.match(help.summary,/实际(?:原因|阻碍原文)/);assert.match(help.notes.join(' '),/实际阻碍原文.*完整句/);assert.ok(Buffer.byteLength(JSON.stringify(help))<=900);
+  }
+  assert.deepEqual(await tree(f.projectRoot),before);
+})
 async function rejectedWithoutWrite(f,argv,code,rule,pattern){const before=await tree(f.projectRoot),r=await f.call(argv);assert.equal(r.ok,false,JSON.stringify(r));assert.equal(r.code,code,JSON.stringify(r));assert.ok(r.issues?.some(x=>x.rule===rule),rule+JSON.stringify(r));assert.ok(r.fix);assert.deepEqual(await tree(f.projectRoot),before);return r}
 test("生命周期 L4：开单整槽与 gap、意图答复、roles 模式、run 废弃参数、路由依据的真实拒绝", async (t) => {
   const f = await fixture(t)

@@ -1,10 +1,11 @@
 // 固定审批批的唯一真实入口：先验当前零模型证据，后挂只读认证，逐格预约并独占导出。
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual as same} from 'node:util'
 import {validateBatchApproval,openBatchLedger,approvalDigest,createBudget} from '../core/budget.mjs'
-import {invariant,sha,entity,walk,hashes,stableRead,mkdirUnder} from '../core/physical.mjs'
+import {invariant,sha,entity,walk,hashes,stableRead,mkdirUnder,ownedRoot,inside,stableWrite} from '../core/physical.mjs'
 import {selection,limits,listCases,caseDigest,CASE_VERSION} from '../cases/index.mjs'
 import {freezePackage,publicAReferences,publicBReferences,publicSkillFiles,publicClarityFiles} from '../core/isolation.mjs'
 import {runCase} from '../core/driver.mjs'
@@ -48,7 +49,7 @@ export function resultDirectory(repo,batch,target=TARGET,calibrationAttempt){
 }
 export function authorizeBatch({batch,approval}){invariant(Object.hasOwn(selection,batch)&&approval?.batch===batch,'LIVE_APPROVAL_REQUIRED');return validateBatchApproval(approval)}
 export function requestedApproval(batch,decisionRef,target=TARGET){invariant(exactTarget(target),'LIVE_TARGET_UNAUTHORIZED');const a={version:1,mode:'live',batch,caseDigest,ids:selection[batch],decisionRef,target:{route:target.provider,model:target.model,effort:target.reasoningEffort},unboundedMonetary:true,monetaryCap:null,proof:null,batchMicros:null,totalMicros:null};return {...a,digest:approvalDigest(a)}}
-function writeResult(directory,name,value,privateValues){const text=typeof value==='string'?value:JSON.stringify(value)+'\n';invariant(contentScanner({privateValues}).scan(text).length===0,'LIVE_EXPORT_PRIVATE_VALUE');const file=path.join(directory,name);fs.writeFileSync(file,text,{flag:'wx',mode:0o600});return {name,sha256:sha(text)}}
+function writeResult(directory,name,value,privateValues){const text=typeof value==='string'?value:JSON.stringify(value)+'\n';invariant(contentScanner({privateValues}).scan(typeof value==='string'?value:JSON.parse(text),{reportView:true}).length===0,'LIVE_EXPORT_PRIVATE_VALUE');const file=path.join(directory,name);fs.writeFileSync(file,text,{flag:'wx',mode:0o600});return {name,sha256:sha(text)}}
 function verifyOffline(repo,hostRoot,proof,target){invariant(exactTarget(proof?.liveTarget)&&proof.liveTarget.model===target.model&&proof?.ok===true&&proof.privacy?.ok===true&&proof.privacy.externalRequests===0&&proof.mode==='offline'&&proof.externalRequests===0&&['Z1','Z2','Z3','Z4','Z5','Z6','Z7'].every(k=>proof.gates?.[k]===true)&&proof.registry?.caseDigest===caseDigest&&proof.catalogCoverage?.probes===3&&proof.catalogCoverage?.native===20&&JSON.stringify(proof.auxiliaryCoverage?.arms)===JSON.stringify(['A','B'])&&proof.auxiliaryCoverage.entriesPerArm===2&&proof.topicCoverage?.length===4&&proof.topicCoverage.every(x=>x.ok===true)&&proof.implementationDigest===implementationDigest(repo)&&proof.host?.digest===hostDigest(hostRoot),'LIVE_OFFLINE_PROOF_REQUIRED')}
 const caps=v=>({requests:v.requests,tools:v.tools,wallMs:v.minutes*60_000});
 const hex64=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),runUuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x),alias=x=>sha(x).slice(0,24);
@@ -92,30 +93,71 @@ export function prepareRemaining({repoRoot,approval,release,offlineProof,calibra
  invariant(stableRead(base,prefix+'reservations-v2.json').equals(ledger),'CALIBRATION_LEDGER_CHANGED');
  const directory=resultDirectory(repoRoot,'remaining',target);fs.writeFileSync(path.join(directory,'reservations-v2.json'),ledger,{flag:'wx',mode:0o600});return {directory,prior:prior.rows,calibrationRelease:{decisionRef:approval.decisionRef,summarySha256:release.summarySha256,ledgerSha256:prior.ledgerSha256,...(calibrationAttempt?{calibrationAttempt}:{})}}
 }
+// 一批一个独占临时根。格和会话保留原物理位置（会话头的 cwd 仍可定位），不迁入 Git 结果树。
+export function createCellRetention(repoRoot){
+ const repo=fs.realpathSync(repoRoot),scratch=fs.realpathSync(os.tmpdir());invariant(!inside(repo,scratch),'SCRATCH_IN_REPO');
+ const anchor=ownedRoot(scratch,'blind-retained-'),root=anchor.root,stat=fs.lstatSync(root),manifest={version:1,finalized:false,cleanupAllowed:false,cells:[],unresolved:[]};
+ const save=()=>stableWrite(root,'manifest.json',JSON.stringify(manifest,null,2)+'\n');save();
+ const record=entry=>{
+  invariant(entry&&['retained','discarded','unresolved'].includes(entry.status)&&typeof entry.caseId==='string'&&typeof entry.runId==='string'&&!manifest.cells.some(x=>x.runId===entry.runId),'LIVE_RETENTION_RECORD_INVALID');
+  const {caseId,runId,status}=entry,relative=entry.root?path.relative(root,entry.root):null;
+  if(status!=='discarded')invariant(relative&&/^blind-freeze-[^/]+\/cell-[^/]+$/.test(relative)&&entity(root,relative).stat.isDirectory(),'LIVE_RETENTION_PATH_INVALID');
+  else invariant(relative===null,'LIVE_RETENTION_PATH_INVALID');
+  manifest.cells.push({caseId,runId,status,path:relative,...(entry.codes?{codes:entry.codes}:{} )});save();
+ };
+ const matches=(f,cells)=>{const actual=cells.map(n=>path.relative(root,path.join(f.root,n))).sort(),known=manifest.cells.filter(x=>x.status==='retained'&&x.path&&path.dirname(x.path)===path.relative(root,f.root)).map(x=>x.path).sort();return same(actual,known)};
+ const finalize=stop=>{
+  if(stop)manifest.unresolved.push(stop);
+  manifest.finalized=true;manifest.cleanupAllowed=!stop&&manifest.cells.every(x=>x.status!=='unresolved');save();
+  if(!stop&&!manifest.cells.some(x=>x.status==='retained'||x.status==='unresolved')){anchor.remove();return null}
+  // 只删生成时的同一实体根；未知进程/格不生成可执行删除路径。脚本与清单均在私有临时根内。
+  const script=`import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(fileURLToPath(import.meta.url)),expected=${JSON.stringify({dev:stat.dev,ino:stat.ino})},allowed=${manifest.cleanupAllowed};
+const verify=()=>{const s=fs.lstatSync(root);if(!s.isDirectory()||s.isSymbolicLink()||fs.realpathSync(root)!==root||!path.basename(root).startsWith('blind-retained-')||s.dev!==expected.dev||s.ino!==expected.ino)throw Error('RETENTION_ROOT_CHANGED');};
+verify();const file=path.join(root,'manifest.json'),m=fs.lstatSync(file);if(!m.isFile()||m.isSymbolicLink()||m.nlink!==1)throw Error('RETENTION_MANIFEST_UNSAFE');
+const manifest=JSON.parse(fs.readFileSync(file,'utf8'));if(!allowed||manifest.version!==1||manifest.finalized!==true||manifest.cleanupAllowed!==true||manifest.unresolved.length||manifest.cells.some(c=>c.status==='unresolved'))throw Error('RETENTION_CLEANUP_UNRESOLVED');
+function unlock(dir){fs.chmodSync(dir,0o700);for(const name of fs.readdirSync(dir)){const p=path.join(dir,name),s=fs.lstatSync(p);if(s.isDirectory()&&!s.isSymbolicLink())unlock(p)}}
+verify();unlock(root);verify();fs.rmSync(root,{recursive:true,force:false});console.log('已清理本批保留现场。');
+`;
+  const cleanupScript=path.join(root,'cleanup.mjs');fs.writeFileSync(cleanupScript,script,{flag:'wx',mode:0o600});
+  return {directory:root,manifest:path.join(root,'manifest.json'),cleanupScript,cleanupAllowed:manifest.cleanupAllowed,retained:manifest.cells.filter(x=>x.status==='retained').length,discarded:manifest.cells.filter(x=>x.status==='discarded').length};
+ };
+ return {root,record,matches,finalize};
+}
+// 实机开关不影响冻结核验；只有已登记且确认停写的格可有意跳过本轮删除，未知残留仍按原硬停处理。
+export function finalizeBatchCells(frozen,retention){
+ let stop=null;
+ for(const f of Object.values(frozen))try{f.verify();const cells=fs.readdirSync(f.root).filter(n=>n.startsWith('cell-'));if(retention&&!retention.matches(f,cells)||!retention&&cells.length)stop??='LIVE_CELL_CLEANUP_UNRESOLVED';else if(!cells.length)f.cleanup()}catch{stop??='LIVE_FREEZE_UNRESOLVED'}
+ let local=null;try{local=retention?.finalize(stop)??null}catch{stop??='LIVE_RETENTION_MANIFEST_UNRESOLVED'}return {stop,local};
+}
 export async function runLiveBatch(options){
- const {approval,unbounded}=authorizeBatch(options),{batch,repoRoot,hostRef,authHostRef,offlineProof,notify=()=>{},release,calibrationAttempt}=options;
+ const {approval,unbounded}=authorizeBatch(options),{batch,repoRoot,hostRef,authHostRef,offlineProof,notify=()=>{},notifyRetention=()=>{},keepCells=false,release,calibrationAttempt}=options;invariant(typeof keepCells==='boolean','LIVE_RETENTION_OPTION_INVALID');
  invariant(approval.mode==='live','LIVE_USER_GATE_REQUIRED');invariant(unbounded&&options.authorization==='current-profile-readonly'&&repoRoot&&hostRef?.hostRoot&&authHostRef?.electron&&authHostRef?.hostRoot,'LIVE_APPROVAL_REQUIRED');
  const target=targetFromApproval(approval);verifySlimRelease({repoRoot,approval,offlineProof,release,calibrationAttempt});
  verifyOffline(repoRoot,hostRef.hostRoot,offlineProof,target);
  const prepared=batch==='remaining'?prepareRemaining({repoRoot,approval,release,offlineProof,calibrationAttempt}):null,directory=prepared?.directory??resultDirectory(repoRoot,batch,target,calibrationAttempt),prior=prepared?.prior??[];
  const ledger=openBatchLedger(directory,approval),initial=ledger.snapshot();
  invariant(!initial.hardStop&&!Object.values(initial.runs).some(r=>r.batch===batch),'LIVE_BATCH_ALREADY_STARTED'); // 不自动重跑既有外发/未知送达。
- const frozen={},rows=[],files=[],started=new Date().toISOString();let stop=null,auth,privateValues=[];
+ const frozen={},rows=[],files=[],started=new Date().toISOString();let stop=null,auth,privateValues=[],retention=null;
  try{
-  for(const arm of ['A','B']){const f=frozen[arm]=freezePackage({arm,repoRoot});invariant(f.packageDigest===offlineProof.frozen?.[arm]?.packageDigest&&f.dependencyDigest===offlineProof.frozen?.[arm]?.dependencyDigest&&f.manifest.releaseDigest===offlineProof.frozen?.[arm]?.releaseDigest,'LIVE_FROZEN_PROOF_CHANGED')}
+  if(keepCells)retention=createCellRetention(repoRoot);
+   for(const arm of ['A','B']){const f=frozen[arm]=freezePackage({arm,repoRoot,...(retention?{scratchRoot:retention.root}:{})});invariant(f.packageDigest===offlineProof.frozen?.[arm]?.packageDigest&&f.dependencyDigest===offlineProof.frozen?.[arm]?.dependencyDigest&&f.manifest.releaseDigest===offlineProof.frozen?.[arm]?.releaseDigest,'LIVE_FROZEN_PROOF_CHANGED')}
   auth=loadAuthorizedProfile({hostRef:authHostRef,target,authorization:options.authorization,approval});const baseTransport=createLiveTransport({auth,target,approval,ledgerDirectory:directory,privatePaths:[authHostRef.electron,authHostRef.hostRoot,process.env.DSH_HOME,process.env.DSH_PROFILE_DIR]}),transport=baseTransport;privateValues=[...transport.privateValues,...privatePathMarkers(repoRoot,hostRef.hostRoot)];
   const reviewDirectory=mkdirUnder(directory,'reviews'),batchCaps=caps(limits[batch]),manager=createBudget({perCase:caps(limits.L),perBatch:batchCaps,total:batchCaps});
   for(const id of approval.ids){const spec=listCases().find(s=>s.id===id),runId=randomUUID();let budget,attempt;
-   try{budget=manager.open({runId,batch,caseBudget:caps(limits[spec.size])});attempt=await runCase(spec,{runId,frozen:frozen[spec.arm],hostRef,live:{transport,budget,reviewDirectory,reviewerRef:'independent-calibration-owner'}})}finally{budget?.close()}
-   const e=attempt.evidence;let verdict;try{verdict=grade(spec,e)}catch(err){verdict={grade:null,ok:false,runStatus:'infra_incomplete',violations:[safeCode(err)]}}
-   let row;try{row=projectEvidence(e,verdict);row.sourceProof=verifyProjectedSources(row);if(row.runStatus==='verified'&&!row.sourceProof){row.runStatus='infra_incomplete';row.grade=null;row.ok=false;row.reason.push('LIVE_EXPORTED_SOURCE_UNRESOLVED')}}catch(err){row={caseId:id,runId,arm:spec.arm,mode:'live',runStatus:'infra_incomplete',grade:null,ok:false,reason:[safeCode(err)],diagnostics:{error:e.error??safeCode(err),endpoint:verdict.endpoint??{evaluated:false,ok:null,conditions:null,reason:'PROJECTION_UNRESOLVED'},violations:(e.violations??[]).map(x=>({code:x.code,kind:x.kind,callRef:x.callId??null})),fullAudit:e.fullAudit??null,logicalAuditRefusals:e.logicalAuditRefusals??[]},corrections:{tw:null,required:null,seeded:null,ordinary:null},usage:{...usageByRequest((e.responseLedger??[]).filter(r=>['sent','settled','unknown'].includes(r.state)).map(r=>({...r,sent:true,external:true}))),wallMs:e.usage?.wallMs??null}}}
+   try{budget=manager.open({runId,batch,caseBudget:caps(limits[spec.size])});attempt=await runCase(spec,{runId,frozen:frozen[spec.arm],hostRef,keepCells,live:{transport,budget,reviewDirectory,reviewerRef:'independent-calibration-owner'}})}finally{budget?.close()}
+   if(retention)retention.record(attempt.retention);
+    const e=attempt.evidence;let verdict;try{verdict=grade(spec,e)}catch(err){verdict={grade:null,ok:false,runStatus:'infra_incomplete',violations:[safeCode(err)]}}
+   let row;try{row=projectEvidence(e,verdict,{privateValues});row.sourceProof=verifyProjectedSources(row);if(row.runStatus==='verified'&&!row.sourceProof){row.runStatus='infra_incomplete';row.grade=null;row.ok=false;row.reason.push('LIVE_EXPORTED_SOURCE_UNRESOLVED')}}catch(err){row={caseId:id,runId,arm:spec.arm,mode:'live',runStatus:'infra_incomplete',grade:null,ok:false,reason:[safeCode(err)],diagnostics:{error:e.error??safeCode(err),endpoint:verdict.endpoint??{evaluated:false,ok:null,conditions:null,reason:'PROJECTION_UNRESOLVED'},violations:(e.violations??[]).map(x=>({code:x.code,kind:x.kind,callRef:x.callId??null})),fullAudit:e.fullAudit??null,logicalAuditRefusals:e.logicalAuditRefusals??[]},corrections:{tw:null,required:null,seeded:null,ordinary:null},usage:{...usageByRequest((e.responseLedger??[]).filter(r=>['sent','settled','unknown'].includes(r.state)).map(r=>({...r,sent:true,external:true}))),wallMs:e.usage?.wallMs??null}}}
    row.requestReservations=projectRequestReservations(e.responseLedger??[]);
    // 原始逻辑/会话证据缺失也保留已确知的真实收费行，不以无证据冒充零外发。
    const paid=row.requestReservations.filter(r=>['sent','settled','unknown'].includes(r.state));if(paid.length!==row.usage.externalRequests){row.usage={...row.usage,...usageByRequest(paid.map(r=>({...r,sent:true,external:true})))};row.runStatus='infra_incomplete';row.grade=null;row.ok=false;row.reason.push('LIVE_USAGE_MIRROR_UNRESOLVED')}
    files.push(writeResult(directory,id+'-'+runId+'.json',row,privateValues));rows.push(row);notify(id,{runStatus:row.runStatus,grade:row.grade,requests:row.usage.externalRequests,input:row.usage.inputTokens,output:row.usage.outputTokens,reason:row.reason});
    const data=ledger.snapshot();if(data.hardStop||row.runStatus!=='verified'||row.ok!==true||batch==='calibration'&&!['first_pass','corrected_once'].includes(row.grade)||!row.usage?.usageComplete){stop=data.hardStop??'LIVE_CELL_UNVERIFIED';ledger.stop(stop);break}
   }
- }catch(err){stop=safeCode(err);ledger.stop(stop)}finally{for(const f of Object.values(frozen))try{f.verify();if(fs.readdirSync(f.root).every(n=>!n.startsWith('cell-')))f.cleanup();else stop??='LIVE_CELL_CLEANUP_UNRESOLVED'}catch{stop??='LIVE_FREEZE_UNRESOLVED'}}
+ }catch(err){stop=safeCode(err);ledger.stop(stop)}finally{const finalized=finalizeBatchCells(frozen,retention);stop??=finalized.stop;if(finalized.local)notifyRetention(finalized.local)}
  const final=ledger.snapshot();if(stop&&!final.hardStop)ledger.stop(stop);const completed=rows.length===approval.ids.length&&!stop&&rows.every(r=>r.runStatus==='verified'&&r.usage.usageComplete===true),summary={schemaVersion:2,batch,mode:'live',caseDigest,approval,trialVersion:'slim/1',...(calibrationAttempt?{calibrationAttempt}:{}),...(prepared?.calibrationRelease?{calibrationRelease:prepared.calibrationRelease}:{}),started,finished:new Date().toISOString(),offlineProof:{runId:offlineProof.runId,implementationDigest:offlineProof.implementationDigest,gates:offlineProof.gates,externalRequests:0,host:offlineProof.host,frozen:offlineProof.frozen},unboundedMonetary:true,monetaryCap:null,price:null,currencyCost:null,serviceVersion:null,serviceVersionNote:'仅确认实际返回的稳定模型别名；服务权重版本和账单未获证，不作推定。',hardLimits:{cell:{S:limits.S,L:limits.L},batch:limits[batch],total:limits.total},completed,stop:stop??final.hardStop,rows:rows.map(summaryRow),files,notStarted:approval.ids.filter(id=>!rows.some(r=>r.caseId===id)),ledgerSha256:sha(stableRead(directory,'reservations-v2.json')),summary:summarize([...prior,...rows])};
  invariant(implementationDigest(repoRoot)===offlineProof.implementationDigest&&hostDigest(hostRef.hostRoot)===offlineProof.host.digest,'LIVE_FROZEN_INPUT_CHANGED');writeResult(directory,'summary.json',summary,privateValues);writeResult(directory,'summary.md',markdown(summary),privateValues);return summary
 }

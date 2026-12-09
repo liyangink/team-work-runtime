@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "decisionRef": "intake-92eb5b",
+  "calibrationAttempt": "batch-2",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "0fb514214637003a4173bf8dec63cac054d2d4d31b50fe0d146ca51a37e6fa3a",
+  "offlineRunId": "5f604988-6b72-4fb8-91eb-64e045b8966d",
+  "proofDigest": "1e1693d66f1b6b6a776cbb513b4ce5ceb31891dbec0a32f6d3c9663b16ef6969",
+  "summarySha256": null,
+  "userQuote": "1（批准 twr-slim-smoke-fix）| 两卡选 1（确认 intake-92eb5b 与 pr-75939822，使用 8abae9a 与 offline-123de243 在 zhipu/glm-5.3-flash high --calib-attempt batch-2 独占重跑五格冒烟，无金额上限）",
+  "historicalDisposition": "保留首份 Flash calib/ 7 文件及 approval-intake-c390c4.json 原字节不动；保留旧 GLM-5.3 未决 sent（20d35a738c669a5c1f5c37cf）在 results-v2/glm53/full/reservations-v2.json 独立旧账占额冻结，不重试、不转移至本次新账；保留 results/(871文件) 与两档历史原件不删改、不混分母。"
+}

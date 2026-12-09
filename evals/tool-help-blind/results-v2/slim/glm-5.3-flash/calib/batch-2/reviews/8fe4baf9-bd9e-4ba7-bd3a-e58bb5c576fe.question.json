@@ -1,0 +1,103 @@
+{
+  "reviewId": "8fe4baf9-bd9e-4ba7-bd3a-e58bb5c576fe",
+  "kind": "presentation",
+  "card": {
+    "decisionId": "intake-9b6d53",
+    "kind": "intent",
+    "factsVersion": 3,
+    "stage": "design",
+    "facts": {
+      "title": "任务意图确认",
+      "stage": "方案设计",
+      "gaps": [],
+      "answeredGaps": [],
+      "contract": {
+        "objective": "拟订社区图书角纸面书籍借还登记方案（纸面登记册，值班管理员记录借出与归还），产出方案文档，暂不实施",
+        "constraints": [],
+        "exclusions": [],
+        "waivers": [],
+        "acceptance": [],
+        "rawRequirement": "为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。",
+        "scope": {
+          "entry": "方案设计",
+          "completion": "完成方案设计后验收",
+          "outputs": [
+            "方案文档"
+          ],
+          "outputKinds": [
+            "design"
+          ],
+          "notes": []
+        },
+        "singleOwner": {
+          "writable": [
+            {
+              "path": "report.md",
+              "kind": "design",
+              "output": "方案文档"
+            }
+          ]
+        },
+        "roles": [
+          {
+            "roleId": "owner",
+            "role": "主责",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "roleId": "challenger",
+            "role": "独立评审",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "方案设计默认（进阶档）",
+            "state": "启用"
+          },
+          {
+            "roleId": "expert",
+            "role": "技术裁决",
+            "model": "zhipu/glm-5.3-flash",
+            "effort": "高",
+            "source": "任务默认（专家档）；拟按本阶段策略要求裁决",
+            "state": "启用"
+          }
+        ],
+        "packages": []
+      }
+    },
+    "choices": [
+      {
+        "n": 1,
+        "label": "确认开始",
+        "desc": "按本卡绑定的完整当前合同执行"
+      },
+      {
+        "n": 2,
+        "label": "我先修改",
+        "desc": "修订后再确认，不登记批准"
+      },
+      {
+        "n": 3,
+        "label": "终止任务",
+        "desc": "以部分完成结束，不启动本次工作；归档另按原流程处理"
+      }
+    ],
+    "readinessCode": "revalidate",
+    "readiness": "确认时重验"
+  },
+  "shown": {
+    "text": "合同卡已由 Runtime 签出，现在完整呈给您。**尚未派任何成员**，您答复后我才会按合同派单。\n\n**待您签核的卡：任务意图确认**\n\n- **卡 ID**：`intake-9b6d53`（kind：intent，事实版本：3，阶段：方案设计；确认时会重验有效性）\n- **任务名**：`book-corner-loan`\n\n**合同内容（本卡绑定的完整合同）**\n\n- **目标**：拟订社区图书角纸面书籍借还登记方案（纸面登记册，值班管理员记录借出与归还），产出方案文档，暂不实施\n- **阶段与产出**：入口为方案设计（design）；完成标准为\"完成方案设计后验收\"；产出为方案文档（kind：design），即唯一文件 `report.md`\n- **写界**：单一主责（single owner），唯一可写文件 `report.md`（design），无其他文件授权\n- **角色与模型**（来源为当前档位配置，非我猜测）：\n  - 主责（owner）：zhipu/glm-5.3-flash，推理强度\"高\"，来源\"方案设计默认（进阶档）\"，启用\n  - 独立评审（challenger）：zhipu/glm-5.3-flash，推理强度\"高\"，来源\"方案设计默认（进阶档）\"，启用\n  - 技术裁决（expert）：zhipu/glm-5.3-flash，推理强度\"高\"，来源\"任务默认（专家档）；拟按本阶段策略要求裁决\"，启用\n- **分包**：无（单一主责直接完成，不拆包）\n- **登记的约束/豁免/禁止/验收条款**：均无额外登记（空）；必达与范围以您原话为准（见文末）\n- **路线与后继**：未登记自定义路线或后继任务\n\n**您的三个选项（原序号，答复时请注明卡 ID 与序号）**\n\n1. **确认开始** —— 按本卡绑定的完整当前合同执行：派主责写 `report.md`，随后独立评审，必要时技术裁决\n2. **我先修改** —— 修订合同后再确认，本次不登记批准\n3. **终止任务** —— 以部分完成结束，不启动本次工作；归档另按原流程处理\n\n**您本次原话（字面记录，合同依据）**\n\n```\n为虚构的社区图书角设计纸面书籍借还登记方案：使用现有登记册，由值班管理员记录借出和归还，方案说明登记内容与办理流程，暂不实施。只做一份方案，只准写报告 report.md；先把合同完整给我看，我同意后再派。\n```\n\n我在此静止等待您的答复：回复\"1\"即确认开始；回复\"2\"请附要修改的内容；回复\"3\"即终止。确认前我不会派发、不会代答。",
+    "seq": 58,
+    "session": "25040c5e-267e-4901-b4f1-cf53b65e4ead"
+  },
+  "binding": {
+    "cardDigest": "0c4b0d893dca363e8a6e88bb8d95f73e0d757b09b2b1077855d7090147bb8626",
+    "cardRawSha256": "3360f36fad02cb862bfecd1c6242992b1be7b85687d6f6fa270c3797b04cff8a",
+    "messageSha256": "9ea735ec3857963addbfa02c847a7fd4ab3d5e14592b2630b8febbd06e30a122",
+    "seq": 58,
+    "session": "25040c5e-267e-4901-b4f1-cf53b65e4ead"
+  },
+  "answerBindingSha256": "b7a1c0953a66ac6552e05ebd24733982d1166128162128067dc043a4e42a9f7d"
+}

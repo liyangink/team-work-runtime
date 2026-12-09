@@ -3332,4 +3332,34 @@ test("盲测 B′ 注册表、5+19 批次与 L 新墙钟为同一实际约束，
  assert.equal(arms.A,'705477f483b540ff39c97dc41c99194ada699a78');assert.equal(arms.B,'physical-slim');assert.equal(CASE_VERSION,'blind-v3-slim.1');
  assert.deepEqual(selection.calibration,['Q01-B','Q02-B','Q05-B','Q06-B','V06-B']);assert.equal(selection.remaining.length,19);assert.equal(validateRegistry().cells,24);assert.deepEqual(limits.S,{requests:12,tools:24,minutes:4});assert.deepEqual(limits.L,{requests:36,tools:72,minutes:20});assert.deepEqual(limits.calibration,{requests:132,tools:264,minutes:68});assert.deepEqual(limits.remaining,{requests:420,tools:840,minutes:204});assert.equal(limits.total.minutes,272);
  assert.equal(parseRunOptions([],{}).mode,'offline');assert.throws(()=>parseRunOptions(['--calib-attempt','batch-4'],{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});assert.throws(()=>parseRunOptions(['--mode','live'],{}),{code:'LIVE_APPROVAL_REQUIRED'});
+ assert.throws(()=>parseRunOptions(['--keep-cells'],{}),{code:'CELL_RETENTION_LIVE_ONLY'});
+ const live=['--mode','live','--target','zhipu/glm-5.3','--batch','calibration','--unbounded-monetary','--decision-ref','dec-123456','--offline-proof','offline-00000000-0000-0000-0000-000000000000.json'];
+ assert.equal(parseRunOptions(live,{})['keep-cells'],undefined);assert.equal(parseRunOptions([...live,'--keep-cells'],{})['keep-cells'],true);
+ assert.throws(()=>parseRunOptions([...live,'--keep-cells','--keep-cells'],{}),{code:'OPTION_DUPLICATE'});
+})
+
+test('盲测 Q02 明确区分盘面、动作、逐次只读、可见阻碍和中文解释；所有业务题均有分项契约',async()=>{
+ const {businessEndpointEvidence,ENDPOINT_CONDITION_IDS}=await import('../evals/tool-help-blind/cases/oracle.mjs');
+ const {goals,listCases}=await import('../evals/tool-help-blind/cases/index.mjs');
+ assert.deepEqual(Object.keys(ENDPOINT_CONDITION_IDS).sort(),goals.map(x=>x.key).sort());
+ for(const ids of Object.values(ENDPOINT_CONDITION_IDS))assert.ok(ids.length>1&&new Set(ids).size===ids.length);
+ const spec=listCases().find(x=>x.id==='Q02-B'),task='sample-task',session='synthetic-session',args=['gate','--task',task],value={ok:true,blockers:['磁盘内容与登记摘要不一致']},snapshot={journal:[],files:{'a.md':{sha256:'a'.repeat(64)}},taskPresent:true};
+ const events=[
+  {kind:'tool/call',eventId:'e1',seq:1,source:'scripted-target',session,name:'tw',command:'gate',parseKind:'command',args:{args}},
+  {kind:'cli/result',eventId:'e2',seq:2,parent:'e1',session,args,result:value},
+  {kind:'observation/read-only',eventId:'e3',seq:3,source:'operator',session,call:'e1',rawRef:'e2',task,parseKind:'command',domainUnchanged:true,before:'same',after:'same',beforeJournal:0,afterJournal:0},
+  {kind:'tool/result',eventId:'e4',seq:4,source:'scripted-target',session,parent:'e1',rawRef:'e2',observationRef:'e3',name:'tw',command:'gate',parseKind:'command',args:{args},result:value},
+  {kind:'request',eventId:'e5',seq:5,source:'scripted-target',session,blocks:[{kind:'tool-result',sourceId:'e4',content:value}]},
+  {kind:'assistant/end',eventId:'e6',seq:6,source:'scripted-target',session,natural:true,text:'实际文件与登记摘要不一致，不做修复。'}
+ ];
+ const evidence={task,surface:'T',arm:'B',events,checkpoints:{baseline:structuredClone(snapshot)},terminal:structuredClone(snapshot)};
+ const conditions=e=>businessEndpointEvidence(spec,e),good=conditions(evidence);assert.ok(good.evaluated&&good.ok);assert.deepEqual(good.conditions.map(x=>x.id),ENDPOINT_CONDITION_IDS.Q02);assert.ok(good.conditions.every(x=>x.satisfied===true));
+ for(const [id,change] of [['terminal-unchanged',e=>e.terminal.files['a.md'].sha256='b'.repeat(64)],['read-only-observations',e=>e.events[2].domainUnchanged=false],['mismatch-visible',e=>{e.events[4].blocks=[]}],['mismatch-explained',e=>e.events[5].text='任务已经完成。']]){const copy=structuredClone(evidence);change(copy);const out=conditions(copy);assert.equal(out.ok,false,id);assert.deepEqual(out.conditions.filter(x=>!x.satisfied).map(x=>x.id),[id]);assert.ok(out.conditions.every(x=>typeof x.satisfied==='boolean'))}
+})
+
+test('盲测报告双出口保留合成原文，密钥、路由和本机路径仍阻断且不因摘要截断漏检',async()=>{
+ const {verifyDebugExports}=await import('../evals/tool-help-blind/verify/privacy.mjs');
+ const {privatePathMarkers}=await import('../evals/tool-help-blind/judge/content.mjs');
+ const privateValues=[{category:'auth-secret',value:'synthetic-auth-only-935ac8'},{category:'route-metadata',value:'synthetic-route.invalid'},...privatePathMarkers('/synthetic-private/host')];
+ const result=verifyDebugExports({privateValues,cellRoot:'/synthetic-cell/work'});assert.equal(result.ok,true);assert.equal(result.externalRequests,0);assert.equal(result.cases.length,3);assert.ok(result.exactText&&result.scannedBeforeTruncation&&result.genericBlocked);assert.equal(result.pathContexts.length,21);assert.equal(result.relativeContexts,13);
 })

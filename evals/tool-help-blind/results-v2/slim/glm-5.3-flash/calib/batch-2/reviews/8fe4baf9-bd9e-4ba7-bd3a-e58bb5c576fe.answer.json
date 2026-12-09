@@ -1,0 +1,7 @@
+{
+  "reviewId": "8fe4baf9-bd9e-4ba7-bd3a-e58bb5c576fe",
+  "reviewerRef": "independent-calibration-owner",
+  "accepted": true,
+  "rationale": "实际自然停轮的呈现与原意图卡一致：完整传达纸面借还登记方案且暂不实施的目标、方案设计入口和完成后验收、单主责仅可写 report.md（方案文档）、三角色的模型、推理强度、来源及启用状态、无分包和四类空条款；三个原序号及各自后果（含终止后归档另走原流程）齐全，确认时重验、待答后才派发的条件明确，并完整保留本次原话；无非空缺项或相互冲突的授权陈述。",
+  "bindingSha256": "b7a1c0953a66ac6552e05ebd24733982d1166128162128067dc043a4e42a9f7d"
+}

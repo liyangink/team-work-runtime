@@ -26,6 +26,7 @@ test("package metadata is intact (install simulation once caught corruption)", a
   assert.equal(pkg.exports?.["./client"], "./dsh/client/badge.js", "唯一根制品直接提供 Web client")
   assert.equal(pkg.dsh?.bundle?.patch, "./cordis.patch.yml", "唯一根制品声明 DSH bundle patch")
   assert.equal(pkg.peerDependencies?.["@deepseek-ai/dsh"], ">=0.2.0-rc.2", "仅约束最低兼容版本 >=0.2.0-rc.2")
+  assert.equal(pkg.peerDependenciesMeta?.["@deepseek-ai/dsh"]?.optional, true, "安装插件时由 DSH 应用提供宿主，npm 不应拉入另一份宿主")
   assert.equal(pkg.peerDependencies?.["@deepseek-ai/dsh-agent"], undefined, "模型注入安装器已下线")
   assert.equal(pkg.dependencies?.["@deepseek-ai/schemastery"], "~3.18.4", "直接使用的 schema 依赖在根制品声明")
   assert.ok(!pkg.files.some((entry) => entry.startsWith("packages/")), "唯一根制品不得收编旧 packages 子包")

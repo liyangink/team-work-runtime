@@ -85,6 +85,41 @@ test("仓库库存、实包及 Git 规则目录边界一致，任务和归档不
   assert.ok(inventory.rules.some((rule) => rule.includes("Git history")))
 })
 
+test("npm 离线安装发布包时由 DSH 应用提供宿主", async (t) => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "twr-npm-peer-install-"))
+  t.after(() => rm(fixture, { recursive: true, force: true }))
+  const exec = promisify(execFile)
+  const options = {
+    cwd: fixture,
+    env: { ...process.env, npm_config_cache: path.join(fixture, "cache") },
+    timeout: 60_000,
+  }
+  const pack = async (source) => {
+    const { stdout } = await exec("npm", ["pack", source, "--json", "--offline", "--ignore-scripts"], options)
+    return JSON.parse(stdout)[0].filename
+  }
+
+  // 这个用例只检查 npm 的宿主依赖解析。用本地包满足 schema 依赖，使测试不需要注册表或预热缓存。
+  const schema = path.join(fixture, "schema")
+  await mkdir(schema)
+  await writeFile(path.join(schema, "package.json"), JSON.stringify({ name: "@deepseek-ai/schemastery", version: "3.18.4" }))
+  const schemaTarball = await pack(schema)
+  const pluginTarball = await pack(projectRoot)
+  await writeFile(path.join(fixture, "package.json"), JSON.stringify({
+    name: "twr-peer-install-fixture",
+    private: true,
+    dependencies: {
+      "@deepseek-ai/schemastery": `file:./${schemaTarball}`,
+      "team-work-runtime": `file:./${pluginTarball}`,
+    },
+  }))
+
+  await exec("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps=false"], options)
+  const { packages } = JSON.parse(await readFile(path.join(fixture, "package-lock.json"), "utf8"))
+  assert.ok(packages["node_modules/team-work-runtime"], "安装了真实的 TWR 发布包")
+  assert.ok(!Object.keys(packages).some(key => /(?:^|\/)node_modules\/@deepseek-ai\/dsh$/.test(key)), "依赖树中不能出现额外的 DSH 宿主")
+})
+
 test("真实返回卡与编排指引的识别接缝：首卡、增量重签卡、视图损坏后从权威日志重放", async () => {
   const { makeProject } = await import("../support/v3-fixtures.mjs")
   const { tw } = await import("../../runtime-v3/cli.mjs")

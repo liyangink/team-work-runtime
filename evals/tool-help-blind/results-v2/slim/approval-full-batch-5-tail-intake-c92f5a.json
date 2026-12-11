@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "fullAttempt": "batch-5-tail",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a2411a02cedcdc8f5f61d9d8c2fe658b6a8f05037df0109c16aea6927084ad1d",
+  "offlineRunId": "dc6f9240-1c01-4c89-8418-86f468d4b91c",
+  "proofDigest": "aff62c0df06edbfdb5b0dd2f9841f6679f37192fbba138cdeb9d599a32f8c074",
+  "summarySha256": "fc945343999473ba79e17a4dd4bc699114c016a5949ba8ab247cbb099bda1439",
+  "previousSummarySha256": "ac53c162fab39fe9deabd222398868f24bee33bf6b771074781ed4dd82ee73c6",
+  "priorRecoveryDecisionRef": "pr-89e677db",
+  "confirmedIntakeRef": "intake-0a9ac4",
+  "confirmedRecoveryRef": "pr-66b03526",
+  "userQuote": "不需要阻塞啊？就正常判失败记录结果就好啊，最后正常比较新旧版本成功率、重试次数、token使用；看过了没有什么异常，重试；两卡都选 1；允许一边定位修复一边执行",
+  "historicalDisposition": "Lead 核实上述已授权合同覆盖第五槽内独占 tail：前22格及第五槽原摘要、原账、原问答、全部现场不变；V05-B verified/failed（原纠偏来源未闭合）不改分，原429冻结不进统计分母但扣硬限，只续跑 V07-B、V08-B。物理越界或隐私扫描命中仍硬停，未知用量不得补造。",
+  "recoveryDecisionRef": "pr-56f5fb9f"
+}

@@ -11,7 +11,7 @@ import { createHash } from "node:crypto"
 import path from "node:path"
 import test from "node:test"
 
-import { makeProject, autoCaller, caller, decisionView, fixtureDriveDispatch } from "./support/v3-fixtures.mjs"
+import { makeProject, autoCaller, caller, decisionView, fixtureDriveDispatch } from "../support/v3-fixtures.mjs"
 
 const BASE_CONFIG = {
   "entryId": "team-work-dsh",
@@ -239,7 +239,7 @@ test("E2E-B F-6/F-4：双任务 agent-map 数据隔离 + 调用快照候选池�
 async function terminalRetireProbe(t, { scenario = "success" } = {}) {
   const root = await makeProject()
   t.after(() => rm(root, { recursive: true, force: true }))
-  const exec = promisify(execFile), bin = fileURLToPath(new URL("../bin/tw.mjs", import.meta.url))
+  const exec = promisify(execFile), bin = fileURLToPath(new URL("../../bin/tw.mjs", import.meta.url))
   const name = "terminal-retire", args = (...rest) => ["--task", name, ...rest]
   const raw = async argv => {
     const result=await exec(process.execPath,[bin,...argv],{cwd:root,env:{...process.env,TW_DSH_CONFIG:JSON.stringify(BASE_CONFIG)}}).then(r=>({...r,code:0}),error=>{assert.equal(error.code,1,error.stderr);return error});const value=JSON.parse(result.stdout||result.stderr);assert.equal(result.code===0,value.ok!==false);return value
@@ -334,7 +334,7 @@ test("W：真实部分交付波与已有映射冲突不得补映射或退役", t
 test("lease/1 真终端：跨 key 复用 C 消账、原选择回放与冷读证据同一来源", async t => {
   const root = await makeProject(), name = "terminal-ref"
   t.after(() => rm(root, { recursive: true, force: true }))
-  const exec = promisify(execFile), bin = fileURLToPath(new URL("../bin/tw.mjs", import.meta.url))
+  const exec = promisify(execFile), bin = fileURLToPath(new URL("../../bin/tw.mjs", import.meta.url))
   const raw = async argv => {
     const result=await exec(process.execPath,[bin,...argv],{cwd:root,env:{...process.env,TW_DSH_CONFIG:JSON.stringify(BASE_CONFIG)}}).then(r=>({...r,code:0}),error=>{assert.equal(error.code,1,error.stderr);return error});const value=JSON.parse(result.stdout||result.stderr);assert.equal(result.code===0,value.ok!==false);return value
   }

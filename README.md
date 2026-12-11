@@ -126,6 +126,19 @@ dsh plugin --profile web add ./team-work-runtime-<版本>.tgz
 
 ![多工作包 DAG 物理写互斥与不连坐定点返工机制](<docs/assets/article/05-dag-selective-rework.png>)
 
+## 开发验证：按风险选择入口
+
+| 命令 | 实际范围 |
+|---|---|
+| `npm test` | L1 快速产品单测与关键实际盘写契约；有无宿主选集相同。 |
+| `npm run test:e2e` | L2 完整产品集成、宿主、规模/持久化以及普通与污染双 dry-run pack；不额外跑 L1。 |
+| `npm run test:evals` | L3 评测底座 12 个入口，合成运行/预约与独立探针，零真实模型。 |
+| `npm run prepublishOnly` | release：L1＋L2 一次联合执行，真实 pack 清单逐路径/字节核，零 tgz；不发布。 |
+
+`npm run test:v3` 保留产品 runtime-v3 两层定向诊断，`node scripts/test-layers.mjs group G5` 从 G1–G10 中选择指定的一个治理组（此例为 G5），按当次明确用例去重。`test:e2e` 与 `prepublishOnly` 的完整验收要求 macOS（Darwin）。完整 L2、评测和 release 需要显式物理隔离 `DSH_TEST_HOST`、Node 24.15.0 的已验证机器事件协议、当前在场依赖；评测另需固定旧 Git 对象和 Python/sqlite3。产品安装版本要求未变，未验证工具链的普通单测仅可作定向诊断。
+
+影响评测证明或正式开批时直接选择 [完整 offline](evals/tool-help-blind/README.md)：同一候选的 L3、L1∪L2、Z1–Z7 和实际 pack 各一次，不先无故逐层热身，也不把零模型通过当付费授权。缺证或跳过一律不得宣称正式门通过。
+
 ## 当前精简候选与评测边界
 
 本次 lease/1 收回通用钥匙、重复派单和裁决双选项，保留任务事实、独审与必要裁决、人门、三层规则合并和精确恢复。现有 [Flash 20 格部分实测](evals/tool-help-blind/results-v2/full/batch-2/partial-report.md) 与 [GLM-5.3 12 格部分实测](evals/tool-help-blind/results-v2/glm53/full/partial-report.md) 均为旧协议历史观察，不证明新候选已经降低真实 token 或价格。新评测 A 固定历史提交，B′ 使用实际物理发行冻结；零模型和产品机械验证记录见 [盲测入口](evals/tool-help-blind/README.md) 与 [当前路线图](docs/runtime-roadmap.md)。未经另次实际用户批准，不运行付费五格冒烟或后续十九格、不覆盖本机配置、不发布。

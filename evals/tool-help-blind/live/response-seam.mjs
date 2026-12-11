@@ -7,7 +7,7 @@ import {listCases} from '../cases/index.mjs'
 import {isDeepStrictEqual as same} from 'node:util'
 const digest=x=>sha(JSON.stringify(x))
 export function openResponseSeam({evidence,approval,ledgerDirectory,target,verifyProviderBound,exchange,mode,policy={},clock=Date.now}){
- const {unbounded}=validateBatchApproval(approval);const spec=listCases().find(s=>s.id===evidence.id);invariant(spec&&spec.arm===evidence.arm&&spec.batch===approval.batch&&typeof evidence.packageDigest==='string'&&approval.mode===mode&&approval.target.route===target.provider&&approval.target.model===target.model&&approval.target.effort===target.reasoningEffort,'RESPONSE_SEAM_UNAUTHORIZED');
+ const {unbounded}=validateBatchApproval(approval);const spec=listCases().find(s=>s.id===evidence.id);invariant(spec&&spec.arm===evidence.arm&&approval.ids.includes(spec.id)&&typeof evidence.packageDigest==='string'&&approval.mode===mode&&approval.target.route===target.provider&&approval.target.model===target.model&&approval.target.effort===target.reasoningEffort,'RESPONSE_SEAM_UNAUTHORIZED');
  const ledger=openBatchLedger(ledgerDirectory,approval,{clock});ledger.start({id:spec.id,runId:evidence.runId});let who=null,closed=false;const rows=[];evidence.responseLedger=rows;evidence.accountingMode=mode;
  function chargeTool(session){invariant(!closed&&who===session,'RESPONSE_TOOL_IDENTITY');return ledger.chargeTool(evidence.runId)}
  async function respond({actual,approved,native,requestRow,logicalAudit,rawAudit,identity,action}){

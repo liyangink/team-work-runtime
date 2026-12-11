@@ -52,6 +52,13 @@ OpenSpec 是默认 SPEC Provider，由 Workflow 路由；它不是 Runtime 存�
 
 ## 变更要求
 
+### 测试触发契约（按实际风险选层）
+
+- 常规业务、帮助、普通规则或局部修复默认 `npm test`（L1 快速产品单测和核心盘写/并发契约），定向排错可只跑相关文件，不声称完整发布、宿主或评测已验。
+- 宿主接口、打包、依赖、真实持久化/锁/事务、冷恢复或大型路由变化跑 L1＋L2；发布用 `npm run prepublishOnly` 一次完成联合产品选集和普通/污染两次 dry-run pack，不先分层热身再无故重跑。完整 L2（`test:e2e`）与发布验收（`prepublishOnly`）要求 macOS（Darwin），须显式隔离 DSH_TEST_HOST 且零跳过。
+- 评测 runner、夹具、oracle、隐私或计量变更跑相关 L3，再做完整 L3；影响离线证明或正式开批前直接走 `node evals/tool-help-blind/run.mjs --mode offline`，同一候选先取 L3 回执，再取隔离 L1∪L2＋pack 和 Z1–Z7，禁止开批前无故连跑多层热身。真实付费模型另次人授，live 只冷核该轮完整零模型证明，不重跑。
+- 测试交付写明实际选层、回执与未覆盖原因；Challenger 按风险核是否漏触发，Lead 正式开批只收当次一次性前置。单跑某层或裸文件不代签其他层，缺宿主、缺事件、skip/todo 或非零退出不当通过。详见[批准分层设计](docs/twr-test-layering-design.md)；原 27 份出厂规则保持不动。
+
 - `AGENTS.md` 保存产品边界，Roadmap 保存进度，Skill 保存协作策略，任务目录保存运行状态；不要重复定义。
 - `docs/file-inventory.json` 是当前实现与规划路径的清单；新增或迁移文件时必须同步。根目录不得重新引入 OMO、Claude Code、OpenCode 等旧版资产，历史实现只通过 Git 历史保留。
 - 修改门禁、波次推进、目录结构或 intake 校验时，补齐损坏输入、非法流转、并发、恢复和幂等测试。

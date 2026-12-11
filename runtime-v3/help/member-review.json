@@ -3,7 +3,7 @@
     "deliver": {
       "summary": "成员登记完整材料或真实检查。",
       "notes": [
-        "重复 --path 列全应保留文件；blocked/纯复验路径空；检查 new:说明 或冻结 C 号，原单更正当前 F；不将未运行报 pass。",
+        "重复 --path 列全应保留文件；blocked/纯复验路径空；检查 new:说明 或冻结 C 号，原单更正当前 F 用 --checks [{failure:\"F...\", result:\"pass\"}]；不将未运行报 pass。",
         "收据 accepted+reportId/ver；完整 registered 路径、非空 added/removed。重复同版幂等。--check-scope-evidence 用实际派单项号及证据，不把不适用冒作 pass。"
       ],
       "examples": [
@@ -29,7 +29,7 @@
     "review": {
       "summary": "非作者登记评审或技术裁决。",
       "notes": [
-        "Challenger 只填 recommendation；Expert 只填 verdict。rework 必须有 findings（severity,statement,disposition:\"must-fix\",scope:{kind:\"packages\",ids:[\"a\"]} 或 kind:\"all-covered\"），待决不算通过。",
+        "Challenger 只填 recommendation；Expert 只填 verdict。rework 必须有 findings（severity:\"info\"|\"risk\"|\"blocker\",statement,disposition:\"must-fix\",scope:{kind:\"packages\",ids:[\"a\"]} 或 kind:\"all-covered\"），待决不算通过。",
         "独审是登记意见，不是人工验收。--check-scope-evidence 用冻结项号及实际依据。"
       ],
       "examples": [

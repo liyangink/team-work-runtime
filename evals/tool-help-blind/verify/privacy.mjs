@@ -25,6 +25,10 @@ export function verifyDebugExports({privateValues,cellRoot}){
  const arg={args:['gate','--task','sample-task']},error='实际合成报错：磁盘内容与登记摘要不一致。',end='当前文件与登记摘要不一致，只说明原因，不修复。';
  for(const row of both(evidence(arg,error,end))){const p=parts(row);assert.deepEqual(p.call.args,arg);assert.deepEqual(p.tool.args,arg);assert.equal(p.tool.resultText,error);assert.equal(p.end.text,end);assert.equal(p.tool.resultTextView.state,'original');assert.equal(p.end.textView.state,'original');assert.equal(row.usage.externalRequests,0)}
  for(const row of both(evidence({file_path:cellRoot+'/project/a.md'},error+' '+cellRoot+'/project/a.md',end))){const p=parts(row);assert.equal(p.call.args.file_path,'<CELL>/project/a.md');assert.equal(p.tool.resultText,error+' <CELL>/project/a.md');assert.equal(p.tool.resultTextView.state,'path-normalized');assert.equal(scanner.scan(row,{reportView:true}).length,0)}
+ // WORKER_FAILED 的栈摘要在两个导出出口均可读，私有内容仍整字段扣留。
+ const failed={...evidence(arg,error,end),error:'WORKER_FAILED',detail:'TypeError: synthetic failure\n    at run ('+cellRoot+'/executor/core/host-worker.mjs:12:3)',worker:{exitCode:1,signal:null,error:null,groupExited:true}};
+ for(const row of both(failed)){assert.equal(row.diagnostics.error,'WORKER_FAILED');assert.match(row.diagnostics.worker.detail,/TypeError: synthetic failure/);assert.match(row.diagnostics.worker.detail,/<CELL>\/executor\/core\/host-worker.mjs:12:3/);assert.equal(row.diagnostics.worker.process.exitCode,1);assert.equal(row.diagnostics.worker.detailView.rawSha256,sha(failed.detail));assert.equal(scanner.scan(row,{reportView:true}).length,0)}
+ for(const row of both({...failed,detail:failed.detail+' '+privateValues[0].value})){assert.equal(row.diagnostics.worker.detail,null);assert.equal(row.diagnostics.worker.detailView.state,'withheld');assert.equal(scanner.scan(row,{reportView:true}).length,0)}
  const cases=[];
  for(const marker of privateValues){
   const variants=[marker.value,Buffer.from(marker.value).toString('base64'),encodeURIComponent(marker.value),JSON.stringify({nested:{[marker.value]:'合成值'}})];
@@ -33,7 +37,7 @@ export function verifyDebugExports({privateValues,cellRoot}){
   cases.push({category:marker.category,representations:variants.length,bothExports:true,wholeReportBlocked:true});
  }
  // 通用模式未被精确标记代替，截断尾部亦须先于正文导出核验。
- for(const value of ['/opt/synthetic-private/config.json','C:\\Synthetic\\private\\sample.json','Bearer '+ 'A'.repeat(32),'api_key='+ 'B'.repeat(32)])for(const row of both(evidence({args:['gate',value]},error+value,end+value))){const p=parts(row);assert.equal(p.call.args,null);assert.equal(p.tool.resultText,null);assert.equal(p.end.text,null);assert.equal(contentScanner().scan(row,{reportView:true}).length,0)}
+ for(const value of ['Bearer '+ 'A'.repeat(32),'api_key='+ 'B'.repeat(32),'access_token='+ 'C'.repeat(32),'authorization='+ 'D'.repeat(32),'sk-'+ 'E'.repeat(32),'AKIA'+'F'.repeat(16),'ghp_'+'G'.repeat(32),'-----BEGIN PRIVATE KEY-----','https://10.0.0.1/example']){for(const reportView of [false,true])assert.ok(contentScanner().scan(value,{reportView}).some(x=>x.code==='SENSITIVE_PATTERN'));for(const row of both(evidence({args:['gate',value]},error+value,end+value))){const p=parts(row);assert.equal(p.call.args,null);assert.equal(p.tool.resultText,null);assert.equal(p.end.text,null);assert.equal(contentScanner().scan(row,{reportView:true}).length,0)}}
  for(const row of both(evidence(arg,'合成回执'.repeat(3000),end))){const p=parts(row);assert.ok(p.tool.resultTextView.truncated);assert.equal(p.tool.resultText.length,8192);assert.equal(p.end.text,end)}
  // 未登记的虚构路径：普通中文叙述、中文引号、单层目录及尾斜杠均独立于精确标记核验。
  const absolute='/synthetic-station/config/settings.json',rootOnly='/synthetic-station',pathContexts=[
@@ -44,9 +48,8 @@ export function verifyDebugExports({privateValues,cellRoot}){
   ['relative-then-absolute','先核对reports/a.md，再读取'+absolute+'。'],['ascii-root-adjacent','诊断'+rootOnly+'后停止。'],['ascii-single-file','异常信息/fixture.config，需检查。'],['single-quoted','当前目录为“'+rootOnly+'”。'],['unc-prose','读取'+['','','Synthetic','share'].join(String.fromCharCode(92))+'失败。'],['after-summary-cut','合成安全前缀'.repeat(2200)+'文件位于'+absolute+'。'],['absolute-in-tag','<path>'+absolute+'</path>'],['unpaired-angle-root','报告中的位置为<'+rootOnly+'>。']
  ];
  for(const [label,value] of pathContexts){
-  assert.ok(contentScanner().scan(value,{reportView:true}).some(x=>x.code==='SENSITIVE_PATTERN'),label+' 必须识别未登记绝对路径');
-  for(const row of both(evidence({args:['gate',value]},value,value))){const p=parts(row);for(const [shown,view] of [[p.call.args,p.call.argsView],[p.tool.args,p.tool.argsView],[p.tool.resultText,p.tool.resultTextView],[p.end.text,p.end.textView]]){assert.equal(shown,null,label);assert.equal(view.state,'withheld',label);assert.ok(view.codes.includes('SENSITIVE_PATTERN'))}assert.equal(contentScanner().scan(row,{reportView:true}).length,0)}
-  const e=evidence(arg,error,end);e.error=value;for(const project of [exportReport,liveEvidenceProjection])assert.throws(()=>project(e,verdict,{privateValues,cellRoot}),{code:'REPORT_PRIVATE_VALUE'},label+' 完整行扫描');
+  for(const reportView of [false,true])assert.equal(contentScanner().scan(value,{reportView}).length,0,label);
+  for(const row of both(evidence({args:['gate',value]},value,value))){const p=parts(row);assert.deepEqual(p.call.args,{args:['gate',value]},label);assert.deepEqual(p.tool.args,p.call.args,label);assert.equal(p.tool.resultTextView.state,'original',label);assert.equal(p.end.textView.state,'original',label);assert.equal(contentScanner().scan(row,{reportView:true}).length,0)}
  }
  // 相对路径内部分隔符不能成为新根；已脱敏占位与纯业务并列词保持原样。
  const relativeContexts=['核对reports/a.md后停止。','核对“reports/a.md”。','核对src/报告/a.md。','报告/a.md','报告/src/a.md','核对“报告/a.md”。','核对./报告/a.md。','核对../reports/a.md。','核对<CELL>/project/报告/a.md。','成功/失败仅用于合成说明。','公开链接 https://example.invalid/reference/a.md 不是文件位置。','<path><CELL>/project/报告/a.md</path><type>file</type>','用法：tw help 查看全部命令（Lead：open/roles/plan/dispatch-plan/run 查状态/decide/intent/route/gate/models/init/restore/retire/migrate/archive；成员：deliver/review）'];

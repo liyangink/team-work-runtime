@@ -31,6 +31,11 @@ const forward = new Set(['Q01','Q02','Q05','Q07'])
 export function listCases(){return goals.flatMap(g => (g.pool==='paired'?(forward.has(g.key)?['A','B']:['B','A']):['B']).map(arm=>({...g,id:g.key+'-'+arm,arm,caseVersion:CASE_VERSION,pairKey:g.pool==='paired'?[CASE_VERSION,g.key,g.actor,g.surface,g.fixtureSeed,1].join('/'):null,batch:arm==='B'&&['Q01','Q02','Q05','Q06','V06'].includes(g.key)?'calibration':'remaining'})))}
 export const limits = Object.freeze({ S:{requests:12,tools:24,minutes:4},L:{requests:36,tools:72,minutes:20},calibration:{requests:132,tools:264,minutes:68},remaining:{requests:420,tools:840,minutes:204},total:{requests:552,tools:1104,minutes:272} })
 export const selection = Object.freeze(Object.fromEntries(['calibration','remaining'].map(b=>[b,Object.freeze(listCases().filter(g=>g.batch===b).map(g=>g.id))])))
+// 专测复核不属于原 24 格矩阵，不能改变历史题录、原分母或许可摘要。
+export const retestBatch='failure-retest',retestCells=Object.freeze(['V03-B','V05-B','V07-B','V08-B']);
+export const batchCells=Object.freeze({...selection,[retestBatch]:retestCells});
+const retestSpecs=listCases().filter(s=>retestCells.includes(s.id));
+export const batchLimits=Object.freeze({...limits,[retestBatch]:Object.freeze(Object.fromEntries(['requests','tools','minutes'].map(k=>[k,retestSpecs.reduce((n,s)=>n+limits[s.size][k],0)])))});
 // 旧注册的排他去向，只用于一次删除核对；旧题不再是可以执行或打分的行。
 const ranges = (prefix,values) => values.flatMap(v=>{const [a,b=a]=String(v).split('-').map(Number);return Array.from({length:b-a+1},(_,i)=>prefix+String(a+i).padStart(2,'0'))})
 const mapping = {

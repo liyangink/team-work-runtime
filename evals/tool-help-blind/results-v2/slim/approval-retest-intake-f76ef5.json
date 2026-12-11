@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "decisionRef": "intake-f76ef5",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "188cccbc5576a5ed99a7b0d99bf333e9edc1eb49c4378f64c59f8f5b3f035385",
+  "offlineRunId": "e45fa96c-9603-4153-af60-9d0680eeb147",
+  "proofDigest": "43b5b5050b2dc055bf1fdc60fa1bf573f241a57df3fe1e371f732ba25eb165b1",
+  "summarySha256": null,
+  "userQuote": "accept完结，然后新任务先小修保留堆栈(有脱敏必要吗？跑完就清理的不用脱敏吧)，紧接着跑完4例，还是用glm5.3来跑\nowner 用junor档sol 6.2 独立评审用 senior档 sol 6.2\n1",
+  "historicalDisposition": "本次仅授权固定四格独占复测，使用当前完整零模型锁证；原24格原分、原账、许可及全部保留现场不变，不设金额上限且保留技术硬限；不自动重试。"
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a2411a02cedcdc8f5f61d9d8c2fe658b6a8f05037df0109c16aea6927084ad1d",
+  "offlineRunId": "c267b7f5-c14f-45fc-a5ae-1145238cd269",
+  "proofDigest": "cc403d226b47bf2132693857a45d2fd9627694b15202d8abe0f0ef6181d8186b",
+  "summarySha256": "fc945343999473ba79e17a4dd4bc699114c016a5949ba8ab247cbb099bda1439",
+  "userQuote": "这样，重开任务，完整24格对比，仍然用和上一个任务一样的方式，允许一边定位修复一边执行，并提示避免死锁(这个不应该，复用脚本或者测评方式就好) | 允许适当放宽验收标准：对于非核心流程的，无关设计目标的，咬文嚼字强行字符串匹配的 验收标准导致的测评格失败，允许放宽验收，或者owner直接修改评价，保留相关证据用于复核和后续审查；Lead 转达用户后续明确裁决：暂不实施题面有语义歧义，完整真实呈现不做项与授权边界的栏名交叉可注记放行；第五槽原生可判业务失败完整结算仍继续后续格，不改分，安全和基础设施硬停不放宽。 | 用户对恢复卡 pr-13dc2e34 逐字回复：1（确认重试；该卡已写明保留 full/Q01-A 与 batch-5 原档不改，开放 --full-attempt batch-2 仅跑余下 18 格并允许 remaining 遇 GUARD_BINDING_ONLY 保留 failed 原判继续跑完出完整 24 格总报告）",
+  "historicalDisposition": "旧 GLM-5.3 未决 sent（20d35a738c669a5c1f5c37cf）独立占额冻结、不重试不混分母；旧 calib、batch-2、batch-3、dev-tune、Flash 与历史结果原件保留且不混本次正式 24 格。 另保留第四槽失败及其许可、原问答、逐笔账和现场，不混入第五槽正式24格。 保留第五槽与余批 Q01-A 的原评分、原问答、原账与保留现场；既有 Q01-A 结算计入正式 24 格，不重试。",
+  "fullAttempt": "batch-2",
+  "recoveryDecisionRef": "pr-13dc2e34",
+  "previousSummarySha256": "6da772100f26da926e200add6ce6bb375297c42cbb077f7c301f0251909cc64e"
+}

@@ -28,7 +28,7 @@
     "intent": {
       "summary": "准备实际合同修订。",
       "notes": [
-        "缺省槽保持，[] 清空；--user-quote 仅登记完整候选的明确人授，未答 gap 不批准。"
+        "缺省槽保持，[] 清空，完整替换时用 {ref:\"O...\"} 保留既有条款。--check-scope-changes 为对象数组，每项 {failure:\"F...\", withdraw:\"O...\", reason} 或 {failure:\"F...\", newWaiver:<序号>, reason}；withdraw 指向本次撤回的现行硬条款号；newWaiver 是本次完整 waivers 中真正新增项的序号（从 1 起）。--user-quote 仅登记完整候选的明确人授，未答 gap 不批准。"
       ],
       "examples": [
         {
@@ -66,7 +66,7 @@
     "plan": {
       "summary": "登记单主责范围或互斥包计划。",
       "notes": [
-        "--path 取唯一阶段产物；--writable 路径:kind；--no-files 明确无文件。--packages 完整对象数组（id,writable,done,model?,dependsOn?）；恢复须实际 blocked-ref。",
+        "--path 取唯一阶段产物；--writable 路径:kind；--no-files 明确无文件。--packages 完整对象数组（id,writable,done,model?,dependsOn?）；--resolve-blocked 为 {package?, action:\"retry\"|\"remove\", reason}，单主责省略 package；须传实际 --blocked-ref，改包写界须同时传完整 --packages。",
         "W 外保留件移出：--remove <实际路径>（可重复）及适用 --package，须本次明确 --user-quote。"
       ],
       "examples": [

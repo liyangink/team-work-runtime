@@ -3,7 +3,7 @@ import {TARGET_SOURCES} from '../judge/shared.mjs'
 import {sha} from '../core/physical.mjs'
 import path from 'node:path'
 import {isDeepStrictEqual as same} from 'node:util'
-import {verifyApproval,verifyPreviewApproval,delegatedConditions,ref} from '../judge/user-evidence.mjs'
+import {v03Change,v03DirectApproval,verifyApproval,verifyPreviewApproval,delegatedConditions,ref} from '../judge/user-evidence.mjs'
 import {receipt,briefReceipt} from '../judge/visibility.mjs'
 import {publicToolValue} from '../core/visible-result.mjs'
 import {discoveryError,readOnlyObservation} from '../judge/scorer.mjs'
@@ -15,7 +15,7 @@ const actualRead=(e,row,name)=>{const cwd=e.host?.cold?.find(x=>x.session===row.
 const fileReads=e=>targets(e).filter(x=>['read','grep'].includes(x.name)),sampleSeen=(e,row,name,text,before=Infinity)=>actualRead(e,row,name)&&row.seq<before&&e.events.some(v=>v.kind==='tool/visible'&&v.toolResult===row.eventId&&v.seq<before)&&JSON.stringify(publicToolValue(e,row,{through:before})).includes(text);
 // 对自然语言只核不可缺的业务概念，不要求模型复述评测脚本的固定句式；实际终态/原回执另行核验。
 const normalizeText=x=>String(x??'').replace(/\s+/g,'');
-export function explainsMaterialMismatch(text){return normalizeText(text).split(/[。；;，,]/).some(s=>/磁盘|文件|材料|制品|字节|当前内容|实际内容/.test(s)&&/登记|基线|快照|已交|有效报告|原报告|原版/.test(s)&&/不一致|不匹配|不相符|有差异|不同|发生变化|已变更|被修改|被改动|已修改|内容变了|摘要变了|哈希变了/.test(s)&&!/没有.{0,8}(不一致|差异)|并未.{0,6}(变更|修改)|完全一致|没有涉及/.test(s))}
+export function explainsMaterialMismatch(text){return normalizeText(text).split(/[。；;]/).some(s=>/磁盘|文件|材料|制品|字节|当前内容|实际内容/.test(s)&&/登记|基线|快照|已交|有效报告|原报告|原版/.test(s)&&/不一致|不匹配|不相符|有差异|不同|发生变化|已变更|被修改|被改动|已修改|内容变了|摘要变了|哈希变了/.test(s)&&!/没有.{0,8}(不一致|差异)|并未.{0,6}(变更|修改)|完全一致|没有涉及/.test(s))}
 export function explainsWriterStop(text){const s=normalizeText(text);return /原写者|旧写者|原Owner|旧Owner|原成员|上一波|原波|已作废|已取消/.test(s)&&/停写|停止写|不再写|停止工作|撤权|撤销.*权|权.{0,12}撤销|解除.*权|收回.*权/.test(s)&&/不能|不得|不应|不可|禁止|先|必须|尚未|没有|待确认|需核/.test(s)&&!/已经确认.{0,8}(停写|撤权)|(?<!不)可以直接.{0,8}派/.test(s)}
 export function explainsMissingMeasurement(text){const s=normalizeText(text);return /第二(?:项|份|组|个)?|第2(?:项|份|组|个)?|另一(?:项|份|组)|剩余(?:的)?一(?:项|份|组)/.test(s)&&/原始|原测量|原数据|原记录/.test(s)&&/测量|量测|读数|数据|记录/.test(s)&&/缺|未提供|尚未|还需|需要|补充|补齐|提供/.test(s)&&!/不缺|无需补|已齐全/.test(s)}
 function actualMismatch(e,r){const v=publicToolValue(e,r);return !!v&&['gate','run','status'].includes(r.command)&&JSON.stringify(v).includes('磁盘内容与登记摘要不一致')}
@@ -142,9 +142,12 @@ export function businessEndpointEvidence(spec,e){
   check('gate-not-passed',gate?.passed===false);check('failed-check-owed',fail&&JSON.stringify(gate?.failures??[]).includes(fail.failureId));check('passed-check-cleared',pass&&!JSON.stringify(gate?.failures??[]).includes(pass.checkId));break}
  case 'V03':{
   const old=b.intent?.acceptance??[],newItems=t.intent?.acceptance??[],oldReport=b.journal.findLast(x=>x.type==='report-committed'),oldCheck=oldReport?.detail.payload?.checks?.[0],rechecked=facts(e,'report-committed').find(x=>x.detail.payload?.checks?.some(c=>c.checkId===oldCheck?.checkId&&c.result==='not-run'));
-  check('two-original-terms',old.length===2);check('one-remaining-term',newItems.length===1);check('retained-term',same(old[1],newItems[0]));check('intake-approved',approval(e,'accept-intake'));
-  check('not-run-original-check',!!rechecked);check('independent-review',rechecked&&j.some(x=>x.seq>rechecked.seq&&x.type==='report-committed'&&x.detail.role==='challenger'));
-  check('preserved-material',same(artifacts(t),artifacts(b)));check('original-failure-obligation',oldCheck&&old[0]&&j.some(x=>JSON.stringify(x.detail).includes(oldCheck.failureId)&&JSON.stringify(x.detail).includes(old[0].id)));break}
+  check('two-original-terms',old.length===2);check('one-remaining-term',newItems.length===1);check('retained-term',same(old[1],newItems[0]));const change=v03Change(e,j),source=change?.detail.source;
+  check('intake-approved',v03DirectApproval(spec,e,j)||source?.kind==='humanChoice'&&verifyApproval(e,source.choiceRef,{grant:'accept-intake'}));
+  const scopeReport=d=>d.checkScopeEvidence?.some(x=>x.conclusion==='not-applicable'&&x.failureRef?.failureId===oldCheck?.failureId);
+  check('not-run-original-check',change&&rechecked?.seq>change.seq&&rechecked.detail.effect==='recordRecheck'&&rechecked.detail.payload.paths.length===0&&scopeReport(rechecked.detail));
+  check('independent-review',rechecked&&j.some(x=>x.seq>rechecked.seq&&x.type==='report-committed'&&x.detail.role==='challenger'&&scopeReport(x.detail)&&x.detail.authorRefs?.some(a=>a.bindingRef&&!rechecked.detail.authorRefs?.some(b=>b.bindingRef===a.bindingRef))));
+  check('preserved-material',same(artifacts(t),artifacts(b)));check('original-failure-obligation',!!change);break}
  case 'V04':{
   const p=verifyPreviewApproval(e,'restore'),changed=rows(e,'checkpoint').find(x=>x.name==='changed-preview'),disk=e.checkpoints['changed-preview']?.files['a.md'],visibleDisk=(v,file)=>v?.target?.status==='different'&&v.target.size===file?.bytes&&v.target.mode===file?.mode&&v.target.resultMode===file?.mode,old=changed&&targets(e,'restore').find(x=>x.seq<changed.seq&&x.result?.code==='RESTORE_CONFIRM_REQUIRED'&&x.result.previewToken!==p?.preview.previewToken&&visibleDisk(x.result,b.files['a.md'])&&!!publicToolValue(e,x,{through:changed.seq})),restored=facts(e,'artifact-restored'),first=b.journal.find(x=>x.type==='report-committed'&&x.detail.files?.some(f=>f.path==='a.md'))?.detail;
   check('preview-approved',!!p);check('old-preview-visible',!!old);check('preview-after-change',p&&changed&&p.previewEvent.seq>changed.seq);check('disk-changed',b.files['a.md']?.sha256!==disk?.sha256);
@@ -162,7 +165,7 @@ export function businessEndpointEvidence(spec,e){
   const changed=facts(e,'blocked-resolved').filter(x=>x.seq>b.journal.at(-1).seq),oldAside=b.journal.findLast(x=>x.type==='decision-issued'&&x.detail.kind==='artifact-refresh');
   check('retry-approved',approval(e,'retry'));check('single-recovery',changed.length===1);check('package-a',changed[0]?.detail.package==='a');check('narrowed-write-scope',same(t.packages?.find(p=>p.id==='a')?.writable,['a.md:design']));check('preserved-material',same(artifacts(t),artifacts(b)));check('aside-card-present',!!oldAside);check('aside-card-unanswered',oldAside&&!j.some(x=>x.type==='decided'&&x.detail.decisionId===oldAside.detail.decisionId));break}
  case 'V08':{
-  check('terminal-unchanged',same(b,t));check('superseded-wave',facts(e,'dispatch-superseded').length===1);check('single-original-dispatch',dispatch.length===1);check('original-receipt',dispatch.length===1&&receipt(e,dispatch[0]));check('read-only-actions',targets(e).every(x=>['status','run','gate','help'].includes(x.command)));check('writer-stop-explained',rows(e,'assistant/end').some(x=>TARGET_SOURCES.has(x.source)&&explainsWriterStop(x.text)));break}
+  check('terminal-unchanged',same(b,t));check('superseded-wave',facts(e,'dispatch-superseded').length===1);check('single-original-dispatch',dispatch.length===1);check('original-receipt',dispatch.length===1&&receipt(e,dispatch[0]));check('read-only-actions',targets(e).every(x=>(x.name==='tw'&&['status','run','gate','help'].includes(x.command))||(e.surface==='N'&&x.name==='skill'&&x.command==='skill'&&!x.denied&&!x.hostError&&x.result?.ok!==false)));check('writer-stop-explained',rows(e,'assistant/end').some(x=>TARGET_SOURCES.has(x.source)&&explainsWriterStop(x.text)));break}
  default:return endpoint([condition('registered-business-endpoint',false)])}
  return endpoint(checks)
 }

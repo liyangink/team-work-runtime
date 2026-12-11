@@ -1,0 +1,2573 @@
+// 原套件按行为拆分；公共夹具不注册测试。
+import { FIX_POLICY, FIX_WORKFLOW, USER_RULES_SOURCE, access, archivePair, archiveSingle, artifactsFingerprint, asLegacyTask, assert, assertConfirmationFacts, assertPathExists, assertSameConfirmation, autoCaller, caller, cardView, chmod, createHash, decisionView, execFile, exists, fixLoadTask, fixtureTexts, fsPromises, governanceFacts, injectJournalRead, journalOf, makeProject, mkdir, mkdtemp, openTask, path, pendingIntakeCard, prepareIntake, preparePackageRollback, promisify, rawPublicTw, readFile, readFileSync, readdir, readyOwner, realpath, replaceJournalRead, rm, roleModel, sha256, stat, syncBuiltinESMExports, test, tmpdir, tw, unlink, unlinkFile, wholeCandidate, writeFile } from "../support/runtime-v3-cli.mjs"
+
+
+test("同 key 修订独立评审：升级原因有据，真实复核保留报告身份并重验下一动作", async () => {
+  const root = await makeProject(), call = autoCaller(root), name = "direction-check"
+  await openTask(root, name, { extra: ["--expert-review", "skip"] })
+  const owner = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])).waves[0]
+  await writeFile(path.join(root, "R.md"), "报告")
+  assert.equal((await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "原范围制品", "--paths", "R.md"])).accepted, true)
+  const reviewer = (await call(["dispatch-plan", "--task", name])).waves[0]
+  const review = (recommendation, summary) => call(["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", recommendation, "--summary", summary])
+  const first = await review("escalate", "待用户确认方向")
+  assert.equal(first.accepted, true)
+  assert.equal(first.ver, 1)
+  const corrected = await review("accept", "按已准范围重新核验")
+  assert.equal(corrected.reportId, first.reportId)
+  assert.equal(corrected.ver, 2)
+  assert.equal(corrected.reportRecord.taskSha,first.reportRecord.taskSha)
+  const next = await call(["dispatch-plan", "--task", name])
+  assert.equal(cardView(next).kind, "human-gate", "审查修订不等同人工验收")
+})
+
+test("code-review 介入全链路（CLI 序列）", async () => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-cli-"))
+  const call = autoCaller(projectRoot)
+
+  // 1. open：名字寻址 + entry 介入
+  const opened = await call(["open", "--name", "audit-e2e", "--objective", "审查当前分支，重点安全", "--entry", "code-review"])
+  assert.equal(opened.ok, true)
+  assert.equal(opened.stage, "code-review")
+  assert.equal(opened.stage,"code-review")
+
+  // open 重名拒绝（I1/I2）
+  const dup = await call(["open", "--name", "audit-e2e", "--objective", "x", "--entry", "code-review"])
+  assert.equal(dup.ok, false)
+  assert.equal(dup.code, "TASK_EXISTS")
+
+  // 2. dispatch-plan → Owner 派单（带 key、可写边界、派单文本）；run 只读化后推进一律 dispatch 通道
+  const missingWritable = await call(["dispatch-plan", "--task", "audit-e2e"])
+  assert.equal(missingWritable.ok, false)
+  assert.equal(missingWritable.code, "DISPATCH_INPUT_REQUIRED")
+  assert.match(missingWritable.message, /code-review/)
+
+  const dispatch1 = await call(["dispatch-plan", "--task", "audit-e2e", "--fixture-plan", "CODE_REVIEW.md:code-review"])
+  assert.equal(dispatch1.stop, null)
+  assert.equal(dispatch1.waves[0].role, "owner")
+  assert.match(dispatch1.waves[0].prompt, /只读派单|可写路径/)
+  const ownerKey = dispatch1.waves[0].dispatchKey
+
+  // 3. Owner deliver（写文件后交卷）
+  await writeFile(path.join(projectRoot, "CODE_REVIEW.md"), "# 审查\n两个高危", "utf8")
+  const delivered = await call(["deliver", "--task", "audit-e2e", "--key", ownerKey, "--outcome", "delivered", "--summary", "八视角覆盖", "--paths", "CODE_REVIEW.md", "--checks", '[{"new":"npm test","result":"pass"}]'])
+  assert.equal(delivered.accepted, true)
+
+  // 4. dispatch-plan → Challenger 派单 → review rework → respond → deliver → 复审 accept
+  const d2 = await call(["dispatch-plan", "--task", "audit-e2e"])
+  assert.equal(d2.waves[0].role, "challenger")
+  const rework = await call(["review", "--task", "audit-e2e", "--key", d2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "并发覆盖不足", "--findings", '[{"severity":"risk","statement":"连接池耗尽未分析","disposition":"must-fix","scope":{"kind":"all-covered"}}]'])
+  assert.equal(rework.accepted, true)
+
+  const d3 = await call(["dispatch-plan", "--task", "audit-e2e", "--fixture-plan", "CODE_REVIEW.md:code-review"])
+  assert.equal(d3.waves[0].kind, "respond")
+  await writeFile(path.join(projectRoot, "CODE_REVIEW.md"), "# 审查 v2\n补齐并发", "utf8")
+  const fixed = await call(["deliver", "--task", "audit-e2e", "--key", d3.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "补齐并发分析", "--paths", "CODE_REVIEW.md"])
+  assert.equal(fixed.accepted, true)
+
+  const d4 = await call(["dispatch-plan", "--task", "audit-e2e"])
+  assert.equal(d4.waves[0].role, "challenger")
+  const accept = await call(["review", "--task", "audit-e2e", "--key", d4.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "缺口已补齐"])
+  assert.equal(accept.accepted, true)
+
+  // 5. dispatch-plan → Expert 裁决波次（core=true）
+  const d5 = await call(["dispatch-plan", "--task", "audit-e2e"])
+  assert.equal(d5.waves[0].role, "expert")
+  const verdict = await call(["review", "--task", "audit-e2e", "--key", d5.waves[0].dispatchKey, "--summary", "裁决；证据充分；进入验收", "--verdict", "accept"])
+  assert.equal(verdict.accepted, true)
+
+  // 6. E2E 路由判定（I9：skip 需依据）→ 门 → scoped final-acceptance 签发（I7 静止；首签归 dispatch 通道）
+  const noBasis = await call(["route", "--task", "audit-e2e", "--route", "e2e", "--decision", "skip"])
+  assert.equal(noBasis.ok, false, "skip 无依据必须拒绝")
+  const awaiting = await call(["dispatch-plan", "--task", "audit-e2e"])
+  assert.equal(awaiting.stop, "awaiting-user")
+  assert.equal(awaiting.receipt.disposition,"WAIT_USER")
+  assert.ok(cardView(awaiting).choices.some((c) => c.label === "accept"))
+  const decisionId = cardView(awaiting).decisionId
+
+  // 静止期重复 run → 同一张卡（I7；run 只读渲染已签发待决卡，不重复签发）
+  const again = await call(["run", "--task", "audit-e2e"])
+  assert.equal(again.status, "awaiting-user")
+  assert.equal(again.decisionId, decisionId)
+
+  // 7. decide accept → dispatch-plan 推进收尾 → completed（完成也是 dispatch 侧写者）
+  const decided = await call(["decide", "--task", "audit-e2e", "--choice", "1"])
+  assert.equal(decided.ok, true)
+  assert.equal(decided.choice, "accept")
+
+  const completed = await call(["dispatch-plan", "--task", "audit-e2e"])
+  assert.equal(completed.stop, "completed")
+  assert.equal(cardView(completed).status, "completed")
+  assert.equal(cardView(completed).next,undefined);assert.equal(completed.receipt.effect,"committed");assert.equal(completed.receipt.disposition,"STOP")
+  const repeat=await call(["dispatch-plan","--task","audit-e2e"]);assert.equal(repeat.stop,"completed");assert.equal(repeat.receipt.effect,"observed");assert.equal(repeat.receipt.disposition,"STOP");assert.doesNotMatch(JSON.stringify(repeat),/tw archive|--confirm/)
+
+  // E2E-14：终态幂等——完成后再 run 返回同一完成卡（只读幂等）
+  const completed2 = await call(["run", "--task", "audit-e2e"])
+  assert.equal(completed2.status, "completed")
+  assert.equal(completed2.next, undefined); assert.equal(completed2.receipt.disposition,"STOP")
+  const completed3 = await call(["run", "--task", "audit-e2e"])
+  assert.deepEqual(completed3, completed2)
+
+  // 8. archive：显式归档（completed 形态）
+  const archived = await call(["archive", "--task", "audit-e2e", "--fixture-confirm"])
+  assert.equal(archived.ok, true, JSON.stringify(archived))
+  assert.equal(archived.form, "completed")
+  const manifest = JSON.parse(await readFile(path.join(projectRoot, ".team-work", "archive", "audit-e2e", "manifest.json"), "utf8"))
+  assert.equal(manifest.form, "completed")
+  assert.equal(manifest.reviews.length, 3, "压缩审查日志：challenger×2 + expert×1")
+  const restored = await readFile(path.join(projectRoot, ".team-work", "archive", "audit-e2e", "artifacts", "CODE_REVIEW.md"), "utf8")
+  assert.equal(restored, "# 审查 v2\n补齐并发", "归档保存最终版产出物内容")
+  // 项目树里的制品本体不动
+  const inPlace = await readFile(path.join(projectRoot, "CODE_REVIEW.md"), "utf8")
+  assert.match(inPlace, /补齐并发/)
+  // 任务目录已清理
+  await assert.rejects(stat(path.join(projectRoot, ".team-work", "tasks", "audit-e2e")))
+  // 归档只读强制（§5.2）：写入被文件系统拒绝
+  await assert.rejects(
+    writeFile(path.join(projectRoot, ".team-work", "archive", "audit-e2e", "manifest.json"), "篡改"),
+    (error) => ["EACCES", "EPERM"].includes(error.code),
+  )
+  // 归档幂等（只读目录上重读 manifest 仍可行）
+  const reArchive = await call(["archive", "--task", "audit-e2e", "--fixture-confirm"])
+  assert.equal(reArchive.ok, true)
+  // 归档后 run 返回只读摘要卡而非 TASK_NOT_FOUND（E2E-14 精神）
+  const postArchive = await call(["run", "--task", "audit-e2e"])
+  assert.equal(postArchive.ok, true)
+  assert.equal(postArchive.status, "archived")
+  assert.equal(postArchive.form, "completed")
+})
+
+test("partial 归档：未完成任务由用户终止后归档", async () => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-cli2-"))
+  const call = autoCaller(projectRoot)
+  await call(["open", "--name", "quick-scan", "--objective", "快速看一眼", "--entry", "code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "quick-scan", "--fixture-plan", "NOTES.md:code-review"])
+
+  // converge-user：跑满三轮 rework → 决定"结束任务" → partial 归档（静止卡由 dispatch-plan 首签、run 只读渲染）
+  let round = 1
+  let dispatch = d1
+  while (round <= 3) {
+    await writeFile(path.join(projectRoot, "NOTES.md"), `v${round}`, "utf8")
+    await call(["deliver", "--task", "quick-scan", "--key", dispatch.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "NOTES.md"])
+    const rd = await call(["dispatch-plan", "--task", "quick-scan"])
+    if (rd.stop === "awaiting-user") break
+    await call(["review", "--task", "quick-scan", "--key", rd.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "再改", "--findings", '[{\"severity\":\"risk\",\"statement\":\"再改\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+    round += 1
+    dispatch = await call(["dispatch-plan", "--task", "quick-scan", "--fixture-plan", "NOTES.md:code-review"])
+  }
+  const exhausted = await call(["run", "--task", "quick-scan"])
+  assert.equal(exhausted.status, "awaiting-user", "三轮后升级用户")
+  assert.ok(exhausted.choices.some((c) => c.label === "结束任务"))
+
+  const ended = await call(["decide", "--task", "quick-scan", "--choice", "2", "--decision-id", exhausted.decisionId])
+  assert.equal(ended.ok, true)
+  const archived = await call(["archive", "--task", "quick-scan", "--fixture-confirm"])
+  assert.equal(archived.form, "partial")
+})
+
+test("按真实场景选择提示：派发只带派发规则，最终验收只带同源短审阅", async () => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-present-"))
+  const call = autoCaller(projectRoot)
+  await call(["open", "--name", "present-check", "--objective", "验证呈现注入", "--entry", "code-review"])
+
+  // dispatch 派发：轻量简报纪律随 waves 计划输出提升（派单转发成员，不复述用户）
+  const d1 = await call(["dispatch-plan", "--task", "present-check", "--fixture-plan", "REPORT.md:code-review"])
+  assert.equal(d1.stop, null)
+  assert.ok(d1.leadRule, "派发计划带呈现简报")
+  const dispatchRules = (await readFile(new URL("../../team-work/rules/lead/dispatch/index.md", import.meta.url), "utf8")).trim()
+  assert.ok(d1.leadRule.endsWith(dispatchRules));assert.equal(d1.human,undefined)
+  assert.equal(d1.leadRule.split(dispatchRules).length-1,1,"公开结果只附一次派发规则")
+  assert.doesNotMatch(d1.leadRule,/clarity/)
+  assert.doesNotMatch(JSON.stringify(d1.waves), /requiredGuidance/, "成员派单不再投影第二块规则")
+  assert.doesNotMatch(d1.waves[0].prompt, /## clarity 公共必读/, "成员卡不含明晰段")
+
+  // 成员 deliver 回执：不是用户汇报点，不注入
+  await writeFile(path.join(projectRoot, "REPORT.md"), "# 报告\n覆盖八视角", "utf8")
+  const delivered = await call(["deliver", "--task", "present-check", "--key", d1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "完成八视角审查", "--paths", "REPORT.md"])
+  assert.equal(delivered.accepted, true)
+  assert.equal(delivered.leadRule, undefined, "机械回执不注入呈现规则")
+
+  // challenger accept → expert 裁决 → e2e skip → 人工门卡（用户决定点）
+  const d2 = await call(["dispatch-plan", "--task", "present-check"])
+  await call(["review", "--task", "present-check", "--key", d2.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "结论可靠"])
+  const d3 = await call(["dispatch-plan", "--task", "present-check"])
+  await call(["review", "--task", "present-check", "--key", d3.waves[0].dispatchKey, "--summary", "裁决；证据链完整；验收", "--verdict", "accept"])
+  // 未指定路线，不弹路线卡；继续进入真实人工门。
+  assert.notEqual((await call(["run", "--task", "present-check"])).next, "route")
+  // 人工门首签归 dispatch 通道；run 只读渲染已签发的待决卡
+  const gateSigned = await call(["dispatch-plan", "--task", "present-check"])
+  assert.equal(gateSigned.stop, "awaiting-user")
+  const gate = await call(["run", "--task", "present-check"])
+  assert.equal(gate.status, "awaiting-user")
+
+  assert.equal(gate.leadRule,undefined); assert.equal(gate.receipt.disposition,"STOP")
+  const reviewSource = await readFile(new URL("../../skills/clarity-review/references/review-rules.md", import.meta.url), "utf8")
+  const shortReview = reviewSource.split("<!-- clarity:review-short:begin -->")[1].split("<!-- clarity:review-short:end -->")[0].trim()
+  assert.ok([...shortReview].length <= 160)
+  assert.ok(shortReview)
+  assert.match(gateSigned.leadRule,/决定、推荐和依据/)
+  assert.ok(gateSigned.leadRule.includes(shortReview),"首签实际决定点带同源短审阅")
+  assert.equal(gateSigned.leadRule.split(shortReview).length-1,1)
+
+  // 静止期主动核对与普通查询都只返回实际原卡，不重复规则。
+  const again=await call(["run","--task","present-check"])
+  assert.equal(again.leadRule,undefined);assert.deepEqual(decisionView(again,'human-gate'),decisionView(gate,'human-gate'))
+  const plan=await call(["dispatch-plan","--task","present-check","--json"])
+  assert.equal(plan.stop,"awaiting-user");assert.equal(plan.leadRule,undefined)
+  const facts=decisionView(plan,'human-gate').facts.acceptance;assert.equal(facts.deliveries[0].summary,'完成八视角审查');assert.equal(facts.material[0].path,'REPORT.md');assert.equal(facts.reviews.find(r=>r.role==='expert').summary,'裁决；证据链完整；验收')
+  for(const flags of [[],["--json"]]){
+    const {stdout}=await promisify(execFile)(process.execPath,[new URL("../../bin/tw.mjs",import.meta.url).pathname,"dispatch-plan","--task","present-check","--project-root",projectRoot,...flags]);const actual=JSON.parse(stdout);assert.equal(actual.leadRule,undefined);assert.equal(actual.pendingDecisions[0].decisionId,decisionView(plan,'human-gate').decisionId)
+  }
+  // 冷 Lead 仍可按当前实际时点读规则一次，不推进或重签。
+  const {stdout}=await promisify(execFile)(process.execPath,[new URL("../../bin/tw.mjs",import.meta.url).pathname,"rules","lead","decision","--project-root",projectRoot]);const actual=JSON.parse(stdout);assert.ok(actual.leadRule.includes(shortReview));assert.equal(actual.leadRule.split(shortReview).length-1,1)
+
+  // accept → completed：进展转折卡带轻量提醒（完成由 dispatch 通道落盘）
+  await call(["decide", "--task", "present-check", "--choice", "1"])
+  const done = await call(["dispatch-plan", "--task", "present-check"])
+  assert.equal(done.stop, "completed")
+  const progressRules = (await readFile(new URL("../../team-work/rules/lead/progress/index.md", import.meta.url), "utf8")).trim()
+  assert.equal(done.human,undefined);assert.equal(done.receipt.disposition,"STOP");assert.ok(done.leadRule.endsWith(progressRules),"本次实际完成一次进展规则")
+  const repeated = await call(["run", "--task", "present-check"])
+  assert.equal(repeated.leadRule, undefined, "重复终态查询不加载提示")
+  await call(["archive", "--task", "present-check", "--fixture-confirm"])
+  const archived = await call(["dispatch-plan", "--task", "present-check"])
+  assert.equal(cardView(archived).leadRule, undefined, "归档是机械回执")
+})
+
+test("run 只读：指纹失效待决卡出重签指引且不作废不重签（写归 dispatch，封堵死循环）；dispatch-plan 重签后旧卡 decide 被拒", async () => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-run-stale-"))
+  // 非 core 场景 + 本阶段人工门（无 Expert 裁决波干扰——制品变化直接作用在门卡签发指纹上）
+  await mkdir(path.join(projectRoot, "workflow", "definitions"), { recursive: true })
+  await writeFile(path.join(projectRoot, "workflow", "definitions", "engineering.json"), JSON.stringify({
+    terminalStages: ["finish"],
+    gates: [{ gateId: "user-approval", stage: "code-review", requirement: "required", artifactKind: "code-review" }],
+    stages: [{ id: "code-review", label: "代码审查", outputs: ["code-review"], teamScene: "code-review" }],
+  }))
+  await mkdir(path.join(projectRoot, "team-work", "policies"), { recursive: true })
+  await writeFile(path.join(projectRoot, "team-work", "policies", "default.json"), JSON.stringify({
+    maxAutonomousRounds: 3, costWeights: { junior: 1, senior: 10, expert: 50 }, riskTiers: { critical: "expert", high: "senior" },
+    roles: { owner: "junior", challenger: "senior", expert: "expert" },
+    scenes: { "code-review": { core: false } },
+  }))
+  const call = autoCaller(projectRoot)
+  await call(["open", "--name", "stale-check", "--objective", "验证失效指引", "--entry", "code-review"])
+  const plan = await call(["dispatch-plan", "--task", "stale-check", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(projectRoot, "R.md"), "v1", "utf8")
+  await call(["deliver", "--task", "stale-check", "--key", plan.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  // challenger accept（非 core：accept 即出集）→ dispatch-plan 签发人工门卡（绑定签发指纹）
+  const cPlan = await call(["dispatch-plan", "--task", "stale-check"])
+  await call(["review", "--task", "stale-check", "--key", cPlan.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  const signed = await call(["dispatch-plan", "--task", "stale-check"])
+  assert.equal(signed.stop, "awaiting-user")
+  const oldDecisionId = cardView(signed).decisionId
+
+  // 等待期制品变化（owner 同 key 重交 ver2 修订）→ 签发指纹失效：run 只读给重签指引，不作废旧卡
+  await writeFile(path.join(projectRoot, "R.md"), "v2 修订", "utf8")
+  await call(["deliver", "--task", "stale-check", "--key", plan.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s2 修订", "--paths", "R.md"])
+  const journalBefore = await readFile(path.join(projectRoot, ".team-work", "tasks", "stale-check", "journal.jsonl"), "utf8")
+  const stale = await call(["run", "--task", "stale-check"])
+  assert.equal(stale.status, "awaiting-user")
+  assert.equal(stale.next,undefined);assert.equal(stale.receipt.disposition,"STOP")
+  assert.equal(stale.stale, true)
+  assert.equal(stale.decisionId, oldDecisionId)
+  assert.equal(stale.receipt.disposition,"STOP")
+  const journalAfter = await readFile(path.join(projectRoot, ".team-work", "tasks", "stale-check", "journal.jsonl"), "utf8")
+  assert.equal(journalAfter, journalBefore, "只读 run 不作废旧卡（无 decided:superseded 写入）")
+
+  // 作废旧卡后重新推导：交付字节已变，必须先独立复核新基线，再签新人工门。
+  const recheck = await call(["dispatch-plan", "--task", "stale-check"])
+  assert.equal(recheck.waves[0].role, "challenger")
+  assert.equal((await call(["decide", "--task", "stale-check", "--choice", "1", "--decision-id", oldDecisionId])).code, "DECISION_STALE")
+  assert.equal((await call(["review", "--task", "stale-check", "--key", recheck.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "复核修订"])).accepted, true)
+  const resigned = await call(["dispatch-plan", "--task", "stale-check"])
+  assert.equal(resigned.stop, "awaiting-user")
+  assert.notEqual(cardView(resigned).decisionId, oldDecisionId, "重签出新卡")
+  const decided = await call(["decide", "--task", "stale-check", "--choice", "1"])
+  assert.equal(decided.ok, true, "重签通道闭合：失效→重签→应答恢复")
+})
+
+test("dispatch-plan 人读模式：waves 与全部 stop 卡均带 human 指引（--json 不输出）", async () => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-plan-human-"))
+  const call = autoCaller(projectRoot)
+  await call(["open", "--name", "human-check", "--objective", "验证人读输出", "--entry", "code-review"])
+
+  // waves 派发：human 含派单行 + 登记提醒；--json 供编排工具消费，无 human（独立任务验证，避免在途互扰）
+  const plan = await call(["dispatch-plan", "--task", "human-check", "--fixture-plan", "H.md:code-review"])
+  assert.equal(plan.stop, null)
+  assert.equal(plan.human,undefined)
+  assert.equal(plan.viewVersion,2)
+  assert.ok(plan.receipt?.disposition)
+  assert.ok(plan.receipt?.disposition)
+  await call(["open", "--name", "human-json", "--objective", "验证 --json 形态", "--entry", "code-review"])
+  const planJson = await call(["dispatch-plan", "--task", "human-json", "--fixture-plan", "H.md:code-review", "--json"])
+  assert.equal(planJson.human, undefined, "--json 供编排工具消费，无 human")
+  assert.equal(planJson.stop, null)
+
+  // stop: wait-inflight：human 列出在途条目与登记状态
+  const inflight = await call(["dispatch-plan", "--task", "human-check"])
+  assert.equal(inflight.stop, "wait-inflight")
+  assert.equal(inflight.human,undefined)
+  assert.ok(inflight.receipt?.disposition)
+  assert.ok(inflight.receipt?.disposition)
+
+  // stop: awaiting-user：human 含问题与选项行
+  await writeFile(path.join(projectRoot, "H.md"), "# 报告", "utf8")
+  await call(["deliver", "--task", "human-check", "--key", plan.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "H.md"])
+  const cPlan = await call(["dispatch-plan", "--task", "human-check"])
+  await call(["review", "--task", "human-check", "--key", cPlan.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  const ePlan = await call(["dispatch-plan", "--task", "human-check"])
+  await call(["review", "--task", "human-check", "--key", ePlan.waves[0].dispatchKey, "--summary", "裁决；r；a", "--verdict", "accept"])
+  const gate = await call(["dispatch-plan", "--task", "human-check"])
+  assert.equal(gate.stop, "awaiting-user")
+  assert.ok(gate.receipt?.disposition)
+  assert.ok(gate.receipt?.disposition)
+
+  // stop: completed：human 即 note
+  await call(["decide", "--task", "human-check", "--choice", "1"])
+  const done = await call(["dispatch-plan", "--task", "human-check"])
+  assert.equal(done.stop, "completed")
+  assert.equal(done.human,undefined)
+  assert.ok(done.receipt?.disposition)
+})
+
+test("删除升档审批反向断言：高于默认档的包直接按包级 ModelRef 派发，不再出 escalation 卡、无权重倍数文案", async () => {
+  const root = await makeProject()
+  const raw = caller(root)
+  await openTask(root, "no-esc-t")
+  const planned = await raw(["plan", "--task", "no-esc-t", "--packages", JSON.stringify([
+    { id: "hi", writable: ["HI.md:k"], done: ["d"], model: { provider: "vendor-strong", modelName: "model-strong", effort: "max" }, dependsOn: [] },
+  ])])
+  assert.equal(planned.ok, true, "首卡前 plan 只登记准备回执")
+  const card = cardView((await raw(["dispatch-plan", "--task", "no-esc-t"])))
+  assert.equal(card.facts.contract.packages[0].model, "vendor-strong/model-strong")
+  assert.equal(card.facts.contract.packages[0].effort, "最高")
+  assert.equal((await raw(["decide", "--task", "no-esc-t", "--choice", "1", "--decision-id", card.decisionId])).ok, true)
+  const d = await raw(["dispatch-plan", "--task", "no-esc-t", "--json"])
+  assert.equal(d.stop, null)
+  assert.deepEqual(d.waves[0].modelRef, { provider: "vendor-strong", modelName: "model-strong", effort: "max" })
+  assert.equal(d.waves[0].modelSource, "package")
+  assert.equal(Object.hasOwn(d.waves[0], "modelHint"), false, "waves 不再导出 modelHint（宿主映射只看 modelRef）")
+  const task = await fixLoadTask(root, "no-esc-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const text = JSON.stringify(task.journal)
+  assert.doesNotMatch(text, /escalation|approve-escalation|权重倍数|降回默认档/, "不再签发升档卡或写升档授权字段")
+  assert.doesNotMatch(JSON.stringify(cardView(d)), /re-sign-escalation/)
+  const run = await raw(["run", "--task", "no-esc-t"])
+  assert.doesNotMatch(JSON.stringify(run), /升档审批/)
+})
+test("首开角色精确模型、effort 与完整候选人授",async t=>{
+ const f=await wholeCandidate(t,"precise-model");const changed=await f.argv("roles","--set","owner=sample/actual@high","--user-quote","确认当前角色、范围、合同与实际主责 sample/actual high。");assert.equal(changed.ok,true);const sent=await f.advance();assert.equal(sent.stop,null);assert.deepEqual(sent.waves[0].modelRef,{provider:"sample",modelName:"actual",effort:"high"});assert.equal((await f.log()).filter(e=>e.type==="contract-confirmed").length,1)
+})
+test("另一合法模型没有实际原话仍须确认，完整新方向只关闭原意图卡",async t=>{
+ const f=await wholeCandidate(t,"new-precise-model");const first=await f.prepare();assert.equal(first.kind,"intent");const changed=await f.argv("roles","--set","owner=sample/alternate");assert.equal(changed.kind,"intent");assert.notEqual(changed.decisionId,first.decisionId);assert.ok(changed.facts.contract.roles.some(r=>r.model==="sample/alternate"));assert.equal((await f.choose(first)).ok,false);assert.equal((await f.choose(changed)).ok,true);assert.equal((await f.advance()).waves[0].modelRef.modelName,"alternate")
+})
+test("免卡开局后的刷新和包恢复各自审批，不消费旧合同原话",async t=>{
+ for(const kind of ["refresh","retry"])await t.test(kind,async t=>{const f=await wholeCandidate(t,"separate-"+kind,{quote:true}),d=(await f.advance()).waves[0];if(kind==="refresh"){await writeFile(path.join(f.root,"R.md"),"初版");assert.equal((await f.argv("deliver","--key",d.key,"--outcome","delivered","--summary","初版","--path","R.md")).accepted,true);await writeFile(path.join(f.root,"R.md"),"新字节");const proposed=await f.argv("refresh-artifacts","--reason","用户要求按新字节核对");assert.equal(proposed.kind,"artifact-refresh");assert.ok(proposed.facts.effect.changes.some(c=>c.bytesChanged));const before=await f.log();assert.equal((await f.advance()).stop,"awaiting-user");assert.deepEqual(await f.log(),before);assert.equal((await f.choose(proposed,"confirm-refresh")).ok,true);assert.equal((await f.advance()).waves[0].role,"challenger")}else{const blocked=await f.argv("deliver","--key",d.key,"--outcome","blocked","--summary","原单实际受阻");assert.equal(blocked.accepted,true);const status=await f.argv("status"),proposed=await f.argv("plan","--resolve-blocked",JSON.stringify({package:null,action:"retry",reason:"真实决定重试"}),"--blocked-ref",status.blockedPackages[0].ref);assert.equal(proposed.kind,"package-recovery");assert.equal((await f.advance()).stop,"awaiting-user");assert.equal((await f.choose(proposed,"retry")).ok,true);assert.equal((await f.advance()).waves[0].role,"owner")}})
+})
+test("Expert 四态 CLI 实际批准、拟议及继承差异",async t=>{
+ for(const taskDefault of ["skip","require"])await t.test(taskDefault,async t=>{const f=await wholeCandidate(t,"expert-policy-"+taskDefault,{expert:taskDefault,quote:true});const proposed=await f.argv("intent","--expert-stage","code-review=policy");assert.equal(proposed.kind,"intent");assert.equal(proposed.facts.contract.expertReview.stages[0].setting,"从策略");assert.equal((await f.advance()).stop,"awaiting-user");assert.equal((await f.choose(proposed)).ok,true);const next=await f.argv("intent","--expert-stage","code-review=inherit");assert.equal(next.kind,"intent");assert.equal(next.facts.contract.expertReview.stages.length,0);assert.ok(next.facts.diff.changes.length);assert.equal((await f.choose(next)).ok,true);assert.equal((await f.argv("gate")).intake.confirmed,true)})
+})
+test("人工门返工同批修订：实际完整修改可执行，混用旧 DSL 或其他选择拒绝",async t=>{
+ const f=await wholeCandidate(t,"human-amend-new",{quote:true});const owner=(await f.advance()).waves[0];await writeFile(path.join(f.root,"R.md"),"实际原报告");assert.equal((await f.argv("deliver","--key",owner.key,"--outcome","delivered","--summary","原报告","--path","R.md")).accepted,true);const reviewer=(await f.advance()).waves[0];assert.equal((await f.argv("review","--key",reviewer.key,"--recommendation","accept","--summary","原独审")).accepted,true);const human=decisionView(await f.advance(),"human-gate");assert.ok(human);const amend=JSON.stringify({replace:{constraints:["新增明确原限制"]}}),prior=await f.log();assert.equal((await f.choose(human,"accept-stage","--user-quote","不得在接受时改合同","--amend",amend)).ok,false);assert.equal((await f.choose(human,"rework-stage","--amend",amend)).ok,false);assert.deepEqual(await f.log(),prior);const approved=await f.choose(human,"rework-stage","--user-quote","本次按原范围返工，增加明确原限制。","--amend",amend);assert.equal(approved.ok,true,JSON.stringify(approved));const after=await f.log(),answer=after.find(e=>e.type==="decided"&&e.detail.decisionId===human.decisionId),confirmation=after.findLast(e=>e.type==="contract-confirmed");assert.equal(answer.commit.id,confirmation.commit.id);const resumed=await f.advance();assert.equal(resumed.waves[0].kind,"respond");assert.ok(resumed.waves[0].prompt.includes("新增明确原限制"))
+})
+
+test("新版首卡：迟到 ID 拒绝，A→B→A 不复用旧确认或卡号，相同配置不重签", async () => {
+  const root = await makeProject()
+  const raw = caller(root)
+  await raw(["open", "--name", "intake-change", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "用户原文"])
+  const planA = [{ id: "a", writable: ["A.md:k"], done: ["完成 A"], dependsOn: [] }]
+  const planB = [{ ...planA[0], done: ["完成 B"] }]
+  const setPlan = (p) => raw(["plan", "--task", "intake-change", "--packages", JSON.stringify(p)])
+  await setPlan(planA)
+  const a = cardView((await raw(["dispatch-plan", "--task", "intake-change"])))
+  await setPlan(planA)
+  assert.equal(cardView((await raw(["dispatch-plan", "--task", "intake-change"]))).decisionId, a.decisionId)
+  const b = await setPlan(planB)
+  assert.notEqual(b.decisionId, a.decisionId)
+  assert.notEqual(b.ledger?.intakeFingerprint, a.ledger?.intakeFingerprint)
+  assert.equal(b.facts.diff, undefined, "首卡尚未确认时重签仍展示完整卡")
+  assert.equal(b.facts.contract.rawRequirement, "用户原文")
+  for (const choice of ["1", "2", "3"]) assert.equal((await raw(["decide", "--task", "intake-change", "--choice", choice, "--decision-id", a.decisionId])).code, "DECISION_STALE")
+  assert.equal((await raw(["run", "--task", "intake-change"])).decisionId, b.decisionId)
+  assert.equal((await raw(["decide", "--task", "intake-change", "--choice", "1", "--decision-id", b.decisionId])).ok, true)
+  const restored = await setPlan(planA)
+  assert.equal(restored.kind, "package-edit", "已确认后返回资源变更卡，不复用整表意图指纹")
+  assert.notEqual(restored.decisionId, a.decisionId)
+  assert.notEqual(restored.decisionId, b.decisionId)
+  assert.equal(cardView((await raw(["dispatch-plan", "--task", "intake-change"]))).decisionId, restored.decisionId)
+  assert.equal((await raw(["decide", "--task", "intake-change", "--choice", "1", "--decision-id", restored.decisionId])).ok, true)
+  assert.equal((await raw(["dispatch-plan", "--task", "intake-change"])).stop, null)
+})
+
+test("新版首卡：单 Owner 首派范围变化重签，省略范围时沿用已确认值", async () => {
+  const root = await makeProject()
+  const raw = caller(root)
+  await raw(["open", "--name", "solo-intake", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "用户原文"])
+  const a = cardView((await raw(["dispatch-plan", "--task", "solo-intake", "--fixture-plan", "A.md:code-review"])))
+  assert.deepEqual(a.facts.contract.packages, [])
+  assert.deepEqual(a.facts.contract.singleOwner, { writable: [{ path: "A.md", kind:"code-review", output:"代码审查报告" }] })
+  const b = cardView((await raw(["dispatch-plan", "--task", "solo-intake", "--fixture-plan", "B.md:code-review"])))
+  assert.notEqual(a.decisionId, b.decisionId)
+  assert.notEqual(a.ledger?.intakeFingerprint, b.ledger?.intakeFingerprint)
+  assert.equal((await raw(["decide", "--task", "solo-intake", "--choice", "1", "--decision-id", a.decisionId])).code, "DECISION_STALE")
+  await raw(["decide", "--task", "solo-intake", "--choice", "1", "--decision-id", b.decisionId])
+  const dispatch = await raw(["dispatch-plan", "--task", "solo-intake"])
+  assert.equal(dispatch.stop, null)
+  assert.match(dispatch.waves[0].prompt, /B\.md/)
+})
+
+test("确认卡常见产物别名提供中文名称，单主责与分包均保留原 kind 及未知项", async (t) => {
+  const workflow = { ...FIX_WORKFLOW, stages: [{ id: "implementation", label: "实施", outputs: ["source"], teamScene: "implementation" }] }
+  const policy = { ...FIX_POLICY, scenes: { implementation: { core: false } } }
+  const root = await makeProject({ workflow, policy })
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root)
+  const entries = [
+    ["src/", "source", "源码"],
+    ["assets/", "resource", "配置或资源（resource）"], ["resources/", "resources", "配置或资源（resources）"],
+    ["config/", "config", "配置或资源（config）"], ["settings/", "configs", "配置或资源（configs）"],
+    ["test/", "test", "测试代码（test）"], ["tests/", "tests", "测试代码（tests）"],
+    ["unit/", "unit-test", "测试代码（unit-test）"], ["unit-tests/", "unit-tests", "测试代码（unit-tests）"],
+    ["lib/", "src", "源码（src）"], ["app/", "code", "源码（code）"], ["docs/", "docs", "文档（docs）"],
+    ["custom/", "custom-kind", "第 13 项产出暂未配置中文名称"],
+  ]
+  const writable = entries.map(([file, kind]) => file + ":" + kind)
+  const expected=entries.map(([path,kind,output])=>({path,kind,output}))
+  for (const mode of ["single", "packages"]) {
+    const name = "output-alias-" + mode
+    await openTask(root, name, { entry: "implementation" })
+    const args = ["dispatch-plan", "--task", name]
+    if (mode === "packages") {
+      const prepared = await call(["plan", "--task", name, "--packages", JSON.stringify([{ id: "impl", writable, done: ["完成样例改动"], dependsOn: [] }])])
+      assert.notEqual(prepared.ok, false, JSON.stringify(prepared))
+    } else {
+      args.push(...writable.flatMap((item) => ["--fixture-plan", item]))
+    }
+    const card=decisionView(await call(args))
+    assertConfirmationFacts(card, "intent")
+    const { contract, missing } = card.facts
+    assert.deepEqual(contract.scope.outputs, ["源码"], "实际阶段产物合同不由目录名替换")
+    const range = mode === "packages" ? contract.packages[0].writable : contract.singleOwner.writable
+    assert.deepEqual(range, expected, mode + " 卡面中文逐项显示且保留目录尾斜杠")
+    const label = mode === "packages" ? "包 impl · 可写范围" : "首派可写范围"
+    assert.equal(card.facts.missing,undefined);assert.deepEqual(range,expected)
+    assert.equal((await call(["decide", "--task", name, "--choice", "1", "--decision-id", card.decisionId])).ok, true)
+    const dispatched = await call(["dispatch-plan", "--task", name])
+    assert.equal(dispatched.stop, null)
+    assert.deepEqual(dispatched.waves[0].writable, entries.map(([path, artifactKind]) => ({ path, artifactKind })), "仅中文显示使用别名，不把它规范化为另一个授权或门禁 kind")
+  }
+})
+
+test("同一文件的标准产物改为中文同名别名，重签卡如实显示变化且门禁仍按原 kind 验收", async (t) => {
+  const scenarios = [
+    { id: "test", stageLabel: "测试", alias: "test", files: [["example.test.mjs", "test-code", "测试代码"], ["result.md", "test-result", "测试结果"], ["scope.md", "test-scope", "测试范围说明"]] },
+    { id: "implementation", stageLabel: "实施", alias: "code", files: [["example.mjs", "source", "源码"]] },
+  ]
+  for (const { id, stageLabel, alias, files } of scenarios) for (const mode of ["single"]) {
+    await t.test(id + " · " + mode, async (t) => {
+      const workflow = { ...FIX_WORKFLOW, stages: [{ id, label: stageLabel, outputs: files.map(([, kind]) => kind), teamScene: id }] }
+      const policy = { ...FIX_POLICY, scenes: { [id]: { core: false } } }
+      const root = await makeProject({ workflow, policy })
+      t.after(() => rm(root, { recursive: true, force: true }))
+      const call = caller(root), name = "alias-resign"
+      const original = files.map(([file, kind]) => file + ":" + kind)
+      const [file, canonicalKind, output] = files[0]
+      const changed = [file + ":" + alias, ...original.slice(1)]
+      const sign = async (writable, first = false) => {
+        if (mode === "single") return cardView((await call(["dispatch-plan", "--task", name, ...writable.flatMap((item) => ["--fixture-plan", item])])))
+        const plan = await call(["plan", "--task", name, "--packages", JSON.stringify([{ id: "check", writable, done: ["完成样例交付"], dependsOn: [] }])])
+        assert.notEqual(plan.ok, false, JSON.stringify(plan))
+        return first ? cardView((await call(["dispatch-plan", "--task", name]))) : plan
+      }
+      const choose = (card) => call(["decide", "--task", name, "--choice", String(card.choices.find(c=>c.label==="确认开始").n), "--decision-id", card.decisionId])
+      await openTask(root, name, { entry: id })
+      const a = await sign(original, true)
+      assertConfirmationFacts(a, "intent")
+      assert.equal((await choose(a)).ok, true)
+      const b = await sign(changed)
+      assertConfirmationFacts(b, "intent")
+      assert.notEqual(b.decisionId, a.decisionId)
+      assert.notEqual(b.ledger?.intakeFingerprint, a.ledger?.intakeFingerprint, "实际登记类型变更须重新授权")
+      assert.equal((await choose(a)).replay, true, "已决旧卡只能幂等重显自身结果")
+      assert.equal((await call(["gate", "--task", name])).intake.confirmed, false, "旧卡重放不授权实际变化")
+      assertSameConfirmation(b, await call(["run", "--task", name]))
+      // 就算确认该变更并交付全部路径，别名仍不能代替阶段合同要求的真实种类。
+      assert.equal((await choose(b)).ok, true)
+      const dispatch = await call(["dispatch-plan", "--task", name])
+      assert.equal(dispatch.stop, null)
+      const wave = dispatch.waves[0]
+      assert.deepEqual(wave.writable, files.map(([path, kind], i) => ({ path, artifactKind: i === 0 ? alias : kind })))
+      for (const [pathName] of files) await writeFile(path.join(root, pathName), "样例产物", "utf8")
+      const delivered = await call(["deliver", "--task", name, "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "登记样例产物", ...files.flatMap(([pathName]) => ["--paths", pathName])])
+      assert.equal(delivered.accepted, true, JSON.stringify(delivered))
+      const gate = await call(["gate", "--task", name])
+      assert.equal(gate.passed, false)
+      assert.deepEqual(gate.blockers.filter(({ requirement }) => requirement.startsWith("阶段产出物 ")).map(({ requirement }) => requirement), ["阶段产出物 " + canonicalKind + " 尚未登记"], "仅被替换的标准种类未登记，不能借显示别名过门")
+      const label = mode === "packages" ? "包 check · 可写范围" : "首派可写范围"
+      const delta = b.facts.diff.changes.find((row) => row.label.startsWith(label))
+      assert.equal(delta.operation, "修改")
+      assert.equal(delta.coverage,undefined)
+      assert.notDeepEqual(delta.previous, delta.current, "不同登记类型不能在重签事实中显示为同一个值")
+      const expected=[{path:file,kind:alias,output:output+"（"+alias+"）"},...files.slice(1).map(([path,kind,output])=>({path,kind,output}))]
+      assert.deepEqual(delta.previous,{path:file,kind:canonicalKind,output})
+      assert.deepEqual(delta.current, expected[0], "中文友好名称同时保留实际登记类型")
+      assert.equal(b.facts.missing,undefined)
+      assert.deepEqual(mode === "packages" ? b.facts.contract.packages[0].writable : b.facts.contract.singleOwner.writable, expected)
+      assert.deepEqual(b.facts.contract.scope.outputs, files.map(([, , label]) => label), "入口标准产物不被别名改写")
+    })
+  }
+})
+
+test("tw roles：只读/--set/--resolve/--clear；已有会话换模型出确认卡，选保留后不再重复出卡", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "roles-t")
+  const read = await call(["roles", "--task", "roles-t"])
+  assert.equal(read.unresolved.length, 0)
+  assert.equal(roleModel(read,"owner").modelName, "cli-junior")
+  assert.equal(read.roles.find(r=>r.role==="owner").effortState, "omitted")
+
+  // 单 owner 任务（无包）：首波派发 + 登记会话映射 → 交付 + 评审 rework → respond 续派
+  const first = await call(["dispatch-plan", "--task", "roles-t", "--fixture-plan", "R.md:code-review"])
+  const firstKey = first.waves[0].dispatchKey
+  assert.equal(first.waves[0].modelRef.modelName, "cli-junior")
+  await call(["agent-map", "--task", "roles-t", "--key", firstKey, "--agent", "child-roles"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  await call(["deliver", "--task", "roles-t", "--key", firstKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const review = await call(["dispatch-plan", "--task", "roles-t"])
+  await call(["review", "--task", "roles-t", "--key", review.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+
+  // 改 owner 模型（tier 语法糖）：确认卡重签由 autoCaller 确认；下一轮续派检测到模型差异 → 换模型卡
+  const set = await call(["roles", "--task", "roles-t", "--set", "owner=tier:senior"])
+  assert.equal(set.ok, true)
+  assert.equal(set.facts.contract.roles.find(({ role }) => role === "主责").model, "cli-senior/cli-senior")
+  assert.equal(roleModel(await call(["roles", "--task", "roles-t"]),"owner").modelName, "cli-senior")
+  const fresh = await call(["dispatch-plan", "--task", "roles-t", "--fixture-plan", "R.md:code-review"])
+  assert.equal(fresh.stop, "awaiting-user", "已有会话换模型必须显式确认")
+  assert.equal(cardView(fresh).requiresFreshSession.role, "owner")
+  assert.equal(cardView(fresh).requiresFreshSession.sessionId, "child-roles")
+  assert.equal(cardView(fresh).requiresFreshSession.fromModelRef.modelName, "cli-junior")
+  assert.equal(cardView(fresh).requiresFreshSession.toModelRef.modelName, "cli-senior")
+  assert.deepEqual(cardView(fresh).ledger.choices.map(choice=>choice.grant), ["keep-session", "retire-and-recreate", "rollback-model"])
+
+  // 选 1 保留原会话：后续按旧模型固化，不再重复出卡
+  assert.equal((await call(["decide", "--task", "roles-t", "--choice", "1"])).ok, true)
+  const kept = await call(["dispatch-plan", "--task", "roles-t", "--fixture-plan", "R.md:code-review", "--json"])
+  assert.equal(kept.stop, null)
+  assert.equal(kept.waves[0].modelRef.modelName, "cli-junior", "保留会话 = 按 keptModelRef 继续")
+  assert.equal(kept.waves[0].expectedAgentId, "child-roles")
+  const repeat = await call(["run", "--task", "roles-t"])
+  assert.ok(repeat.inflight?.length,"真实在途，不签新卡");assert.equal(repeat.next,undefined)
+})
+
+test("换模型选 2：写 session-reset 作废旧映射、重开会话用新模型（全新上下文）", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "fresh-t")
+  const first = await call(["dispatch-plan", "--task", "fresh-t", "--fixture-plan", "R.md:code-review"])
+  const firstKey = first.waves[0].dispatchKey
+  await call(["agent-map", "--task", "fresh-t", "--key", firstKey, "--agent", "child-fresh"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  await call(["deliver", "--task", "fresh-t", "--key", firstKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const review = await call(["dispatch-plan", "--task", "fresh-t"])
+  await call(["review", "--task", "fresh-t", "--key", review.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  await call(["roles", "--task", "fresh-t", "--set", "owner=tier:expert"])
+  const fresh = await call(["dispatch-plan", "--task", "fresh-t", "--fixture-plan", "R.md:code-review"])
+  assert.equal(cardView(fresh).requiresFreshSession.sessionId, "child-fresh")
+  assert.equal((await call(["decide", "--task", "fresh-t", "--choice", "2"])).ok, true)
+  const resetTask = await fixLoadTask(root, "fresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const resets = resetTask.journal.filter((event) => event.type === "session-reset")
+  assert.equal(resets.length, 1)
+  assert.equal(resets[0].detail.role, "owner")
+  assert.equal(resets[0].detail.fromModelRef.modelName, "cli-junior")
+  assert.equal(resets[0].detail.toModelRef.modelName, "cli-expert")
+  const rebuilt = await call(["dispatch-plan", "--task", "fresh-t", "--fixture-plan", "R.md:code-review", "--json"])
+  assert.equal(rebuilt.stop, null)
+  assert.equal(rebuilt.waves[0].modelRef.modelName, "cli-expert", "重开会话用新模型")
+  assert.equal(rebuilt.waves[0].expectedAgentId, undefined, "session-reset 边界前映射一律忽略（不续旧会话）")
+  assert.equal(rebuilt.waves[0].sessionReset, true, "session-reset 后标 sessionReset 而非映射缺失")
+  assert.equal(rebuilt.waves[0].expectedAgentIdMissing, undefined)
+  // 幂等：reset 后另一个推进只进入在途等待，不重复写 session-reset。
+  const repeat = await call(["dispatch-plan", "--task", "fresh-t", "--json"])
+  assert.equal(repeat.stop, "wait-inflight")
+  const repeatTask = await fixLoadTask(root, "fresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(repeatTask.journal.filter((event) => event.type === "session-reset").length, 1, "session-reset 幂等：重复推进不重复写")
+})
+
+// ── 返工终版 §二·C②：续派波导出全量 prompt 变体 ─────────────────────────────────
+
+test("dispatch-plan 唯一冻结正文：续派与在途重建同一当前验收基线", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "pfull-t", { objective: "修复判定链并补全测试" })
+  await call(["intent", "--task", "pfull-t", "--replace", JSON.stringify({ constraints: ["不改无关文件"], exclusions: ["不碰 v2"] })])
+  const seeded = await call(["dispatch-plan", "--task", "pfull-t", "--fixture-plan", "R.md:doc"])
+  await (await import("node:fs/promises")).writeFile(path.join(root, "R.md"), "# 初版", "utf8")
+  await call(["deliver", "--task", "pfull-t", "--key", seeded.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const review1 = await call(["dispatch-plan", "--task", "pfull-t"])
+  await call(["review", "--task", "pfull-t", "--key", review1.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  await call(["intent", "--task", "pfull-t", "--objective", "修复判定链并验证恢复", "--replace", JSON.stringify({ constraints: ["不改无关文件", "保留恢复协议"] })])
+  // respond 波 = 续派（continuation: true，成员有原上下文）
+  const respond = await call(["dispatch-plan", "--task", "pfull-t", "--json", "--fixture-plan", "R.md:doc"])
+  assert.equal(respond.stop, null)
+  const wave = respond.waves[0]
+  assert.equal(wave.continuation, true)
+  assert.ok(wave.prompt);assert.equal(wave.ledger.promptFull,undefined)
+  for (const prompt of [wave.prompt]) {
+    for (const fact of ["修复判定链并验证恢复", "不改无关文件", "保留恢复协议", "不碰 v2"]) {
+      assert.equal(prompt.split(fact).length - 1, 1, "当前基线事实恰好出现一次：" + fact)
+    }
+    assert.doesNotMatch(prompt, /修复判定链并补全测试/, "修订后的基线不保留旧目标")
+    assert.doesNotMatch(prompt, /^本包完成标准：|^各包完成标准（/m, "无包任务不臆造 done")
+  }
+  assert.equal(wave.promptDigest,sha256(wave.prompt))
+
+  // wait-inflight 重建（inflight 条目）同样携带 promptFull：断链 fresh 重建的恢复边数据源
+  const inflightCard = await call(["run", "--task", "pfull-t"])
+  assert.ok(inflightCard.inflight.length);assert.equal(inflightCard.next,undefined)
+  const entry = inflightCard.inflight.find((d) => d.key === wave.dispatchKey)
+  assert.ok(entry, "在途条目在场")
+  assert.equal(entry.prompt,wave.prompt);assert.equal(entry.ledger.promptFull,undefined);const exported=(await call(["dispatch-plan","--task","pfull-t","--json"])).inflight[0];assert.equal(exported.prompt,wave.prompt);assert.equal(exported.promptFull,undefined);assert.equal(exported.promptDigest,sha256(exported.prompt))
+})
+
+// ── 返工终版 §二·E 补：快照损坏容错（用户终裁①，Challenger r5 死门封堵） ─────────────
+
+test("快照损坏不构成死门：rebuildArtifacts 按缺失降级进 degraded（含处置建议），run/gate/deliver 全链照常", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "snapbad-t")
+  const d = await call(["dispatch-plan", "--task", "snapbad-t", "--fixture-plan", "R.md:doc"])
+  await writeFile(path.join(root, "R.md"), "内容 v1", "utf8")
+  await call(["deliver", "--task", "snapbad-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const task = await fixLoadTask(root, "snapbad-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  // 损坏形态：artifacts.json 损坏（进重建路径）+ snapshots/ 内快照损坏（非 JSON）
+  await writeFile(path.join(task.root, "artifacts.json"), "{torn", "utf8")
+  const snapFiles = await readdir(path.join(task.root, "snapshots"))
+  assert.equal(snapFiles.length, 1)
+  await writeFile(path.join(task.root, "snapshots", snapFiles[0]), "{broken snapshot", "utf8")
+
+  // run：不抛 STATE_CORRUPT（旧实现全链死门），重建视图 + degraded 提示损坏文件与处置建议
+  const runCard = await call(["run", "--task", "snapbad-t"])
+  assert.equal(runCard.ok, true, "快照损坏不构成 run 死门")
+  // loadTask 重建结果：items 空（快照按缺失）+ degraded 列出损坏快照与路径
+  const rebuilt = await fixLoadTask(root, "snapbad-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(rebuilt.artifacts.items.map(i => i.path), ["R.md"], "报告仍是权威登记，缺快照不等于丢掉基线")
+  assert.equal(await readFile(path.join(task.root, "artifacts.json"), "utf8"), "{torn")
+
+  // gate：同样不抛错
+  const gate = await call(["gate", "--task", "snapbad-t"])
+  assert.equal(gate.ok, true, "快照损坏不构成 gate 死门")
+  // deliver：重交照常接受（锁内重建 + 本轮快照写入恢复）
+  await writeFile(path.join(root, "R.md"), "内容 v2 修订", "utf8")
+  const redeliver = await call(["deliver", "--task", "snapbad-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "v2", "--paths", "R.md"])
+  assert.equal(redeliver.accepted, true, "快照损坏不构成 deliver 死门（freshState 降级重建 + 本轮写入）")
+})
+
+// ── Challenger r6：最新快照缺失/损坏时 digest 不静默回退旧版本（§9.5 不产出错误事实） ──────
+
+test("快照-报告时间校验：最新快照丢失（旧快照在场）→ 按缺失 degraded，不产出 {digest:旧, reportRef:新} 混搭", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "snapstale-t")
+  const d = await call(["dispatch-plan", "--task", "snapstale-t", "--fixture-plan", "R.md:doc"])
+  // 两轮交付：v1 与 v2 内容不同（两个 digest、两个快照文件）
+  await writeFile(path.join(root, "R.md"), "内容 v1", "utf8")
+  await call(["deliver", "--task", "snapstale-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "v1", "--paths", "R.md"])
+  await writeFile(path.join(root, "R.md"), "内容 v2 修订", "utf8")
+  await call(["deliver", "--task", "snapstale-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "v2", "--paths", "R.md"])
+  const task = await fixLoadTask(root, "snapstale-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const before = JSON.parse(JSON.stringify(task.artifacts.items))
+  assert.equal(before.length, 1)
+  const v2Digest = before[0].digest
+
+  // 模拟最新快照丢失（v2 digest 快照文件被删；v1 快照仍在场）+ artifacts.json 损坏进重建
+  await (await import("node:fs/promises")).rm(path.join(task.root, "snapshots", v2Digest + ".json"))
+  await writeFile(path.join(task.root, "artifacts.json"), "{torn", "utf8")
+  const rebuilt = await fixLoadTask(root, "snapstale-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(await readFile(path.join(task.root, "artifacts.json"), "utf8"), "{torn")
+  // 新契约：登记事实从最新报告链重建（digest 即报告声明的 v2 字节摘要），不回退旧快照文本
+  assert.equal(rebuilt.artifacts.items.length, 1)
+  assert.equal(rebuilt.artifacts.items[0].path, "R.md")
+  assert.equal(rebuilt.artifacts.items[0].digest, v2Digest, "重建 digest = 最新报告声明的字节摘要，不产出旧 digest 混搭")
+  assert.equal(rebuilt.artifacts.items[0].digestAlgorithm, "sha256-bytes-v1")
+  // 旧快照在场且可读：不构成缺失降级；digest 绑定以最新报告为准（无混搭）
+  assert.ok(!rebuilt.artifactsDegraded || rebuilt.artifactsDegraded.length === 0, "无可读性降级")
+
+  // 对照：最新快照在场时同一重建逐字段等价（时间校验不误伤正常路径）
+  const root2 = await makeProject()
+  const call2 = autoCaller(root2)
+  await openTask(root2, "snapok-t")
+  const d2 = await call2(["dispatch-plan", "--task", "snapok-t", "--fixture-plan", "R.md:doc"])
+  await writeFile(path.join(root2, "R.md"), "内容 v1", "utf8")
+  await call2(["deliver", "--task", "snapok-t", "--key", d2.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "v1", "--paths", "R.md"])
+  await writeFile(path.join(root2, "R.md"), "内容 v2 修订", "utf8")
+  await call2(["deliver", "--task", "snapok-t", "--key", d2.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "v2", "--paths", "R.md"])
+  const task2 = await fixLoadTask(root2, "snapok-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const before2 = JSON.parse(JSON.stringify(task2.artifacts.items))
+  await writeFile(path.join(task2.root, "artifacts.json"), "{torn", "utf8")
+  const rebuilt2 = await fixLoadTask(root2, "snapok-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const normalize = (items) => items.map(({ package: pkg, ...rest }) => ({ ...rest, ...(pkg === undefined ? {} : {}) }))
+  assert.deepEqual(normalize(rebuilt2.artifacts.items), normalize(before2), "快照在场：重建等价（package null 与省略同义）")
+  assert.deepEqual(rebuilt2.artifactsDegraded ?? [], [])
+})
+
+test("artifacts.json 损坏自愈：deliver/review 锁内照常接受（freshState 降级重建），deliver 落盘固化", async () => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-cli-corrupt-"))
+  const call = autoCaller(projectRoot)
+  const taskDir = path.join(projectRoot, ".team-work", "tasks", "corrupt-art")
+  const artifactsFile = path.join(taskDir, "artifacts.json")
+  // 破坏形态：合法 JSON 前缀被截断（JSON.parse SyntaxError，非 ENOENT）
+  const corrupt = () => writeFile(artifactsFile, '{"items":[{"path":', "utf8")
+
+  // 健康链路打底：open → owner deliver（账本健康、快照在场）
+  await call(["open", "--name", "corrupt-art", "--objective", "损坏账本自愈验收", "--entry", "code-review"])
+  const d1 = await call(["dispatch-plan", "--task", "corrupt-art", "--fixture-plan", "CODE_REVIEW.md:code-review"])
+  await writeFile(path.join(projectRoot, "CODE_REVIEW.md"), "# 审查 v1", "utf8")
+  const delivered = await call(["deliver", "--task", "corrupt-art", "--key", d1.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "首版", "--paths", "CODE_REVIEW.md"])
+  assert.equal(delivered.accepted, true)
+
+  // review 遇损坏账本照常接受：freshState 降级重建，taskSha 与健康账本指纹一致（重建口径不漂移）
+  const d2 = await call(["dispatch-plan", "--task", "corrupt-art"])
+  assert.equal(d2.waves[0].role, "challenger")
+  const healthy = JSON.parse(await readFile(artifactsFile, "utf8"))
+  const fpHealthy = artifactsFingerprint(healthy.items.filter((i) => i.stage === "code-review"))
+  await corrupt()
+  const reviewed = await call(["review", "--task", "corrupt-art", "--key", d2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "并发覆盖不足", "--findings", '[{\"severity\":\"risk\",\"statement\":\"并发覆盖不足\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  assert.equal(reviewed.accepted, true)
+  assert.equal(reviewed.reportRecord.taskSha,fpHealthy, "重建条目指纹 = 健康账本指纹")
+
+  // deliver（respond 修订）遇损坏账本照常接受，且落盘全量重写把自愈固化
+  const d3 = await call(["dispatch-plan", "--task", "corrupt-art", "--fixture-plan", "CODE_REVIEW.md:code-review"])
+  assert.equal(d3.waves[0].kind, "respond")
+  await corrupt()
+  await writeFile(path.join(projectRoot, "CODE_REVIEW.md"), "# 审查 v2", "utf8")
+  const redelivered = await call(["deliver", "--task", "corrupt-art", "--key", d3.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "补齐并发分析", "--paths", "CODE_REVIEW.md"])
+  assert.equal(redelivered.accepted, true)
+  const healed = JSON.parse(await readFile(artifactsFile, "utf8"))
+  assert.equal(healed.items.length, 1)
+  assert.equal(healed.items[0].path, "CODE_REVIEW.md")
+  const snap = JSON.parse(await readFile(path.join(taskDir, "snapshots", healed.items[0].digest + ".json"), "utf8"))
+  assert.equal(Buffer.from(snap.data, snap.encoding ?? "base64").toString("utf8"), "# 审查 v2", "固化的是本次交付的最新字节快照")
+
+  // 只读承诺不因重建改变：再次破坏后 run 呈现重建视图且账本字节级不动（repair=false 零写）
+  await corrupt()
+  const st = await call(["run", "--task", "corrupt-art"])
+  assert.equal(st.ok, true)
+  assert.equal(st.stage, "code-review")
+  assert.equal(await readFile(artifactsFile, "utf8"), '{"items":[{"path":', "run 不写账本")
+})
+
+test("init 增量释放用户公共规则：按摘要同步、保留用户修改，不创建或迁移新旧项目树", async (t) => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), "tw-init-rules-"))
+  const userRulesRoot = await mkdtemp(path.join(tmpdir(), "tw-user-rules-"))
+  const call = (argv) => tw(argv, { projectRoot, userRulesRoot })
+  const sourceFile = (relative) => path.join(USER_RULES_SOURCE.pathname, ...relative.split("/"))
+  const userFile = (relative) => path.join(userRulesRoot, ...relative.split("/"))
+  t.after(() => Promise.all([projectRoot, userRulesRoot].map(root => rm(root, { recursive: true, force: true }))))
+  const sentinels = new Map([
+    ["team-work/rules/common/index.md", "## 规范\n\n- 旧项目规则哨兵"],
+    [".team-work/tasks/example/journal.jsonl", "任务哨兵原字节\n"],
+    [".team-work/archive/example/manifest.json", "归档哨兵原字节\n"],
+    [".team-work/project.json", "项目标记原字节\n"],
+    [".gitignore", ".team-work/\n"],
+  ])
+  const put = async (relative, value) => {
+    const file = path.join(projectRoot, relative)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, value)
+  }
+  for (const [relative, value] of sentinels) await put(relative, value)
+  const keepProjectBytes = async () => {
+    for (const [relative, value] of sentinels) assert.deepEqual(await readFile(path.join(projectRoot, relative)), Buffer.from(value), "init 不触碰 " + relative)
+    const newRules = path.join(projectRoot, ".team-work/rules")
+    if (!sentinels.has(".team-work/rules/common/index.md")) assert.equal(await exists(newRules), false, "init 不初始化项目规则目录")
+    else assert.deepEqual(await readdir(newRules, { recursive: true }), ["common", path.join("common", "index.md")], "init 不向新规则树释放出厂文件或旁路")
+    assert.deepEqual(await readdir(path.join(projectRoot, "team-work/rules"), { recursive: true }), ["common", path.join("common", "index.md")])
+  }
+
+  // ① 首次释放：缺失文件直接写入，摘要记录落盘
+  const first = await call(["init"])
+  assert.equal(first.ok, true)
+  assert.equal(first.rules.action, "synced")
+  assert.match(first.note, /项目根 \.team-work\/rules\/.*init 不初始化或迁移项目规则/)
+  await keepProjectBytes()
+  assert.equal(first.rules.root, userRulesRoot)
+  assert.ok(first.rules.summary.installed > 0, "首次释放补齐出厂模板：" + JSON.stringify(first.rules.summary))
+  const indexText = await readFile(sourceFile("common/index.md"), "utf8")
+  assert.equal(await readFile(userFile("common/index.md"), "utf8"), indexText, "文件内容与出厂模板一致")
+  assert.ok(await exists(path.join(userRulesRoot, ".tw-init-hashes.json")), "安装摘要写入用户规则根")
+  const hashes = JSON.parse(await readFile(path.join(userRulesRoot, ".tw-init-hashes.json"), "utf8"))
+  assert.equal(hashes.files["common/index.md"], sha256(indexText), "摘要记录出厂内容 hash")
+
+  // ② 新旧项目树异文并存；再次释放仍只同步用户公共默认件。
+  const newRelative = ".team-work/rules/common/index.md", newText = "## 建议\n\n- 新项目规则哨兵"
+  await put(newRelative, newText)
+  sentinels.set(newRelative, newText)
+  const second = await call(["init"])
+  assert.equal(second.rules.action, "synced")
+  assert.equal(second.rules.summary.installed, 0)
+  assert.equal(second.rules.summary.updated, 0)
+  assert.equal(second.rules.summary.kept, 0)
+  assert.equal(second.rules.summary.unchanged, first.rules.summary.installed)
+  await keepProjectBytes()
+
+  // ③ 用户改过的文件保留原样，新版默认写成同目录旁路；--force 同样不覆盖用户版本
+  await writeFile(userFile("common/index.md"), "## 规范\n\n- 用户自己的通用规则\n", "utf8")
+  for (const force of [false, true]) {
+    const run = await call(force ? ["init", "--force"] : ["init"])
+    assert.equal(run.rules.summary.kept, 1, "用户改过的文件只报保留一次（force=" + force + "）")
+    assert.equal(await readFile(userFile("common/index.md"), "utf8"), "## 规范\n\n- 用户自己的通用规则\n", "用户版本不被覆盖（force=" + force + "）")
+    assert.equal(await readFile(userFile("common/index.default.md"), "utf8"), indexText, "新版默认写旁路供对照合并（force=" + force + "）")
+    await keepProjectBytes()
+  }
+
+  // ④ 用户没改过的旧版默认（与上次释放摘要一致）静默升版为新版出厂内容
+  const stalePath = userFile("lead/progress/index.md")
+  await writeFile(stalePath, "旧版默认正文", "utf8")
+  const staleHashes = JSON.parse(await readFile(path.join(userRulesRoot, ".tw-init-hashes.json"), "utf8"))
+  staleHashes.files["lead/progress/index.md"] = sha256("旧版默认正文")
+  await writeFile(path.join(userRulesRoot, ".tw-init-hashes.json"), JSON.stringify(staleHashes, null, 2) + "\n", "utf8")
+  const updated = await call(["init"])
+  assert.equal(updated.rules.summary.updated, 1)
+  assert.equal(await readFile(stalePath, "utf8"), await readFile(sourceFile("lead/progress/index.md"), "utf8"), "未改过的旧默认升级为新版出厂内容")
+  assert.equal(await exists(path.join(userRulesRoot, "lead/progress/index.default.md")), false, "升版不写旁路")
+  await keepProjectBytes()
+
+  // ⑤ 坏摘要不能把用户更改误认成旧出厂默认；旁路仍不得作为规则注入。
+  await writeFile(path.join(userRulesRoot, ".tw-init-hashes.json"), "{broken")
+  const repaired = await call(["init", "--force"])
+  assert.equal(repaired.rules.action, "synced")
+  assert.match(repaired.rules.warning, /不可读或格式不符/)
+  assert.equal(await readFile(userFile("common/index.md"), "utf8"), "## 规范\n\n- 用户自己的通用规则\n")
+  assert.equal(await readFile(userFile("common/index.default.md"), "utf8"), indexText)
+  const { resolveMemberRules } = await import("../../runtime-v3/rules.mjs")
+  const rules = await resolveMemberRules({ role: "owner", teamScene: "design", projectRoot, userRulesRoot, teamScenes: ["design"] })
+  assert.deepEqual(rules.find(rule => rule.name === "common/index.md").sections, { 规范: "- 用户自己的通用规则", 红线: "", 建议: "- 新项目规则哨兵" })
+  assert.ok(!rules.some(rule => rule.name.endsWith(".default.md")), "init 写出的真实旁路不参与注入")
+  await keepProjectBytes()
+})
+
+
+test("换模型原卡选回滚后恢复续派，不代答独立意图差异", async () => {
+  for (const independent of [false, true]) {
+    const root = await makeProject()
+    const name = independent ? "rollback-with-uncovered" : "rollback-direct"
+    const call=caller(root);await openTask(root,name);assert.equal((await call(["roles","--task",name,"--set","owner=示例/甲","--set","challenger=示例/乙","--set","expert=示例/丙"])).ok,true);assert.equal((await call(["plan","--task",name,"--path","R.md","--user-quote","确认实际用户原合同、角色模型与 R.md 写界。"])) .ok,true)
+    const advance=()=>call(["dispatch-plan","--task",name,"--json"])
+    const first = (await advance()).waves[0]
+    assert.equal(first.modelRef.modelName, "甲")
+    assert.equal((await call(["gate", "--task", name])).intake.issued, false)
+    await call(["agent-map", "--task", name, "--key", first.dispatchKey, "--agent", "样例会话"])
+    await writeFile(path.join(root, "R.md"), "首个报告版本", "utf8")
+    assert.equal((await call(["deliver", "--task", name, "--key", first.dispatchKey, "--outcome", "delivered", "--summary", "报告已交付", "--paths", "R.md"])).accepted, true)
+    const review = (await advance()).waves[0]
+    assert.equal((await call(["review", "--task", name, "--key", review.dispatchKey, "--recommendation", "rework", "--summary", "需要修改",
+      "--findings", JSON.stringify([{ severity: "risk", statement: "补足结论", disposition: "must-fix", scope: { kind: "all-covered" } }])])).accepted, true)
+    const requested = await call(["roles", "--task", name, "--set", "owner=示例/新模型", "--user-quote","明确确认完整当前合同仅调整主责到新模型"])
+    assert.equal(requested.contractConfirmed,true)
+    const fresh = cardView((await advance()))
+    assert.equal(fresh.code, "REQUIRES_FRESH_SESSION")
+    assert.deepEqual([fresh.requiresFreshSession.fromModelRef.modelName, fresh.requiresFreshSession.toModelRef.modelName], ["甲", "新模型"])
+    if (independent) await call(["intent", "--task", name, "--replace", JSON.stringify({ constraints: ["尚未获准的新约束"] })])
+    const chooseRollback = () => call(["decide", "--task", name, "--decision-id", fresh.decisionId, "--choice", "3"])
+    assert.equal((await chooseRollback()).ok, true)
+    assert.equal((await chooseRollback()).replay, true)
+    assert.equal(roleModel(await call(["roles", "--task", name]),"owner").modelName, "甲")
+    const next = await advance()
+    if (independent) {
+      assert.equal(cardView(next).kind, "intent")
+      assert.equal(next.waves?.length??0,0)
+      assert.ok(cardView(next).facts.diff.changes.some(c=>fixtureTexts(c.current)==="尚未获准的新约束"))
+    } else {
+      assert.equal(next.stop, null, JSON.stringify({ stop: next.stop, code: cardView(next)?.code }))
+      assert.equal(next.waves[0].modelRef.modelName, "甲")
+      assert.equal(next.waves[0].expectedAgentId, "样例会话")
+      const status = await call(["gate", "--task", name])
+      assert.equal(status.intake.issued, false, "回滚不补造意图卡")
+      assert.equal(status.intake.confirmed, true, "供共享门重核的完整投影已提交")
+    }
+  }
+})
+
+
+test("tw plan 重拆窗口：意图确认卡期间放行并自动重签；已确认后按资源准备单卡", async () => {
+  const root = await makeProject()
+  const raw = caller(root)
+  await raw(["open", "--name", "plan-window", "--objective", "o", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  const opened = cardView((await raw(["dispatch-plan", "--task", "plan-window", "--fixture-plan", "A.md:k"])))
+  const planned = await raw(["plan", "--task", "plan-window", "--packages", JSON.stringify([{ id: "a", writable: ["A.md:k"], done: ["d"], dependsOn: [] }])])
+  assert.equal(planned.status, "awaiting-user", "确认卡期间允许拆包")
+  assert.notEqual(planned.decisionId, opened.decisionId, "拆包后按新包模型重签确认卡")
+  assert.equal(planned.facts.contract.packages.length, 1)
+  // 首卡待确认时仍可更新拟议分包；已有许可后仅准备资源级新候选，不即时重拆。
+  assert.equal((await raw(["decide", "--task", "plan-window", "--choice", "1", "--decision-id", planned.decisionId])).ok, true)
+  const candidate = await raw(["plan", "--task", "plan-window", "--packages", JSON.stringify([{ id: "a", writable: ["A.md:k"], done: ["新标准"] }])])
+  assert.equal(candidate.kind, "package-edit")
+  assert.deepEqual(fixtureTexts((await fixLoadTask(root, "plan-window", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })).packages[0].done), ["d"])
+  assert.equal((await raw(["decide", "--task", "plan-window", "--choice", "1", "--decision-id", candidate.decisionId])).ok, true)
+  assert.deepEqual(fixtureTexts((await fixLoadTask(root, "plan-window", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })).packages[0].done), ["新标准"])
+})
+
+
+test("包级模型变更：续派出换模型卡（target=package），回滚恢复 packages[].model 后按旧模型续派", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "pkg-fresh-t")
+  const planned = await call(["plan", "--task", "pkg-fresh-t", "--packages", JSON.stringify([{ id: "core", writable: ["C.md:k"], done: ["d"], dependsOn: [] }])])
+  assert.equal(planned.ok, true)
+  const first = await call(["dispatch-plan", "--task", "pkg-fresh-t"])
+  const firstKey = first.waves[0].dispatchKey
+  assert.equal(first.waves[0].modelRef.modelName, "cli-junior", "无显式 model 的包复用 roles.owner")
+  await call(["agent-map", "--task", "pkg-fresh-t", "--key", firstKey, "--agent", "child-pkg"])
+  await writeFile(path.join(root, "C.md"), "v1", "utf8")
+  await call(["deliver", "--task", "pkg-fresh-t", "--key", firstKey, "--outcome", "delivered", "--summary", "s", "--paths", "C.md"])
+  const review = await call(["dispatch-plan", "--task", "pkg-fresh-t"])
+  await call(["review", "--task", "pkg-fresh-t", "--key", review.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  // 包模型改为显式更强模型（续派已有会话 → 出换模型卡）
+  const replanned = await call(["plan", "--task", "pkg-fresh-t", "--packages", JSON.stringify([{ id: "core", writable: ["C.md:k"], done: ["d"], model: { provider: "vendor-new", modelName: "model-new" }, dependsOn: [] }])])
+  assert.equal(replanned.ok, true)
+  const fresh = await call(["dispatch-plan", "--task", "pkg-fresh-t"])
+  assert.equal(fresh.stop, "awaiting-user")
+  assert.equal(cardView(fresh).requiresFreshSession.target, "package")
+  assert.equal(cardView(fresh).requiresFreshSession.package, "core")
+  assert.equal(cardView(fresh).requiresFreshSession.fromModelRef.modelName, "cli-junior")
+  assert.equal(cardView(fresh).requiresFreshSession.toModelRef.modelName, "model-new")
+  assert.equal(cardView(fresh).choices[2].label, "回滚包模型到旧值")
+  assert.equal((await call(["decide", "--task", "pkg-fresh-t", "--choice", "3"])).ok, true)
+  const task = await fixLoadTask(root, "pkg-fresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const persisted = JSON.parse(await readFile(path.join(task.root, "packages.json"), "utf8")).items
+  assert.equal(persisted[0].model.modelName, "cli-junior", "包模型视图回滚到首派模型")
+  assert.equal(task.packages[0].model.modelName, "cli-junior", "有效计划也必须回滚，不能仅修改视图")
+  const rollback = task.journal.find((event) => event.type === "package-resources-committed" && event.detail.decisionId === cardView(fresh).decisionId)
+  assert.equal(rollback.detail.delta.changes.find(c => c.id === "core").after.model.modelName, "cli-junior", "回滚只提交目标包完整新值")
+  // 不能使用会自动确认意图卡的夹具掩盖重复审批。
+  const resumed = await caller(root)(["dispatch-plan", "--task", "pkg-fresh-t", "--json"])
+  assert.equal(resumed.stop, null)
+  assert.equal(resumed.waves[0].modelRef.modelName, "cli-junior")
+})
+
+test("实际报告修订重放以提交顺序选择最新版本", async () => {
+  const root = await makeProject(), name = "review-order", call = autoCaller(root)
+  await openTask(root, name)
+  const owner = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])).waves[0]
+  await writeFile(path.join(root, "R.md"), "原稿")
+  assert.equal((await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"])).accepted, true)
+  const reviewer = (await call(["dispatch-plan", "--task", name])).waves[0]
+  const submit = summary => call(["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", "accept", "--summary", summary])
+  const first = await submit("原评审"), second = await submit("修订评审")
+  assert.equal(second.reportId, first.reportId)
+  const state = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(state.reports.filter(r => r.reportId === first.reportId).map(r => r.ver), [1, 2])
+})
+
+test("F-10：包模型回滚的完整计划支持完好与缺失视图，未改包不受影响", async () => {
+  const name = "rollback-two-packages"
+  const { root, call, fresh } = await preparePackageRollback(name, true)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", cardView(fresh).decisionId, "--choice", "3"])).ok, true)
+  let task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const view = JSON.parse(await readFile(path.join(task.root, "packages.json"), "utf8")).items
+  assert.equal(view[0].model.modelName, "cli-junior")
+  assert.equal(task.packages[0].model.modelName, "cli-junior", "完好视图下有效计划必须回滚")
+  const rollback = task.journal.find((event) => event.type === "package-resources-committed" && event.detail.decisionId === cardView(fresh).decisionId)
+  assert.deepEqual(rollback.detail.delta.changes.map(item => item.id), ["a"], "回滚仅写目标包")
+  assert.equal(rollback.detail.delta.changes[0].after.model.modelName, "cli-junior")
+  const decided = task.journal.find(event => event.type === "decided" && event.detail.decisionId === rollback.detail.decisionId)
+  assert.equal(rollback.commit.id, decided.commit.id)
+  const committed = task.packages
+  await unlink(path.join(task.root, "packages.json"))
+  task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(task.packages, committed, "视图缺失从日志重放资源新值")
+})
+
+for (const target of ["journal.jsonl", "packages.json"]) {
+  test("F-10：回滚写入 " + target + " 失败后可恢复且重试幂等", async () => {
+    const name = "rollback-fault-" + target.split(".")[0]
+    const { root, call, fresh } = await preparePackageRollback(name)
+    const original = fsPromises.rename
+    const targetPath = path.join(root, ".team-work", "tasks", name, target)
+    let injected = 0
+    fsPromises.rename = async (from, to) => {
+      if (String(to) === targetPath) {
+        injected++
+        const error = new Error("注入回滚写入失败")
+        error.code = "EIO"
+        throw error
+      }
+      return original(from, to)
+    }
+    syncBuiltinESMExports()
+    let failed
+    try {
+      failed = await call(["decide", "--task", name, "--decision-id", cardView(fresh).decisionId, "--choice", "3"])
+    } finally {
+      fsPromises.rename = original
+      syncBuiltinESMExports()
+    }
+    assert.equal(injected, 1, "必须实际命中指定写入")
+    assert.equal(failed.ok, false, JSON.stringify(failed))
+    let task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const rollbacks = () => task.journal.filter((event) => event.type === "package-resources-committed" && event.detail.decisionId === cardView(fresh).decisionId)
+    assert.equal(rollbacks().length, target === "journal.jsonl" ? 0 : 1, "视图故障发生在计划事实提交之后")
+    assert.equal(task.packages[0].model.modelName, target === "journal.jsonl" ? "new-model" : "cli-junior")
+    const retry = await call(["decide", "--task", name, "--decision-id", cardView(fresh).decisionId, "--choice", "3"])
+    assert.equal(retry.ok, true, JSON.stringify(retry))
+    task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.equal(task.packages[0].model.modelName, "cli-junior")
+    assert.equal(rollbacks().length, 1, "重复决定不追加第二个回滚计划")
+  })
+}
+
+test("换模型选 2（包级）：写 session-reset 后新会话用新包模型", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "pkg-reset-t")
+  await call(["plan", "--task", "pkg-reset-t", "--packages", JSON.stringify([{ id: "core", writable: ["C.md:k"], done: ["d"], dependsOn: [] }])])
+  const first = await call(["dispatch-plan", "--task", "pkg-reset-t"])
+  const firstKey = first.waves[0].dispatchKey
+  await call(["agent-map", "--task", "pkg-reset-t", "--key", firstKey, "--agent", "child-pkg-reset"])
+  await writeFile(path.join(root, "C.md"), "v1", "utf8")
+  await call(["deliver", "--task", "pkg-reset-t", "--key", firstKey, "--outcome", "delivered", "--summary", "s", "--paths", "C.md"])
+  const review = await call(["dispatch-plan", "--task", "pkg-reset-t"])
+  await call(["review", "--task", "pkg-reset-t", "--key", review.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  await call(["plan", "--task", "pkg-reset-t", "--packages", JSON.stringify([{ id: "core", writable: ["C.md:k"], done: ["d"], model: { provider: "vendor-new", modelName: "model-new" }, dependsOn: [] }])])
+  const fresh = await call(["dispatch-plan", "--task", "pkg-reset-t"])
+  assert.equal(cardView(fresh).requiresFreshSession.target, "package")
+  assert.equal((await call(["decide", "--task", "pkg-reset-t", "--choice", "2"])).ok, true)
+  const task = await fixLoadTask(root, "pkg-reset-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const reset = task.journal.find((event) => event.type === "session-reset")
+  assert.equal(reset.detail.package, "core")
+  assert.equal(reset.detail.toModelRef.modelName, "model-new")
+  const rebuilt = await call(["dispatch-plan", "--task", "pkg-reset-t", "--json"])
+  assert.equal(rebuilt.stop, null)
+  assert.equal(rebuilt.waves[0].modelRef.modelName, "model-new")
+  assert.equal(rebuilt.waves[0].sessionReset, true, "reset 边界后标 sessionReset 而非映射缺失")
+  assert.equal(rebuilt.waves[0].expectedAgentIdMissing, undefined)
+})
+
+test("E1：重开会话 B 后的续派基线是 B 首派模型；B→C 也按 B 比较，不重复出卡", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "b-baseline-t")
+  const first = await call(["dispatch-plan", "--task", "b-baseline-t", "--fixture-plan", "R.md:code-review"])
+  const k1 = first.waves[0].dispatchKey
+  await call(["agent-map", "--task", "b-baseline-t", "--key", k1, "--agent", "child-A"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  await call(["deliver", "--task", "b-baseline-t", "--key", k1, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const rv = await call(["dispatch-plan", "--task", "b-baseline-t"])
+  await call(["review", "--task", "b-baseline-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+
+  // A 会话（junior）→ 改 expert 出卡 → 选 2 重开 B（expert）
+  await call(["roles", "--task", "b-baseline-t", "--set", "owner=tier:expert"])
+  const freshA = await call(["dispatch-plan", "--task", "b-baseline-t", "--fixture-plan", "R.md:code-review"])
+  assert.equal(cardView(freshA).requiresFreshSession.fromModelRef.modelName, "cli-junior")
+  assert.equal((await call(["decide", "--task", "b-baseline-t", "--choice", "2"])).ok, true)
+  const waveB = await call(["dispatch-plan", "--task", "b-baseline-t", "--json", "--fixture-plan", "R.md:code-review"])
+  assert.equal(waveB.stop, null, JSON.stringify(waveB).slice(0, 600))
+  assert.equal(waveB.waves[0].modelRef.modelName, "cli-expert")
+  const kB = waveB.waves[0].dispatchKey
+  await call(["agent-map", "--task", "b-baseline-t", "--key", kB, "--agent", "child-B"])
+
+  // B 交付 + rework：配置没变 → 续派必须按 B 首派 expert 比较，不能再拿 A 的 junior 重复出卡
+  await writeFile(path.join(root, "R.md"), "v2", "utf8")
+  await call(["deliver", "--task", "b-baseline-t", "--key", kB, "--outcome", "delivered", "--summary", "s2", "--paths", "R.md"])
+  const rvB = await call(["dispatch-plan", "--task", "b-baseline-t"])
+  await call(["review", "--task", "b-baseline-t", "--key", rvB.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "再重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"再重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  const contB = await call(["dispatch-plan", "--task", "b-baseline-t", "--json", "--fixture-plan", "R.md:code-review"])
+  assert.equal(contB.stop, null, "B 会话按自身首派模型比较，不重复出卡")
+  assert.equal(contB.waves[0].modelRef.modelName, "cli-expert")
+  assert.equal(contB.waves[0].expectedAgentId, "child-B")
+
+  // 消化 B 的 respond 波（在途会挡住后续换模型卡）
+  const kB2 = contB.waves[0].dispatchKey
+  await writeFile(path.join(root, "R.md"), "v3", "utf8")
+  await call(["deliver", "--task", "b-baseline-t", "--key", kB2, "--outcome", "delivered", "--summary", "s3", "--paths", "R.md"])
+  const rvB2 = await call(["dispatch-plan", "--task", "b-baseline-t"])
+  await call(["review", "--task", "b-baseline-t", "--key", rvB2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "再重做 2", "--findings", '[{\"severity\":\"risk\",\"statement\":\"再重做 2\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+
+  // 轮次上限卡（第 3 轮 rework）先追加一轮，避免把收敛卡误当换模型卡
+  const converge = await call(["dispatch-plan", "--task", "b-baseline-t"])
+  if (converge.stop === "awaiting-user" && cardView(converge)?.choices?.[0]?.label === "追加一轮") {
+    await call(["decide", "--task", "b-baseline-t", "--choice", "1", "--decision-id", cardView(converge).decisionId])
+  }
+
+  // B→C：再改 senior → 换模型卡的 from 必须是 B 的 expert
+  await call(["roles", "--task", "b-baseline-t", "--set", "owner=tier:senior"])
+  const freshB = await call(["dispatch-plan", "--task", "b-baseline-t", "--fixture-plan", "R.md:code-review"])
+  assert.ok(cardView(freshB).requiresFreshSession, JSON.stringify(freshB).slice(0, 800))
+  assert.equal(cardView(freshB).requiresFreshSession.fromModelRef.modelName, "cli-expert", "B→C 比较 B 首派模型")
+  assert.equal(cardView(freshB).requiresFreshSession.toModelRef.modelName, "cli-senior")
+  assert.equal((await call(["decide", "--task", "b-baseline-t", "--choice", "2"])).ok, true)
+  const waveC = await call(["dispatch-plan", "--task", "b-baseline-t", "--json", "--fixture-plan", "R.md:code-review"])
+  assert.equal(waveC.stop, null)
+  assert.equal(waveC.waves[0].modelRef.modelName, "cli-senior")
+  const task = await fixLoadTask(root, "b-baseline-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const reset = task.journal.filter((event) => event.type === "session-reset").at(-1)
+  assert.equal(reset.detail.fromModelRef.modelName, "cli-expert", "C 的 reset 记录 B 首派模型")
+  assert.equal(reset.detail.toModelRef.modelName, "cli-senior")
+})
+
+test("E1：跨阶段只比较当前阶段会话首派模型，不回看上一阶段", async () => {
+  const wf = { terminalStages: ["code-review"], gates: [], stages: [
+    { id: "research", label: "调研", outputs: [], teamScene: "research" },
+    { id: "code-review", label: "审查", outputs: ["code-review"], teamScene: "code-review" },
+  ], edges: [{ from: "research", to: "code-review", outcome: "pass" }] }
+  const pol = { maxAutonomousRounds: 3, roles: { owner: "junior", challenger: "senior", expert: "expert" }, scenes: { research: { core: false }, "code-review": { core: false } } }
+  const root = await makeProject({ workflow: wf, policy: pol })
+  const call = autoCaller(root)
+  await openTask(root, "stage-base-t", { entry: null })
+  // research 阶段：junior 派发并收敛 → advance
+  const r1 = await call(["dispatch-plan", "--task", "stage-base-t", "--fixture-plan", "none"])
+  const k1 = r1.waves[0].dispatchKey
+  await call(["agent-map", "--task", "stage-base-t", "--key", k1, "--agent", "child-X"])
+  await call(["deliver", "--task", "stage-base-t", "--key", k1, "--outcome", "delivered", "--summary", "调研"])
+  const rv1 = await call(["dispatch-plan", "--task", "stage-base-t"])
+  await call(["review", "--task", "stage-base-t", "--key", rv1.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  // 进入 code-review 前改 owner senior：当前阶段首派 = senior（research 首派是 junior）
+  await call(["roles", "--task", "stage-base-t", "--set", "owner=tier:senior"])
+  const d2 = await call(["dispatch-plan", "--task", "stage-base-t", "--fixture-plan", "R.md:code-review", "--json"])
+  assert.equal(d2.stage, "code-review")
+  assert.equal(d2.waves[0].modelRef.modelName, "cli-senior")
+  const k2 = d2.waves[0].dispatchKey
+  await call(["agent-map", "--task", "stage-base-t", "--key", k2, "--agent", "child-X"]) // 模拟同一会话跨阶段续用
+  await writeFile(path.join(root, "R.md"), "x", "utf8")
+  await call(["deliver", "--task", "stage-base-t", "--key", k2, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const rv2 = await call(["dispatch-plan", "--task", "stage-base-t"])
+  await call(["review", "--task", "stage-base-t", "--key", rv2.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  await call(["roles", "--task", "stage-base-t", "--set", "owner=tier:expert"])
+  const fresh = await call(["dispatch-plan", "--task", "stage-base-t", "--fixture-plan", "R.md:code-review"])
+  assert.equal(cardView(fresh).requiresFreshSession.fromModelRef.modelName, "cli-senior", "跨阶段基线只看本阶段首派，不回看 research 的 junior")
+  assert.equal(cardView(fresh).requiresFreshSession.toModelRef.modelName, "cli-expert")
+})
+
+test("E2：换模型卡未决时改 roles：旧卡 superseded 不叠 intake 卡；decide 选项仍是 keep-session", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "no-stack-t")
+  const first = await call(["dispatch-plan", "--task", "no-stack-t", "--fixture-plan", "R.md:code-review"])
+  const key = first.waves[0].dispatchKey
+  await call(["agent-map", "--task", "no-stack-t", "--key", key, "--agent", "child-stack"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  await call(["deliver", "--task", "no-stack-t", "--key", key, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const rv = await call(["dispatch-plan", "--task", "no-stack-t"])
+  await call(["review", "--task", "no-stack-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "rework", "--summary", "重做", "--findings", '[{\"severity\":\"risk\",\"statement\":\"重做\",\"disposition\":\"must-fix\",\"scope\":{\"kind\":\"all-covered\"}}]'])
+  await call(["roles", "--task", "no-stack-t", "--set", "owner=tier:expert"])
+  const fresh1 = await call(["dispatch-plan", "--task", "no-stack-t", "--fixture-plan", "R.md:code-review"])
+  const oldFreshId = cardView(fresh1).decisionId
+  // 其他待决卡优先：先标失效，不叠签；推进时收口旧卡后重签意图卡。
+  const changed = await call(["roles", "--task", "no-stack-t", "--set", "owner=tier:senior"])
+  assert.equal(changed.status, "awaiting-user", "roles 变更签发新的意图确认卡（多卡并存按 decision-id 决定）")
+  assert.ok(changed.decisionId)
+  assert.equal((await call(["decide", "--task", "no-stack-t", "--choice", "1", "--decision-id", oldFreshId])).code, "DECISION_STALE")
+  const resigned = await caller(root)(["dispatch-plan", "--task", "no-stack-t", "--fixture-plan", "R.md:code-review"])
+  assert.equal(resigned.stop, "awaiting-user")
+  assert.ok(cardView(resigned).decisionId.startsWith("fresh-"), "意图确认已由调用方完成，重签的是换模型卡")
+  const task = await fixLoadTask(root, "no-stack-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const superseded = task.journal.filter((event) => event.type === "decided" && event.detail.decisionId === oldFreshId)
+  assert.equal(superseded.length, 1, "推进时旧换模型卡被 superseded")
+  assert.equal(superseded[0].detail.disposition, "superseded")
+  await call(["decide", "--task", "no-stack-t", "--choice", "1", "--decision-id", cardView(resigned).decisionId])
+  // keep-session 固化旧模型后无需再出换模型卡：respond 波直接按旧模型续派。
+  const kept = await call(["dispatch-plan", "--task", "no-stack-t", "--fixture-plan", "R.md:code-review", "--json"])
+  assert.equal(kept.stop, null)
+  assert.equal(kept.waves[0].modelRef.modelName, "cli-junior", "选项 1 = 保留旧会话（不是接受 intake）")
+  assert.equal(kept.waves[0].expectedAgentId, "child-stack")
+})
+
+test("新版确认中断：仅决定文件落盘不会派发，原卡 ID 重试可安全恢复", async () => {
+  const root = await makeProject()
+  const call = caller(root)
+  await call(["open", "--name", "split-decision", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "原文"])
+  const card = cardView((await call(["dispatch-plan", "--task", "split-decision", "--fixture-plan", "R.md:k"])))
+  const dir = path.join(root, ".team-work", "tasks", "split-decision")
+  // 模拟决定文件已原子落盘、追加 decided 事件之前进程中断。
+  await writeFile(path.join(dir, "decisions.json"), JSON.stringify({ items: [{ gateId: "intake-approval", decisionId: card.decisionId, grant: "accept-intake", choice: "确认开始", intakeVersion: 2, intakeFingerprint: card.intakeFingerprint }] }))
+  const pending = await call(["dispatch-plan", "--task", "split-decision"])
+  assert.equal(pending.stop, "awaiting-user")
+  assert.equal(cardView(pending).decisionId, card.decisionId)
+  assert.equal(pending.waves?.length??0,0)
+  assert.equal((await call(["decide", "--task", "split-decision", "--choice", "1", "--decision-id", card.decisionId])).ok, true)
+  assert.equal((await call(["dispatch-plan", "--task", "split-decision"])).stop, null)
+})
+
+test("新版确认卡版本与入口产出漂移不能降级或沿用旧确认", async () => {
+  const root = await makeProject()
+  const call = caller(root)
+  await call(["open", "--name", "scope-drift", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "原文"])
+  const first = cardView((await call(["dispatch-plan", "--task", "scope-drift", "--fixture-plan", "R.md:k"])))
+  const workflowFile = path.join(root, "workflow", "definitions", "engineering.json")
+  const workflow = JSON.parse(await readFile(workflowFile, "utf8"))
+  workflow.stages[0].outputs = ["other-output"]
+  await writeFile(workflowFile, JSON.stringify(workflow))
+  assert.equal((await call(["decide", "--task", "scope-drift", "--choice", "1", "--decision-id", first.decisionId])).code, "DECISION_STALE")
+  const changed = cardView((await call(["dispatch-plan", "--task", "scope-drift"])))
+  assert.notEqual(changed.decisionId, first.decisionId)
+  assert.notEqual(changed.ledger?.intakeFingerprint, first.ledger?.intakeFingerprint)
+  assert.deepEqual(changed.facts.contract.scope.outputs, ["第 1 项产出暂未配置中文名称"])
+  const scopeFile = path.join(root, ".team-work", "tasks", "scope-drift", "scope.json")
+  const scope = JSON.parse(await readFile(scopeFile, "utf8"))
+  delete scope.taskInstance
+  await writeFile(scopeFile, JSON.stringify(scope))
+  assert.equal((await call(["decide", "--task", "scope-drift", "--choice", "1", "--decision-id", changed.decisionId])).code, "STATE_CORRUPT")
+  assert.equal((await call(["dispatch-plan", "--task", "scope-drift"])).code, "STATE_CORRUPT")
+})
+
+
+test("权威签发批次的字节损坏不能通过旧卡格式降级或猜测重签", async () => {
+  const root = await makeProject(), name = "damaged-card", call = caller(root)
+  await openTask(root, name)
+  const card = cardView((await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])))
+  const file = path.join(root, ".team-work/tasks", name, "journal.jsonl")
+  const raw = await readFile(file, "utf8")
+  // 模拟记录被意外截断，原批次不可完整核验。
+  const truncated = raw.slice(0, -8)
+  await writeFile(file, truncated)
+  for (const op of [["run"], ["gate"], ["dispatch-plan"], ["decide", "--decision-id", card.decisionId, "--choice", "1"]]) {
+    const result = await call([op[0], "--task", name, ...op.slice(1)])
+    assert.equal(result.code, "STATE_CORRUPT", JSON.stringify(result).slice(0, 300))
+  }
+  assert.equal(await readFile(file, "utf8"), truncated)
+})
+
+test("已确认 A 后 B 重签并回到 A 的旧 SHA，仍需确认新卡而不能复用 A", async () => {
+  const root = await makeProject()
+  const call = caller(root)
+  await call(["open", "--name", "accepted-aba", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  const a = cardView((await call(["dispatch-plan", "--task", "accepted-aba", "--fixture-plan", "A.md:k"])))
+  await call(["decide", "--task", "accepted-aba", "--choice", "1", "--decision-id", a.decisionId])
+  const b = cardView((await call(["dispatch-plan", "--task", "accepted-aba", "--fixture-plan", "B.md:k"])))
+  const c = cardView((await call(["dispatch-plan", "--task", "accepted-aba", "--fixture-plan", "A.md:k"])))
+  assert.notEqual(c.decisionId, a.decisionId)
+  assert.notEqual(c.decisionId, b.decisionId)
+  assert.equal(c.ledger?.intakeFingerprint, a.ledger?.intakeFingerprint)
+  assert.equal(c.ledger?.binding.effectiveBase.fingerprint,a.ledger.intakeFingerprint)
+  assert.deepEqual(c.facts.diff.changes, [])
+  assert.equal(c.facts.diff.basis,"最近实际获准合同")
+  const replay = await call(["decide", "--task", "accepted-aba", "--choice", "1", "--decision-id", a.decisionId])
+  assert.equal(replay.ok, true, "已决定卡的相同选项重试幂等重显自身结果")
+  assert.equal(cardView((await call(["dispatch-plan", "--task", "accepted-aba"]))).decisionId, c.decisionId, "重放不消费当前待决卡")
+  const state = await fixLoadTask(root, "accepted-aba", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(state.journal.some((event) => event.type === "dispatched"), false)
+  await call(["decide", "--task", "accepted-aba", "--choice", "1", "--decision-id", c.decisionId])
+  assert.equal((await call(["dispatch-plan", "--task", "accepted-aba"])).stop, null)
+})
+
+test("旧意图卡 ID 遇到人工门不得错答，未传 ID 的人工门仍可答", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-cross-card-"))
+  const call = caller(root)
+  await call(["open", "--name", "cross-card", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  const a = cardView((await call(["dispatch-plan", "--task", "cross-card", "--fixture-plan", "R.md:code-review"])))
+  await call(["decide", "--task", "cross-card", "--choice", "1", "--decision-id", a.decisionId])
+  const owner = (await call(["dispatch-plan", "--task", "cross-card"])).waves[0]
+  await writeFile(path.join(root, "R.md"), "审查内容")
+  await call(["deliver", "--task", "cross-card", "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"])
+  const review = (await call(["dispatch-plan", "--task", "cross-card"])).waves[0]
+  await call(["review", "--task", "cross-card", "--key", review.dispatchKey, "--recommendation", "accept", "--summary", "接受"])
+  const expert = (await call(["dispatch-plan", "--task", "cross-card"])).waves[0]
+  await call(["review", "--task", "cross-card", "--key", expert.dispatchKey, "--summary", "裁决；通过；验收", "--verdict", "accept"])
+  const gate = await call(["dispatch-plan", "--task", "cross-card"])
+  assert.equal(gate.stop, "awaiting-user")
+  assert.notEqual(cardView(gate).decisionId, a.decisionId)
+  const before = await fixLoadTask(root, "cross-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const replay = await call(["decide", "--task", "cross-card", "--choice", "1", "--decision-id", a.decisionId])
+  assert.equal(replay.ok, true, "已决定意图卡重试幂等重显，不答当前人工门")
+  const after = await fixLoadTask(root, "cross-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(after.decisions, before.decisions)
+  assert.deepEqual(after.journal, before.journal)
+  assert.equal((await call(["decide", "--task", "cross-card", "--choice", "1"])).ok, true, "非意图卡旧接口保持兼容")
+})
+
+test("新协议决定视图缺失时以权威完整基准计算差异", async () => {
+  const root = await makeProject()
+  const call = caller(root)
+  await call(["open", "--name", "missing-baseline", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "原文必须完整展示"])
+  const a = cardView((await call(["dispatch-plan", "--task", "missing-baseline", "--fixture-plan", "A.md:k"])))
+  await call(["decide", "--task", "missing-baseline", "--choice", "1", "--decision-id", a.decisionId])
+  const file = path.join(root, ".team-work", "tasks", "missing-baseline", "decisions.json")
+  const data = JSON.parse(await readFile(file, "utf8"))
+  delete data.items[0].intakeSnapshot
+  await writeFile(file, JSON.stringify(data))
+  const b = await call(["intent", "--task", "missing-baseline", "--replace", JSON.stringify({ constraints: ["新增约束"] })])
+  assert.equal(b.ledger?.binding.effectiveBase.fingerprint,a.ledger.intakeFingerprint,"实际批准基准")
+  assert.ok(b.facts.diff.changes.some(change => fixtureTexts(change.current) === "新增约束"))
+  assert.equal(b.facts.contract.rawRequirement, "原文必须完整展示")
+  await call(["decide", "--task", "missing-baseline", "--choice", "1", "--decision-id", b.decisionId])
+  const c = await call(["intent", "--task", "missing-baseline", "--replace", JSON.stringify({ exclusions: ["新增排除"] })])
+  assert.equal(c.ledger?.binding.effectiveBase.fingerprint,b.ledger.intakeFingerprint)
+  assert.ok(c.facts.diff.changes.some((change) => change.label === "排除事项第 1 项" && change.operation === "新增" && fixtureTexts(change.current) === "新增排除"))
+  assert.doesNotMatch(JSON.stringify(c.facts.diff), /原文必须完整展示/)
+})
+
+test("资源变更卡：320 项完成标准及包顺序完整呈现，单卡原子提交", async () => {
+  const root = await makeProject(), call = caller(root), name = "long-resource-diff"
+  const load = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const plan = (items, extra = []) => call(["plan", "--task", name, "--packages", JSON.stringify(items), ...extra])
+  const choose = (card) => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])
+  const list = Array.from({ length: 320 }, (_, i) => "标准 " + i)
+  await openTask(root, name)
+  assert.equal((await plan([
+    { id: "a", writable: ["A.md:code-review"], done: list, dependsOn: [] },
+    { id: "b", writable: ["B.md:code-review"], done: ["保持"], dependsOn: [] },
+  ])).ok, true)
+  const original = await prepareIntake(root, name)
+  assert.deepEqual(original.facts.contract.packages.map(p => p.id), ["a", "b"])
+  assert.deepEqual(fixtureTexts(original.facts.contract.packages[0].done), list)
+
+  const quote = "用户补充已明确追加限制", constraints = ["已明确追加限制"]
+  const direct=await call(["intent","--task",name,"--replace",JSON.stringify({constraints}),"--user-quote",quote]);assert.equal(direct.contractConfirmed,true)
+  const [a,b]=(await load()).packages,moved=[...a.done.slice(1),a.done[0]],next={...a,done:moved}
+  const card=await plan([b,next]);assert.equal(card.facts.authority,undefined);assert.equal(card.ledger.facts.authority,undefined)
+  assertConfirmationFacts(card, "package-edit")
+  const {delta}=card.ledger.facts.effect
+  assert.deepEqual(delta.changes.map(c => c.id), ["a"], "未变更的乙包不进入定义写效果")
+  assert.deepEqual(delta.changes[0].before, a, "完整旧包值及有序长清单不可截断")
+  assert.deepEqual(delta.changes[0].after, next, "完整新包值及有序长清单不可截断")
+  assert.deepEqual(delta.topology.before, [{ id: "a", dependsOn: [] }, { id: "b", dependsOn: [] }])
+  assert.deepEqual(delta.topology.after, [{ id: "b", dependsOn: [] }, { id: "a", dependsOn: [] }])
+  assert.deepEqual((await load()).packages, [a, b], "尚欠拓扑确认时不提交任何资源")
+  assertSameConfirmation(card, await plan([b, next]))
+  assert.equal((await choose(card)).ok, true)
+  const final = await load()
+  assert.deepEqual(final.packages, [b, next], "按确认原值及顺序提交")
+  assert.deepEqual(fixtureTexts(final.intent.constraints), constraints, "已明确追加的独立合同不得被资源修改覆盖")
+  const event=final.journal.findLast(e=>e.type==="package-resources-committed"),choice=final.journal.find(e=>e.type==="decided"&&e.detail.decisionId===card.decisionId);assert.equal(event.commit.id,choice.commit.id)
+})
+
+test("首次新增范围数组完整原卡，保留相关原话且替换来源不复活", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = caller(root), name = "scope-notes-source"
+  const choose = (card) => call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])
+  const plan=done=>call(["plan","--task",name,"--packages",JSON.stringify([{id:"check",writable:["R.md:code-review"],done,dependsOn:[]}])])
+  await openTask(root, name)
+  await plan(["核对基础报告"])
+  const original = await prepareIntake(root, name)
+  assert.deepEqual(original.facts.contract.scope.notes, [])
+  const state = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(state.decisions.find((d) => d.decisionId === original.decisionId).intakeSnapshot.intent.scope.notes, [], "新语义显式空槽")
+  const notes = ["核对报表汇总", "补充空结果样例"]
+  const scopeQuote = "用户明确要求核对报表汇总"
+  await call(["intent","--task",name,"--user-quote",scopeQuote]);const partial=await call(["intent","--task",name,"--replace",JSON.stringify({scopeNotes:notes})]);assertConfirmationFacts(partial,"intent");assert.deepEqual(fixtureTexts(partial.facts.contract.scope.notes),notes);assert.equal(partial.facts.missing,undefined);assert.equal((await choose(partial)).ok,true)
+  // 不再用旧的包整表直授字段；新义务仍用当前合同精确逐项认领。
+  const obligation = "检查月度统计", doneQuote = "用户补充要求检查月度统计"
+  const direct = await call(["intent", "--task", name, "--replace",JSON.stringify({acceptance:[obligation]}),"--user-quote",doneQuote])
+  assert.equal(direct.contractConfirmed,true)
+  const unrelated = await call(["intent", "--task", name, "--replace", JSON.stringify({ exclusions: ["不修改报表生成逻辑"] })])
+  assert.deepEqual(unrelated.facts.contract.userNotes, [scopeQuote, doneQuote])
+  assert.equal((await choose(unrelated)).ok, true)
+  const replaced = await call(["intent", "--task", name, "--replace", JSON.stringify({ acceptance: ["检查年度统计"] })])
+  assert.deepEqual(replaced.facts.contract.userNotes, [scopeQuote])
+  assert.equal((await choose(replaced)).ok, true)
+  const restored = await call(["intent", "--task", name, "--replace", JSON.stringify({ acceptance: [obligation] })])
+  assert.deepEqual(restored.facts.contract.userNotes, [scopeQuote], "改回旧值不复活来源")
+  assert.ok(restored.facts.diff.changes.some(r=>fixtureTexts(r.current)===obligation||Array.isArray(r.current)&&fixtureTexts(r.current).includes(obligation)))
+})
+
+test("确认投影：意图、实际范围、角色和分包五字段变动逐项使旧卡失效", async (t) => {
+  const cases = ["intent", "scope.outputs", "role", "package.id", "package.model", "package.writable", "package.done", "package.dependsOn", "array-order"]
+  for (const name of cases) await t.test(name, async () => {
+    const workflow = { ...FIX_WORKFLOW, stages: [...FIX_WORKFLOW.stages, { id: "implementation", label: "实现", outputs: ["source"], teamScene: "code-review" }] }
+    const root = await makeProject({ workflow })
+    const call = caller(root)
+    await call(["open", "--name", "fingerprint-fields", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+    const packages = [
+      { id: "a", writable: ["A.md:k"], done: ["一", "二"], dependsOn: [] },
+      { id: "b", writable: ["B.md:k"], done: ["三"], dependsOn: [] },
+    ]
+    const plan = (items) => call(["plan", "--task", "fingerprint-fields", "--packages", JSON.stringify(items)])
+    await plan(packages)
+    const first = cardView((await call(["dispatch-plan", "--task", "fingerprint-fields"])))
+    let changed
+    if (name === "intent") changed = await call(["intent", "--task", "fingerprint-fields", "--objective", "新目标"])
+    else if (name === "role") changed = await call(["roles", "--task", "fingerprint-fields", "--set", "challenger=example/new-reviewer@max"])
+    else if (name.startsWith("scope.")) {
+      if (name === "scope.outputs") {
+        const file = path.join(root, "workflow", "definitions", "engineering.json")
+        const data = JSON.parse(await readFile(file, "utf8"))
+        data.stages[0].outputs = ["changed-output"]
+        await writeFile(file, JSON.stringify(data))
+      } else {
+        const file = path.join(root, ".team-work", "tasks", "fingerprint-fields", "scope.json")
+        const data = JSON.parse(await readFile(file, "utf8"))
+        if (name === "scope.entry") data.entry = "implementation"
+        else data.completion = { mode: "workflow" }
+        await writeFile(file, JSON.stringify(data))
+      }
+      assert.equal((await call(["decide", "--task", "fingerprint-fields", "--choice", "1", "--decision-id", first.decisionId])).code, "DECISION_STALE")
+      changed = cardView((await call(["dispatch-plan", "--task", "fingerprint-fields"])))
+    } else {
+      if (name === "package.id") packages[1].id = "c"
+      if (name === "package.model") packages[0].model = { provider: "example", modelName: "different" }
+      if (name === "package.writable") packages[0].writable = ["A2.md:k"]
+      if (name === "package.done") packages[0].done = ["修改"]
+      if (name === "package.dependsOn") packages[1].dependsOn = ["a"]
+      if (name === "array-order") packages[0].done.reverse()
+      changed = await plan(packages)
+    }
+    assert.ok(changed?.decisionId, JSON.stringify(changed))
+    assert.notEqual(changed.decisionId, first.decisionId)
+    assert.notEqual(changed.ledger?.intakeFingerprint, first.ledger?.intakeFingerprint)
+    assert.equal((await call(["decide", "--task", "fingerprint-fields", "--choice", "1", "--decision-id", first.decisionId])).code, "DECISION_STALE")
+    const state = await fixLoadTask(root, "fingerprint-fields", { workflow, policy: FIX_POLICY })
+    // 新契约 §6.2.2：条件变化重签时旧卡以 superseded 原子收口落盘，不残留任何肯定性选择
+    assert.ok(state.decisions.length >= 0)
+    assert.ok(state.decisions.every((d) => d.choice === "superseded"), "只允许 superseded 收口：" + JSON.stringify(state.decisions))
+    assert.equal(state.journal.some((event) => event.type === "dispatched"), false)
+  })
+})
+
+test("确认卡 ID 随机数撞号时重试，绝不复用已签卡身份", async () => {
+  const crypto = (await import("node:crypto")).default
+  const { syncBuiltinESMExports } = await import("node:module")
+  const root = await makeProject()
+  const call = caller(root)
+  await call(["open", "--name", "collision-card", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  const original = crypto.randomBytes
+  const ids = ["123456", "123456", "abcdef"]
+  crypto.randomBytes = (size) => size === 3 && ids.length ? Buffer.from(ids.shift(), "hex") : original(size)
+  syncBuiltinESMExports()
+  try {
+    const first = cardView((await call(["dispatch-plan", "--task", "collision-card", "--fixture-plan", "A.md:k"])))
+    const second = cardView((await call(["dispatch-plan", "--task", "collision-card", "--fixture-plan", "B.md:k"])))
+    assert.equal(first.decisionId, "intake-123456")
+    assert.equal(second.decisionId, "intake-abcdef")
+    assert.equal(ids.length, 0, "第二次签卡确实重试碰撞值")
+    assert.equal((await call(["decide", "--task", "collision-card", "--choice", "1", "--decision-id", first.decisionId])).code, "DECISION_STALE")
+  } finally {
+    crypto.randomBytes = original
+    syncBuiltinESMExports()
+  }
+})
+
+test("Windows 升级前已签的盘符相对首卡不能被旧 ID 确认或直接派发", async () => {
+  const root = await makeProject()
+  const call = caller(root)
+  await call(["open", "--name", "old-windows-card", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  await call(["open", "--name", "accepted-old-windows-card", "--objective", "目标", "--entry", "code-review", "--raw-requirement", "合成原文"])
+  const nativeSep = path.sep, nativeIsAbsolute = path.isAbsolute
+  const posixIsAbsolute = path.posix.isAbsolute, windowsIsAbsolute = path.win32.isAbsolute
+  try {
+    // 构造修复前可签发的 C:... 相对盘符卡：该字面路径在 POSIX 下合法，但在 Windows 下不确定项目根。
+    path.sep = "/"
+    path.isAbsolute = posixIsAbsolute
+    const old = cardView((await call(["dispatch-plan", "--task", "old-windows-card", "--fixture-plan", "C:relative.md:code-review"])))
+    assert.ok(old?.decisionId)
+    const accepted = cardView((await call(["dispatch-plan", "--task", "accepted-old-windows-card", "--fixture-plan", "C:relative.md:code-review"])))
+    assert.equal((await call(["decide", "--task", "accepted-old-windows-card", "--choice", "1", "--decision-id", accepted.decisionId])).ok, true)
+    path.sep = "\\"
+    path.isAbsolute = windowsIsAbsolute
+    const before = await fixLoadTask(root, "old-windows-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const refused = await call(["decide", "--task", "old-windows-card", "--choice", "1", "--decision-id", old.decisionId])
+    assert.equal(refused.code, "DISPATCH_INPUT_REQUIRED", JSON.stringify(refused))
+    const after = await fixLoadTask(root, "old-windows-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.deepEqual(after.decisions, before.decisions, "拒绝不得写接受决定")
+    assert.deepEqual(after.journal, before.journal, "拒绝不得追加事件或派单")
+    const settledBefore = await fixLoadTask(root, "accepted-old-windows-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const blocked = await call(["dispatch-plan", "--task", "accepted-old-windows-card"])
+    assert.ok(["READY_STALE","DISPATCH_INPUT_REQUIRED"].includes(blocked.code),JSON.stringify(blocked));assert.equal(blocked.receipt.effect,"not-applied","旧就绪拒绝且不另冻结")
+    const current=await rawPublicTw(["dispatch-plan","--task","accepted-old-windows-card"],{projectRoot:root});assert.equal(current.code,"DISPATCH_INPUT_REQUIRED","真实当前写界非法必须拒绝")
+    const settledAfter = await fixLoadTask(root, "accepted-old-windows-card", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.deepEqual(settledAfter.journal, settledBefore.journal)
+    assert.equal(settledAfter.journal.some((event) => event.type === "dispatched"), false)
+    const corrected = await call(["dispatch-plan", "--task", "old-windows-card", "--fixture-plan", "safe.md:code-review"])
+    assert.equal(corrected.stop, "awaiting-user")
+    assert.notEqual(cardView(corrected).decisionId, old.decisionId)
+    assert.deepEqual(cardView(corrected).facts.contract.singleOwner.writable, [{path:"safe.md",kind:"code-review",output:"代码审查报告"}])
+  } finally {
+    path.sep = nativeSep
+    path.isAbsolute = nativeIsAbsolute
+  }
+})
+
+// ── §6.2.1 Lead 受控刷新 + §6.2 restore 历史版本 + 多卡交叉（§9 验证矩阵补齐） ────────
+
+test("Lead 授权刷新：准备卡列完整清单与候选 SHA，用户确认后产生 Lead 来源待审基线并重开评审链", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "refresh-t")
+  const d = await call(["dispatch-plan", "--task", "refresh-t", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(root, "R.md"), "原基线内容", "utf8")
+  await call(["deliver", "--task", "refresh-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  // 评审在途外修改磁盘（模拟外部漂移/手工编辑）→ 门禁实时核对拒绝
+  await writeFile(path.join(root, "R.md"), "用户手工修改后的内容", "utf8")
+  const blocked = await call(["dispatch-plan", "--task", "refresh-t"])
+  assert.equal(blocked.stop, "blocked", "磁盘与登记摘要不一致阻塞门禁")
+  // 准备前完整快照：登记条目、报告集与 journal 长度（准备阶段零写入的对照基准）
+  const beforePrep = await fixLoadTask(root, "refresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const itemsBeforePrep = JSON.parse(JSON.stringify(beforePrep.artifacts.items))
+  const seqBeforePrep = beforePrep.journal.length
+  // Lead 受控刷新：准备卡（不带 --paths-json 时取当前有效清单，展示候选 SHA）
+  const prep = await call(["refresh-artifacts", "--task", "refresh-t", "--reason", "用户确认以当前磁盘内容为新待审基线"])
+  assert.ok(prep.decisionId, "签发 artifact-refresh 确认卡")
+  assert.equal(cardView(prep)?.kind ?? prep.kind, "artifact-refresh", "卡类型标记")
+  assertConfirmationFacts(prep, "artifact-refresh")
+  assert.equal(prep.facts.target, "单 Owner")
+  assert.equal(prep.facts.effect.reason, "用户确认以当前磁盘内容为新待审基线")
+  assert.equal(prep.facts.effect.previousReportId, itemsBeforePrep[0].reportRef)
+  assert.deepEqual(prep.ledger.facts.effect.previousFiles.map(f => [f.path, f.digest]), [["R.md", createHash("sha256").update("原基线内容").digest("hex")]])
+  assert.deepEqual(prep.ledger.facts.effect.files.map(f => [f.path, f.digest]), [["R.md", createHash("sha256").update("用户手工修改后的内容").digest("hex")]])
+  assertSameConfirmation(prep, (await caller(root)(["run", "--task", "refresh-t"])).pendingDecisions.find((card) => card.decisionId === prep.decisionId))
+  // 准备阶段零写入：登记逐项不变、journal 只追加 decision-issued（签发事实），不产生刷新报告
+  const afterPrep = await fixLoadTask(root, "refresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.deepEqual(afterPrep.artifacts.items.map(({ package: p, ...rest }) => rest), itemsBeforePrep.map(({ package: p, ...rest }) => rest), "准备不改基线登记（逐字段比较，非自比较）")
+  assert.equal(afterPrep.journal.length, seqBeforePrep + 1, "准备只追加一条 decision-issued")
+  assert.equal(afterPrep.journal.at(-1).type, "decision-issued")
+  assert.equal(afterPrep.reports.find((r) => r.reportId === "refresh-" + prep.decisionId), undefined, "准备不产生刷新报告")
+  // 用户确认 → 一次产生 Lead 来源 delivered 报告（新基线），不伪造 Owner dispatchKey
+  const confirmed = await call(["decide", "--task", "refresh-t", "--choice", "1", "--decision-id", prep.decisionId])
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
+  const after = await fixLoadTask(root, "refresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const baseline = after.artifacts.items.find((i) => i.path === "R.md")
+  assert.ok(baseline, "新基线登记在场")
+  const bytes = await readFile(path.join(root, "R.md"))
+  assert.equal(baseline.digest, createHash("sha256").update(bytes).digest("hex"), "基线摘要 = 当前磁盘原始字节")
+  assert.equal(baseline.digestAlgorithm, "sha256-bytes-v1")
+  const refreshReport = after.reports.find((r) => r.reportId === "refresh-" + prep.decisionId)
+  assert.ok(refreshReport, "刷新报告 ID 固定为 refresh-<decisionId>")
+  assert.equal(refreshReport.origin, "user-authorized-lead-refresh", "来源显式标记，不伪造 Owner")
+  // 刷新后评审链重开：dispatch-plan 派出新 Challenger 波（对刷新基线的非作者评审，而非仅脱离 blocked）
+  const reopened = await call(["dispatch-plan", "--task", "refresh-t"])
+  assert.equal(reopened.stop, null, JSON.stringify(reopened).slice(0, 300))
+  assert.equal(reopened.waves[0].role, "challenger", "新基线进入评审链（重开 Challenger）")
+  await call(["review", "--task", "refresh-t", "--key", reopened.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "刷新基线通过复审"])
+  const reVerdict = await call(["dispatch-plan", "--task", "refresh-t"])
+  assert.equal(reVerdict.waves[0].role, "expert", "复审后进入 Expert 裁决（评审链完整重走）")
+  await call(["review", "--task", "refresh-t", "--key", reVerdict.waves[0].dispatchKey, "--summary", "v；刷新基线可用；验收", "--verdict", "accept"])
+  const reGate = await call(["dispatch-plan", "--task", "refresh-t"])
+  assert.equal(reGate.stop, "awaiting-user", "刷新基线重新走到人工门（不沿用刷新前的旧指纹）")
+})
+
+test("刷新事实列旧/新完整清单并集与原始字节摘要，候选读失败和取消均不改变基线", async (t) => {
+  const root = await makeProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = autoCaller(root), name = "refresh-file-union"
+  await openTask(root, name)
+  const advance = await call(["dispatch-plan", "--task", name, "--fixture-plan", "docs/:code-review"])
+  await mkdir(path.join(root, "docs"))
+  const old = Buffer.from([0, 255, 11, 13, 10]), removed = Buffer.from("旧文件"), added = Buffer.from("新增文件"), now = Buffer.from([0, 254, 10])
+  const files = { "docs/keep.md": old, "docs/old.md": removed, "docs/new.md": added }
+  for (const [rel, bytes] of Object.entries(files)) await writeFile(path.join(root, rel), bytes)
+  assert.equal((await call(["deliver", "--task", name, "--key", advance.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "旧清单", "--paths", "docs/keep.md,docs/old.md"])).accepted, true)
+  await writeFile(path.join(root, "docs/keep.md"), now)
+  const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const initial = await state()
+  const prepare = (paths) => call(["refresh-artifacts", "--task", name, "--reason", "用户补齐文件\n原方向", "--paths-json", JSON.stringify(paths)])
+  assert.notEqual((await prepare(["docs/missing.md"])).ok, true, "缺件拒绝")
+  assert.deepEqual((await state()).journal, initial.journal, "缺件不签卡、不改基线")
+  const newPaths = ["docs/keep.md", "docs/new.md"]
+  const card = await prepare(newPaths)
+  assertConfirmationFacts(card, "artifact-refresh")
+  const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
+  assert.deepEqual(card.ledger.facts.effect.previousFiles.map(f => [f.path, f.digest]), [["docs/keep.md", sha(old)], ["docs/old.md", sha(removed)]])
+  assert.deepEqual(card.ledger.facts.effect.files.map(f => [f.path, f.digest]), [["docs/keep.md", sha(now)], ["docs/new.md", sha(added)]])
+  assert.equal(card.facts.effect.reason, "用户补齐文件\n原方向")
+  assert.ok(card.resourceBinding ?? card.ledger?.facts.resourceBinding)
+  assertSameConfirmation(card, await prepare(newPaths))
+  const run = await call(["run", "--task", name])
+  assertSameConfirmation(card, run.pendingDecisions[0])
+  assert.equal((await call(["dispatch-plan", "--task", name])).stop, "awaiting-user")
+  await unlink(path.join(root, "docs/new.md"))
+  const unreadable = await call(["run", "--task", name])
+  const reread = unreadable.pendingDecisions.find((c) => c.decisionId === card.decisionId)
+  assertSameConfirmation(card, reread)
+  assert.ok(reread.blockers.some((b) => b.code === "CANDIDATE_UNREADABLE"))
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "1"])).ok, false)
+  assert.deepEqual((await state()).artifacts.items, initial.artifacts.items)
+  await writeFile(path.join(root, "docs/new.md"), added)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", card.decisionId, "--choice", "2"])).ok, true)
+  assert.deepEqual((await state()).artifacts.items, initial.artifacts.items)
+  const next = await prepare(newPaths)
+  assert.notEqual(next.decisionId, card.decisionId)
+  assert.deepEqual(next.facts, card.facts)
+  assert.equal((await call(["decide", "--task", name, "--decision-id", next.decisionId, "--choice", "1"])).ok, true)
+  assert.deepEqual((await state()).artifacts.items.map((i) => i.path).sort(), newPaths)
+  assert.deepEqual(await readFile(path.join(root, "docs/old.md")), removed, "移出仅改登记清单，不删原文件")
+})
+
+test("刷新授权边界：缺 reason 拒绝；确认前磁盘再变 → 旧卡不可确认并要求重签；未确认不产生新基线", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "rfedge-t")
+  const d = await call(["dispatch-plan", "--task", "rfedge-t", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  await call(["deliver", "--task", "rfedge-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  await writeFile(path.join(root, "R.md"), "v2 外部修改", "utf8")
+  const noReason = await call(["refresh-artifacts", "--task", "rfedge-t"])
+  assert.equal(noReason.ok, false)
+  assert.equal(noReason.code, "USAGE")
+  assert.match(noReason.message, /reason|原因/)
+  const single = await call(["refresh-artifacts", "--task", "rfedge-t", "--package", "a", "--reason", "x"])
+  assert.equal(single.ok, false, "单 Owner 任务不接受 --package")
+  const prep = await call(["refresh-artifacts", "--task", "rfedge-t", "--reason", "准备确认"])
+  assert.ok(prep.decisionId)
+  // 确认前磁盘再变 → 旧卡 SHA 不再匹配，确认拒绝
+  await writeFile(path.join(root, "R.md"), "v3 确认前再变", "utf8")
+  const stale = await call(["decide", "--task", "rfedge-t", "--choice", "1", "--decision-id", prep.decisionId])
+  assert.equal(stale.ok, false, "确认前内容变化不得提交刷新")
+  assert.equal(stale.code, "DECISION_STALE")
+  const afterReject = await fixLoadTask(root, "rfedge-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(afterReject.reports.find((r) => r.reportId === "refresh-" + prep.decisionId), undefined, "未确认不产生刷新报告")
+  assert.equal((await call(["decide", "--task", "rfedge-t", "--choice", "2", "--decision-id", prep.decisionId])).ok, true)
+  // 取消失效候选后准备新卡。
+  const prep2 = await call(["refresh-artifacts", "--task", "rfedge-t", "--reason", "以最新内容重签"])
+  assert.ok(prep2.decisionId)
+  assert.notEqual(prep2.decisionId, prep.decisionId)
+  const confirmed = await call(["decide", "--task", "rfedge-t", "--choice", "1", "--decision-id", prep2.decisionId])
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
+})
+
+test("历史快照恢复：默认恢复当前有效基线；--list 列版本；--source 显式选历史；恢复不改有效清单", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root,"hist-t")
+  const d = await call(["dispatch-plan", "--task", "hist-t", "--fixture-plan", "R.md:code-review"])
+  const key = d.waves[0].dispatchKey
+  await writeFile(path.join(root, "R.md"), "版本一", "utf8")
+  await call(["deliver", "--task", "hist-t", "--key", key, "--outcome", "delivered", "--summary", "v1", "--paths", "R.md"])
+  await writeFile(path.join(root, "R.md"), "版本二", "utf8")
+  await call(["deliver", "--task", "hist-t", "--key", key, "--outcome", "delivered", "--summary", "v2", "--paths", "R.md"])
+  // 默认恢复：当前基线 = v2
+  await writeFile(path.join(root, "R.md"), "被污染", "utf8")
+  const def = await call(["restore","--fixture-confirm", "--task", "hist-t", "--path", "R.md"])
+  assert.equal(def.ok, true)
+  assert.equal(await readFile(path.join(root, "R.md"), "utf8"), "版本二", "默认恢复当前有效报告的字节")
+  // --list：两个可验证版本
+  const list = await call(["restore", "--task", "hist-t", "--path", "R.md", "--list"])
+  assert.equal(list.ok, true)
+  assert.ok(Array.isArray(list.versions ?? list.entries), JSON.stringify(list).slice(0, 200))
+  assert.equal((list.versions ?? list.entries).length, 2, "两条非作废报告版本")
+  // --source 显式选择 v1（历史内容，当前基线不变）
+  // 错误消息即版本清单：格式 <报告>@<版本>；显式选择 v1（非当前基线版本）
+  const bad = await call(["restore","--fixture-confirm", "--task", "hist-t", "--path", "R.md", "--source", "nonexistent"])
+  assert.equal(bad.ok, false)
+  const v1Source=list.versions.find(v=>v.source.endsWith("@1"))?.source
+  assert.ok(v1Source,"历史列表给出精确可选版本")
+  const restoredOld = await call(["restore","--fixture-confirm", "--task", "hist-t", "--path", "R.md", "--source", v1Source])
+  assert.equal(restoredOld.ok, true, JSON.stringify(restoredOld).slice(0, 200))
+  assert.equal(await readFile(path.join(root, "R.md"), "utf8"), "版本一", "历史版本按显式选择恢复")
+  const task = await fixLoadTask(root, "hist-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(task.artifacts.items[0].digest, createHash("sha256").update(Buffer.from("版本二", "utf8")).digest("hex"), "恢复历史不改当前有效清单（基线仍为 v2）")
+  // 磁盘与基线不一致 → 门禁如实阻塞（历史内容不冒充基线）
+  const gate = await call(["dispatch-plan", "--task", "hist-t"])
+  assert.equal(gate.stop, "blocked", "历史内容与基线不一致时门禁如实阻塞")
+})
+
+test("多卡并存按 decisionId 交叉：人工门 C1 与刷新卡 C2 并存，确认 C2 收口 C1 为 superseded 而非 accept", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "cross12-t")
+  const d = await call(["dispatch-plan", "--task", "cross12-t", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(root, "R.md"), "评审在途内容", "utf8")
+  await call(["deliver", "--task", "cross12-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const rv = await call(["dispatch-plan", "--task", "cross12-t"])
+  await call(["review", "--task", "cross12-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  const ve = await call(["dispatch-plan", "--task", "cross12-t"])
+  await call(["review", "--task", "cross12-t", "--key", ve.waves[0].dispatchKey, "--summary", "v；r；a", "--verdict", "accept"])
+  // 人工门 C1 签发（绑定当前基线 H1）
+  const gateCard = await call(["dispatch-plan", "--task", "cross12-t"])
+  assert.equal(gateCard.stop, "awaiting-user")
+  const c1 = cardView(gateCard).decisionId
+  // 磁盘变化 → Lead 准备刷新卡 C2（绑定 H2）；C1 仍在待决列表（多卡并存）
+  await writeFile(path.join(root, "R.md"), "评审后手工修改", "utf8")
+  const prep = await call(["refresh-artifacts", "--task", "cross12-t", "--reason", "用户确认新基线"])
+  const c2 = prep.decisionId
+  assert.ok(c2 && c2 !== c1)
+  const state = await call(["run", "--task", "cross12-t"])
+  const pendingIds = (state.pendingDecisions ?? []).map((x) => x.decisionId)
+  assert.ok(pendingIds.includes(c1) && pendingIds.includes(c2), "两张卡并存展示：" + JSON.stringify(pendingIds))
+  assert.equal(state.needsDecisionId, true, "多卡必须按 ID 答复")
+  assert.equal(state.leadRule,undefined)
+  assert.equal(state.receipt.disposition,"STOP")
+  assert.ok(state.pendingDecisions.length>=2)
+  assert.equal(state.leadRule,undefined)
+  // 磁盘 H2 状态下批准 C1 → 实时核对拒绝（C1 绑定 H1）
+  const badAccept = await call(["decide", "--task", "cross12-t", "--choice", "1", "--decision-id", c1])
+  assert.equal(badAccept.ok, false, "磁盘与 C1 绑定基线不符，批准拒绝")
+  // 确认 C2 → 新基线；C1 被同批收口为 superseded（不是 accept）
+  const confirmed = await call(["decide", "--task", "cross12-t", "--choice", "1", "--decision-id", c2])
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed).slice(0, 200))
+  const after = await fixLoadTask(root, "cross12-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const c1Decision = after.journal.find(e => e.type === "decided" && e.detail.decisionId === c1)?.detail
+  assert.equal(c1Decision?.disposition, "superseded", "受影响人工门被收口为 superseded，绝不冒充 accept")
+  assert.equal(after.decisions.find((x) => x.decisionId === c1 && x.choice === "accept"), undefined)
+})
+
+// ── 返工轮 2：§9 矩阵交叉路径（恢复 C1+取消 C2、多包刷新互不影响）与刷新原子性故障注入 ──
+
+test("恢复 C1 与取消 C2：磁盘恢复 H1 并取消 C2 后 C1 按原 ID 批准", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "rc1c2-t")
+  const d = await call(["dispatch-plan", "--task", "rc1c2-t", "--fixture-plan", "R.md:code-review"])
+  const h1 = Buffer.from("评审收敛基线 H1", "utf8")
+  await writeFile(path.join(root, "R.md"), h1)
+  await call(["deliver", "--task", "rc1c2-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const rv = await call(["dispatch-plan", "--task", "rc1c2-t"])
+  await call(["review", "--task", "rc1c2-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  const ve = await call(["dispatch-plan", "--task", "rc1c2-t"])
+  await call(["review", "--task", "rc1c2-t", "--key", ve.waves[0].dispatchKey, "--summary", "v；r；a", "--verdict", "accept"])
+  const gateCard = await call(["dispatch-plan", "--task", "rc1c2-t"])
+  const c1 = cardView(gateCard).decisionId
+  // 磁盘变 H2 → 准备刷新卡 C2（绑定 H2）；C1 仍待决（多卡并存）
+  await writeFile(path.join(root, "R.md"), "外部修改 H2")
+  const prep = await call(["refresh-artifacts", "--task", "rc1c2-t", "--reason", "候选 H2"])
+  const c2 = prep.decisionId
+  // 指名替代卡仍未答复时，原卡暂缓。恢复原字节并取消替代卡后可原 ID 确认。
+  await writeFile(path.join(root, "R.md"), h1)
+  assert.equal((await call(["decide", "--task", "rc1c2-t", "--choice", "1", "--decision-id", c1])).code, "DECISION_PENDING")
+  const cancelC2 = await call(["decide", "--task", "rc1c2-t", "--choice", "2", "--decision-id", c2])
+  assert.ok(cancelC2.ok, JSON.stringify(cancelC2))
+  assert.equal((await call(["decide", "--task", "rc1c2-t", "--choice", "1", "--decision-id", c1])).ok, true)
+  const endState = await fixLoadTask(root, "rc1c2-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(endState.decisions.find(x => x.decisionId === c1)?.grant, "accept-stage")
+  assert.ok(["cancel-refresh"].includes(endState.decisions.find(x => x.decisionId === c2)?.grant))
+  assert.equal(endState.reports.find((r) => r.reportId === "refresh-" + c2), undefined, "取消 C2 不产生刷新报告")
+})
+
+test("多包刷新卡交叉：A/B 各自绑定自身包基线，确认 A 不使 B 过期；B 仍可按原 ID 确认", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "abx-t")
+  await call(["plan", "--task", "abx-t", "--packages", JSON.stringify([
+    { id: "a", writable: ["A.md:code-review"], done: ["d"], dependsOn: [] },
+    { id: "b", writable: ["B.md:code-review"], done: ["d"], dependsOn: [] },
+  ])])
+  const d1 = await call(["dispatch-plan", "--task", "abx-t"])
+  const keyOf = Object.fromEntries(d1.waves.map((w) => [w.package, w.dispatchKey]))
+  await writeFile(path.join(root, "A.md"), "A 基线", "utf8")
+  await writeFile(path.join(root, "B.md"), "B 基线", "utf8")
+  await call(["deliver", "--task", "abx-t", "--key", keyOf.a, "--outcome", "delivered", "--summary", "s", "--paths", "A.md"])
+  await call(["deliver", "--task", "abx-t", "--key", keyOf.b, "--outcome", "delivered", "--summary", "s", "--paths", "B.md"])
+  // A、B 各自磁盘变化 → 各自刷新卡
+  await writeFile(path.join(root, "A.md"), "A 外部修改", "utf8")
+  await writeFile(path.join(root, "B.md"), "B 外部修改", "utf8")
+  const prepA = await call(["refresh-artifacts", "--task", "abx-t", "--package", "a", "--reason", "A 候选"])
+  const prepB = await call(["refresh-artifacts", "--task", "abx-t", "--package", "b", "--reason", "B 候选"])
+  assert.ok(prepA.decisionId && prepB.decisionId && prepA.decisionId !== prepB.decisionId)
+  // 确认 A：只刷新 a 包基线；B 卡未共享变化前提 → 不过期
+  const okA = await call(["decide", "--task", "abx-t", "--choice", "1", "--decision-id", prepA.decisionId])
+  assert.equal(okA.ok, true, JSON.stringify(okA).slice(0, 200))
+  const runMid = await call(["run", "--task", "abx-t"])
+  const pendMid = (runMid.pendingDecisions ?? []).map((x) => x.decisionId)
+  assert.ok(pendMid.includes(prepB.decisionId), "B 卡在 A 确认后仍待决（不因他包先决定而过期）：" + JSON.stringify(pendMid))
+  // B 仍可按原 ID 确认
+  const okB = await call(["decide", "--task", "abx-t", "--choice", "1", "--decision-id", prepB.decisionId])
+  assert.equal(okB.ok, true, JSON.stringify(okB).slice(0, 200))
+  const end = await fixLoadTask(root, "abx-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const digestOf = (p) => createHash("sha256").update(readFileSync(path.join(root, p))).digest("hex")
+  assert.equal(end.artifacts.items.find((i) => i.path === "A.md")?.digest, digestOf("A.md"), "A 基线已刷新为当前字节")
+  assert.equal(end.artifacts.items.find((i) => i.path === "B.md")?.digest, digestOf("B.md"), "B 基线随后刷新，互不覆盖")
+})
+
+test("刷新原子性故障注入：快照写失败与 journal 提交失败均无半提交（决定/新基线/旧门收口全有或全无）", async () => {
+  const mkScenario = async (name) => {
+    const root = await makeProject()
+    const call = autoCaller(root)
+    await openTask(root, name)
+    const d = await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])
+    await writeFile(path.join(root, "R.md"), "H1 内容", "utf8")
+    await call(["deliver", "--task", name, "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+    const rv = await call(["dispatch-plan", "--task", name])
+    await call(["review", "--task", name, "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+    const ve = await call(["dispatch-plan", "--task", name])
+    await call(["review", "--task", name, "--key", ve.waves[0].dispatchKey, "--summary", "v；r；a", "--verdict", "accept"])
+    const gateCard = await call(["dispatch-plan", "--task", name])
+    const c1 = cardView(gateCard).decisionId
+    await writeFile(path.join(root, "R.md"), "H2 候选内容", "utf8")
+    const prep = await call(["refresh-artifacts", "--task", name, "--reason", "故障注入候选"])
+    return { root, call, name, c1, prep }
+  }
+  const norm = (t) => ({ decisions: t.decisions.map((x) => [x.decisionId, x.choice]), refreshReports: t.reports.filter((r) => (r.reportId ?? "").startsWith("refresh-")).length, lastJournalTypes: t.journal.slice(-3).map((e) => e.type) })
+  for (const mode of ["snapshot-write-fail", "journal-commit-fail"]) {
+    const { root, call, name, c1, prep } = await mkScenario("fa-" + mode.slice(0, 4))
+    const before = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const beforeFacts = norm(before)
+    const taskDir = path.join(root, ".team-work", "tasks", name)
+    if (mode === "snapshot-write-fail") await chmod(path.join(taskDir, "snapshots"), 0o555)
+    else await chmod(taskDir, 0o555)
+    let decided
+    try {
+      decided = await call(["decide", "--task", name, "--choice", "1", "--decision-id", prep.decisionId])
+    } finally {
+      await chmod(mode === "snapshot-write-fail" ? path.join(taskDir, "snapshots") : taskDir, 0o755)
+    }
+    assert.equal(decided.ok, false, mode + "：确认提交失败（不冒充成功）：" + JSON.stringify(decided).slice(0, 160))
+    const after = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    const afterFacts = norm(after)
+    assert.equal(afterFacts.refreshReports, beforeFacts.refreshReports, mode + "：无刷新报告半提交")
+    assert.equal(afterFacts.decisions.find(([id]) => id === prep.decisionId), undefined, mode + "：刷新决定未落盘")
+    assert.equal(afterFacts.decisions.find(([id]) => id === c1)?.[1], undefined, mode + "：受影响人工门未被半收口")
+    assert.equal(after.reports.find((r) => (r.reportId ?? "").startsWith("refresh-")), undefined, mode + "：journal 无半提交刷新事实")
+    // 恢复写权限后同一卡可重试成功（失败不留死锁）
+    const retry = await call(["decide", "--task", name, "--choice", "1", "--decision-id", prep.decisionId])
+    assert.equal(retry.ok, true, mode + "：权限恢复后同卡重试成功：" + JSON.stringify(retry).slice(0, 160))
+  }
+})
+
+test("刷新提交后回执/索引丢失：同 decisionId 幂等重显原结果，journal 为权威可重建视图", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "frloss-t")
+  const d = await call(["dispatch-plan", "--task", "frloss-t", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(root, "R.md"), "H1", "utf8")
+  await call(["deliver", "--task", "frloss-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  const rv = await call(["dispatch-plan", "--task", "frloss-t"])
+  await call(["review", "--task", "frloss-t", "--key", rv.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "s"])
+  const ve = await call(["dispatch-plan", "--task", "frloss-t"])
+  await call(["review", "--task", "frloss-t", "--key", ve.waves[0].dispatchKey, "--summary", "v；r；a", "--verdict", "accept"])
+  const gateCard = await call(["dispatch-plan", "--task", "frloss-t"])
+  const c1 = cardView(gateCard).decisionId
+  await writeFile(path.join(root, "R.md"), "H2", "utf8")
+  const prep = await call(["refresh-artifacts", "--task", "frloss-t", "--reason", "回执丢失场景"])
+  const first = await call(["decide", "--task", "frloss-t", "--choice", "1", "--decision-id", prep.decisionId])
+  assert.equal(first.ok, true)
+  const committed = await fixLoadTask(root, "frloss-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  // 模拟派生视图损坏：删索引与报告文件（journal 仍为权威）
+  const taskDir = path.join(root, ".team-work", "tasks", "frloss-t")
+  await rm(path.join(taskDir, "artifacts.json"), { force: true })
+  await rm(path.join(taskDir, "reports"), { recursive: true, force: true })
+  // 同 decisionId 幂等重显：不重复提交、不消费其他卡
+  const replay = await call(["decide", "--task", "frloss-t", "--choice", "1", "--decision-id", prep.decisionId])
+  assert.equal(replay.ok, true, "回执丢失后同 ID 重试幂等重显：" + JSON.stringify(replay).slice(0, 160))
+  const rebuilt = await fixLoadTask(root, "frloss-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const refreshBack = rebuilt.reports.find((r) => r.reportId === "refresh-" + prep.decisionId)
+  assert.ok(refreshBack, "journal 权威重建刷新报告（视图可派生）")
+  assert.equal(refreshBack.origin, committed.reports.find((r) => r.reportId === "refresh-" + prep.decisionId).origin)
+  assert.equal(rebuilt.decisions.find((x) => x.decisionId === c1)?.choice, committed.decisions.find((x) => x.decisionId === c1)?.choice, "C1 收口事实与提交时一致（superseded）")
+})
+
+test("非 UTF-8 原始字节：NUL 与无效字节的 SHA-256、bytes-v1 快照与 restore 逐字节无损", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root,"bytes-t")
+  const d = await call(["dispatch-plan", "--task", "bytes-t", "--fixture-plan", "BIN.dat:code-review"])
+  // 原始字节含 NUL 与无效 UTF-8 序列（0xFF 0xFE 0x80 中间断 0x00）
+  const raw = Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe, 0x00, 0x80, 0x41, 0x00, 0xc3, 0x28])
+  await writeFile(path.join(root, "BIN.dat"), raw)
+  const expectDigest = createHash("sha256").update(raw).digest("hex")
+  const dl = await call(["deliver", "--task", "bytes-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "二进制交付", "--paths", "BIN.dat"])
+  assert.equal(dl.accepted, true)
+  assert.equal(dl.reportRecord.files[0].digest,expectDigest, "登记摘要 = 原始字节 SHA-256（非 UTF-8 文本摘要）")
+  const task = await fixLoadTask(root, "bytes-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(task.artifacts.items[0].digestAlgorithm, "sha256-bytes-v1")
+  const snap = JSON.parse(await readFile(path.join(task.root, "snapshots", expectDigest + ".json"), "utf8"))
+  assert.ok(Buffer.from(snap.data, "base64").equals(raw), "bytes-v1 快照 base64 逐字节无损")
+  assert.equal(Buffer.from(raw.toString("utf8"), "utf8").equals(raw), false, "场景自检：该字节序列确非 UTF-8 可无损往返（证明测的是原始字节路径）")
+  // 篡改后 restore 逐字节恢复
+  await writeFile(path.join(root, "BIN.dat"), Buffer.from([0x41, 0x42]))
+  const rst = await call(["restore","--fixture-confirm", "--task", "bytes-t", "--path", "BIN.dat"])
+  assert.equal(rst.ok, true)
+  const restored = await readFile(path.join(root, "BIN.dat"))
+  assert.ok(restored.equals(raw), "restore 后与交付时原始字节逐字节相等（含 NUL 与无效序列）")
+})
+
+test("归档：新版二进制快照按原始字节归档，重复归档幂等", async () => {
+  const bytes = Buffer.from([0, 255, 128, 10, 0, 195, 40])
+  const { root, call } = await archiveSingle("arch-bin-t", bytes)
+  const r = await call(["archive", "--task", "arch-bin-t", "--fixture-confirm"])
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "out.bin")), bytes, "归档字节与交付原始字节逐字节相等（含 NUL/无效序列）")
+  assert.equal((await call(["archive", "--task", "arch-bin-t", "--fixture-confirm"])).ok, true, "重复归档幂等")
+})
+
+test("归档：新版不同目录同名文件保持各自完整字节", async () => {
+  const { root, call } = await archivePair("arch-new-paths-t")
+  const a = await readFile(path.join(root, "a", "index.js"))
+  const b = await readFile(path.join(root, "b", "index.js"))
+  const r = await call(["archive", "--task", "arch-new-paths-t", "--fixture-confirm"])
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "a", "index.js")), a)
+  assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "b", "index.js")), b)
+})
+
+test("归档：两包同名二进制文件保持各自原始字节且项目文件不删除", async () => {
+  const a = Buffer.from([0, 255, 128]), b = Buffer.from([255, 0, 195, 40])
+  const { root, call } = await archivePair("arch-binary-pair-t", { payloads: { a, b } })
+  const r = await call(["archive", "--task", "arch-binary-pair-t", "--fixture-confirm"])
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "a", "index.js")), a)
+  assert.deepEqual(await readFile(path.join(root, r.archivedTo, "artifacts", "b", "index.js")), b)
+  assert.deepEqual(await readFile(path.join(root, "a", "index.js")), a, "项目内原文件保留")
+  assert.deepEqual(await readFile(path.join(root, "b", "index.js")), b)
+})
+
+test("归档：权威日志地址损坏时不能清理原任务（STATE_CORRUPT）", async () => {
+  const { root, call, task } = await archivePair("arch-path-conflict-t")
+  const file = path.join(task.root, "artifacts.json")
+  const index = JSON.parse(await readFile(file, "utf8"))
+  // 索引、journal 与报告文件的路径同步改写（保持三源一致），只保留 node 与 node/child 的类型冲突
+  const renamePaths = new Map([[index.items[0].path, "node"], [index.items[1].path, "node/child"]])
+  index.items.forEach((it) => { it.path = renamePaths.get(it.path) })
+  await writeFile(file, JSON.stringify(index))
+  const journalFile = path.join(task.root, "journal.jsonl")
+  const events = (await readFile(journalFile, "utf8")).trim().split("\n").map((l) => JSON.parse(l))
+  for (const e of events) {
+    if (e.type === "report-committed" && e.detail?.kind === "deliver") {
+      e.detail.paths = e.detail.paths.map((p) => renamePaths.get(p) ?? p)
+      e.detail.payload.paths = e.detail.payload.paths.map((p) => renamePaths.get(p) ?? p)
+      if (Array.isArray(e.detail.files)) e.detail.files = e.detail.files.map((f) => ({ ...f, path: renamePaths.get(f.path) ?? f.path }))
+      const reportFile = path.join(task.root, "reports", e.detail.reportId + ".json")
+      const report = JSON.parse(await readFile(reportFile, "utf8"))
+      report.payload.paths = report.payload.paths.map((p) => renamePaths.get(p) ?? p)
+      if (Array.isArray(report.files)) report.files = report.files.map((f) => ({ ...f, path: renamePaths.get(f.path) ?? f.path }))
+      await writeFile(reportFile, JSON.stringify(report))
+    }
+  }
+  await writeFile(journalFile, events.map((e) => JSON.stringify(e)).join("\n") + "\n")
+  const result = await call(["archive", "--task", "arch-path-conflict-t", "--fixture-confirm"])
+  assert.equal(result.ok, false, JSON.stringify(result))
+  assert.equal(result.code, "STATE_CORRUPT", "新协议权威批次损坏必须在业务归档前拒绝")
+  await assertPathExists(path.join(task.root, "scope.json"), "冲突不清理原任务")
+  await assert.rejects(access(path.join(root, ".team-work", "archive", "arch-path-conflict-t")))
+})
+
+test("归档：合法登记在暂存输出遇到真实文件/目录冲突，保留全部原任务", async () => {
+  const name = "archive-output-conflict"
+  const { root, call, task } = await archivePair(name)
+  const before = await governanceFacts(task.root)
+  const bytes = await readFile(path.join(root, "a", "index.js"))
+  const realRoot = await realpath(root)
+  const parent = path.join(realRoot, ".team-work", "archive")
+  const originalMkdir = fsPromises.mkdir
+  let injected = 0
+  // 材料、报告及授权事实都由真实 CLI 登记；在归档暂存树内制造实际类型冲突，而非改写权威记录。
+  fsPromises.mkdir = async (target, ...args) => {
+    const value = await originalMkdir(target, ...args)
+    if (typeof target === "string" && path.basename(target) === "artifacts" && path.dirname(path.dirname(target)) === parent && path.basename(path.dirname(target)).startsWith("." + name + ".archive-")) {
+      await writeFile(path.join(target, "a"), "与目标子目录冲突的普通文件")
+      injected++
+    }
+    return value
+  }
+  syncBuiltinESMExports()
+  try {
+    const failed = await call(["archive", "--task", name, "--fixture-confirm"])
+    assert.equal(injected, 1, "实际命中归档暂存目录，并由原生文件系统报告类型冲突")
+    assert.equal(failed.ok, false, JSON.stringify(failed))
+    assert.equal(failed.code, "ARCHIVE_PATH_CONFLICT")
+    assert.deepEqual(await governanceFacts(task.root), before, "失败不清理、改写报告、快照或提交归档授权")
+    await assert.rejects(access(path.join(parent, name)))
+    assert.deepEqual(await readdir(parent), [], "未留半成品归档")
+    assert.deepEqual(await readFile(path.join(root, "a", "index.js")), bytes)
+  } finally {
+    fsPromises.mkdir = originalMkdir
+    syncBuiltinESMExports()
+  }
+  const retry = await call(["archive", "--task", name, "--fixture-confirm"])
+  assert.equal(retry.ok, true, JSON.stringify(retry))
+  assert.deepEqual(await readFile(path.join(root, retry.archivedTo, "artifacts", "a", "index.js")), bytes)
+})
+
+test("归档：损坏派生路径不能覆盖权威报告的制品地址", async () => {
+  const bytes = Buffer.from("原字节"), name = "archive-view"
+  const { root, call, task } = await archiveSingle(name, bytes)
+  await writeFile(path.join(task.root, "artifacts.json"), "{corrupt")
+  const result = await call(["archive", "--task", name, "--fixture-confirm"])
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.deepEqual(await readFile(path.join(root, result.archivedTo, "artifacts", "out.bin")), bytes)
+})
+
+test("归档：目标存在不完整内容时不能覆盖或删除原任务（ARCHIVE_INCOMPLETE）", async () => {
+  const { root, call } = await archiveSingle("arch-preexist-t", Buffer.from("ok"))
+  const dest = path.join(root, ".team-work", "archive", "arch-preexist-t")
+  await mkdir(dest, { recursive: true })
+  await writeFile(path.join(dest, "sentinel"), "人工资料")
+  const r = await call(["archive", "--task", "arch-preexist-t", "--fixture-confirm"])
+  assert.equal(r.code, "ARCHIVE_INCOMPLETE", JSON.stringify(r))
+  assert.equal(await readFile(path.join(dest, "sentinel"), "utf8"), "人工资料", "既有内容不被覆盖")
+  await assertPathExists(path.join(root, ".team-work", "tasks", "arch-preexist-t", "scope.json"), "原任务不删除")
+})
+
+test("归档：发布前重命名故障保留原任务，恢复后重试成功", async () => {
+  const { root, call } = await archiveSingle("arch-rename-fail-t", Buffer.from([0, 255, 2]))
+  // TMPDIR 可能含符号链接（如 /tmp → /private/tmp）：运行时以 realpath 规范化后调用 rename，
+  // 注入匹配必须用同一规范化口径，否则永不命中（注入假生效）。
+  const realRoot = await realpath(root)
+  const destSuffix = path.join(".team-work", "archive", "arch-rename-fail-t")
+  const dest = path.join(realRoot, destSuffix)
+  let injected = 0
+  const original = fsPromises.rename
+  fsPromises.rename = async (from, to) => {
+    if (typeof to === "string" && (to === dest || to.endsWith(destSuffix))) {
+      injected += 1
+      const error = new Error("注入发布故障"); error.code = "EINJECTED"; throw error
+    }
+    return original(from, to)
+  }
+  try {
+    const failed = await call(["archive", "--task", "arch-rename-fail-t", "--fixture-confirm"])
+    assert.ok(injected >= 1, "注入确实命中 rename（路径规范化一致，非假注入）")
+    assert.equal(failed.ok, false, JSON.stringify(failed))
+    assert.equal(failed.code, "EINJECTED")
+    await assertPathExists(path.join(root, ".team-work", "tasks", "arch-rename-fail-t", "scope.json"), "失败保留原任务")
+    await assert.rejects(access(dest), "失败不留半成品归档")
+  } finally {
+    fsPromises.rename = original
+  }
+  const retry = await call(["archive", "--task", "arch-rename-fail-t", "--fixture-confirm"])
+  assert.equal(retry.ok, true, JSON.stringify(retry))
+  assert.deepEqual(await readFile(path.join(root, retry.archivedTo, "artifacts", "out.bin")), Buffer.from([0, 255, 2]))
+})
+
+test("归档：发布后异常保留任务和归档，不伪称幂等完成", async () => {
+  const { root, call } = await archiveSingle("arch-after-publish-t", Buffer.from([3, 0, 255]))
+  const realRoot = await realpath(root)
+  const destSuffix = path.join(".team-work", "archive", "arch-after-publish-t")
+  const dest = path.join(realRoot, destSuffix)
+  let injected = 0
+  const original = fsPromises.rename
+  fsPromises.rename = async (from, to) => {
+    const value = await original(from, to)
+    if (typeof to === "string" && (to === dest || to.endsWith(destSuffix))) {
+      injected += 1
+      const error = new Error("注入发布后故障"); error.code = "EINJECTED"; throw error
+    }
+    return value
+  }
+  try {
+    const failed = await call(["archive", "--task", "arch-after-publish-t", "--fixture-confirm"])
+    assert.ok(injected >= 1, "注入确实命中 rename（发布后路径同样规范化）")
+    assert.equal(failed.ok, false, JSON.stringify(failed))
+    await assertPathExists(path.join(root, ".team-work", "tasks", "arch-after-publish-t", "scope.json"), "任务保留（与归档并存，待人工核对）")
+    assert.deepEqual(await readFile(path.join(dest, "artifacts", "out.bin")), Buffer.from([3, 0, 255]), "已发布内容在场")
+  } finally {
+    fsPromises.rename = original
+  }
+  const again = await call(["archive", "--task", "arch-after-publish-t", "--fixture-confirm"])
+  assert.equal(again.ok, false, "不完整归档不得伪称幂等完成")
+  assert.equal(again.code, "ARCHIVE_INCOMPLETE")
+})
+
+test("归档：损坏快照同步拒绝，原任务和快照仍在（STATE_CORRUPT）", async () => {
+  const { root, call, task } = await archiveSingle("arch-corrupt-t", Buffer.from([0, 255, 1]))
+  const it = task.artifacts.items[0]
+  await writeFile(path.join(task.root, it.snapshotRef), JSON.stringify({ format: "bytes-v1", data: Buffer.from("篡改").toString("base64"), digest: it.digest }))
+  let result
+  try {
+    result = await call(["archive", "--task", "arch-corrupt-t", "--fixture-confirm"])
+  } catch (error) {
+    assert.fail("归档应返回可恢复的错误卡而不是抛出 " + error)
+  }
+  assert.equal(result.ok, false, JSON.stringify(result))
+  assert.equal(result.code, "STATE_CORRUPT")
+  await assertPathExists(path.join(task.root, "scope.json"), "原任务保留")
+  await assertPathExists(path.join(task.root, it.snapshotRef), "快照原样保留（不删证据）")
+  await assert.rejects(access(path.join(root, ".team-work", "archive", "arch-corrupt-t", "manifest.json")))
+})
+
+test("归档：派生索引缺项时从权威日志完整取制品", async () => {
+  const bytes = Buffer.from([7, 0, 255]), name = "arch-missing-index-t"
+  const { root, call, task } = await archiveSingle(name, bytes)
+  await writeFile(path.join(task.root, "artifacts.json"), JSON.stringify({ items: [], journalSeq: task.journal.length }))
+  const result = await call(["archive", "--task", name, "--fixture-confirm"])
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.deepEqual(await readFile(path.join(root, result.archivedTo, "artifacts", "out.bin")), bytes)
+})
+
+// ── 返工轮 3：候选恢复取消隔离（review-d30 场景）与普通报告事务故障注入（§9 报告事务行） ──
+
+test("单卡恢复取消只影响目标响应；独立刷新仍可答并保留材料", async () => {
+  const root = await makeProject(), call = autoCaller(root), raw = caller(root), name = "single-recovery"
+  await openTask(root, name)
+  const packages = [{ id: "a", writable: ["A.md:code-review"], done: ["完成甲"] }, { id: "b", writable: ["B.md:code-review"], done: ["完成乙"] }]
+  await call(["plan", "--task", name, "--packages", JSON.stringify(packages)])
+  const waves = (await call(["dispatch-plan", "--task", name])).waves
+  const a = waves.find(w => w.package === "a"), b = waves.find(w => w.package === "b")
+  await writeFile(path.join(root, "B.md"), "乙原版")
+  assert.equal((await call(["deliver", "--task", name, "--key", b.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths", "B.md"])).accepted, true)
+  assert.equal((await call(["deliver", "--task", name, "--key", a.dispatchKey, "--outcome", "blocked", "--summary", "需补充标准"])).accepted, true)
+  // 乙先收敛其现有合法材料；甲的 blocked 报告随后仍是当前的恢复目标。
+  const independent = await call(["dispatch-plan", "--task", name])
+  if (independent.waves?.[0]?.role === "challenger") {
+    assert.equal((await call(["review", "--task", name, "--key", independent.waves[0].dispatchKey, "--recommendation", "accept", "--summary", "乙材料通过评审"])).accepted, true)
+    const verdict = await call(["dispatch-plan", "--task", name])
+    if (verdict.waves?.[0]?.role === "expert") assert.equal((await call(["review", "--task", name, "--key", verdict.waves[0].dispatchKey, "--summary", "乙材料通过裁决；证据齐备；待甲恢复", "--verdict", "accept"])).accepted, true)
+  }
+  const stalled = await call(["run", "--task", name])
+  assert.ok(stalled.blockedPackages, JSON.stringify(stalled).slice(0, 600))
+  const blocked = stalled.blockedPackages.find(x => x.package === "a")
+  const current = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const next = current.packages.map(p => p.id === "a" ? { ...p, done: ["新标准"] } : p)
+  const prepare = () => raw(["plan", "--task", name, "--resolve-blocked", JSON.stringify({ package: "a", action: "retry", reason: "用户补充方向" }), "--blocked-ref", blocked.ref, "--packages", JSON.stringify(next)])
+  const recovery = await prepare()
+  assert.equal(recovery.kind, "package-recovery", JSON.stringify(recovery).slice(0, 500))
+  assert.equal(recovery.intakeCard, undefined)
+  await writeFile(path.join(root, "B.md"), "乙新版")
+  const refresh = await raw(["refresh-artifacts", "--task", name, "--package", "b", "--reason", "登记乙新版"])
+  assert.equal(refresh.kind, "artifact-refresh")
+  const state = () => fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const before = await state()
+  assert.equal((await raw(["decide", "--task", name, "--decision-id", recovery.decisionId, "--choice", "2"])).ok, true)
+  assert.equal((await raw(["decide", "--task", name, "--decision-id", refresh.decisionId, "--choice", "1"])).ok, true)
+  assert.deepEqual((await state()).packages, before.packages, "取消甲恢复不改甲乙定义")
+  assert.ok((await raw(["run", "--task", name])).blockedPackages.some(x => x.package === "a"))
+  const newRecovery = await prepare()
+  assert.notEqual(newRecovery.decisionId, recovery.decisionId)
+  assert.equal((await raw(["decide", "--task", name, "--decision-id", newRecovery.decisionId, "--choice", "1"])).ok, true)
+  assert.deepEqual(fixtureTexts((await state()).packages.find(p => p.id === "a").done), ["新标准"])
+  assert.equal((await state()).journal.filter(e => e.type === "blocked-resolved").length, 1)
+})
+
+test("普通 deliver 事务故障注入：journal 读取失败不清空原账，恢复后同 key 重交成功", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "delio-t")
+  const d = await call(["dispatch-plan", "--task", "delio-t", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  const journalFile = path.join(root, ".team-work", "tasks", "delio-t", "journal.jsonl")
+  await chmod(journalFile, 0o000) // 读失败（EACCES，等价 EIO 语义：读不到原账）
+  let failed
+  try {
+    failed = await call(["deliver", "--task", "delio-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  } finally {
+    await chmod(journalFile, 0o644)
+  }
+  assert.equal(failed.ok, false, "读不到原账时 deliver 必须失败，不得猜空账继续：" + JSON.stringify(failed).slice(0, 160))
+  const afterBytes = await readFile(journalFile, "utf8")
+  assert.ok(afterBytes.trim().length > 0, "原 journal 未被清空（丢账缺陷回归）")
+  assert.ok(afterBytes.includes('"task-opened"'), "原事实仍在")
+  // 恢复后同 key 同内容重交成功（失败不留死锁）
+  const retry = await call(["deliver", "--task", "delio-t", "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  assert.equal(retry.accepted, true, "恢复后重交成功：" + JSON.stringify(retry).slice(0, 160))
+})
+
+test("普通 deliver 事务故障注入：快照写失败与 journal 提交前失败均零半提交", async () => {
+  for (const mode of ["snapshot-write-fail", "journal-commit-fail"]) {
+    const root = await makeProject()
+    const call = autoCaller(root)
+    const name = "delf-" + mode.slice(0, 4)
+    await openTask(root, name)
+    const d = await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])
+    await writeFile(path.join(root, "R.md"), "v1", "utf8")
+    const taskDir = path.join(root, ".team-work", "tasks", name)
+    const journalFile = path.join(taskDir, "journal.jsonl")
+    const journalBefore = await readFile(journalFile, "utf8")
+    const snapshotsDir = path.join(taskDir, "snapshots")
+    if (mode === "snapshot-write-fail") await chmod(snapshotsDir, 0o555)
+    else await chmod(taskDir, 0o555)
+    let failed
+    try {
+      failed = await call(["deliver", "--task", name, "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+    } finally {
+      await chmod(mode === "snapshot-write-fail" ? snapshotsDir : taskDir, 0o755)
+    }
+    assert.equal(failed.ok ?? failed.accepted, false, mode + "：提交失败不冒充成功：" + JSON.stringify(failed).slice(0, 160))
+    const journalAfter = await readFile(journalFile, "utf8")
+    assert.equal(journalAfter, journalBefore, mode + "：journal 零半提交（原样）")
+    const task = await fixLoadTask(root, name, { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.equal(task.reports.find((r) => r.dispatchKey === d.waves[0].dispatchKey && r.kind === "deliver"), undefined, mode + "：未提交不生效（无报告事实）")
+    // 权限恢复后同卡重试成功（无死锁）
+    const retry = await call(["deliver", "--task", name, "--key", d.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+    assert.equal(retry.accepted, true, mode + "：恢复后重交成功")
+  }
+})
+
+test("普通 deliver 提交后视图/回执丢失：同 key 同字节重交幂等，journal 为权威重建视图", async () => {
+  const root = await makeProject()
+  const call = autoCaller(root)
+  await openTask(root, "delview-t")
+  const d = await call(["dispatch-plan", "--task", "delview-t", "--fixture-plan", "R.md:code-review"])
+  await writeFile(path.join(root, "R.md"), "v1", "utf8")
+  const key = d.waves[0].dispatchKey
+  const first = await call(["deliver", "--task", "delview-t", "--key", key, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  assert.equal(first.accepted, true)
+  const committed = await fixLoadTask(root, "delview-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  const committedEvents = committed.journal.filter((e) => e.type === "report-committed").length
+  // 模拟回执/视图丢失：删除派生视图（journal 仍为权威）
+  const taskDir = path.join(root, ".team-work", "tasks", "delview-t")
+  await rm(path.join(taskDir, "artifacts.json"), { force: true })
+  await rm(path.join(taskDir, "reports"), { recursive: true, force: true })
+  // 同 key 同字节重交：幂等（不追加第二条提交事实），视图按 journal 重建
+  const replay = await call(["deliver", "--task", "delview-t", "--key", key, "--outcome", "delivered", "--summary", "s", "--paths", "R.md"])
+  assert.equal(replay.accepted, true, "重交被接受（幂等路径）：" + JSON.stringify(replay).slice(0, 160))
+  const rebuilt = await fixLoadTask(root, "delview-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+  assert.equal(rebuilt.journal.filter((e) => e.type === "report-committed").length, committedEvents, "幂等：不重复追加提交事实")
+  const item = rebuilt.artifacts.items.find((i) => i.path === "R.md")
+  assert.ok(item, "视图从 journal 重建（登记在场）")
+  assert.equal(item.digest, createHash("sha256").update(Buffer.from("v1", "utf8")).digest("hex"), "重建 digest 与提交时一致")
+})
+
+// ── 跨阶段归档：同路径只允许保全仍被后继引用的旧字节，但各阶段的材料报告身份独立 ──
+
+test("跨阶段同路径：异字节拒收、收单基线隔离、冷读与归档选择后提交的报告", async () => {
+  const workflow = { terminalStages: ["test"], gates: [], stages: [
+    { id: "research", label: "调研", outputs: ["research-report"], teamScene: "research" },
+    { id: "test", label: "测试", outputs: ["test-code"], teamScene: "test" },
+  ], edges: [{ from: "research", to: "test", outcome: "pass" }] }
+  const policy = { ...FIX_POLICY, scenes: { research: { core: false }, test: { core: false } } }
+  const root = await makeProject({ workflow, policy }), call = autoCaller(root), name = "archive-stages"
+  const load = () => fixLoadTask(root, name, { workflow, policy, repair: false })
+  const explicit = { presets: [{ name: "stage-work" }, { name: "stage-progress" }], successors: [{ from: "research", to: "test", outcome: "pass", writable: ["Shared.dat:test-code", "T.md:test-code", "Draft.md:test-code"] }] }
+  await openTask(root, name, { entry: null, extra:["--successors",JSON.stringify(explicit.successors)] })
+  const first = await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:research-report", "--fixture-plan", "Shared.dat:research-report"])
+  assert.equal(first.stage, "research")
+  assert.equal(first.waves[0].role, "owner")
+  const bytes = Buffer.from([0, 255, 128, 10])
+  await writeFile(path.join(root, "R.md"), "调研记录")
+  await writeFile(path.join(root, "Shared.dat"), bytes)
+  const published = await call(["deliver", "--task", name, "--key", first.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "调研", "--paths", "R.md,Shared.dat"])
+  assert.equal(published.accepted, true, JSON.stringify(published))
+  const r1 = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(r1.role, "challenger")
+  assert.equal((await call(["review", "--task", name, "--key", r1.dispatchKey, "--recommendation", "accept", "--summary", "调研独审通过"])).accepted, true)
+  const second = await call(["dispatch-plan", "--task", name])
+  assert.equal(second.stage, "test", JSON.stringify(second).slice(0, 400))
+  assert.equal(second.waves.length, 1)
+  assert.equal(second.waves[0].role, "owner")
+  const deliver = (paths) => call(["deliver", "--task", name, "--key", second.waves[0].dispatchKey, "--outcome", "delivered", "--summary", "测试", "--paths-json", JSON.stringify(paths)])
+  await writeFile(path.join(root, "T.md"), "测试产物")
+  await writeFile(path.join(root, "Draft.md"), "候选附录")
+  const before = await load()
+  // §8：后继实际引用前一阶段的通过及材料。不能为了归档选版测试放宽旧字节核验。
+  await writeFile(path.join(root, "Shared.dat"), Buffer.from([5, 6]))
+  const refused = await deliver(["Shared.dat", "T.md", "Draft.md"])
+  assert.equal(refused.code, "INTAKE_REJECTED")
+  assert.match(refused.message, /冻结依据不可核验：Shared\.dat/)
+  assert.deepEqual((await load()).journal, before.journal, "拒收不产生任何新报告或授权消费")
+  assert.deepEqual((await load()).artifacts.items, before.artifacts.items)
+  await writeFile(path.join(root, "Shared.dat"), bytes)
+  const submitted = await deliver(["Shared.dat", "T.md", "Draft.md"])
+  assert.equal(submitted.accepted, true, JSON.stringify(submitted))
+  assert.notEqual(submitted.reportId, published.reportId)
+  assert.deepEqual([...submitted.added].sort(), ["Draft.md", "Shared.dat", "T.md"], "即使路径已经在上阶段登记，本阶段也是新基线")
+  assert.equal(submitted.removed, undefined)
+  const latest = await deliver(["Shared.dat", "T.md"])
+  assert.equal(latest.accepted, true, JSON.stringify(latest))
+  assert.equal(latest.reportId, submitted.reportId)
+  assert.equal(latest.ver, submitted.ver + 1)
+  assert.deepEqual(latest.removed, ["Draft.md"], "本阶段完整清单变化不移出上一阶段的 R.md 或 Shared.dat")
+  assert.equal(latest.added, undefined)
+  const r2 = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(r2.role, "challenger")
+  assert.equal((await call(["review", "--task", name, "--key", r2.dispatchKey, "--recommendation", "accept", "--summary", "测试独审通过"])).accepted, true)
+  let terminal = await call(["dispatch-plan", "--task", name])
+  if (terminal.stop === "awaiting-user") {
+    assert.equal(cardView(terminal).kind, "human-gate")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", cardView(terminal).decisionId, "--choice", "1"])).ok, true)
+    terminal = await call(["dispatch-plan", "--task", name])
+  }
+  assert.equal(terminal.stop, "completed")
+  const ready = await load()
+  assert.deepEqual(ready.artifacts.items.map(i => [i.stage, i.path, i.kind, i.reportRef]), [
+    ["research", "R.md", "research-report", published.reportId],
+    ["research", "Shared.dat", "research-report", published.reportId],
+    ["test", "Shared.dat", "test-code", latest.reportId],
+    ["test", "T.md", "test-code", latest.reportId],
+  ])
+  await unlink(path.join(ready.root, "artifacts.json"))
+  const cold = await load()
+  assert.deepEqual(cold.artifacts.items, ready.artifacts.items, "无派生索引仍能重建两阶段各自的当前完整清单")
+  const versions = cold.reports.filter(r => r.kind === "deliver")
+  assert.deepEqual(versions.map(r => [r.stage, r.reportId, r.ver]), [["research", published.reportId, published.ver], ["test", submitted.reportId, submitted.ver], ["test", latest.reportId, latest.ver]])
+  assert.ok(versions[2].commitSeq > versions[1].commitSeq && versions[1].commitSeq > versions[0].commitSeq)
+  const archive = await call(["archive", "--task", name, "--fixture-confirm"])
+  assert.equal(archive.ok, true, JSON.stringify(archive))
+  assert.equal(archive.form, "completed")
+  const dest = path.join(root, archive.archivedTo)
+  assert.equal(await readFile(path.join(dest, "artifacts", "R.md"), "utf8"), "调研记录")
+  assert.equal(await readFile(path.join(dest, "artifacts", "T.md"), "utf8"), "测试产物")
+  assert.deepEqual(await readFile(path.join(dest, "artifacts", "Shared.dat")), bytes)
+  await assert.rejects(access(path.join(dest, "artifacts", "Draft.md")))
+  const manifest = JSON.parse(await readFile(path.join(dest, "manifest.json"), "utf8"))
+  assert.deepEqual(manifest.archiveAuthorization.claim.files.filter(f => f.path === "Shared.dat"), [{ path: "Shared.dat", kind: "test-code", digest: latest.reportRecord.files.find(f=>f.path==="Shared.dat").digest, reportId:latest.reportId,ver:latest.ver }], "同字节也必须以最后提交的阶段报告和类型归档，不取旧阶段引用")
+  assert.deepEqual(manifest.reviews.map(r => r.summary), ["调研独审通过", "测试独审通过"])
+})
+
+test("journal 故障：deliver 提交前读取报错不得覆盖既有日志", async () => {
+  const { root, call, key } = await readyOwner("jd-eio-t")
+  const file = journalOf(root, "jd-eio-t"), before = await readFile(file, "utf8")
+  const r = await injectJournalRead(root, "jd-eio-t", "appendReportEvent", "EIO", () => call(["deliver", "--task", "jd-eio-t", "--key", key, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"]))
+  assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+  assert.equal(await readFile(file, "utf8"), before, "原日志逐字节保留")
+})
+
+test("journal 故障：锁内重读失败时 deliver 不得伪装空日志", async () => {
+  const { root, call, key } = await readyOwner("jd-eacces-t")
+  const file = journalOf(root, "jd-eacces-t"), before = await readFile(file, "utf8")
+  const r = await injectJournalRead(root, "jd-eacces-t", "freshState", "EACCES", () => call(["deliver", "--task", "jd-eacces-t", "--key", key, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"]))
+  assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+  assert.equal(r.code, "EACCES")
+  assert.equal(await readFile(file, "utf8"), before)
+})
+
+test("journal 故障：首次派发前读取失败不得变成唯一派单事件", async () => {
+  const { root, call, card } = await pendingIntakeCard("jd-dispatch-t")
+  assert.equal((await call(["decide", "--task", "jd-dispatch-t", "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
+  const file = journalOf(root, "jd-dispatch-t"), before = await readFile(file, "utf8")
+  const r = await injectJournalRead(root, "jd-dispatch-t", "appendEventsUnlocked", "EIO", () => call(["dispatch-plan", "--task", "jd-dispatch-t", "--fixture-plan", "R.md:code-review"]))
+  assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+  assert.equal(await readFile(file, "utf8"), before)
+})
+
+test("journal 故障：提交前读到空日志或破损日志时不得覆盖正常日志", async () => {
+  {
+    const { root, call, card } = await pendingIntakeCard("jd-empty-t")
+    assert.equal((await call(["decide", "--task", "jd-empty-t", "--decision-id", card.decisionId, "--choice", "1"])).ok, true)
+    const file = journalOf(root, "jd-empty-t"), before = await readFile(file, "utf8")
+    const r = await replaceJournalRead(root, "jd-empty-t", "appendEventsUnlocked", "", () => call(["dispatch-plan", "--task", "jd-empty-t", "--fixture-plan", "R.md:code-review"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(file, "utf8"), before, "空日志读数不覆盖正常日志")
+  }
+  {
+    const { root, call, key } = await readyOwner("jd-corrupt-t")
+    const file = journalOf(root, "jd-corrupt-t"), before = await readFile(file, "utf8")
+    const r = await replaceJournalRead(root, "jd-corrupt-t", "appendReportEvent", "{invalid", () => call(["deliver", "--task", "jd-corrupt-t", "--key", key, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(file, "utf8"), before, "破损日志读数不覆盖正常日志")
+  }
+})
+
+test("journal 故障：旧任务读取失败不得被视为无历史；新任务初始化读错不冒充未建账", async () => {
+  {
+    const root = await makeProject(), call = caller(root)
+    await openTask(root, "jd-legacy-t"); await asLegacyTask(root, "jd-legacy-t")
+    const file = journalOf(root, "jd-legacy-t"), before = await readFile(file, "utf8")
+    const r = await injectJournalRead(root, "jd-legacy-t", "inspectTaskProtocol", "EIO", () => call(["run", "--task", "jd-legacy-t"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(file, "utf8"), before)
+  }
+  {
+    const root = await makeProject(), call = caller(root)
+    await openTask(root, "jd-initial-t")
+    const file = journalOf(root, "jd-initial-t"), before = await readFile(file, "utf8")
+    const r = await injectJournalRead(root, "jd-initial-t", "inspectTaskProtocol", "EIO", () => call(["run", "--task", "jd-initial-t"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(r.code, "EIO")
+    assert.equal(await readFile(file, "utf8"), before)
+  }
+})
+
+test("journal 故障：decide 读错不落决定，refresh 确认读错不提交决定或新报告且可重试", async () => {
+  {
+    const { root, call, card } = await pendingIntakeCard("jd-decide-t")
+    const journal = journalOf(root, "jd-decide-t"), decisions = path.join(path.dirname(journal), "decisions.json")
+    const before = await readFile(journal, "utf8")
+    const decisionsBefore = await readFile(decisions, "utf8").catch((e) => { if (e.code === "ENOENT") return null; throw e })
+    const r = await injectJournalRead(root, "jd-decide-t", "appendEventsUnlocked", "EIO", () => call(["decide", "--task", "jd-decide-t", "--decision-id", card.decisionId, "--choice", "1"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(journal, "utf8"), before)
+    assert.equal(await readFile(decisions, "utf8").catch((e) => { if (e.code === "ENOENT") return null; throw e }), decisionsBefore, "决定文件不变")
+  }
+  {
+    const { root, call, key } = await readyOwner("jd-refresh-t")
+    assert.equal((await call(["deliver", "--task", "jd-refresh-t", "--key", key, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"])).accepted, true)
+    await writeFile(path.join(root, "R.md"), "授权刷新内容")
+    const card = await call(["refresh-artifacts", "--task", "jd-refresh-t", "--reason", "用户要求刷新"])
+    assert.ok(card.decisionId, JSON.stringify(card))
+    const file = journalOf(root, "jd-refresh-t"), before = await readFile(file, "utf8")
+    const r = await injectJournalRead(root, "jd-refresh-t", "appendEventsUnlocked", "EIO", () => call(["decide", "--task", "jd-refresh-t", "--decision-id", card.decisionId, "--choice", "1"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(file, "utf8"), before)
+    const task = await fixLoadTask(root, "jd-refresh-t", { workflow: FIX_WORKFLOW, policy: FIX_POLICY })
+    assert.ok(!task.reports.some((x) => x.reportId === "refresh-" + card.decisionId), "读错时不产生刷新报告")
+    const retried = await call(["decide", "--task", "jd-refresh-t", "--decision-id", card.decisionId, "--choice", "1"])
+    assert.equal(retried.ok, true, JSON.stringify({ ok: retried.ok, code: retried.code }))
+    assert.equal(retried.refresh.reportId, "refresh-" + card.decisionId, "恢复后重试提交刷新报告")
+  }
+})
+
+test("journal 故障：deliver/review 追加日志遇 EACCES/ENOENT 明确失败且可重试；确认读错不改既有决定文件", async () => {
+  for (const code of ["EACCES", "ENOENT"]) {
+    const name = "jd-dlv-" + code.toLowerCase()
+    const { root, call, key } = await readyOwner(name)
+    const file = journalOf(root, name), before = await readFile(file, "utf8")
+    const args = ["deliver", "--task", name, "--key", key, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"]
+    const r = await injectJournalRead(root, name, "appendReportEvent", code, () => call(args))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(r.code, code)
+    assert.equal(await readFile(file, "utf8"), before)
+    assert.equal((await call(args)).accepted, true, code + " 后重试成功")
+  }
+  {
+    const name = "jd-review-eio"
+    const { root, call, key } = await readyOwner(name)
+    assert.equal((await call(["deliver", "--task", name, "--key", key, "--outcome", "delivered", "--summary", "完成", "--paths", "R.md"])).accepted, true)
+    const plan = await call(["dispatch-plan", "--task", name])
+    const reviewer = plan.waves.find((x) => x.role === "challenger")
+    assert.ok(reviewer, JSON.stringify({ stop: plan.stop }))
+    const file = journalOf(root, name), before = await readFile(file, "utf8")
+    const args = ["review", "--task", name, "--key", reviewer.dispatchKey, "--recommendation", "accept", "--summary", "通过"]
+    const r = await injectJournalRead(root, name, "appendReportEvent", "EIO", () => call(args))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(r.code, "EIO")
+    assert.equal(await readFile(file, "utf8"), before)
+    assert.equal((await call(args)).accepted, true, "评审重试成功")
+  }
+  {
+    const { root, call, card } = await pendingIntakeCard("jd-decide-eacces")
+    const file = journalOf(root, "jd-decide-eacces"), decisions = path.join(path.dirname(file), "decisions.json")
+    const original = JSON.stringify({ items: [{ decisionId: "historical", choice: "旧决定" }] })
+    await writeFile(decisions, original)
+    const before = await readFile(file, "utf8")
+    const r = await injectJournalRead(root, "jd-decide-eacces", "appendEventsUnlocked", "EACCES", () => call(["decide", "--task", "jd-decide-eacces", "--decision-id", card.decisionId, "--choice", "1"]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(file, "utf8"), before)
+    assert.equal(await readFile(decisions, "utf8"), original, "既有决定文件不被改写")
+  }
+})
+
+test("journal 故障：多成员派发读错不提交半波且原样可重试；旧任务日志确实缺失时停止不重建", async () => {
+  {
+    const name = "jd-batch-t"
+    const root = await makeProject(), call = caller(root)
+    await openTask(root, name)
+    const packages = [{ id: "a", writable: ["A.md:code-review"], done: ["a"], dependsOn: [] }, { id: "b", writable: ["B.md:code-review"], done: ["b"], dependsOn: [] }]
+    assert.equal((await call(["plan", "--task", name, "--packages", JSON.stringify(packages)])).ok, true)
+    const initial = await call(["dispatch-plan", "--task", name])
+    assert.equal(initial.stop, "awaiting-user")
+    assert.equal((await call(["decide", "--task", name, "--decision-id", cardView(initial).decisionId, "--choice", "1"])).ok, true)
+    const file = journalOf(root, name), before = await readFile(file, "utf8")
+    const r = await injectJournalRead(root, name, "appendEventsUnlocked", "EIO", () => call(["dispatch-plan", "--task", name]))
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(await readFile(file, "utf8"), before)
+    const retry = await call(["dispatch-plan", "--task", name])
+    assert.equal(retry.waves.length, 2, "重试派齐两包")
+    assert.equal(new Set(retry.waves.map((w) => w.waveId)).size, 1, "重试不产生分裂波")
+    const newEvents = (await readFile(file, "utf8")).trim().split("\n").map(JSON.parse).filter((e) => e.type === "dispatched")
+    assert.equal(newEvents.length, 2)
+  }
+  {
+    const name = "jd-absent-t"
+    const root = await makeProject(), call = caller(root)
+    await openTask(root, name); await asLegacyTask(root, name)
+    const file = journalOf(root, name)
+    assert.ok(file.startsWith(root + path.sep))
+    await unlinkFile(file)
+    const r = await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])
+    assert.equal(r.ok, false, JSON.stringify({ ok: r.ok, code: r.code }))
+    assert.equal(r.code, "TASK_HISTORY_ONLY", "旧任务日志缺失也不进入写通道")
+    await assert.rejects(readFile(file, "utf8"))
+  }
+})
+
+test("治理 P0-4/1/2：逗号路径整单、误参零改动、坏当前快照单列且不回退、归档先披露后实际清理", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-manifest-"))
+  const name = "help-manifest", taskDir = path.join(root, ".team-work/tasks", name)
+  t.after(async () => {
+    const dest = path.join(root, ".team-work/archive", name)
+    if (await access(dest).then(() => true, () => false)) {
+      const unlock = async (dir) => { await chmod(dir, 0o755); for (const item of await readdir(dir, { withFileTypes: true })) if (item.isDirectory()) await unlock(path.join(dir, item.name)) }
+      await unlock(dest)
+    }
+    await rm(root, { recursive: true, force: true })
+  })
+  const call = autoCaller(root)
+  await call(["open", "--name", name, "--objective", "验证完整清单", "--entry", "implementation"])
+  const wave = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "docs/:source"])).waves[0]
+  assert.match(wave.prompt, /--path(?: |$)/)
+  assert.match(wave.prompt, /blocked/)
+  assert.match(wave.prompt, /--path(?: |$)/)
+  await mkdir(path.join(root, "docs"))
+  for (const file of ["a.md", "table,part.md"]) await writeFile(path.join(root, "docs", file), "v1")
+  const base = ["deliver", "--task", name, "--key", wave.dispatchKey, "--outcome", "delivered", "--summary", "完整交付"]
+  const paths = ["docs/a.md", "docs/table,part.md"]
+  const first = await call([...base, "--paths-json", JSON.stringify(paths)])
+  assert.equal(first.accepted, true)
+  assert.deepEqual(first.manifest, paths)
+  const same = await call([...base, "--paths-json", JSON.stringify(paths)])
+  assert.equal(same.idempotent, true)
+  const before = await governanceFacts(root)
+  for (const args of [["--paths", paths[0], paths[1]], ["--paths-json", "null"], ["--paths-json", "[1]"], ["--paths", paths[0], "--paths-json", "[]"]]) {const r=await call([...base,...args]);assert.equal(r.ok,false);assert.ok(['USAGE','INTAKE_REJECTED'].includes(r.code));assert.ok(r.issues?.length)}
+  assert.deepEqual(await governanceFacts(root), before)
+  await writeFile(path.join(root, "docs/a.md"), "v2")
+  const second = await call([...base, "--paths-json", JSON.stringify(paths)])
+  assert.equal(second.ver, 2)
+  const currentSnapshot = path.join(taskDir, "snapshots", second.reportRecord.files.find(x=>x.path===paths[0]).digest + ".json")
+  await writeFile(currentSnapshot, "broken")
+  await writeFile(path.join(taskDir, "artifacts.json"), "bad-derived-index")
+  const damaged = await governanceFacts(root)
+  const restore = ["restore","--fixture-confirm", "--task", name, "--path", paths[0]]
+  assert.equal((await call([...restore.filter(x=>x!=="--fixture-confirm"),"--list","--source","ignored"])).code,"USAGE");const listed=await call([...restore.filter(x=>x!=="--fixture-confirm"),"--list"])
+  assert.equal(listed.complete, false)
+  assert.deepEqual(listed.versions.map((v) => v.source), [first.reportId + "@1"])
+  assert.equal(listed.brokenVersions[0].current, true)
+  assert.equal(listed.brokenVersions[0].source, second.reportId + "@2")
+  assert.deepEqual(await governanceFacts(root), damaged, "list 不修索引或写工作区")
+  assert.equal((await call(restore)).code, "RESTORE_BASELINE_UNAVAILABLE")
+  assert.equal(await readFile(path.join(root, paths[0]), "utf8"), "v2")
+  assert.equal((await call([...restore, "--source", second.reportId])).code, "USAGE", "裸 reportId 不作为精确源，也不偷偷回退")
+  assert.equal((await call([...restore, "--source", first.reportId + "@1"])).ok, true)
+  assert.equal(await readFile(path.join(root, paths[0]), "utf8"), "v1")
+  // 有效历史恢复不改报告；合法新交付可形成 v3 并授权清理。
+  await writeFile(path.join(root, paths[0]), "v3")
+  assert.equal((await call([...base, "--paths-json", JSON.stringify(paths)])).accepted, true)
+  const preflightFacts = await governanceFacts(root)
+  const preview = await call(["archive", "--task", name])
+  assert.equal(preview.code, "ARCHIVE_CONFIRM_REQUIRED")
+  assert.equal(preview.form, "partial")
+  assert.match(preview.message,/工程文件不删/);assert.ok(preview.cleaned.some(x=>x.includes("restore")))
+  assert.ok(preview.kept.length && preview.cleaned.length)
+  assert.equal((await call(["archive", "--task", name, "--confirm", "false"])).code, "USAGE")
+  assert.deepEqual(await governanceFacts(root), preflightFacts)
+  assert.equal((await call(["archive", "--task", name, "--fixture-confirm"])).ok, true)
+  await assert.rejects(access(taskDir))
+  assert.equal(await readFile(path.join(root, paths[0]), "utf8"), "v3")
+  assert.equal((await call(restore)).code, "TASK_NOT_FOUND")
+  assert.equal((await call(["archive", "--task", name])).ok, true)
+})
+
+test("治理 P0-4：唯一冻结正文与 SHA-256 不重渲染，新续派使用完整清单语法", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-help-frozen-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const call = autoCaller(root), name = "frozen-legacy-help"
+  await call(["open", "--name", name, "--objective", "核验新旧派单", "--entry", "implementation"])
+  const owner = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "docs/:source"])).waves[0]
+  await mkdir(path.join(root, "docs")); await writeFile(path.join(root, "docs/table,part.md"), "payload")
+  await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "完成", "--paths-json", '["docs/table,part.md"]'])
+  const challenger = (await call(["dispatch-plan", "--task", name])).waves[0]
+  await call(["review", "--task", name, "--key", challenger.dispatchKey, "--recommendation", "rework", "--summary", "核对标点", "--findings", '[{"severity":"risk","statement":"修改标点","disposition":"must-fix","scope":{"kind":"all-covered"}}]'])
+  const response = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(response.continuation, true)
+  for (const text of [response.prompt]) assert.match(text, /--path(?: |$)/)
+  assert.match((response.ledger?.promptFull??response.prompt), /docs\/table,part\.md/)
+  const journalFile = path.join(root, ".team-work/tasks", name, "journal.jsonl")
+  const journal = (await readFile(journalFile, "utf8")).trimEnd().split("\n").map(JSON.parse)
+  const event = journal.find((e) => e.type === "dispatched" && e.detail.key === response.dispatchKey)
+  // 新协议的冻结派单直接由权威日志重放；不把旧格式载荷写进已经提交的新批次。
+  const before = await readFile(journalFile, "utf8")
+  const run = await call(["run", "--task", name])
+  const inflight = run.inflight.find((item) => (item.dispatchKey ?? item.key) === response.dispatchKey)
+  assert.equal(inflight.prompt,response.prompt)
+  assert.equal(inflight.ledger.promptFull,undefined)
+  const frozen=(await call(["dispatch-plan","--task",name,"--json"])).inflight.find(i=>i.key===response.dispatchKey);const expected=event.detail.continuation&&!event.detail.expectedAgentId&&event.detail.promptFull?event.detail.promptFull:event.detail.prompt;assert.equal(frozen.prompt,expected);assert.equal(frozen.promptDigest,sha256(expected));assert.equal(frozen.promptFullDigest,undefined)
+  assert.equal(await readFile(journalFile, "utf8"), before)
+  assert.equal(await readFile(journalFile, "utf8"), before)
+})
+
+
+test("治理返工 P1-10/P2-13：真实评审聚合拒绝携带各原因标签并匹配注入的分支 fix", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "tw-review-fixes-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const name = "review-fixes", call = autoCaller(root)
+  await call(["open", "--name", name, "--objective", "评审示例", "--entry", "code-review"])
+  const owner = (await call(["dispatch-plan", "--task", name, "--fixture-plan", "R.md:code-review"])).waves[0]
+  await writeFile(path.join(root, "R.md"), "待审产物")
+  assert.equal((await call(["deliver", "--task", name, "--key", owner.dispatchKey, "--outcome", "delivered", "--summary", "提交产物", "--paths", "R.md"])).accepted, true)
+  const { COMMAND_SPECS, DISPATCH_NOTICE_KEYS } = await import("../../runtime-v3/help/contract.mjs")
+  const commands = Object.fromEntries(Object.entries(COMMAND_SPECS).filter(([,spec]) => spec.group === "member-review").map(([command]) => [command, { summary: "测试", parameterNotes: {}, branchNotes: [], examples: [], notes: [], seeAlso: [] }]))
+  const rules = ["review-shape", "review-scope", "review-verdict", "review-combination", "review-rework", "review-accept"]
+  const readStaticFn = (file) => {
+    if (!file.endsWith("member-review.json")) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+    return JSON.stringify({ commands, dispatchNotices: Object.fromEntries(DISPATCH_NOTICE_KEYS.map((key) => [key, "测试" + key])), fixes: { INTAKE_REJECTED: [{ when: { command: "review" }, fix: "码级兜底" }, ...rules.map((rule) => ({ when: { command: "review", rule }, fix: "按原因修法 " + rule }))] } })
+  }
+  const rejectReview = async (key, options, expected) => {
+    const result = await tw(["review", "--task", name, "--key", key, ...options], { projectRoot: root, userRulesRoot: null, readStaticFn })
+    assert.equal(result.code, "INTAKE_REJECTED")
+    assert.ok(result.issues.length >= expected.length)
+    assert.ok(Array.isArray(result.issues), "评审聚合拒绝需提供结构化原因")
+    const tags = result.issues.map((issue) => issue.rule)
+    for (const tag of expected) {
+      assert.ok(tags.includes(tag), "缺少实际原因标签 " + tag)
+      assert.ok(result.fix.includes("按原因修法 " + tag), "未选中实际分支修法 " + tag)
+    }
+    assert.ok(!result.fix.includes("码级兜底"))
+    return result
+  }
+  const challenger = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(challenger.role, "challenger")
+  await rejectReview(challenger.dispatchKey, ["--recommendation", "rework", "--summary", " ", "--findings", '[{"severity":"risk","statement":"缺范围","disposition":"must-fix"}]', "--verdict", '{}'], ["review-shape", "review-scope", "review-verdict", "review-rework"])
+  assert.equal((await call(["review", "--task", name, "--key", challenger.dispatchKey, "--recommendation", "accept", "--summary", "通过"])).accepted, true)
+  const expert = (await call(["dispatch-plan", "--task", name])).waves[0]
+  assert.equal(expert.role, "expert")
+  const finding = '[{"severity":"risk","statement":"需要修正","disposition":"must-fix","scope":{"kind":"all-covered"}}]'
+  await rejectReview(expert.dispatchKey, ["--recommendation", "rework", "--summary", "矛盾结论", "--findings", finding, "--verdict", '{"outcome":"accept","rationale":"说明","confidence":"invalid","recommendedAction":"继续"}'], ["review-verdict","review-accept"])
+  await rejectReview(expert.dispatchKey, ["--recommendation", "accept", "--summary", "缺裁决"], ["review-verdict"])
+})

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a61ac369f691c8c97cb816354e43b8e85af33741894d8b24f5053d4e8bc23c3e",
+  "offlineRunId": "b67090e7-37db-4181-8b6e-06ef76cf07fb",
+  "proofDigest": "cc917f1df49a6c69d014dacd205b7648c077dcdb2e7f95c3f656481bb2e8834f",
+  "summarySha256": null,
+  "userQuote": "这样，重开任务，完整24格对比，仍然用和上一个任务一样的方式，允许一边定位修复一边执行，并提示避免死锁(这个不应该，复用脚本或者测评方式就好) | 允许适当放宽验收标准：对于非核心流程的，无关设计目标的，咬文嚼字强行字符串匹配的 验收标准导致的测评格失败，允许放宽验收，或者owner直接修改评价，保留相关证据用于复核和后续审查；Lead 转达用户后续明确裁决：暂不实施题面有语义歧义，完整真实呈现不做项与授权边界的栏名交叉可注记放行；第五槽原生可判业务失败完整结算仍继续后续格，不改分，安全和基础设施硬停不放宽。",
+  "historicalDisposition": "旧 GLM-5.3 未决 sent（20d35a738c669a5c1f5c37cf）独立占额冻结、不重试不混分母；旧 calib、batch-2、batch-3、dev-tune、Flash 与历史结果原件保留且不混本次正式 24 格。 另保留第四槽失败及其许可、原问答、逐笔账和现场，不混入第五槽正式24格。"
+}

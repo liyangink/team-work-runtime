@@ -10,7 +10,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 const run = promisify(execFile)
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = path.resolve(path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../"), "..")
 
 test("唯一根制品：新版隔离 profile 的 bundle 与 Config schema 可装配", async (t) => {
   const host = process.env.DSH_TEST_HOST

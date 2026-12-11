@@ -3762,7 +3762,7 @@ async function cmdPlan({projectRoot,name,direction,packagesJson,resolveBlocked=n
   if(packagesJson===undefined&&resolveBlocked===null)throw fail("USAGE","plan 须明确 --path/--writable、--no-files、--packages 或 --resolve-blocked。",{issues:[{rule:"plan-shape"}]})
   if(resolveBlocked!==null){
     const rec=parseJsonArg(resolveBlocked,'--resolve-blocked')
-    if(!recordObject(rec)||!['retry','remove'].includes(rec.action)||typeof rec.reason!=='string'||!rec.reason.trim()||typeof blockedRef!=='string')throw fail('USAGE','恢复需要 action、reason 及实际 blocked-ref。')
+    if(!recordObject(rec)||!['retry','remove'].includes(rec.action)||typeof rec.reason!=='string'||!rec.reason.trim()||typeof blockedRef!=='string')throw fail('USAGE','--resolve-blocked 须为 {package?, action:"retry"|"remove", reason}（单主责省略 package），并传实际 --blocked-ref；改包写界须同时传完整 --packages。')
     const initial=await loadTask(projectRoot,name,{workflow,policy})
     return withTaskWrite(initial, async()=>{
       const task=await loadTask(projectRoot,name,{workflow,policy}),stage=currentStageOf(task.journal,task.scope),pkg=rec.package??null

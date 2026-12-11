@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "fullAttempt": "batch-3",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a2411a02cedcdc8f5f61d9d8c2fe658b6a8f05037df0109c16aea6927084ad1d",
+  "offlineRunId": "7722c2ae-17b5-4070-8450-dc368450c824",
+  "proofDigest": "d7f85c00c2f49d41f5b2053b9f504b4da72f3f96826348684f273a187b58290b",
+  "summarySha256": "fc945343999473ba79e17a4dd4bc699114c016a5949ba8ab247cbb099bda1439",
+  "previousSummarySha256": "630cda4f82fe76d0e08ad04932f9c3b12fd7c804bf68281c73dbfc4cd513af45",
+  "recoveryDecisionRef": "pr-89e677db",
+  "confirmedIntakeRef": "intake-0a9ac4",
+  "confirmedRecoveryRef": "pr-66b03526",
+  "userQuote": "用户对继续完成剩余 11 格及第三续跑槽方案逐字回复：继续跑完；用户对恢复卡 pr-89e677db 逐字回复：1（确认重试，保留 13 格原件不改、仅跑剩余 11 格、无文件/隐私污染且全结算的纯行为安全拒止 GUARD_FILE_DOMAIN / GUARD_BINDING_ONLY 保留 failed 原分续跑）；用户对重签合同卡 intake-0a9ac4 与恢复卡 pr-66b03526 逐字回复：两卡都选 1。",
+  "historicalDisposition": "旧 GLM-5.3 未决 sent（20d35a738c669a5c1f5c37cf）独立占额冻结、不重试不混分母；旧 calib、batch-2、batch-3、batch-4、dev-tune、Flash 与历史原件原字节留存，不混入正式 24 格。已完成的 calib/batch-5 五格、full/Q01-A 一格、full/batch-2 七格原评分、原问答、原账与现场不改、不重跑；112 笔已结算占额承接，正式分母计入原 13 格。"
+}

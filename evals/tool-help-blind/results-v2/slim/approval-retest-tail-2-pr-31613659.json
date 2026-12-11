@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "decisionRef": "pr-31613659",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a5cc269961a4336bcfd6b99e4c8e9136d9c5040768bd146bd542104bd9bc6cde",
+  "offlineRunId": "d60c0665-d863-498f-8ceb-792881b2e403",
+  "proofDigest": "8052d6b25e4f522dc63e8551f32ee218d0c9ee40ffbf9de415716f512401c9f6",
+  "summarySha256": null,
+  "previousSummarySha256": "a00342026b032198bc57877916d29ec4043517207e8d23986c3956eb3f29f753",
+  "previousLedgerSha256": "0f8c82985d8430935e0b22127abb72fcc0fe9439f18c07300ebff149e2ad8e9f",
+  "tailSummarySha256": "9279aaf32b4feded4c44a76423d3c84808802269f1dad2d7f20657b4bcd1c60a",
+  "tailLedgerSha256": "089e489eec5d02e8e239442276c0ec28ede385ba87b635e36b124faf827bdfc9",
+  "recoveryDecisionRef": "pr-31613659",
+  "initialUserQuote": "accept完结，然后新任务先小修保留堆栈(有脱敏必要吗？跑完就清理的不用脱敏吧)，紧接着跑完4例，还是用glm5.3来跑",
+  "userQuote": "确认啊，我授权续跑\n确认，统一\n1\n继续",
+  "priorDecisionRefs": [
+    "pr-d6af68f1",
+    "pr-dbacab14",
+    "pr-e994852a",
+    "pr-2a91d284"
+  ],
+  "historicalDisposition": "仅独占补跑 V08-B，原 V03-B、V05-B、V07-B 与原 24 格原分、原账、原许可、原保留现场均冻结；新账不复制前三格收费行，承接原技术占额，无金额上限，保持严格硬停，不自动重试。"
+}

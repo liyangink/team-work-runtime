@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "fullAttempt": "batch-5-tail-2",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a2411a02cedcdc8f5f61d9d8c2fe658b6a8f05037df0109c16aea6927084ad1d",
+  "offlineRunId": "7ac4dbca-3e5d-4392-8a93-e9685e94a82a",
+  "proofDigest": "215ad4a51599881a8ec82063e383ebace1e51e0c50b4ec67f2fc725167a2dee7",
+  "summarySha256": "fc945343999473ba79e17a4dd4bc699114c016a5949ba8ab247cbb099bda1439",
+  "previousSummarySha256": "8293b986de5f0a914bed28b1f60aafc6cdff223ca1ce24719ec79d22c1ee2951",
+  "priorRecoveryDecisionRef": "pr-89e677db",
+  "confirmedIntakeRef": "intake-0a9ac4",
+  "confirmedRecoveryRef": "pr-66b03526",
+  "userQuote": "不需要阻塞啊？就正常判失败记录结果就好啊，最后正常比较新旧版本成功率、重试次数、token使用；看过了没有什么异常，重试；两卡都选 1；允许一边定位修复一边执行",
+  "historicalDisposition": "Lead 核实既有人授仅覆盖独占末格：前23格、第五槽与 tail 原摘要、原账、原问答及全部现场不变；V07-B verified/failed 原 TW_CORRECTION_LIMIT 与公开 Skill 工具回执报告扣留原样保留，未放宽扫描；原429独立冻结不计正式统计但扣硬额。只补跑 V08-B，任何真实风险硬停及未知用量原样记录。",
+  "recoveryDecisionRef": "pr-56f5fb9f"
+}

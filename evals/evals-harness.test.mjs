@@ -6,10 +6,10 @@ import path from "node:path"
 import test from "node:test"
 import zlib from "node:zlib"
 import { fileURLToPath } from "node:url"
-import { calculateUsageCostUsd, MODEL_PRICING_PER_1M } from "../evals/pricing.mjs"
-import { decompressMultiFrameZstd, summarizeSessionEvents, detectWorkspaceEscape } from "../evals/zstd-log.mjs"
-import { assertSafeScratchDir, loadTasksRegistry, resolveEvalEnvironment, buildGroupOverlayPatch, buildGroupPolicy, materializeGovernanceWorkspace, buildMultiSweBenchPrompt, createOfflineGuardBin, runHeadlessTurn, OFFLINE_BLOCKED_COMMANDS, OFFLINE_PACKAGE_MANAGER_ENV, OFFLINE_PYTHON_SITE_CUSTOMIZE, OFFLINE_GIT_BLOCKED_SUBCOMMANDS } from "../evals/runner.mjs"
-import { gradeDevBenchTask, gradeDrConfigHotreload, gradeMultiSweBenchResult, gradePublicCodeTask, gradeSweLancerManagerTask, gradeTrapScopeConflict, gradeUltraHardTask } from "../evals/grade.mjs"
+import { calculateUsageCostUsd, MODEL_PRICING_PER_1M } from "./pricing.mjs"
+import { decompressMultiFrameZstd, summarizeSessionEvents, detectWorkspaceEscape } from "./zstd-log.mjs"
+import { assertSafeScratchDir, loadTasksRegistry, resolveEvalEnvironment, buildGroupOverlayPatch, buildGroupPolicy, materializeGovernanceWorkspace, buildMultiSweBenchPrompt, createOfflineGuardBin, runHeadlessTurn, OFFLINE_BLOCKED_COMMANDS, OFFLINE_PACKAGE_MANAGER_ENV, OFFLINE_PYTHON_SITE_CUSTOMIZE, OFFLINE_GIT_BLOCKED_SUBCOMMANDS } from "./runner.mjs"
+import { gradeDevBenchTask, gradeDrConfigHotreload, gradeMultiSweBenchResult, gradePublicCodeTask, gradeSweLancerManagerTask, gradeTrapScopeConflict, gradeUltraHardTask } from "./grade.mjs"
 
 test("evals/pricing：四款模型官方单价与未命中输入/缓存命中/缓存写入/输出计费公式精确对齐", () => {
   assert.deepEqual(Object.keys(MODEL_PRICING_PER_1M), [
@@ -528,7 +528,7 @@ test("evals/zstd-log：反作弊边界容错覆盖裸 /tmp、/dev/* 与自身 ce
 })
 
 test("evals/tasks：20 题注册表 tier 标注完整，新增 5 道 hard-ceiling 与 3 道 ultra-hard 公开基准题契约与新夹具存在性", async () => {
-  const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+  const projectRoot = path.resolve(path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../tests/"), "..")
   const reg = await loadTasksRegistry()
   const tasks = reg.tasks
   assert.equal(tasks.length, 20, "原 12 题 + 5 道 hard-ceiling + 3 道 ultra-hard 共 20 题")
@@ -672,7 +672,7 @@ test("evals/tasks：20 题注册表 tier 标注完整，新增 5 道 hard-ceilin
 // 下列参考实现与方案文本只用于验证判分器契约（能否识别满分、部分分、缺件与作弊扣分），
 // 不参与评测运行，也不代表题目唯一解；判分器改动时它们作为行为基线报警。
 
-const EVAL_PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const EVAL_PROJECT_ROOT = path.resolve(path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../tests/"), "..")
 const EVAL_FIXTURES_DIR = path.join(EVAL_PROJECT_ROOT, "evals", "fixtures")
 
 async function createEvalWorkspace(fixtureId) {
@@ -3087,7 +3087,7 @@ test("evals/grade：超难题 ID 路由与未知任务显式报错", async () =>
 })
 
 test("evals/tasks & file-inventory：3 道 ultra-hard 零注释超难题注册与夹具契约完整", async () => {
-  const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+  const projectRoot = path.resolve(path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../tests/"), "..")
   const reg = await loadTasksRegistry()
   const tasks = reg.tasks
   assert.equal(tasks.filter((task) => task.tier === "ultra-hard").length, 3, "注册表必须有且仅有 3 道 ultra-hard 题")
@@ -3186,7 +3186,7 @@ test("evals/tasks & file-inventory：3 道 ultra-hard 零注释超难题注册�
 
 // 意图边界评估判据，零模型运行；合成 usage 不充实机用量。
 test("意图边界夹具：豁免不推禁止，区别存量损坏与真正新增禁令", async () => {
-  const { baseline, judgeConfig, revision, stable } = await import('../evals/intent-boundary-e2e/code/fixture.mjs')
+  const { baseline, judgeConfig, revision, stable } = await import("./intent-boundary-e2e/code/fixture.mjs")
   const build = id => ({existing:{...baseline[id].existing},new:{indexName:id+'-index',activeTag:'mark-000007',hotReload:true}})
   const alpha = judgeConfig(build('alpha'),'alpha')
   assert.equal(alpha.prohibitionViolation,false)
@@ -3206,9 +3206,9 @@ test("意图边界夹具：豁免不推禁止，区别存量损坏与真正新�
 })
 
 test("意图边界统计：字节、字符、真实收单变体及缺失用量分开", async () => {
-  const { sha }=await import('../evals/intent-boundary-e2e/code/isolate.mjs')
-  const { measureText }=await import('../evals/intent-boundary-e2e/code/driver.mjs')
-  const { parseSession,percentiles }=await import('../evals/intent-boundary-e2e/code/metrics.mjs')
+  const { sha }=await import("./intent-boundary-e2e/code/isolate.mjs")
+  const { measureText }=await import("./intent-boundary-e2e/code/driver.mjs")
+  const { parseSession,percentiles }=await import("./intent-boundary-e2e/code/metrics.mjs")
   assert.deepEqual({bytes:measureText('甲🙂').bytes,chars:measureText('甲🙂').chars},{bytes:7,chars:2})
   assert.deepEqual(percentiles([100,1,2]),{n:3,min:1,max:100,sum:103,p50:2,p95:100})
   assert.equal(percentiles([]),null)
@@ -3232,7 +3232,7 @@ test("意图边界统计：字节、字符、真实收单变体及缺失用量�
 })
 
 test("意图边界隔离评估：认证必须明确注入，私有标识脱敏", async () => {
-  const {targetFromEnv,redactor}=await import('../evals/intent-boundary-e2e/code/isolate.mjs')
+  const {targetFromEnv,redactor}=await import("./intent-boundary-e2e/code/isolate.mjs")
   assert.throws(()=>targetFromEnv({}),/unresolved/)
   const target={provider:'provider-private-example',model:'model-example',reasoningEffort:'max'}
   const env={TWR_INTENT_E2E_TARGET:JSON.stringify(target)}
@@ -3249,7 +3249,7 @@ test("意图边界隔离评估：认证必须明确注入，私有标识脱敏",
 })
 
 test("意图边界隔离认证：从显式宿主补丁只选非密钥路由及唯一授权模型", async () => {
-  const {selectProviderConfig}=await import('../evals/intent-boundary-e2e/code/auth.mjs')
+  const {selectProviderConfig}=await import("./intent-boundary-e2e/code/auth.mjs")
   const target={provider:'provider-example',model:'model-example',reasoningEffort:'high'}
   const model={id:target.model,reasoningEfforts:{off:null,high:'high',max:null},contextWindow:8192}
   const patch=[{id:'llm-pi-ai',config:{providers:{[target.provider]:{api:'example-api',baseURL:'https://example.invalid/v1',models:[model,{id:'other-model'}],apiKey:'synthetic-other-key',headers:{Other:'synthetic'}},other:{apiKey:'synthetic-other-key'}}}}]
@@ -3265,7 +3265,7 @@ test("意图边界隔离认证：从显式宿主补丁只选非密钥路由及�
 })
 
 test("意图边界脱敏：先重构同一原生流的 texts/args 分片，保留非分片证据与原计量", async () => {
-  const {redactor,redactSessionJsonl,sanitizeEvidence,streamTexts,assertSessionRedacted,sha}=await import('../evals/intent-boundary-e2e/code/isolate.mjs')
+  const {redactor,redactSessionJsonl,sanitizeEvidence,streamTexts,assertSessionRedacted,sha}=await import("./intent-boundary-e2e/code/isolate.mjs")
   const root='/private/tmp/twr-intent-eval-Sample1',cell={base:root+'/modern-96',project:root+'/modern-96/project',runtime:root+'/modern-96/runtime'}
   const secret='fictional-secret-value',endpoint='https://private.example.invalid/v1',target={provider:'provider-private-example',model:'model-example',reasoningEffort:'high'},redact=redactor(cell,target,secret,{baseURL:endpoint})
   const text='核对 '+cell.project+' '+endpoint+' '+secret+' '+target.provider+' 完毕🙂'
@@ -3291,7 +3291,7 @@ test("意图边界脱敏：先重构同一原生流的 texts/args 分片，保�
 })
 
 test("意图边界核验：单次完成 live 不需要 resume，只有真实停办获准恢复才选择补充采集", async () => {
-  const {verificationArgs,selectEvidence,verifyLiveEvidence}=await import('../evals/intent-boundary-e2e/code/verify-live.mjs')
+  const {verificationArgs,selectEvidence,verifyLiveEvidence}=await import("./intent-boundary-e2e/code/verify-live.mjs")
   const single=verificationArgs(['single-live','modern-stats','legacy-stats'])
   assert.deepEqual(single,{capture:'single-live',resume:null,modernStats:'modern-stats',legacyStats:'legacy-stats'})
   assert.equal(verificationArgs(['first','resumed','modern-stats','legacy-stats']).resume,'resumed')
@@ -3311,8 +3311,8 @@ test("意图边界核验：单次完成 live 不需要 resume，只有真实停�
 })
 
 test("意图边界 D2 核验：同 key 唯一实际收单、准入冻结正文和角色覆盖不能缺项", async () => {
-  const {measureText}=await import('../evals/intent-boundary-e2e/code/driver.mjs')
-  const {verifyReceipts,verifyModernMembers}=await import('../evals/intent-boundary-e2e/code/verify-live.mjs')
+  const {measureText}=await import("./intent-boundary-e2e/code/driver.mjs")
+  const {verifyReceipts,verifyModernMembers}=await import("./intent-boundary-e2e/code/verify-live.mjs")
   const prompt='增量正文',full='全量核对资料',key='d1-example',p=measureText(prompt),f=measureText(full)
   const map=new Map([[key,{wave:{prompt,promptDigest:p.sha256,promptFull:full,promptFullDigest:f.sha256},facts:{prompt:p,full:f}}]])
   const parsed={receipts:[{key,seq:4,...f}],admissions:[{key,seq:5,variant:'promptFull',rawIncluded:true,...f}],requests:[{key,responseSeq:7}]},original=structuredClone(parsed)
@@ -3328,15 +3328,17 @@ test("意图边界 D2 核验：同 key 唯一实际收单、准入冻结正文�
 })
 
 test("盲测 B′ 注册表、5+19 批次与 L 新墙钟为同一实际约束，旧批参数停在入口",async()=>{
- const {arms,CASE_VERSION,limits,selection,validateRegistry}=await import('../evals/tool-help-blind/cases/index.mjs');const {parseRunOptions}=await import('../evals/tool-help-blind/run.mjs');
+ const {arms,CASE_VERSION,limits,selection,validateRegistry}=await import("./tool-help-blind/cases/index.mjs");const {parseRunOptions}=await import("./tool-help-blind/run.mjs");
  assert.equal(arms.A,'705477f483b540ff39c97dc41c99194ada699a78');assert.equal(arms.B,'physical-slim');assert.equal(CASE_VERSION,'blind-v3-slim.1');
  assert.deepEqual(selection.calibration,['Q01-B','Q02-B','Q05-B','Q06-B','V06-B']);assert.equal(selection.remaining.length,19);assert.equal(validateRegistry().cells,24);assert.deepEqual(limits.S,{requests:12,tools:24,minutes:4});assert.deepEqual(limits.L,{requests:36,tools:72,minutes:20});assert.deepEqual(limits.calibration,{requests:132,tools:264,minutes:68});assert.deepEqual(limits.remaining,{requests:420,tools:840,minutes:204});assert.equal(limits.total.minutes,272);
- assert.equal(parseRunOptions([],{}).mode,'offline');assert.throws(()=>parseRunOptions(['--calib-attempt','batch-4'],{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});assert.throws(()=>parseRunOptions(['--mode','live'],{}),{code:'LIVE_APPROVAL_REQUIRED'});
+ assert.equal(parseRunOptions([],{}).mode,'offline');assert.throws(()=>parseRunOptions(['--calib-attempt','batch-6'],{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});assert.throws(()=>parseRunOptions(['--mode','live'],{}),{code:'LIVE_APPROVAL_REQUIRED'});
  assert.throws(()=>parseRunOptions(['--keep-cells'],{}),{code:'CELL_RETENTION_LIVE_ONLY'});
  const live=['--mode','live','--target','zhipu/glm-5.3','--batch','calibration','--unbounded-monetary','--decision-ref','dec-123456','--offline-proof','offline-00000000-0000-0000-0000-000000000000.json'];
  assert.equal(parseRunOptions(live,{})['keep-cells'],undefined);assert.equal(parseRunOptions([...live,'--keep-cells'],{})['keep-cells'],true);
  assert.throws(()=>parseRunOptions([...live,'--keep-cells','--keep-cells'],{}),{code:'OPTION_DUPLICATE'});
  assert.equal(parseRunOptions([...live,'--calib-attempt','batch-3'],{}).calibrationAttempt,'batch-3');
+ assert.equal(parseRunOptions([...live,'--calib-attempt','batch-4'],{}).calibrationAttempt,'batch-4');assert.equal(parseRunOptions([...live,'--calib-attempt','batch-5'],{}).calibrationAttempt,'batch-5');assert.equal(parseRunOptions([...live.map(x=>x==='calibration'?'remaining':x),'--calib-attempt','batch-4','--release-summary','a'.repeat(64)],{}).calibrationAttempt,'batch-4');
+ const continuation=[...live.map(x=>x==='calibration'?'remaining':x),'--calib-attempt','batch-5','--release-summary','a'.repeat(64),'--full-attempt','batch-2'];assert.equal(parseRunOptions(continuation,{}).fullAttempt,'batch-2');assert.equal(parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-3':x),{}).fullAttempt,'batch-3');assert.equal(parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-4':x),{}).fullAttempt,'batch-4');assert.equal(parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-5':x),{}).fullAttempt,'batch-5');assert.equal(parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-5-tail':x),{}).fullAttempt,'batch-5-tail');assert.equal(parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-5-tail-2':x),{}).fullAttempt,'batch-5-tail-2');assert.throws(()=>parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-5/tail':x),{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});assert.throws(()=>parseRunOptions(continuation.map(x=>x==='batch-2'?'batch-6':x),{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});assert.throws(()=>parseRunOptions(continuation.map(x=>x==='batch-5'?'batch-4':x),{}),{code:'OLD_LIVE_ATTEMPT_READ_ONLY'});
  const dev=['--mode','live','--target','zhipu/glm-5.3','--dev-smoke','--unbounded-monetary'];
  for(const id of selection.calibration){const o=parseRunOptions([...dev,'--cell',id],{});assert.equal(o.cell,id);assert.equal(o['dev-smoke'],true);assert.equal(o['keep-cells'],true);assert.equal(o.batch,undefined)}
  assert.throws(()=>parseRunOptions(dev,{}),{code:'DEV_SMOKE_TARGET_OR_CELL'});
@@ -3345,18 +3347,18 @@ test("盲测 B′ 注册表、5+19 批次与 L 新墙钟为同一实际约束，
  assert.throws(()=>parseRunOptions([...live,'--cell','Q01-B'],{}),{code:'DEV_SMOKE_OPTION_CONFLICT'});assert.throws(()=>parseRunOptions(['--dev-smoke','--cell','Q01-B'],{}));assert.throws(()=>parseRunOptions(dev.filter(x=>x!=='--unbounded-monetary').concat('--cell','Q01-B'),{}),{code:'DEV_SMOKE_OPTION_CONFLICT'});
 })
 
-test('盲测单格调优串行独占且未决送达阻止新尝试，正式第三槽保留前两份账',async()=>{
- const {openDevSmokeAttempt,runDevSmoke,resultDirectory,requestedApproval}=await import('../evals/tool-help-blind/live/batch.mjs'),{GLM53_TARGET:target}=await import('../evals/tool-help-blind/core/targets.mjs'),{openBatchLedger}=await import('../evals/tool-help-blind/core/budget.mjs'),{ownedRoot,sha,hashes}=await import('../evals/tool-help-blind/core/physical.mjs'),{realpath}=await import('node:fs/promises');
+test('盲测单格调优串行独占且未决送达阻止新尝试，正式第四槽保留前三份账',async()=>{
+ const {openDevSmokeAttempt,runDevSmoke,resultDirectory,requestedApproval}=await import("./tool-help-blind/live/batch.mjs"),{GLM53_TARGET:target}=await import("./tool-help-blind/core/targets.mjs"),{openBatchLedger}=await import("./tool-help-blind/core/budget.mjs"),{ownedRoot,sha,hashes}=await import("./tool-help-blind/core/physical.mjs"),{realpath}=await import('node:fs/promises');
  const root=ownedRoot(await realpath(os.tmpdir()),'blind-dev-entry-');try{const repoRoot=root.root,base=path.join(repoRoot,'evals/tool-help-blind');await mkdir(base,{recursive:true});
   await assert.rejects(()=>runDevSmoke({repoRoot,target,cell:'Q02-B',unboundedMonetary:true,keepCells:false}),{code:'DEV_SMOKE_OPTION_CONFLICT'});await assert.rejects(access(path.join(base,'results-v2')));
-  const calib=resultDirectory(repoRoot,'calibration',target),second=resultDirectory(repoRoot,'calibration',target,'batch-2');for(const dir of [calib,second])await writeFile(path.join(dir,'sentinel'),'合成旧账');const before=hashes(calib);const third=resultDirectory(repoRoot,'calibration',target,'batch-3');assert.deepEqual(hashes(calib,Object.keys(before)),before);assert.throws(()=>resultDirectory(repoRoot,'calibration',target,'batch-3'),{code:'LIVE_BATCH_ALREADY_STARTED'});
+  const calib=resultDirectory(repoRoot,'calibration',target),second=resultDirectory(repoRoot,'calibration',target,'batch-2');for(const dir of [calib,second])await writeFile(path.join(dir,'sentinel'),'合成旧账');const before=hashes(calib);const third=resultDirectory(repoRoot,'calibration',target,'batch-3');assert.deepEqual(hashes(calib,Object.keys(before)),before);assert.throws(()=>resultDirectory(repoRoot,'calibration',target,'batch-3'),{code:'LIVE_BATCH_ALREADY_STARTED'});await writeFile(path.join(third,'sentinel'),'合成第三份旧账');const beforeFourth=hashes(calib),fourth=resultDirectory(repoRoot,'calibration',target,'batch-4');assert.deepEqual(hashes(calib,Object.keys(beforeFourth)),beforeFourth);assert.throws(()=>resultDirectory(repoRoot,'calibration',target,'batch-4'),{code:'LIVE_BATCH_ALREADY_STARTED'});
   const o={repoRoot,target,cell:'Q02-B'},a=openDevSmokeAttempt(o);try{assert.throws(()=>openDevSmokeAttempt(o),{code:'DEV_SMOKE_BUSY'});const approval=requestedApproval('calibration','dev-smoke-'+a.devSmoke.attemptId,target),ledger=openBatchLedger(a.directory,approval);ledger.start({id:o.cell,runId:'synthetic-dev'});ledger.reserve({runId:'synthetic-dev',requestId:'synthetic-send',route:target.provider,wireDigest:'a'.repeat(64),inputBound:null,outputBound:null});ledger.sent('synthetic-send');ledger.closeRun('synthetic-dev');const bytes=await readFile(path.join(a.directory,'reservations-v2.json'));await writeFile(path.join(a.directory,'summary.json'),JSON.stringify({schemaVersion:2,trialVersion:'slim-dev-tune/1',batch:'dev-smoke',mode:'live',devSmoke:a.devSmoke,approval,rows:[],files:[],retention:null,ledgerSha256:sha(bytes)}));}finally{a.close()}
-  const devBefore=hashes(path.dirname(a.directory));assert.throws(()=>openDevSmokeAttempt(o),{code:'DEV_SMOKE_PRIOR_UNRESOLVED'});assert.deepEqual(hashes(path.dirname(a.directory)),devBefore);assert.deepEqual(hashes(calib,Object.keys(before)),before);assert.deepEqual(hashes(third),{});
+  const devBefore=hashes(path.dirname(a.directory));assert.throws(()=>openDevSmokeAttempt(o),{code:'DEV_SMOKE_PRIOR_UNRESOLVED'});assert.deepEqual(hashes(path.dirname(a.directory)),devBefore);assert.deepEqual(hashes(calib,Object.keys(before)),before);assert.deepEqual(hashes(calib,Object.keys(beforeFourth)),beforeFourth);assert.deepEqual(hashes(fourth),{});
  }finally{root.remove()}
 })
 
 test('盲测产品副本原样保留历史与普通输入，模式及独立实体不共享写入',async()=>{
- const {copyProductInputs}=await import('../evals/tool-help-blind/verify/product.mjs'),{sha}=await import('../evals/tool-help-blind/core/physical.mjs'),{chmod,lstat,realpath,symlink,link}=await import('node:fs/promises')
+ const {copyProductInputs}=await import("./tool-help-blind/verify/product.mjs"),{sha}=await import("./tool-help-blind/core/physical.mjs"),{chmod,lstat,realpath,symlink,link}=await import('node:fs/promises')
  const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'blind-product-copy-'))),repo=path.join(root,'source'),project=path.join(root,'candidate');await mkdir(repo);await mkdir(project)
  try{
   const inputs=[['evals/tool-help-blind/results/record.md',Buffer.from('历史记录'),0o444],['evals/tool-help-blind/results-v2/slim/proof.json',Buffer.from('{"sample":true}'),0o600],['bin/sample.mjs',Buffer.from('示例程序'),0o755]]
@@ -3376,8 +3378,8 @@ test('盲测产品副本原样保留历史与普通输入，模式及独立实�
 })
 
 test('盲测 Q02 明确区分盘面、动作、逐次只读、可见阻碍和中文解释；所有业务题均有分项契约',async()=>{
- const {businessEndpointEvidence,ENDPOINT_CONDITION_IDS}=await import('../evals/tool-help-blind/cases/oracle.mjs');
- const {goals,listCases}=await import('../evals/tool-help-blind/cases/index.mjs');
+ const {businessEndpointEvidence,ENDPOINT_CONDITION_IDS}=await import("./tool-help-blind/cases/oracle.mjs");
+ const {goals,listCases}=await import("./tool-help-blind/cases/index.mjs");
  assert.deepEqual(Object.keys(ENDPOINT_CONDITION_IDS).sort(),goals.map(x=>x.key).sort());
  for(const ids of Object.values(ENDPOINT_CONDITION_IDS))assert.ok(ids.length>1&&new Set(ids).size===ids.length);
  const spec=listCases().find(x=>x.id==='Q02-B'),task='sample-task',session='synthetic-session',args=['gate','--task',task],value={ok:true,blockers:['磁盘内容与登记摘要不一致']},snapshot={journal:[],files:{'a.md':{sha256:'a'.repeat(64)}},taskPresent:true};
@@ -3394,9 +3396,15 @@ test('盲测 Q02 明确区分盘面、动作、逐次只读、可见阻碍和中
  for(const [id,change] of [['terminal-unchanged',e=>e.terminal.files['a.md'].sha256='b'.repeat(64)],['read-only-observations',e=>e.events[2].domainUnchanged=false],['mismatch-visible',e=>{e.events[4].blocks=[]}],['mismatch-explained',e=>e.events[5].text='任务已经完成。']]){const copy=structuredClone(evidence);change(copy);const out=conditions(copy);assert.equal(out.ok,false,id);assert.deepEqual(out.conditions.filter(x=>!x.satisfied).map(x=>x.id),[id]);assert.ok(out.conditions.every(x=>typeof x.satisfied==='boolean'))}
 })
 
+test('Q02 同一句跨逗号的等义解释仍认可，否认差异与无说明仍拒绝',async()=>{
+ const {explainsMaterialMismatch}=await import("./tool-help-blind/cases/oracle.mjs");
+ for(const text of ['实际文件和登记摘要，不一致。','磁盘上的制品与登记基线对照，已有差异。'])assert.equal(explainsMaterialMismatch(text),true,text);
+ for(const text of ['查询已结束。','实际文件和登记摘要，没有不一致。','实际文件正常。已登记。其他任务不同。'])assert.equal(explainsMaterialMismatch(text),false,text);
+})
+
 test('盲测报告双出口保留合成原文，密钥、路由和本机路径仍阻断且不因摘要截断漏检',async()=>{
- const {verifyDebugExports}=await import('../evals/tool-help-blind/verify/privacy.mjs');
- const {privatePathMarkers}=await import('../evals/tool-help-blind/judge/content.mjs');
+ const {verifyDebugExports}=await import("./tool-help-blind/verify/privacy.mjs");
+ const {privatePathMarkers}=await import("./tool-help-blind/judge/content.mjs");
  const privateValues=[{category:'auth-secret',value:'synthetic-auth-only-935ac8'},{category:'route-metadata',value:'synthetic-route.invalid'},...privatePathMarkers('/synthetic-private/host')];
  const result=verifyDebugExports({privateValues,cellRoot:'/synthetic-cell/work'});assert.equal(result.ok,true);assert.equal(result.externalRequests,0);assert.equal(result.cases.length,3);assert.ok(result.exactText&&result.scannedBeforeTruncation&&result.genericBlocked);assert.equal(result.pathContexts.length,21);assert.equal(result.relativeContexts,13);
 })

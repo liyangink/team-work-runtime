@@ -20,3 +20,6 @@ packages/dsh-plugin/dist/
 .claude/skills/code-index-*/
 .claude/settings.local.json
 opencode.json
+
+# 模型评测结果在本机留存，既有 Git 历史不回删。
+/evals/tool-help-blind/results-v2/slim/glm-5.3/

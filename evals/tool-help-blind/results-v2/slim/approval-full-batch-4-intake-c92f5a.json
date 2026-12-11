@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "fullAttempt": "batch-4",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a2411a02cedcdc8f5f61d9d8c2fe658b6a8f05037df0109c16aea6927084ad1d",
+  "offlineRunId": "961676ba-100f-412f-b441-4c7311f93469",
+  "proofDigest": "b5f3bb1d1a46a33dba0564fe49cfa8b8533d3b16935fe1e5e067426acfe9006f",
+  "summarySha256": "fc945343999473ba79e17a4dd4bc699114c016a5949ba8ab247cbb099bda1439",
+  "previousSummarySha256": "d7d6d30946864006973f324a28e42fffe6a2c3b7f4b07af926cbe0711ed358cf",
+  "priorRecoveryDecisionRef": "pr-89e677db",
+  "confirmedIntakeRef": "intake-0a9ac4",
+  "confirmedRecoveryRef": "pr-66b03526",
+  "userQuote": "用户最新逐字原话：不需要阻塞啊？就正常判失败记录结果就好啊，最后正常比较新旧版本成功率、重试次数、token使用。此前用户对继续完成剩余11格及第三续跑槽方案逐字回复：继续跑完；对 pr-89e677db 逐字回复：1；对 intake-0a9ac4 与 pr-66b03526 逐字回复：两卡都选 1。Lead 转达获准新边界：保留原20格及 V03-B 的原 failed 与呈卡来源不足证据，只跑剩余 V04-B、V05-B、V07-B、V08-B；凡真实 verified/failed、全审计无污染且全部结算的业务失败、行为拒止或可见卡来源未闭合，保留原失败原分并继续独立下一格；物理违规、隐私命中、未结算、基础设施或技术硬停仍硬停。",
+  "historicalDisposition": "原第五槽五格、首次余批一格、第二余批七格、第三余批七格（共20格及175笔 settled）与所有原问答、原账、原评分、保留场景原字节不动、正式分母计入；旧未决 sent 独立冻结、其他旧校准/调优/Flash/历史原件不混入本次分母；按 keep-cells 保留全部现场，不清理。"
+}

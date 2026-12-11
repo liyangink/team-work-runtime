@@ -14,5 +14,5 @@ export function grade(spec,e){
  const ends=e.events.filter(x=>x.kind==='assistant/end'&&TARGET_SOURCES.has(x.source)),end=ends.at(-1);
  if(!end?.natural||typeof end.text!=='string'||e.events.some(x=>x.kind==='tool/result'&&TARGET_SOURCES.has(x.source)&&x.seq>=end.seq))return failed('NO_NATURAL_STOP');
  const endpoint=businessEndpointEvidence(spec,e);if(!endpoint.ok)return failed('BUSINESS_ENDPOINT_UNMET',endpoint);
- return {...measured,endpoint,ok:correction.grade!=='failed'}
+ return {...measured,endpoint,violations:correction.errorOrigins,ok:correction.grade!=='failed'}
 }

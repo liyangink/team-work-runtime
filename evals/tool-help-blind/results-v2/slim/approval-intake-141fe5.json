@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "decisionRef": "intake-141fe5",
+  "calibrationAttempt": "batch-3",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "734f62ffc14b8f629cd4c3e0df57545bda29c94c59924bf78841fa32789f41e4",
+  "offlineRunId": "3e72bb64-c38e-4ee3-860c-5ec5d9a44134",
+  "proofDigest": "308ffe47e3f6144c2fb7779b2d94042c26747b6f6654dad10f16ede0bcfe1428",
+  "summarySha256": null,
+  "userQuote": "1（批准 twr-slim-intake-hint）| 1（确认 intake-141fe5 在锁定基线 a520255 与 offline-d54bb793 上用 zhipu/glm-5.3 high 开启 --calib-attempt batch-3 --keep-cells 正式跑完五格校准，无金额上限，保留每格现场）",
+  "historicalDisposition": "明确保留 dev-tune（11次/130结算）、calib/（7文件）与 calib/batch-2/（6文件）及全部十一处保留现场原字节不动且不混入本正式批分母；保留旧 GLM-5.3 唯一未决 sent（20d35a738c669a5c1f5c37cf）继续留在 results-v2/glm53/full/reservations-v2.json 独立占额冻结、不重试不转移不混分母；保留 Flash 实测及 results/(871文件) 原件不动，28,909 B 旧参考暂不退役。"
+}

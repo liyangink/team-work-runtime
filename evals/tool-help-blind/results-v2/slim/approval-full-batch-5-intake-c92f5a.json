@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "decisionRef": "intake-c92f5a",
+  "calibrationAttempt": "batch-5",
+  "fullAttempt": "batch-5",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "a2411a02cedcdc8f5f61d9d8c2fe658b6a8f05037df0109c16aea6927084ad1d",
+  "offlineRunId": "168cbcb1-94ec-49bc-bf54-872ff4c212ca",
+  "proofDigest": "9d5d5a9e14eae2e0403454529b5e2820b26ad20fdccf356d3f073ec410553af8",
+  "summarySha256": "fc945343999473ba79e17a4dd4bc699114c016a5949ba8ab247cbb099bda1439",
+  "previousSummarySha256": "5cb4f672d30d8c8b152f08a864d54b6cf9e984912a996c5f31a9c3dfdb5dec57",
+  "priorRecoveryDecisionRef": "pr-89e677db",
+  "confirmedIntakeRef": "intake-0a9ac4",
+  "confirmedRecoveryRef": "pr-66b03526",
+  "userQuote": "看过了没有什么异常，重试；两卡都选 1",
+  "historicalDisposition": "按 intake-2c89f5 与 pr-56f5fb9f 的实际选项 1 授权：前20格原件、原分、原账与全部现场不变；第四余批 V04-B 真实 HTTP 429 的 sent 原样冻结，不纳入正式24格统计分母，但已占技术额计入硬限；仅重试 V04-B 并补跑 V05-B、V07-B、V08-B，停写且物理、隐私全审计无污染的失败保留原分及未知用量后续格，严禁伪造用量或结算。",
+  "recoveryDecisionRef": "pr-56f5fb9f"
+}

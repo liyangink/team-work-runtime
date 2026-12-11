@@ -34,46 +34,10 @@ const SENSITIVE = [
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
   /\b(?:ghp_|github_pat_|sk-live-|xox[baprs]-)[A-Za-z0-9_\-]{20,}/,
   /\bhttps?:\/\/(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|[A-Za-z0-9.-]+\.(?:internal|corp|intranet))(?=[:/\s"'<>]|$)/i,
-  /(?:\/Users\/|\/home\/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+(?:[\\/]|(?=["'\s]|$))/
-]
-
-// 报告才使用这一层：原会话及隔离请求中的合法绝对路径仍按原路径许可审计。
-const REPORT_SENSITIVE = [
+  /(?:\/Users\/|\/home\/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+(?:[\\/]|(?=["'\s]|$))/,
   /\b(?:api[-_]?key|access[-_]?token|authorization)\s*["']?\s*[:=]\s*["']?[A-Za-z0-9_+.\/=\-]{12,}/i,
-  /\bsk-[A-Za-z0-9_-]{20,}/i,
-  /\bfile:\/\/[^\s"'<>]+/i
+  /\bsk-[A-Za-z0-9_-]{20,}/i
 ]
-// 逐个消费斜杠词元而非重试其内部的斜杠：例如 src/报告/a.md、../x 和公开 URL 的路径段都不是新的绝对根。
-// 明确分隔（含 Unicode 引号）后的根不限定目录名或层数；中文无空格衔接时同时核文件形态和前文位置语境。
-const POSIX_WORD = /\/+(?:[^\s\/\\\x00"'\x60<>()[\]{},;:=?*\p{Pi}\p{Pf}\p{Ps}\p{Pe}，；：（。！？、]+\/+)*[^\s\/\\\x00"'\x60<>()[\]{},;:=?*\p{Pi}\p{Pf}\p{Ps}\p{Pe}，；：（。！？、]*/gu
-const PATH_BOUNDARY = /[\s\p{Pi}\p{Pf}\p{Ps}\p{Pe}"'\x60<>=:,;，；：。！？、]$/u
-const CJK_LOCATION = /(?:读取|写入|打开|关闭|保存|访问|查找|查看|检查|核对|加载|创建|删除|移动|复制|遍历|列出|执行|指向|指到|位于|来自|存于|放在|放到|路径为|目录为|文件为|位置为|路径是|目录是|文件是|前往|转到|在|于|为|是|到|从|自|向|见)$/u
-const CJK = /\p{Script=Han}$/u
-function reportAbsolutePath(text){
-  // 盘符、UNC 也支持中文粘连及各种引号，不只识别英文空格后的路径。
-  if(/(?<![\p{Script=Latin}\p{N}_\\])[A-Za-z]:[\\/]/u.test(text)||/(?:^|[\s\p{Pi}\p{Pf}\p{Ps}\p{Pe}"'\x60<>=:,;，；：。！？、]|(?<=\p{Script=Han}))\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._-]+(?=\\|[\s\p{P}\p{S}\p{Script=Han}]|$)/u.test(text))return true;
-  for(const match of text.matchAll(POSIX_WORD)){
-    const word=match[0],at=match.index,before=text.slice(Math.max(0,at-128),at);
-    if(before.endsWith('<CELL>')||word.startsWith('//')&&/[A-Za-z][A-Za-z0-9+.-]*:$/.test(before))continue;
-    // 宿主成对文本标签的关闭符是语法，不是文件。孤立的尖括号路径不受此例外保护。
-    if(before.endsWith('<')&&/^\/[A-Za-z_][A-Za-z0-9_.:-]*$/.test(word)&&text[at+word.length]==='>'&&text.lastIndexOf('<'+word.slice(1)+'>',at)>-1)continue;
-    // A 的冻结公开帮助有一处命令枚举插入“查状态”注释；只识别这两个实际固定枚举段，不放开任意斜杠单词串。
-    if((before.endsWith('open/roles/plan/dispatch-plan/run 查状态')&&word==='/decide/intent/route/gate/models/init/restore/retire/migrate/archive'||before.endsWith('open/plan/dispatch-plan/run 查状态')&&word==='/decide/intent/route')&&/[；;）)\x60]/u.test(text[at+word.length]??''))continue;
-    if(word==='/'&&!(!at&&word===text||CJK_LOCATION.test(before)))continue;
-    if(!at||PATH_BOUNDARY.test(before))return true;
-    if(CJK.test(before)){
-      // 中文与 ASCII 根无空格衔接也作为可能绝对位置拒绝；纯汉字斜杠并列只在明确位置语境拒绝。
-      if(CJK_LOCATION.test(before))return true;
-      if(/^\/+[A-Za-z0-9_.~-]/.test(word)){
-        // 分隔完整的中文相对路径（如独立参数值或明确引号内的相对词元）仍保留；正文歧义不靠目录名白名单放行。
-        const relativeRoot=/(?:^|[\p{Pi}\p{Ps}"'\x60])(\p{Script=Han}+)$/u.exec(before),after=text.slice(at+word.length,at+word.length+8);
-        const complete=relativeRoot&&(at<=128||relativeRoot.index>0||relativeRoot[0]!==relativeRoot[1])&&(!after||/^[\p{Pf}\p{Pe}"'\x60]|^\\+["']/u.test(after));
-        if(!complete||/(?:路径|目录|位置|文件|地址|异常|错误|报错|失败|信息)$/u.test(relativeRoot[1]))return true;
-      }
-    }
-  }
-  return false
-}
 
 // 精确标记按来源分类，仍一律阻断；旧的字符串标记保留 PRIVATE_VALUE 兼容。
 const PRIVATE_VALUE_CODES=new Map([['auth-secret','PRIVATE_AUTH_SECRET'],['route-metadata','PRIVATE_ROUTE_METADATA'],['private-path','PRIVATE_PATH']])
@@ -107,9 +71,9 @@ export function contentScanner(policy = {}) {
   if (!Array.isArray(exceptions) || exceptions.some((s) => !nonempty(s))) configErrors.push(issue('INVALID_PUBLIC_MARKERS'))
   const exemptPatterns = Array.isArray(exceptions) ? exceptions.filter(nonempty).flatMap(representations).map((b) => b.toString('utf8')).filter((s) => s && !s.includes('\0') && !s.includes('\uFFFD')).sort((a, b) => b.length - a.length) : []
 
-  function scan(value, { relativePath, publicView = true, checkPrivate = true, checkGeneric = true, reportView = false } = {}) {
-    const violations = [...configErrors], genericPatterns=reportView?[...SENSITIVE,...REPORT_SENSITIVE]:SENSITIVE
-    const sensitive=text=>genericPatterns.some(re=>re.test(text))||reportView&&reportAbsolutePath(text)
+  function scan(value, { relativePath, publicView = true, checkPrivate = true, checkGeneric = true } = {}) {
+    const violations = [...configErrors]
+    const sensitive=text=>SENSITIVE.some(re=>re.test(text))
     let raw
     try { raw = bytes(value) } catch { return [...violations, issue('CONTENT_UNVERIFIABLE')] }
     // 先核原文件，再逐子树扫描实际键值/正文块。批大小只限制暂存量，不限制总覆盖量；

@@ -29,9 +29,11 @@
     }
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
-    "test:v3": "node --test tests/runtime-v3-*.test.mjs",
-    "prepublishOnly": "npm test"
+    "test": "node scripts/test-layers.mjs unit",
+    "test:e2e": "node scripts/test-layers.mjs e2e",
+    "test:evals": "node scripts/test-layers.mjs evals",
+    "test:v3": "node scripts/test-layers.mjs v3",
+    "prepublishOnly": "node scripts/test-layers.mjs release"
   },
   "engines": {
     "node": ">=18"

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "decisionRef": "pr-d6af68f1",
+  "caseDigest": "4ba7c9700167d7d58093d66f8f01f5bda102c4d0ab4b64cb011617b7e2a3a916",
+  "approvalDigest": "21c9935690b6b54c0d311e3e336620690ce1e65f64bdeb664a93abd382cea13e",
+  "offlineRunId": "6cda8ae1-a29e-4598-9f05-aa627bea9c56",
+  "proofDigest": "2ec1df19df1d940eff65648149135d0d9b8be90337c2d8e607d0448d82e08b63",
+  "summarySha256": null,
+  "previousSummarySha256": "a00342026b032198bc57877916d29ec4043517207e8d23986c3956eb3f29f753",
+  "previousLedgerSha256": "0f8c82985d8430935e0b22127abb72fcc0fe9439f18c07300ebff149e2ad8e9f",
+  "recoveryDecisionRef": "pr-d6af68f1",
+  "initialUserQuote": "accept完结，然后新任务先小修保留堆栈(有脱敏必要吗？跑完就清理的不用脱敏吧)，紧接着跑完4例，还是用glm5.3来跑",
+  "userQuote": "确认啊，我授权续跑",
+  "historicalDisposition": "仅续原复测未启动 V07-B、V08-B；原 V03-B、V05-B 原分、原账和保留现场均冻结不变；新独占账保留旧技术占额，不设金额上限，保持严格失败硬停，不自动重试。"
+}

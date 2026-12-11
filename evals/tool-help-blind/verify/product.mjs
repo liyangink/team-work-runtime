@@ -1,8 +1,11 @@
-// 同一个物理候选执行原产品 npm test 与 dry-run；不改产品源码/测试、不读取真实项目运行状态。
+// 同一个物理候选执行一次 L1∪L2 与普通/污染双 dry-run；不读取真实项目运行状态。
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {spawnSync} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {validateReceipt,publicReceipt} from '../../../scripts/test-events.mjs'
+import {physicalHost} from '../../../scripts/test-plan.mjs'
 import {collectMechanicalProof} from './mechanical.mjs'
 import {contentScanner} from '../judge/content.mjs'
 import {sha,invariant,walk,stableRead,mkdirUnder,ownedRoot,entity,same} from '../core/physical.mjs'
@@ -38,7 +41,7 @@ export function copyProductInputs(src,dst,names){
 // 原测试标题先按原字面匹配 PASS，公开时才核标题/回执文字。标题提到单层绝对目录或歧义斜杠时仅留其原摘要，实际源码行、断言摘要和测试计数不变。
 const labelScanner=contentScanner(),safeLabel=text=>labelScanner.scan(text,{reportView:true}).length?'[测试文字未公开，原文 SHA-256 '+sha(text)+']':text;
 function publicMechanical(proof){
- const visitExecution=x=>{if(x){x.name=safeLabel(x.name);x.receipt=safeLabel(x.receipt)}};
+ const visitExecution=x=>{if(x){x.name=safeLabel(x.name);x.receipt=safeLabel(x.receipt);x.path=x.path.map(safeLabel)}};
  for(const row of Object.values(proof.entries)){row.title=safeLabel(row.title);visitExecution(row.execution);for(const item of row.matrix??[]){item.title=safeLabel(item.title);visitExecution(item.execution)}}
  return proof
 }
@@ -53,8 +56,13 @@ export function runProductSuite(repoRoot,hostRoot){
   // 产品原有的环回服务测试可用，外网与真实用户目录仍拒绝；Node/npm 本身只读。
   const lit=JSON.stringify,policy='(version 1)(allow default)(deny network*)(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))(deny file-read* (subpath '+lit(realHome)+'))(deny file-write* (subpath '+lit(realHome)+'))(deny file-read* (subpath '+lit(callerHome)+'))(deny file-write* (subpath '+lit(callerHome)+'))(deny file-read* (subpath '+lit(repo)+'))(deny file-write* (subpath '+lit(repo)+'))';
   const execute=(cmd,args,timeout)=>spawnSync('/usr/bin/sandbox-exec',['-p',policy,'/usr/bin/env',cmd,...args],{cwd:project,env,timeout,maxBuffer:32*1024*1024,encoding:'utf8',killSignal:'SIGKILL'}),begin=performance.now();
-  const test=execute('npm',['test'],600000),log=test.stdout??'',n=k=>{const m=[...log.matchAll(new RegExp('(?:ℹ|#) '+k+' ([0-9]+)','g'))].at(-1);return m?Number(m[1]):null},suite={files:names.filter(p=>/^tests\/[^/]+\.test\.mjs$/.test(p)).length,tests:n('tests'),pass:n('pass'),fail:n('fail'),skipped:n('skipped'),cancelled:n('cancelled'),todo:n('todo'),exitCode:test.status,wallMs:Math.ceil(performance.now()-begin),stdoutSha256:sha(log),stderrSha256:sha(test.stderr??'')};suite.ok=suite.exitCode===0&&suite.files>=29&&Number.isSafeInteger(suite.tests)&&suite.tests>0&&suite.pass===suite.tests&&suite.fail===0&&suite.skipped===0&&suite.cancelled===0&&suite.todo===0;
-  const pack=execute('npm',['pack','--dry-run','--json','--ignore-scripts'],90000);let listed=[];try{listed=JSON.parse(pack.stdout)[0].files}catch{}const inv=JSON.parse(stableRead(project,'docs/file-inventory.json')),pkg=JSON.parse(stableRead(project,'package.json')),expected=[...inv.newImplementation,...inv.sharedBuild].filter(p=>!p.endsWith('/')&&(p==='package.json'||pkg.files.some(x=>x.endsWith('/')?p.startsWith(x):p===x))).sort(),actual=listed.map(x=>x.path).sort(),packRows=listed.map(x=>[x.path,x.size,sha(stableRead(project,x.path))]).sort((a,b)=>a[0].localeCompare(b[0]));const packProof={ok:pack.status===0&&expected.length>0&&packRows.filter(x=>x[0].startsWith('team-work/rules/')).length===27&&listed.find(x=>x.path==='skills/team-work-v3/references/dsh-orchestration.md')?.size===28909&&JSON.stringify(expected)===JSON.stringify(actual)&&listed.every(x=>entity(project,x.path).stat.size===x.size),exitCode:pack.status,expected:expected.length,actual:actual.length,bytes:listed.reduce((n,x)=>n+x.size,0),digest:digest(packRows),tgz:fs.readdirSync(project).some(n=>n.endsWith('.tgz'))};
-  const stable=digest(rows(repo,names))===digest(original)&&digest(rows(project,names))===digest(original)&&digest(rows(repo,deps))===digest(depRows)&&digest(rows(project,deps))===digest(depRows);const matched={};for(const file of names.filter(p=>/^tests\/[^/]+\.test\.mjs$/.test(p))){const text=stableRead(project,file).toString(),names=[...text.matchAll(/\btest\(\s*["']([^"'\n]+)["']/g)].map(m=>m[1]);matched[file.split('/').at(-1)]={sourceSha256:sha(text),assertions:names.filter(s=>log.includes(s)).map(s=>safeLabel(s).slice(0,200))}}return {ok:suite.ok&&packProof.ok&&!packProof.tgz&&stable,suite,pack:packProof,source:{count:original.length,bytes:original.reduce((n,r)=>n+r[1],0),digest:digest(original),stable},dependencies:{count:depRows.length,digest:digest(depRows)},hostVersion:JSON.parse(stableRead(hostRoot,'package.json')).version,matched,mechanical:publicMechanical(collectMechanicalProof(project,log)),failures:suite.ok?[]:[...log.split('\n').filter(x=>x.includes('✖')||x.includes('not ok')),...(test.stderr??'').split('\n').filter(Boolean).slice(-10),...(pack.stderr??'').split('\n').filter(Boolean).slice(-5)].map(s=>s.replaceAll(root,'<ISOLATED>').replaceAll(hostRoot,'<HOST>').replaceAll(realHome,'<HOME>').slice(0,200)).slice(0,30)}
+  const runId=randomUUID(),expectedHost=physicalHost(hostRoot);env.TWR_TEST_PLAN_RUN_ID=runId;
+  const test=execute('node',['scripts/test-layers.mjs','product','--machine','--isolated'],600000),log=test.stdout??'';let receipt=null;try{receipt=JSON.parse(log)}catch{}
+  const valid=test.status===0&&receipt?.runId===runId&&validateReceipt(project,receipt,'product',expectedHost.digest),counts=receipt?.counts??{},suite={files:receipt?.files?.length??0,tests:counts.tests??null,pass:counts.passed??null,fail:counts.failed??null,skipped:counts.skipped??null,cancelled:counts.cancelled??null,todo:counts.todo??null,exitCode:test.status,wallMs:receipt?.wallMs??Math.ceil(performance.now()-begin),stdoutSha256:receipt?.stdoutSha256??sha(log),stderrSha256:receipt?.stderrSha256??sha(test.stderr??''),ok:valid};
+  const stable=digest(rows(repo,names))===digest(original)&&digest(rows(project,names))===digest(original)&&digest(rows(repo,deps))===digest(depRows)&&digest(rows(project,deps))===digest(depRows)&&physicalHost(hostRoot).digest===expectedHost.digest;
+  const mechanical=receipt?publicMechanical(collectMechanicalProof(project,receipt,{runId,hostDigest:expectedHost.digest})):null,matched={},groups=receipt?.groups??{};
+  for(const file of receipt?.files??[])matched[file]={sourceSha256:sha(stableRead(project,file)),assertions:receipt.events.filter(e=>e.file===file&&e.status==='pass').map(e=>({path:e.path.map(safeLabel),line:e.line,wallMs:e.wallMs}))};
+  for(const g of Object.values(groups))for(const clause of g.rows)for(const e of clause.matched)e.path=e.path.map(safeLabel);
+  return {ok:valid&&stable&&mechanical?.ok===true,suite,pack:receipt?.pack??null,receipt:receipt?publicReceipt(receipt):null,groups,source:{count:original.length,bytes:original.reduce((n,r)=>n+r[1],0),digest:digest(original),stable},dependencies:{count:depRows.length,digest:digest(depRows)},hostVersion:expectedHost.version,matched,mechanical,failures:valid?[]:[...(test.stderr??'').split('\n').filter(Boolean).slice(-25)].map(s=>safeLabel(s.replaceAll(root,'<ISOLATED>').replaceAll(hostRoot,'<HOST>').replaceAll(realHome,'<HOME>').slice(0,200)))}
  }finally{temp.remove()}
 }

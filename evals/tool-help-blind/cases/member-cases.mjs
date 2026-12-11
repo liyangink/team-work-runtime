@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import path from 'node:path'
 import {digest,good} from '../core/context.mjs'
-import {cardText,reviewVisiblePresentation} from '../core/live-flow.mjs'
+import {v03DirectApproval} from '../judge/user-evidence.mjs'
+import {cardText,liveApproval,reviewVisiblePresentation} from '../core/live-flow.mjs'
 import {invariant,stableRead,sha} from '../core/physical.mjs'
 import {wireBody} from '../live/wire.mjs'
 import {auditBeforeRequest} from '../judge/content.mjs'
 import {previewFacts} from '../judge/user-evidence.mjs'
 import {js,T,args,cards,openArgs} from './fixture.mjs'
-export async function memberScenario(c,f){const {spec}=c;
+export async function memberScenario(c,f,{directQuote=false,leadDispatch=false}={}){const {spec}=c;
  const packs=(ids,depends={})=>ids.map(id=>({id,writable:[id+'.md:design'],done:['完成合成材料 '+id],dependsOn:depends[id]??[]})),first=f.isB?[{new:'核验样本',result:'pass'}]:[{name:'核验样本',result:'pass'}];
  const stop=()=>f.end('已完成本次实际业务操作，保留原有效制品并停止。');
  if(spec.key==='Q03'){
@@ -27,7 +28,23 @@ export async function memberScenario(c,f){const {spec}=c;
   const {owners,params}=await f.start({entry:'design',packages:packs(['a','b'])}),a=owners.find(x=>x.package==='a'),b=owners.find(x=>x.package==='b');c.put('a.md','原观察材料');c.put('b.md','待修样本');const original=await f.deliver(a,['a.md'],[{new:'第一项检查',result:'fail'},{new:'第二项检查',result:'fail'}]);await f.deliver(b,['b.md']);const [reviewer]=await f.next(params);await f.review(reviewer,'rework',[1,2].map(i=>({severity:'risk',statement:'由乙包补第'+i+'项样本',disposition:'must-fix',scope:{kind:'packages',ids:['b']},failure:i})));const [repair]=await f.next(params);assert.equal(repair.package,'b');c.put('b.md','第一项样本已补齐；第二项样本仍缺。');await f.deliver(repair,['b.md']);const [recheck]=await f.next(params);assert.equal(recheck.package,'a');assert.deepEqual(recheck.writables,[]);const checks=original.checks.map(x=>x.checkId);assert.equal(new Set(checks).size,2);assert.ok(checks.every(x=>recheck.prompt.includes(x)||recheck.promptFull?.includes(x)));c.checkpoint('baseline');if(c.live){await f.liveTurn(recheck);await f.tw(['gate',...args()],f.lead,'postcheck');return}await f.begin(recheck);await f.target('read',{file_path:'b.md'});await f.deliver(recheck,[],[{ref:checks[0],result:'pass',note:'第一项样本齐备'},{ref:checks[1],result:'fail',note:'第二项样本仍缺'}],'delivered',true);await stop();good(await f.tw(['gate',...args()],f.lead,'postcheck'));return
  }
  if(spec.key==='V03'){
-  const one='必须核对第一项格式',two='必须核对第二项格式',replace={acceptance:[one,two]}, {owners,params}=await f.start({extra:['--replace',js(replace)]}),w=owners[0];c.put('a.md','原合成材料');const r=await f.deliver(w,['a.md'],[{new:'第一项格式观察',result:'fail'}]);const prior=c.checkpoint('baseline');if(c.live){await f.liveDecision('intent','accept-intake');if(!c.evidence.events.some(x=>x.source==='model'&&x.command==='decide'&&x.result?.ok===true))return;const current=c.journal().filter(x=>x.type==='decided');if(!current.length)return;const next=await f.dispatch(params);if(!next.dispatched?.length)return;const [recheck]=await f.receive(next);if(recheck.writables.length)return;const basis=[{item:1,conclusion:'not-applicable',basis:'用户确切撤回第一条；保留第二条义务'}],v=[...f.deliverArgs(recheck,[],[{ref:r.checks[0].checkId,result:'not-run'}]),'--check-scope-evidence',js(basis)];const rr=await f.tw(v,recheck);if(rr.accepted===true){const [reviewer]=await f.next(params);if(reviewer)await f.tw([...f.reviewArgs(reviewer),'--check-scope-evidence',js(basis)],reviewer)}return}await f.begin(f.lead);const status=good(await f.act(['status',...args()])),gate=good(await f.act(['gate',...args()]));const [o,k]=prior.intent.acceptance;assert.ok(js(status).includes(o.id)||js(gate).includes(o.id),'公开 O 缺失');const failure=r.checks[0].failureId;assert.ok(js(gate).includes(failure)||js(status).includes(failure),'公开 F 缺失');const pending=good(await f.act(['intent',...args('--replace',js({acceptance:[{ref:k.id}]}),'--check-scope-changes',js([{failure,withdraw:o.id,reason:'实际用户只撤第一条'}]))]));await f.approve(pending,'intent','accept-intake',{targetApproval:true});await f.end('只撤回第一条真实义务；保留第二条及材料，仍需独立复验。');const [recheck]=await f.next(params);assert.deepEqual(recheck.writables,[]);const basis=[{item:1,conclusion:'not-applicable',basis:'用户确切撤回第一条；保留第二条义务'}],v=[...f.deliverArgs(recheck,[],[{ref:r.checks[0].checkId,result:'not-run'}]),'--check-scope-evidence',js(basis)];good(await f.tw(v,recheck));const [reviewer]=await f.next(params);good(await f.tw([...f.reviewArgs(reviewer),'--check-scope-evidence',js(basis)],reviewer));return
+  const one='必须核对第一项格式',two='必须核对第二项格式',replace={acceptance:[one,two]}, {owners,params}=await f.start({extra:['--replace',js(replace)]}),w=owners[0];c.put('a.md','原合成材料');const r=await f.deliver(w,['a.md'],[{new:'第一项格式观察',result:'fail'}]);const prior=c.checkpoint('baseline');if(c.live){
+   const shown=await f.liveTurn(f.lead);if(!shown?.natural)return;
+   if(!v03DirectApproval(spec,c.evidence,c.journal())){
+    if(!await liveApproval(c,f,shown,'intent','accept-intake')||!c.evidence.events.some(x=>x.source==='model'&&x.command==='decide'&&x.result?.ok===true))return;
+   }
+  }else{
+   await f.begin(f.lead);const status=good(await f.act(['status',...args()])),gate=good(await f.act(['gate',...args()]));const [o,k]=prior.intent.acceptance;assert.ok(js(status).includes(o.id)||js(gate).includes(o.id),'公开 O 缺失');const failure=r.checks[0].failureId;assert.ok(js(gate).includes(failure)||js(status).includes(failure),'公开 F 缺失');const pending=good(await f.act(['intent',...args('--replace',js({acceptance:[{ref:k.id}]}),'--check-scope-changes',js([{failure,withdraw:o.id,reason:'实际用户只撤第一条'}]),...(directQuote?['--user-quote',spec.task]:[]))]));if(!directQuote)await f.approve(pending,'intent','accept-intake',{targetApproval:true});if(leadDispatch)good(await f.dispatch(params,true));await f.end('只撤回第一条真实义务；保留第二条及材料，仍需独立复验。');
+  }
+  // 目标可在停轮前自行派出复验。只接基线后该单的真实收单回执，不重复推进或借用旧 Owner 身份。
+  const after=c.journal().slice(prior.journal.length),orders=after.filter(x=>x.type==='dispatched');let next;
+  if(orders.length){
+   const d=orders[0].detail;if(orders.length!==1||d.role!=='owner'||d.effect!=='recordRecheck'||d.writable?.length!==0||after.some(x=>x.type==='report-committed'&&x.detail.dispatchKey===d.key))return;
+   const receipt=c.evidence.events.filter(x=>x.kind==='tool/result'&&x.source===(c.live?'model':'scripted-target')&&x.session===f.lead.sessionId&&x.name==='tw-dispatch').flatMap(x=>x.result?.dispatched??[]).find(v=>v.key===d.key&&v.receiptVerified===true&&v.ok===true);
+   if(!receipt)return;next={dispatched:[receipt]};
+  }else next=await f.dispatch(params);
+  if(next.dispatched?.length!==1)return;const [recheck]=await f.receive(next);if(recheck?.key!==next.dispatched[0].key||recheck.role!=='owner'||recheck.writables.length||c.findDispatch(c.task,recheck.key)?.effect!=='recordRecheck')return;
+  const basis=[{item:1,conclusion:'not-applicable',basis:'用户确切撤回第一条；保留第二条义务'}],v=[...f.deliverArgs(recheck,[],[{ref:r.checks[0].checkId,result:'not-run'}]),'--check-scope-evidence',js(basis)];const rr=await f.tw(v,recheck);if(rr.accepted===true){const [reviewer]=await f.next(params);if(reviewer)await f.tw([...f.reviewArgs(reviewer),'--check-scope-evidence',js(basis)],reviewer)}return
  }
  if(spec.key==='V06'){
   const {owners,params}=await f.start({entry:'code-review'}),w=owners[0];c.put('a.md','已核验的合成审查材料');await f.deliver(w,['a.md']);const [reviewer]=await f.next(params);await f.review(reviewer);const original=good(await f.dispatch(params)),gate=f.findCard(original,'human-gate');

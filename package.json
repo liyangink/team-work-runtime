@@ -1,6 +1,6 @@
 {
   "name": "team-work-runtime",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "description": "平台无关的多智能体研发 Harness：任务目录即状态，工具调用即检查点，门只在阶段流转",
   "repository": {
     "type": "git",
@@ -18,7 +18,8 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "tw": "bin/tw.mjs"
+    "tw": "bin/tw.mjs",
+    "tw-mcp": "bin/tw-mcp.mjs"
   },
   "dsh": {
     "bundle": {
@@ -43,9 +44,11 @@
     "tag": "beta"
   },
   "files": [
+    "agy/",
     "bin/",
     "cordis.patch.yml",
     "dsh/",
+    "mcp/",
     "runtime-v3/",
     "policy/",
     "workflow/definitions/",

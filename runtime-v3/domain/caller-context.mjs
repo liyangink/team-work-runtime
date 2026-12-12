@@ -6,6 +6,8 @@ export const invocation=()=>calls.getStore()??null
 export const withHostInvocation=(caller,config,fn)=>calls.run({caller,config,surface:'native'},fn)
 // 私有适配器才有受控推进及自动 abort 入口；公开参数无此槽。
 export const withDispatchInvocation=(caller,config,fn)=>calls.run({caller,config,surface:'dispatch'},fn)
+// 终端/MCP 适配器在非原生身份下传递并发隔离的配置快照，不触发 nativeInvocation()。
+export const withTerminalConfig=(config,fn)=>calls.run({caller:null,config,surface:'cli'},fn)
 export const nativeInvocation=()=>['native','dispatch'].includes(invocation()?.surface)
 export const controlledDispatch=d=>d?.briefVersion===1&&d?.originSurface==='NativeBound'&&d?.managedBy==='dsh-dispatch'
 // 同一次公共调用的短暂观测信息，只描述真实成功/未证写入，不参与授权或持久化。

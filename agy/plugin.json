@@ -1,0 +1,11 @@
+{
+  "name": "team-work-runtime",
+  "displayName": "Team-Work Runtime",
+  "description": "通过 MCP + ACP 调度 DSH 多智能体团队执行 team-work-runtime 研发工作流，并支持波次结项自动唤醒原对话。",
+  "version": "1.1.7",
+  "suggestedPrompts": [
+    "使用 team-work 流程开启一个新研发任务，先做需求与方案设计",
+    "用 team-work 对当前代码变更发起独立代码审查",
+    "查看当前 team-work 任务在途成员进展与待决事项"
+  ]
+}

@@ -4867,6 +4867,80 @@ export async function executeDispatchCommand(argv,opts){
     return executeObserved(parsed,opts)
   })
 }
+
+// TODO(spec-card-vNext): 临时只读终端投递读取接缝（供外部 MCP 适配器获取被 public-view 投影裁剪的冻结正文、modelRef 与续派派生字段）。
+export async function readTerminalDispatchRecord(projectRoot, taskName, dispatchKey) {
+  if (nativeInvocation()) throw fail("AUTH_ACTOR_INVALID", "终端投递记录仅限非原生终端适配器调用。")
+  const { workflow, policy } = await loadDefinitions(projectRoot)
+  const task = await loadTask(projectRoot, taskName, { workflow, policy })
+  const stage = currentStageOf(task.journal, task.scope)
+  const registry = await readRegistry(task)
+  if (registry.corrupt) {
+    throw fail("AGENTS_STATE_CORRUPT", "会话登记簿不可验证，保留原文件且不创建、不补派：" + registry.corrupt)
+  }
+  const items = await inflightDispatches(projectRoot, task, stage, { includePrompt: true })
+  const item = items.find((entry) => entry.key === dispatchKey)
+  const rawDetail = task.journal.find((e) => e.type === "dispatched" && e.detail?.key === dispatchKey)?.detail
+  if (!item || !rawDetail || controlledDispatch(rawDetail) || !rawDetail.lease || typeof rawDetail.prompt !== "string" || !item.promptFrozen || sha256(rawDetail.prompt) !== rawDetail.lease.deliveryRef?.digest) {
+    throw fail("DISPATCH_NOT_READY", "没有可核验的终端原单。")
+  }
+  if (item.modelRefUnresolved) {
+    throw fail("MODEL_REF_UNRESOLVED", "当前派单缺少可解析模型引用，拒绝创建会话。")
+  }
+  const agentMaps = registry.mappings ?? {}
+  const sessionId = item.expectedAgentId ?? null
+  // 计算降级基准时排除本轮刚写入的 dispatchKey 自身，避免 lastDispatchModelRefFor 误匹配当前新模型掩盖 modelStaleForSession。
+  const priorTask = {
+    ...task,
+    journal: task.journal.filter((e) => !(e.type === "dispatched" && e.detail?.key === dispatchKey)),
+  }
+  const firstRef = (sessionId ? sessionFirstModelRef(priorTask, agentMaps, rawDetail.role, rawDetail.package ?? null, sessionId) : null)
+    ?? lastDispatchModelRefFor(priorTask, rawDetail.role, rawDetail.package ?? null)
+    ?? firstDispatchModelRef(priorTask, rawDetail.role, rawDetail.package ?? null)
+  const modelStaleForSession = Boolean(sessionId && rawDetail.continuation && firstRef && item.modelRef && !modelRefsEqual(firstRef, item.modelRef))
+  return {
+    ok: true,
+    task: taskName,
+    stage,
+    key: item.key,
+    waveId: item.waveId ?? null,
+    role: item.role,
+    package: item.package ?? null,
+    round: item.round,
+    kind: item.kind,
+    delivery: item.prompt,
+    promptDigest: item.promptDigest,
+    modelRef: item.modelRef ?? null,
+    modelSource: item.modelSource ?? null,
+    continuation: Boolean(item.continuation),
+    rebuildsFreshSession: Boolean(item.rebuildsFreshSession),
+    sessionReset: Boolean(item.sessionReset),
+    expectedAgentId: item.expectedAgentId ?? null,
+    expectedAgentIdReleased: item.expectedAgentIdReleased ?? null,
+    expectedAgentIdMissing: Boolean(item.expectedAgentIdMissing),
+    modelStaleForSession,
+    mappedAgentId: item.mappedAgentId ?? null,
+    registered: item.registered,
+    writerSafety: item.writerSafety ?? null,
+    writable: item.writable ?? [],
+  }
+}
+
+// TODO(spec-card-vNext): 临时只读终端在途列表接缝（纯只读查询，不含 prompt 正文，服务 tw-progress、wait-inflight 与 onSettled 交卷核验）。
+export async function listTerminalInflight(projectRoot, taskName) {
+  if (nativeInvocation()) throw fail("AUTH_ACTOR_INVALID", "终端在途列表仅限非原生终端适配器调用。")
+  const { workflow, policy } = await loadDefinitions(projectRoot)
+  const task = await loadTask(projectRoot, taskName, { workflow, policy })
+  const stage = currentStageOf(task.journal, task.scope)
+  const items = await inflightDispatches(projectRoot, task, stage, { includePrompt: false })
+  const reportedKeys = [
+    ...new Set([
+      ...task.reports.map((r) => r.dispatchKey).filter(Boolean),
+      ...task.journal.filter((ev) => ev.type === "report-committed" && ev.detail?.dispatchKey).map((ev) => ev.detail.dispatchKey),
+    ]),
+  ]
+  return { ok: true, task: taskName, stage, items, reportedKeys }
+}
 async function executeObserved(parsed,opts){
   let result=await twInner(parsed,opts)
   if(parsed.kind!=='command'||!recordObject(result))return result

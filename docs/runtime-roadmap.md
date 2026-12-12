@@ -4,9 +4,9 @@
 
 ## v3 里程碑（工具中心重写）
 
-### 跨宿主 MCP+ACP 桥接与 DSH 同进程 Socket 接入（设计草案，尚未实施）
+### 跨宿主 MCP+ACP 桥接与 DSH 同进程 Socket 接入（M1/M2 已完成实施与真机基本流程验证）
 
-[接口与架构设计草案](twr-mcp-acp-design.md)已完成对齐及 DSH `0.2.2-rc.5` / Antigravity `agentapi` 只读探针验证：**当前仅落盘设计文档与配套独立仓库 `dsh-plugin-acp-socket` 说明，尚未实施任何运行时代码，不得描述为已可用**。目标：在保持 `runtime-v3/`、`workflow/`、`team-work/` 与 `dsh/` 零改动的前提下，于 `team-work-runtime` 新增通用 `PlatformBinding`（`bin/tw-mcp.mjs` + `mcp/` 暴露 `tw`/`tw-dispatch`/`tw-progress` 及 `PlatformRunner` 抽象 + `agy/` 原生 Sidecar 主动唤醒装配），对接独立通用的 `dsh-plugin-acp-socket`（监听 `$DSH_HOME/acp-<profile>.sock`、动态挂载宿主 `@deepseek-ai/dsh-acp` 并提供脱敏配置读取、显式标题锁定与会话状态核验），分 M1（最小闭环）与 M2（原生唤醒与鲁棒性补齐）两阶段实施。
+[接口与架构设计文档](twr-mcp-acp-design.md)已完成 M1 与 M2 实施（`v1.1.7`），并通过 M1 与 M2 两轮独立技术专家（Expert）与独立架构挑战者（Challenger）代码复核（均 `approve`）及 Antigravity + DSH Desktop 真机基本流程联调。当前已落地：在保持 `workflow/`、`team-work/` 与 `dsh/` 零改动及 `runtime-v3/` 仅 2 处极小只读/上下文接缝的前提下，于 `team-work-runtime` 新增通用 `PlatformBinding`（`bin/tw-mcp.mjs` + `mcp/` 暴露 `tw`/`tw-dispatch`/`tw-progress` 及 `PlatformRegistry` 抽象 + `agy/` 自包含原生插件包，含 Hook 会话追踪与 Sidecar `agentapi` 主动唤醒），对接独立通用仓库 `dsh-plugin-acp-socket`（`0.0.1`，监听 `$DSH_HOME/acp-<profile>.sock`、动态挂载宿主 `@deepseek-ai/dsh-acp` 并提供脱敏配置读取、显式标题锁定与会话状态核验）。当前已完成 L1 全量单元测试与 `dry-run pack` 打包清单校验；完整 L2（`test:e2e`）与发布验收（`prepublishOnly`）尚未运行。
 
 ### 工作进程证据修复及四格独立复测（四格均已尝试，待验收）
 

@@ -1,0 +1,12 @@
+{
+  "command": "node",
+  "args": [
+    "index.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "TWR 成员结项唤醒",
+  "description": "监听本机 Unix Socket 接收 TWR 波次结项与看门狗事件，自动通过 agentapi 唤醒原对话继续推进。",
+  "agent_permissions": {
+    "allows_user_interactions": false
+  }
+}

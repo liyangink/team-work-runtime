@@ -6,6 +6,59 @@ import { promisify } from "node:util";
 import { AcpClient } from "./acp-client.mjs";
 
 const execFileAsync = promisify(execFile);
+const DEFAULT_CONTROL_TIMEOUT_MS = 5_000;
+const DEFAULT_SETUP_TIMEOUT_MS = 20_000;
+const VALID_TIER_KEYS = new Set(["junior", "senior", "expert"]);
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateDshTiersStructure(tiers) {
+  if (!isPlainObject(tiers)) {
+    const err = new Error("DSH team-work-dsh.tiers 结构损坏：tiers 必须是 JSON 对象");
+    err.code = "DSH_CONFIG_CORRUPT";
+    throw err;
+  }
+  const keys = Object.keys(tiers);
+  if (keys.length === 0) {
+    const err = new Error("DSH 中 team-work-dsh 插件尚未配置三档 tiers；请先在 DSH 插件设置页保存 junior/senior/expert 模型后重试");
+    err.code = "DSH_PLUGIN_UNCONFIGURED";
+    throw err;
+  }
+  for (const key of keys) {
+    if (!VALID_TIER_KEYS.has(key)) {
+      const err = new Error(`DSH team-work-dsh.tiers 含未知档位键：${key}`);
+      err.code = "DSH_CONFIG_CORRUPT";
+      throw err;
+    }
+    const rawEntry = tiers[key];
+    const candidates = Array.isArray(rawEntry) ? rawEntry : [rawEntry];
+    if (candidates.length === 0) {
+      const err = new Error(`DSH team-work-dsh.tiers.${key} 候选数组不能为空`);
+      err.code = "DSH_CONFIG_CORRUPT";
+      throw err;
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (!isPlainObject(c) || typeof c.provider !== "string" || !c.provider.trim() || typeof c.model !== "string" || !c.model.trim()) {
+        const err = new Error(`DSH team-work-dsh.tiers.${key}[${i}] 缺少非空 provider/model`);
+        err.code = "DSH_CONFIG_CORRUPT";
+        throw err;
+      }
+      if (Object.hasOwn(c, "effort") && (typeof c.effort !== "string" || !c.effort.trim() || c.effort.trim() === "none")) {
+        const err = new Error(`DSH team-work-dsh.tiers.${key}[${i}].effort 非法`);
+        err.code = "DSH_CONFIG_CORRUPT";
+        throw err;
+      }
+      if (Object.hasOwn(c, "family") && (typeof c.family !== "string" || !c.family.trim())) {
+        const err = new Error(`DSH team-work-dsh.tiers.${key}[${i}].family 必须是非空字符串`);
+        err.code = "DSH_CONFIG_CORRUPT";
+        throw err;
+      }
+    }
+  }
+}
 
 function connectUnixSocket(socketPath, timeoutMs = 800) {
   return new Promise((resolve, reject) => {
@@ -55,22 +108,31 @@ export class DshAcpPlatform {
   #connectedSocketPath = null;
   #connectStream;
   #socketCandidates;
+  #resolveSocketCandidates;
   #checkTwBinary;
   #expectedVersion;
   #logger;
+  #controlTimeoutMs;
+  #setupTimeoutMs;
 
   constructor({
     connectStream,
     socketCandidates,
+    resolveSocketCandidates,
     checkTwBinary,
     expectedVersion,
     logger,
+    controlTimeoutMs = DEFAULT_CONTROL_TIMEOUT_MS,
+    setupTimeoutMs = DEFAULT_SETUP_TIMEOUT_MS,
   } = {}) {
     this.#connectStream = connectStream;
     this.#socketCandidates = socketCandidates;
+    this.#resolveSocketCandidates = resolveSocketCandidates;
     this.#checkTwBinary = checkTwBinary ?? defaultCheckTwBinary;
     this.#expectedVersion = expectedVersion;
     this.#logger = logger;
+    this.#controlTimeoutMs = controlTimeoutMs;
+    this.#setupTimeoutMs = setupTimeoutMs;
   }
 
   get socketPath() {
@@ -78,6 +140,7 @@ export class DshAcpPlatform {
   }
 
   #resolveCandidates() {
+    if (typeof this.#resolveSocketCandidates === "function") return this.#resolveSocketCandidates();
     if (typeof this.#socketCandidates === "function") return this.#socketCandidates();
     if (Array.isArray(this.#socketCandidates)) return this.#socketCandidates;
     const out = [];
@@ -110,9 +173,11 @@ export class DshAcpPlatform {
           }
         }
         if (!stream) {
-          throw new Error(
+          const offlineErr = new Error(
             `无法连接 DSH Socket 插件（已尝试：${errors.join("; ")}）。请先启动已安装 dsh-plugin-acp-socket 的 DSH Desktop/Web，或设置 TWR_ACP_SOCKET。`,
           );
+          offlineErr.code = "DSH_OFFLINE";
+          throw offlineErr;
         }
       }
 
@@ -126,10 +191,14 @@ export class DshAcpPlatform {
 
       // TWR 业务隔离决策保留在 TWR 自身：按连接屏蔽 DSH 原生 tw 与 tw-dispatch 工具，消除 AUTH_ACTOR_INVALID 死锁。
       try {
-        await client.request("dsh/configure_connection", {
-          agentPreset: "standard",
-          denyTools: ["tw", "tw-dispatch"],
-        });
+        await client.request(
+          "dsh/configure_connection",
+          {
+            agentPreset: "standard",
+            denyTools: ["tw", "tw-dispatch"],
+          },
+          { timeoutMs: this.#controlTimeoutMs },
+        );
       } catch (err) {
         client.close(err);
         throw err;
@@ -149,7 +218,7 @@ export class DshAcpPlatform {
 
   #clientInit = new WeakMap();
 
-  async #ensureInitializedClient() {
+  async #ensureInitializedClient(signal) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const client = await this.#ensureClient();
       if (client.closed) continue;
@@ -161,7 +230,7 @@ export class DshAcpPlatform {
       if (state.initialized) return client;
       if (!state.promise) {
         state.promise = client
-          .request("initialize", { protocolVersion: 1, clientCapabilities: {} })
+          .request("initialize", { protocolVersion: 1, clientCapabilities: {} }, { timeoutMs: this.#setupTimeoutMs, signal })
           .then(() => {
             state.initialized = true;
           })
@@ -169,22 +238,47 @@ export class DshAcpPlatform {
             state.promise = null;
           });
       }
-      await state.promise;
+      try {
+        await state.promise;
+      } catch (err) {
+        if (err?.code === "REQUEST_TIMEOUT" || err?.code === "ABORTED") {
+          throw err;
+        }
+        if (client.closed) continue;
+        throw err;
+      }
       if (!client.closed) return client;
     }
     throw new Error("DSH ACP 连接在握手期间反复关闭，初始化失败");
   }
 
-  async readPlatformTiers() {
-    const client = await this.#ensureClient();
-    const res = await client.request("dsh/get_plugin_config", { id: "team-work-dsh" });
+  async readPlatformTiers(signal) {
+    let client;
+    try {
+      client = await this.#ensureClient();
+    } catch (err) {
+      if (!err.code && /无法连接|ECONNREFUSED|ENOENT|连接超时/.test(String(err?.message ?? ""))) {
+        err.code = "DSH_OFFLINE";
+      }
+      throw err;
+    }
+    const res = await client.request(
+      "dsh/get_plugin_config",
+      { id: "team-work-dsh" },
+      { timeoutMs: this.#controlTimeoutMs, signal },
+    );
     if (!res?.found) {
-      throw new Error("DSH 当前 Profile 未安装或未启用 team-work-dsh 插件；请先在 DSH 插件页启用并配置三档 tiers");
+      const err = new Error("DSH 当前 Profile 未安装或未启用 team-work-dsh 插件；请先在 DSH 插件页启用并配置三档 tiers");
+      err.code = "DSH_PLUGIN_UNCONFIGURED";
+      throw err;
     }
-    const tiers = res.value?.tiers ?? {};
-    if (!tiers || typeof tiers !== "object" || Object.keys(tiers).length === 0) {
-      throw new Error("DSH 中 team-work-dsh 插件尚未配置三档 tiers；请先在 DSH 插件设置页保存 junior/senior/expert 模型后重试");
+    if (!res.value || res.value.tiers === undefined || res.value.tiers === null) {
+      const err = new Error("DSH 中 team-work-dsh 插件尚未配置三档 tiers；请先在 DSH 插件设置页保存 junior/senior/expert 模型后重试");
+      err.code = "DSH_PLUGIN_UNCONFIGURED";
+      throw err;
     }
+    const tiers = res.value.tiers;
+    validateDshTiersStructure(tiers);
     return {
       platform: this.id,
       entryId: "team-work-dsh",
@@ -193,7 +287,8 @@ export class DshAcpPlatform {
     };
   }
 
-  async preflight(projectRoot) {
+  async preflight(projectRoot, { requireTwCli = true } = {}) {
+    if (!requireTwCli) return;
     await this.#checkTwBinary({ projectRoot, expectedVersion: this.#expectedVersion });
   }
 
@@ -204,11 +299,12 @@ export class DshAcpPlatform {
     modelRef,
     title,
     prompt,
+    signal,
     onSessionBound,
     onProgress,
     onSettled,
   }) {
-    const client = await this.#ensureInitializedClient();
+    const client = await this.#ensureInitializedClient(signal);
     let targetSessionId = sessionId;
 
     if (mode === "new") {
@@ -216,29 +312,41 @@ export class DshAcpPlatform {
       if (!modelRef?.provider || typeof targetModel !== "string" || !targetModel.trim()) {
         throw new Error("缺少有效的约定模型 modelRef（provider/modelName），拒绝回退到默认模型");
       }
-      const created = await client.request("session/new", { cwd, mcpServers: [] });
+      const created = await client.request("session/new", { cwd, mcpServers: [] }, { timeoutMs: this.#setupTimeoutMs, signal });
       targetSessionId = created.sessionId;
       try {
         // 严格模型报错红线：切换失败立即销毁空会话并抛错，绝不回退其他模型。
-        await client.request("session/set_config_option", {
-          sessionId: targetSessionId,
-          configId: "model",
-          value: JSON.stringify([modelRef.provider, targetModel]),
-        });
-        if (modelRef.effort) {
-          await client.request("session/set_config_option", {
+        await client.request(
+          "session/set_config_option",
+          {
             sessionId: targetSessionId,
-            configId: "reasoning_effort",
-            value: modelRef.effort,
-          });
+            configId: "model",
+            value: JSON.stringify([modelRef.provider, targetModel]),
+          },
+          { timeoutMs: this.#setupTimeoutMs, signal },
+        );
+        if (modelRef.effort) {
+          await client.request(
+            "session/set_config_option",
+            {
+              sessionId: targetSessionId,
+              configId: "reasoning_effort",
+              value: modelRef.effort,
+            },
+            { timeoutMs: this.#setupTimeoutMs, signal },
+          );
         }
-        await client.request("dsh/session_rename", {
-          sessionId: targetSessionId,
-          title,
-        });
+        await client.request(
+          "dsh/session_rename",
+          {
+            sessionId: targetSessionId,
+            title,
+          },
+          { timeoutMs: this.#controlTimeoutMs, signal },
+        );
         await onSessionBound?.(targetSessionId);
       } catch (error) {
-        await client.request("session/close", { sessionId: targetSessionId }).catch(() => {});
+        await client.request("session/close", { sessionId: targetSessionId }, { timeoutMs: this.#controlTimeoutMs }).catch(() => {});
         throw new Error(`成员会话准备或模型切换失败（已清理空会话，请检查 DSH 模型目录与配置）：${String(error?.message ?? error)}`);
       }
     } else if (mode === "followup") {
@@ -247,21 +355,21 @@ export class DshAcpPlatform {
       }
       // 严禁对当前连接已激活的会话调 session/resume（DSH 必报 -32602 session is already active）
       if (title) {
-        await client.request("dsh/session_rename", { sessionId: targetSessionId, title });
+        await client.request("dsh/session_rename", { sessionId: targetSessionId, title }, { timeoutMs: this.#controlTimeoutMs, signal });
       }
       await onSessionBound?.(targetSessionId);
     } else if (mode === "resume") {
       if (!targetSessionId) {
         throw new Error("续派 resume 模式缺少目标 sessionId");
       }
-      await client.request("session/resume", { sessionId: targetSessionId, cwd, mcpServers: [] });
+      await client.request("session/resume", { sessionId: targetSessionId, cwd, mcpServers: [] }, { timeoutMs: this.#setupTimeoutMs, signal });
       try {
         if (title) {
-          await client.request("dsh/session_rename", { sessionId: targetSessionId, title });
+          await client.request("dsh/session_rename", { sessionId: targetSessionId, title }, { timeoutMs: this.#controlTimeoutMs, signal });
         }
         await onSessionBound?.(targetSessionId);
       } catch (error) {
-        await client.request("session/close", { sessionId: targetSessionId }).catch(() => {});
+        await client.request("session/close", { sessionId: targetSessionId }, { timeoutMs: this.#controlTimeoutMs }).catch(() => {});
         throw error;
       }
     } else {
@@ -272,9 +380,9 @@ export class DshAcpPlatform {
     return { sessionId: targetSessionId, started: true };
   }
 
-  async inspectSession(sessionId) {
+  async inspectSession(sessionId, signal) {
     const client = await this.#ensureClient();
-    return client.request("dsh/session_status", { sessionId });
+    return client.request("dsh/session_status", { sessionId }, { timeoutMs: this.#controlTimeoutMs, signal });
   }
 
   getCachedProgress(sessionId) {
@@ -282,9 +390,20 @@ export class DshAcpPlatform {
     return this.#client.getProgress(sessionId);
   }
 
-  async closeSession(sessionId) {
-    const client = await this.#ensureInitializedClient();
-    await client.request("session/close", { sessionId });
+  getLastReply(sessionId) {
+    if (!this.#client || this.#client.closed) return null;
+    return this.#client.getLastReply(sessionId);
+  }
+
+  async cancelSession(sessionId) {
+    if (!this.#client || this.#client.closed) return false;
+    await this.#client.cancelTurn(sessionId);
+    return true;
+  }
+
+  async closeSession(sessionId, signal) {
+    const client = await this.#ensureInitializedClient(signal);
+    await client.request("session/close", { sessionId }, { timeoutMs: this.#controlTimeoutMs, signal });
   }
 
   close() {

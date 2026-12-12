@@ -673,6 +673,9 @@ test("5. agy/ 原生插件静态契约：无符号链接、无越界依赖、Man
   const skillText = await fsp.readFile(path.join(agyDir, "skills/team-work/SKILL.md"), "utf8");
   assert.ok(skillText.startsWith("---\nname: team-work\n"));
 
+  const dispatchSkillText = await fsp.readFile(path.join(agyDir, "skills/agent-dispatch/SKILL.md"), "utf8");
+  assert.ok(dispatchSkillText.startsWith("---\nname: agent-dispatch\n"));
+
   // 遍历 agy/ 确认无符号链接且所有 JS 脚本不越界相对 import
   const allFiles = [];
   function walk(dir) {

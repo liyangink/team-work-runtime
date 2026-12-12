@@ -1,5 +1,5 @@
 import { StringDecoder } from "node:string_decoder";
-import { dispatchToolCall, MCP_INSTRUCTIONS, TOOL_DEFINITIONS } from "./tools.mjs";
+import { dispatchToolCall, getToolDefinitions, MCP_INSTRUCTIONS } from "./tools.mjs";
 
 const SUPPORTED_PROTOCOL_VERSION = "2024-11-05";
 const DEFAULT_MAX_FRAME_BYTES = 16 * 1024 * 1024;
@@ -15,6 +15,8 @@ export function createMcpServer({
   input = process.stdin,
   output = process.stdout,
   dispatcher,
+  executionEngine = null,
+  env = process.env,
   version = "0.0.0",
   maxFrameBytes = DEFAULT_MAX_FRAME_BYTES,
   logger,
@@ -98,7 +100,7 @@ export function createMcpServer({
       } else if (method === "ping") {
         result = {};
       } else if (method === "tools/list") {
-        result = { tools: TOOL_DEFINITIONS };
+        result = { tools: getToolDefinitions({ includeDirect: Boolean(executionEngine) }) };
       } else if (method === "tools/call") {
         if (!isPlainObject(msg.params) || typeof msg.params.name !== "string" || !msg.params.name) {
           const err = new Error("tools/call params.name 必须是非空字符串");
@@ -114,11 +116,14 @@ export function createMcpServer({
         const toolArgs = msg.params.arguments ?? {};
         let payload;
         try {
-          payload = await dispatchToolCall(toolName, toolArgs, dispatcher);
+          payload = await dispatchToolCall(toolName, toolArgs, dispatcher, { executionEngine, env });
         } catch (toolErr) {
-          // 协议层参数校验失败与未知工具仍返回 JSON-RPC -32602；业务运行时诊断错误转结构化可读 isError 工具回执
+          // 协议层参数校验失败与未知工具仍返回 JSON-RPC -32602；业务运行时诊断错误保留其 code 并转可读 isError 回执
           if (typeof toolErr?.code === "number") throw toolErr;
-          payload = { ok: false, code: "TOOL_EXECUTION_ERROR", message: String(toolErr?.message ?? toolErr) };
+          const errCode = typeof toolErr?.code === "string" && toolErr.code.trim()
+            ? toolErr.code.trim()
+            : "TOOL_EXECUTION_ERROR";
+          payload = { ok: false, code: errCode, message: String(toolErr?.message ?? toolErr) };
         }
         const isError = payload?.ok === false;
         result = {

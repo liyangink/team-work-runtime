@@ -2,7 +2,7 @@
   "twr-record-conversation": {
     "PreToolUse": [
       {
-        "matcher": "^(?:call_mcp_tool|mcp_tool|.*tw[-_]dispatch.*)$",
+        "matcher": "^(?:call_mcp_tool|mcp_tool|.*(?:tw[-_]dispatch|tw[-_]progress|tw[-_]config[-_]open|tw[-_]app[-_]|agent[-_](?:models|spawn|followup|status)|(?:^|[_:/])tw$).*)$",
         "hooks": [
           {
             "type": "command",

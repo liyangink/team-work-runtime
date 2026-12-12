@@ -3,6 +3,16 @@ import { StringDecoder } from "node:string_decoder";
 const DEFAULT_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 const MAX_RECENT_ACTIONS = 5;
 const MAX_RETAINED_SLOTS = 64;
+const MAX_LAST_TEXT_BYTES = 64 * 1024;
+
+function sliceTailUtf8(text, maxBytes = MAX_LAST_TEXT_BYTES) {
+  if (typeof text !== "string" || !text) return { text: "", truncated: false };
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= maxBytes) return { text, truncated: false };
+  let start = buf.length - maxBytes;
+  while (start < buf.length && (buf[start] & 0xc0) === 0x80) start += 1;
+  return { text: buf.subarray(start).toString("utf8"), truncated: true };
+}
 
 function summarizeToolTarget(params) {
   const input = params?.rawInput ?? params?.input ?? params;
@@ -132,18 +142,77 @@ export class AcpClient {
     return job;
   }
 
-  request(method, params) {
+  /**
+   * 发送 JSON-RPC 2.0 请求，支持单请求超时与 AbortSignal；
+   * 超时/取消仅从 #pending 摘除并 reject，绝不断开共享底层 Socket。
+   */
+  request(method, params, { timeoutMs, signal } = {}) {
+    if (signal?.aborted) {
+      const abortErr = new Error(`ACP 请求已中止：${method}`);
+      abortErr.code = "ABORTED";
+      return Promise.reject(abortErr);
+    }
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       if (this.#closed) {
         reject(new Error("ACP 客户端已关闭"));
         return;
       }
-      this.#pending.set(id, { resolve, reject });
+      let timer = null;
+      let settled = false;
+      const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (signal) {
+          signal.removeEventListener?.("abort", onAbort);
+        }
+      };
+      const finishResolve = (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+      const onAbort = () => {
+        this.#pending.delete(id);
+        const err = new Error(`ACP 请求已中止：${method}`);
+        err.code = "ABORTED";
+        finishReject(err);
+      };
+
+      if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          this.#pending.delete(id);
+          const err = new Error(`ACP 请求超时（${timeoutMs}ms）：${method}`);
+          err.code = "REQUEST_TIMEOUT";
+          finishReject(err);
+        }, timeoutMs);
+        timer.unref?.();
+      }
+      if (signal) {
+        signal.addEventListener?.("abort", onAbort, { once: true });
+      }
+
+      this.#pending.set(id, { resolve: finishResolve, reject: finishReject });
       this.#send({ jsonrpc: "2.0", id, method, params }).catch((err) => {
-        if (this.#pending.delete(id)) reject(err);
+        if (this.#pending.delete(id)) finishReject(err);
       });
     });
+  }
+
+  /**
+   * 仅向远端会话发送标准取消通知，严禁关闭共享 Unix Socket。
+   */
+  cancelTurn(sessionId) {
+    return this.notify("session/cancel", { sessionId });
   }
 
   notify(method, params) {
@@ -198,6 +267,7 @@ export class AcpClient {
       toolCalls: new Map(),
       contextTokens: undefined,
       lastText: "",
+      lastTextTruncated: false,
     };
     slot.lastEventAt = now;
     const upd = params.update ?? params;
@@ -246,7 +316,9 @@ export class AcpClient {
           ? upd.text
           : "";
       if (chunkText) {
-        slot.lastText = (slot.lastText + chunkText).slice(-400);
+        const sliced = sliceTailUtf8(slot.lastText + chunkText, MAX_LAST_TEXT_BYTES);
+        slot.lastText = sliced.text;
+        slot.lastTextTruncated = Boolean(slot.lastTextTruncated || sliced.truncated);
       }
     } else if (kind === "usage_update" || typeof upd.contextTokens === "number") {
       if (typeof upd.contextTokens === "number") slot.contextTokens = upd.contextTokens;
@@ -273,6 +345,7 @@ export class AcpClient {
       toolCalls: new Map(),
       contextTokens: undefined,
       lastText: "",
+      lastTextTruncated: false,
     });
     if (this.#slots.size > MAX_RETAINED_SLOTS) {
       for (const oldSid of this.#slots.keys()) {
@@ -283,6 +356,7 @@ export class AcpClient {
       }
     }
 
+    // session/prompt 为全回合阻塞调用，严禁设短超时（由看门狗与显式取消监管）
     const promptPromise = this.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text: promptText }],
@@ -296,6 +370,7 @@ export class AcpClient {
         onSettled?.({
           stopReason: res?.stopReason ?? "end_turn",
           ...(slot?.lastText ? { lastText: slot.lastText } : {}),
+          ...(slot?.lastTextTruncated ? { lastTextTruncated: true } : {}),
         });
       },
       (err) => {
@@ -306,9 +381,19 @@ export class AcpClient {
           stopReason: "error",
           error: String(err?.message ?? err),
           ...(slot?.lastText ? { lastText: slot.lastText } : {}),
+          ...(slot?.lastTextTruncated ? { lastTextTruncated: true } : {}),
         });
       },
     );
+  }
+
+  getLastReply(sessionId) {
+    const slot = this.#slots.get(sessionId);
+    if (!slot || !slot.lastText) return null;
+    return {
+      text: slot.lastText,
+      truncated: Boolean(slot.lastTextTruncated),
+    };
   }
 
   getProgress(sessionId) {

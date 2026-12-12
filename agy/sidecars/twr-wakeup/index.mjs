@@ -16,10 +16,37 @@ const DEFAULT_MAX_FRAME_BYTES = 1024 * 1024;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const MAX_LOG_ROTATIONS = 3;
 const STANDBY_PROBE_INTERVAL_MS = 15000;
+const DEFAULT_MAX_RPC_FRAME_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_PROMPT_BYTES = 128 * 1024;
+const DEFAULT_MAX_REPLY_BYTES = 64 * 1024;
+const DEFAULT_PREVIEW_BYTES = 600;
+const MODEL_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function defaultWakeSocketPath(env = process.env) {
   const custom = env?.TWR_WAKE_SOCKET?.trim();
   return custom || path.join(os.homedir(), ".team-work", "agy-wake.sock");
+}
+
+export function defaultRpcSocketPath(env = process.env) {
+  const custom = env?.TWR_RPC_SOCKET?.trim();
+  return custom || path.join(os.homedir(), ".team-work", "agy-rpc.sock");
+}
+
+function truncateUtf8Bytes(text, maxBytes, suffix = "...") {
+  if (typeof text !== "string" || !text) return { text: "", truncated: false };
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= maxBytes) return { text, truncated: false };
+  const suffixBuf = Buffer.from(suffix, "utf8");
+  const budget = Math.max(0, maxBytes - suffixBuf.length);
+  let end = budget;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return { text: buf.subarray(0, end).toString("utf8") + suffix, truncated: true };
+}
+
+function sanitizePreviewBytes(text, maxBytes = DEFAULT_PREVIEW_BYTES) {
+  if (typeof text !== "string") return "";
+  const cleaned = redactSecrets(text).replace(/[\x00-\x1f\x7f]+/g, " ").trim();
+  return truncateUtf8Bytes(cleaned, maxBytes, "...").text;
 }
 
 function redactSecrets(text) {
@@ -129,13 +156,56 @@ export function formatWakeMessage(event = {}) {
       ? `，待用户决断卡 ${next.pendingDecisionCount} 张`
       : "";
     lines.push(`当前状态：${statusText}${readyHint}${pendingCnt}。`);
-    lines.push(
-      projectRoot
-        ? `请调用 tw({ args: ["status", "--task", "${task}"], projectRoot: "${projectRoot}" }) 或 tw-dispatch({ task: "${task}", projectRoot: "${projectRoot}" }) 核实结果并推进下一阶段。`
-        : `请核实任务「${task}」结果并继续推进下一阶段。`,
-    );
+    if (statusText === "awaiting-user") {
+      lines.push("当前处于等待用户确认状态，请完整向用户呈卡并结束本轮对话，等待用户明确答复（禁止派发成员或自发轮询）。");
+    } else if (statusText === "completed") {
+      lines.push("当前任务已收官完成，请向用户汇报最终结果与关键产物，不要再调用 tw-dispatch 推进。");
+    } else {
+      lines.push(
+        projectRoot
+          ? `请调用 tw({ args: ["status", "--task", "${task}"], projectRoot: "${projectRoot}" }) 或 tw-dispatch({ task: "${task}", projectRoot: "${projectRoot}" }) 核实结果并推进下一阶段。`
+          : `请核实任务「${task}」结果并继续推进下一阶段。`,
+      );
+    }
     return {
       title: `TWR 波次结项 #${task}`,
+      content: lines.join("\n"),
+    };
+  }
+
+  if (kind === "agent-batch-settled") {
+    const batchId = cleanText(event.batchId || "-", 48);
+    const results = Array.isArray(event.results) ? event.results : [];
+    const lines = [
+      `[异构子代理结项] 批次 ${batchId} 全部成员已结束（共 ${results.length} 名）：`,
+    ];
+    for (const r of results.slice(0, 12)) {
+      const label = cleanText(r?.title || r?.model || r?.sessionId || "agent", 48);
+      const platform = cleanText(r?.platform || "-", 12);
+      const status = cleanText(r?.status || "done", 16);
+      const errText = r?.error ? `；错误：${cleanText(r.error, 140)}` : "";
+      const summary = r?.lastReplyPreview ? `；末轮摘要：${sanitizePreviewBytes(r.lastReplyPreview, DEFAULT_PREVIEW_BYTES)}` : "";
+      lines.push(`- [${platform}] ${label}（${cleanText(r?.sessionId || "-", 40)}）：${status}${errText}${summary}`);
+    }
+    lines.push(`如需查看某个成员完整回复，可调用 agent-status({ batchId: "${batchId}", action: "result"${projectRoot ? `, projectRoot: "${projectRoot}"` : ""} })。`);
+    return {
+      title: `异构成员结项 #${batchId}`,
+      content: lines.join("\n"),
+    };
+  }
+
+  if (kind === "agent-batch-stalled") {
+    const batchId = cleanText(event.batchId || "-", 48);
+    const label = cleanText(event.title || event.sessionId || "-", 48);
+    const platform = cleanText(event.platform || "-", 12);
+    const idleSec = typeof event.idleSec === "number" ? event.idleSec : 0;
+    const action = event.currentAction ? `，最后动作：${cleanText(event.currentAction, 80)}` : "";
+    const lines = [
+      `[异构成员静默告警] 批次 ${batchId} [${platform}] ${label}（${cleanText(event.sessionId || "-", 40)}）已静默约 ${idleSec} 秒${action}。`,
+      `可调用一次只读 agent-status({ batchId: "${batchId}", action: "status"${projectRoot ? `, projectRoot: "${projectRoot}"` : ""} }) 核查状态或按需取消。`,
+    ];
+    return {
+      title: `异构成员静默告警 #${batchId}`,
       content: lines.join("\n"),
     };
   }
@@ -496,12 +566,638 @@ export function createWakeupServer({
   return { start, close, socketPath: targetPath };
 }
 
+/**
+ * 创建按 conversationId 分桶串行、跨会话并发的 agentapi 发送调度器（上限 maxConcurrent）。
+ */
+export function createBucketedSender({
+  execFileFn = execFileAsync,
+  maxConcurrent = 8,
+  defaultTimeoutMs = 15000,
+  env = process.env,
+} = {}) {
+  const buckets = new Map();
+  let active = 0;
+  const waiters = [];
+
+  async function acquireSlot() {
+    if (active < maxConcurrent) {
+      active += 1;
+      return;
+    }
+    await new Promise((resolve) => waiters.push(resolve));
+    active += 1;
+  }
+
+  function releaseSlot() {
+    active = Math.max(0, active - 1);
+    const next = waiters.shift();
+    if (next) next();
+  }
+
+  function send({ conversationId, title, content, envOverride, timeoutMs = defaultTimeoutMs }) {
+    const convId = typeof conversationId === "string" ? conversationId.trim() : "";
+    if (!convId) return Promise.reject(new Error("缺少有效 conversationId"));
+    const prev = buckets.get(convId) ?? Promise.resolve();
+    const run = prev
+      .catch(() => {})
+      .then(async () => {
+        await acquireSlot();
+        try {
+          const { command, args } = buildAgentApiInvocation({
+            conversationId: convId,
+            title,
+            content,
+            env: envOverride ?? env,
+          });
+          return await execFileFn(command, args, { timeout: timeoutMs });
+        } finally {
+          releaseSlot();
+        }
+      });
+    const tracked = run.finally(() => {
+      if (buckets.get(convId) === tracked) {
+        buckets.delete(convId);
+      }
+    });
+    buckets.set(convId, tracked);
+    return run;
+  }
+
+  async function drain() {
+    await Promise.allSettled([...buckets.values()]);
+  }
+
+  return { send, drain };
+}
+
+function makeRpcError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+function deriveModelFamily(modelId) {
+  const lower = String(modelId || "").trim().toLowerCase();
+  if (!lower) return "unknown";
+  if (lower.startsWith("claude")) return "claude";
+  if (lower.startsWith("gemini")) return "gemini";
+  if (lower.startsWith("gpt")) return "gpt";
+  return lower.split(/[-_]/)[0] || "unknown";
+}
+
+function parseAvailableModelsFromError(errorText) {
+  const text = String(errorText ?? "");
+  const match = text.match(/available models\s*:\s*([^\n\r}]+)/i);
+  if (!match) return [];
+  const raw = match[1].replace(/["\[\]]/g, "");
+  const ids = raw
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && /^[a-z0-9._:/-]+$/i.test(s));
+  const seen = new Set();
+  const models = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, family: deriveModelFamily(id) });
+  }
+  return models;
+}
+
+function isAssistantTranscriptLine(obj) {
+  if (!obj || typeof obj !== "object") return false;
+  if (obj.source === "MODEL" && obj.type === "PLANNER_RESPONSE" && typeof obj.content === "string" && obj.content.trim()) {
+    return true;
+  }
+  if (obj.role === "assistant" && typeof obj.content === "string" && obj.content.trim()) {
+    return true;
+  }
+  return false;
+}
+
+function extractLastActivityFromLine(obj) {
+  if (!obj || typeof obj !== "object") return "";
+  if (Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0) {
+    const names = obj.tool_calls.map((tc) => tc?.name).filter(Boolean).slice(0, 3);
+    if (names.length > 0) return `tool: ${names.join(", ")}`;
+  }
+  if (isAssistantTranscriptLine(obj)) {
+    return sanitizePreviewBytes(obj.content, 120);
+  }
+  return "";
+}
+
+/**
+ * 构建 Sidecar 暴露给 tw-mcp 的 4 个 AGY 代理方法。
+ */
+export function createAgyRpcHandlers({
+  lsAddress,
+  csrfToken,
+  agentapiExe,
+  appDataDir,
+  convRpcFn,
+  execFileFn = execFileAsync,
+  sender,
+  logger,
+  maxPromptBytes = DEFAULT_MAX_PROMPT_BYTES,
+  env = process.env,
+} = {}) {
+  const effectiveAppData =
+    (typeof appDataDir === "string" && appDataDir.trim()) ||
+    env?.ANTIGRAVITY_APP_DATA_DIR?.trim() ||
+    path.join(os.homedir(), ".gemini", "antigravity");
+
+  const effectiveLsAddress = (typeof lsAddress === "string" && lsAddress.trim()) || env?.ANTIGRAVITY_LS_ADDRESS?.trim() || "";
+  const effectiveCsrf = (typeof csrfToken === "string" && csrfToken.trim()) || env?.ANTIGRAVITY_CSRF_TOKEN?.trim() || "";
+  const effectiveEnv = {
+    ...env,
+    ...(agentapiExe ? { ANTIGRAVITY_AGENTAPI_EXE: agentapiExe } : {}),
+  };
+  const bucketSender = sender ?? createBucketedSender({ execFileFn, env: effectiveEnv });
+
+  const callConvRpc = convRpcFn ?? (async (method, body) => {
+    if (!effectiveLsAddress) {
+      throw makeRpcError("AGY_AUTH_OR_LS_ERROR", "缺少 ANTIGRAVITY_LS_ADDRESS，无法连接本机 Language Server");
+    }
+    const res = await fetch(`http://${effectiveLsAddress}/product.v1.ConversationService/${method}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+        "x-antigravity-csrf-token": effectiveCsrf,
+      },
+      body: JSON.stringify(body ?? {}),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch {}
+    return { ok: res.ok, status: res.status, text, json };
+  });
+
+  let modelsCache = null;
+
+  async function listModels({ force = false } = {}) {
+    if (!force && modelsCache && Date.now() - modelsCache.fetchedAt < MODEL_LIST_CACHE_TTL_MS) {
+      return { models: modelsCache.models, fetchedAt: modelsCache.fetchedAt, cached: true };
+    }
+    let res;
+    try {
+      res = await callConvRpc("CreateConversation", {
+        model: "__twr_probe_invalid_model__",
+        title: "twr-model-probe",
+      });
+    } catch (err) {
+      throw makeRpcError("AGY_MODEL_LIST_UNAVAILABLE", `拉取 AGY 可用模型失败：${String(err?.message ?? err)}`);
+    }
+    const msgText = res?.json?.message || res?.text || "";
+    const models = parseAvailableModelsFromError(msgText);
+    if (models.length === 0) {
+      throw makeRpcError("AGY_MODEL_LIST_UNAVAILABLE", `无法从 AGY Language Server 解析可用模型列表（status=${res?.status ?? "unknown"}）`);
+    }
+    const fetchedAt = Date.now();
+    modelsCache = { models, fetchedAt };
+    return { models, fetchedAt, cached: false };
+  }
+
+  async function createSession(params = {}) {
+    const leadConversationId = typeof params.leadConversationId === "string" ? params.leadConversationId.trim() : "";
+    const model = typeof params.model === "string" ? params.model.trim() : "";
+    const prompt = typeof params.prompt === "string" ? params.prompt : "";
+    const title = typeof params.title === "string" ? params.title.trim() : "";
+    const tags = Array.isArray(params.tags) ? params.tags.filter((t) => typeof t === "string" && t.trim()) : undefined;
+
+    if (!leadConversationId) {
+      throw makeRpcError("INVALID_PARAMS", "agy/create_session 缺少非空 leadConversationId");
+    }
+    if (!model) {
+      throw makeRpcError("INVALID_PARAMS", "agy/create_session 缺少非空 model");
+    }
+    if (!prompt.trim()) {
+      throw makeRpcError("INVALID_PARAMS", "agy/create_session 缺少非空 prompt");
+    }
+
+    let leadRes;
+    try {
+      leadRes = await callConvRpc("GetConversation", { conversationId: leadConversationId });
+    } catch (err) {
+      throw makeRpcError("AGY_AUTH_OR_LS_ERROR", `查询 Lead 对话项目失败：${String(err?.message ?? err)}`);
+    }
+    if (!leadRes?.ok) {
+      throw makeRpcError("AGY_PROJECT_UNRESOLVED", `无法从 Lead 对话 (${leadConversationId}) 获取 projectId（status=${leadRes?.status}）`);
+    }
+    const leadConv = leadRes.json?.conversation ?? leadRes.json;
+    const projectId = typeof leadConv?.metadata?.projectId === "string" ? leadConv.metadata.projectId.trim() : "";
+    if (!projectId) {
+      throw makeRpcError("AGY_PROJECT_UNRESOLVED", `Lead 对话 (${leadConversationId}) 缺少 metadata.projectId，拒绝回退环境变量猜测`);
+    }
+
+    let createRes;
+    try {
+      createRes = await callConvRpc("CreateConversation", {
+        projectId,
+        ...(title ? { title } : {}),
+        model,
+        ...(tags?.length ? { tags } : {}),
+        prompt: [{ text: prompt }],
+      });
+    } catch (err) {
+      throw makeRpcError("AGY_AUTH_OR_LS_ERROR", `创建 AGY 成员对话失败：${String(err?.message ?? err)}`);
+    }
+
+    if (!createRes?.ok) {
+      const detail = String(createRes?.json?.message || createRes?.text || "");
+      if (createRes?.status === 400 || /invalid_argument|available models|model/i.test(detail)) {
+        throw makeRpcError("AGY_MODEL_INVALID", `AGY 模型无效 (${model})：${detail.slice(0, 300)}`);
+      }
+      throw makeRpcError("AGY_AUTH_OR_LS_ERROR", `AGY CreateConversation 失败（status=${createRes?.status}）：${detail.slice(0, 240)}`);
+    }
+
+    const createdConv = createRes.json?.conversation ?? createRes.json;
+    const sessionId = typeof createdConv?.id === "string" ? createdConv.id.trim() : "";
+    if (!sessionId) {
+      throw makeRpcError("AGY_AUTH_OR_LS_ERROR", "AGY CreateConversation 未返回有效的 conversation.id");
+    }
+
+    let archived = false;
+    try {
+      const updRes = await callConvRpc("UpdateConversation", {
+        conversationId: sessionId,
+        annotations: { archived: true },
+      });
+      archived = Boolean(updRes?.ok);
+      if (!archived) {
+        logger?.warn?.("agy-archive-failed", { sessionId, status: updRes?.status });
+      }
+    } catch (err) {
+      logger?.warn?.("agy-archive-error", { sessionId, error: String(err?.message ?? err) });
+    }
+
+    return { sessionId, projectId, archived };
+  }
+
+  async function sendTurn(params = {}) {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+    const prompt = typeof params.prompt === "string" ? params.prompt : "";
+    if (!sessionId) throw makeRpcError("INVALID_PARAMS", "agy/send_turn 缺少 sessionId");
+    if (!prompt.trim()) throw makeRpcError("INVALID_PARAMS", "agy/send_turn 缺少非空 prompt");
+    const promptBytes = Buffer.byteLength(prompt, "utf8");
+    if (promptBytes > maxPromptBytes) {
+      throw makeRpcError(
+        "AGY_PROMPT_TOO_LARGE",
+        `AGY 续聊正文长度 (${promptBytes} 字节) 超出单次传递上限 (${maxPromptBytes} 字节)；请精简正文或分拆任务`,
+      );
+    }
+
+    try {
+      await bucketSender.send({
+        conversationId: sessionId,
+        content: prompt,
+        envOverride: { ...effectiveEnv, TWR_WAKE_AS_USER: "0" },
+      });
+    } catch (err) {
+      throw makeRpcError("AGY_SEND_FAILED", `AGY agentapi send-message 续聊失败：${String(err?.message ?? err)}`);
+    }
+
+    let archived = false;
+    try {
+      const updRes = await callConvRpc("UpdateConversation", {
+        conversationId: sessionId,
+        annotations: { archived: true },
+      });
+      archived = Boolean(updRes?.ok);
+    } catch {}
+
+    return { sessionId, archived };
+  }
+
+  async function readTranscriptSummary(sessionId, includeLastReply) {
+    const logsDir = path.join(effectiveAppData, "brain", sessionId, ".system_generated", "logs");
+    const compactPath = path.join(logsDir, "transcript.jsonl");
+    const fullPath = path.join(logsDir, "transcript_full.jsonl");
+    let raw = "";
+    try {
+      raw = await fsp.readFile(compactPath, "utf8");
+    } catch {
+      return { stepCount: 0, assistantCount: 0, lastActivity: "", lastReplyPreview: undefined, lastReplyFull: undefined, lastReplyTruncated: false };
+    }
+    const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+    let assistantCount = 0;
+    let lastAssistantIdx = -1;
+    let lastAssistantObj = null;
+    let lastActivity = "";
+
+    for (let i = 0; i < lines.length; i++) {
+      let obj;
+      try { obj = JSON.parse(lines[i]); } catch { continue; }
+      const activity = extractLastActivityFromLine(obj);
+      if (activity) lastActivity = activity;
+      if (isAssistantTranscriptLine(obj)) {
+        assistantCount += 1;
+        lastAssistantIdx = i;
+        lastAssistantObj = obj;
+      }
+    }
+
+    let lastReplyPreview;
+    let lastReplyFull;
+    let lastReplyTruncated = false;
+
+    if (lastAssistantObj) {
+      let fullContent = lastAssistantObj.content;
+      const truncatedFields = Array.isArray(lastAssistantObj.truncated_fields) ? lastAssistantObj.truncated_fields : [];
+      if (includeLastReply && truncatedFields.includes("content") && lastAssistantIdx >= 0) {
+        try {
+          const fullRaw = await fsp.readFile(fullPath, "utf8");
+          const fullLines = fullRaw.split("\n").map((l) => l.trim()).filter(Boolean);
+          if (fullLines[lastAssistantIdx]) {
+            const fullObj = JSON.parse(fullLines[lastAssistantIdx]);
+            if (typeof fullObj?.content === "string" && fullObj.content.trim()) {
+              fullContent = fullObj.content;
+            }
+          }
+        } catch {}
+      }
+      lastReplyPreview = sanitizePreviewBytes(fullContent, DEFAULT_PREVIEW_BYTES);
+      if (includeLastReply) {
+        const sliced = truncateUtf8Bytes(fullContent, DEFAULT_MAX_REPLY_BYTES, "\n...[内容过长已截断]");
+        lastReplyFull = sliced.text;
+        lastReplyTruncated = sliced.truncated;
+      }
+    }
+
+    return {
+      stepCount: lines.length,
+      assistantCount,
+      lastActivity,
+      lastReplyPreview,
+      lastReplyFull,
+      lastReplyTruncated,
+    };
+  }
+
+  async function sessionStatus(params = {}) {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+    const includeLastReply = Boolean(params.includeLastReply);
+    if (!sessionId) throw makeRpcError("INVALID_PARAMS", "agy/session_status 缺少 sessionId");
+
+    const [getRes, transcript] = await Promise.all([
+      callConvRpc("GetConversation", { conversationId: sessionId }).catch((err) => ({ ok: false, error: err })),
+      readTranscriptSummary(sessionId, includeLastReply),
+    ]);
+
+    if (getRes?.status === 404) {
+      return {
+        exists: false,
+        sessionId,
+        runState: "MISSING",
+        running: false,
+        stepCount: transcript.stepCount,
+        assistantCount: transcript.assistantCount,
+      };
+    }
+    if (!getRes?.ok) {
+      throw makeRpcError("AGY_AUTH_OR_LS_ERROR", `查询 AGY 会话状态失败：${String(getRes?.error?.message ?? getRes?.text ?? getRes?.status)}`);
+    }
+    const conv = getRes.json?.conversation ?? getRes.json;
+    const runState = conv?.state?.runState || "RUN_STATE_IDLE";
+    const running = runState === "RUN_STATE_RUNNING" || runState === "RUN_STATE_CANCELLING";
+    const title = conv?.annotations?.title || conv?.state?.summary || "";
+    const updateMs = conv?.state?.updateTime ? Date.parse(conv.state.updateTime) : undefined;
+
+    return {
+      exists: true,
+      sessionId,
+      runState,
+      running,
+      stepCount: transcript.stepCount,
+      assistantCount: transcript.assistantCount,
+      lastActivity: transcript.lastActivity,
+      title,
+      ...(Number.isFinite(updateMs) ? { updatedAtMs: updateMs } : {}),
+      ...(transcript.lastReplyPreview !== undefined ? { lastReplyPreview: transcript.lastReplyPreview } : {}),
+      ...(includeLastReply && transcript.lastReplyFull !== undefined
+        ? { lastReplyFull: transcript.lastReplyFull, lastReplyTruncated: transcript.lastReplyTruncated }
+        : {}),
+    };
+  }
+
+  return {
+    "agy/list_models": listModels,
+    "agy/create_session": createSession,
+    "agy/send_turn": sendTurn,
+    "agy/session_status": sessionStatus,
+  };
+}
+
+/**
+ * 将单条短连接 NDJSON RPC 绑定到 Socket / 内存双工流（一连接一请求）。
+ */
+export function attachRpcConnection({
+  socket,
+  handlers = {},
+  maxFrameBytes = DEFAULT_MAX_RPC_FRAME_BYTES,
+  onClose,
+} = {}) {
+  const decoder = new StringDecoder("utf8");
+  let pending = "";
+  let pendingBytes = 0;
+  let handled = false;
+  let closed = false;
+
+  function sendAndClose(payload) {
+    if (socket.destroyed) return;
+    const text = JSON.stringify(payload) + "\n";
+    try {
+      socket.end(text);
+    } catch {
+      try { socket.destroy(); } catch {}
+    }
+  }
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    try { decoder.end(); } catch {}
+    if (!socket.destroyed) {
+      try { socket.destroy(); } catch {}
+    }
+    onClose?.();
+  }
+
+  socket.on("close", close);
+  socket.on("error", close);
+  socket.on("data", (chunk) => {
+    if (handled || closed) return;
+    const piece = typeof chunk === "string" ? chunk : decoder.write(chunk);
+    pending += piece;
+    pendingBytes += Buffer.byteLength(piece, "utf8");
+    if (!pending.includes("\n")) {
+      if (pendingBytes > maxFrameBytes) {
+        handled = true;
+        sendAndClose({ reqId: null, ok: false, error: { code: "FRAME_TOO_LARGE", message: "请求帧超出 4 MiB 上限" } });
+      }
+      return;
+    }
+    const nl = pending.indexOf("\n");
+    const rawLine = pending.slice(0, nl);
+    handled = true;
+    if (Buffer.byteLength(rawLine, "utf8") > maxFrameBytes) {
+      sendAndClose({ reqId: null, ok: false, error: { code: "FRAME_TOO_LARGE", message: "请求帧超出 4 MiB 上限" } });
+      return;
+    }
+    let msg;
+    try {
+      msg = JSON.parse(rawLine.trim());
+    } catch {
+      sendAndClose({ reqId: null, ok: false, error: { code: "PARSE_ERROR", message: "请求不是合法 JSON" } });
+      return;
+    }
+    const reqId = typeof msg?.reqId === "string" ? msg.reqId : null;
+    const method = typeof msg?.method === "string" ? msg.method : "";
+    const handler = handlers?.[method];
+    if (!reqId || !method || typeof handler !== "function") {
+      sendAndClose({
+        reqId,
+        ok: false,
+        error: { code: "METHOD_NOT_FOUND", message: `未知或非法的 RPC 方法：${method || "-"}` },
+      });
+      return;
+    }
+    Promise.resolve()
+      .then(() => handler(msg.params ?? {}))
+      .then(
+        (result) => sendAndClose({ reqId, ok: true, result }),
+        (err) =>
+          sendAndClose({
+            reqId,
+            ok: false,
+            error: {
+              code: typeof err?.code === "string" ? err.code : "RPC_HANDLER_ERROR",
+              message: String(err?.message ?? err),
+            },
+          }),
+      );
+  });
+
+  return { close };
+}
+
+/**
+ * 创建短连接一请求一响应 NDJSON Unix Socket RPC 服务端（0600，绝不复用 wake.sock）。
+ */
+export function createRpcServer({
+  socketPath = defaultRpcSocketPath(),
+  handlers = {},
+  maxConnections = 32,
+  maxFrameBytes = DEFAULT_MAX_RPC_FRAME_BYTES,
+  probeSocket = probeLiveSocket,
+  logger,
+} = {}) {
+  if (typeof socketPath !== "string" || !socketPath.trim()) {
+    throw new Error("socketPath 必须是非空字符串");
+  }
+  const targetPath = socketPath.trim();
+  if (Buffer.byteLength(targetPath, "utf8") > MACOS_SUN_PATH_SAFE_MAX) {
+    throw new Error(`rpc socketPath 字节长度不能超过 ${MACOS_SUN_PATH_SAFE_MAX}：${targetPath}`);
+  }
+
+  let server = null;
+  let ownedInode = null;
+  let closed = false;
+  const activeHandles = new Set();
+
+  async function start() {
+    if (closed) throw new Error("RPC 服务端已关闭");
+    await fsp.mkdir(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+    let existed = false;
+    try {
+      await fsp.lstat(targetPath);
+      existed = true;
+    } catch {}
+
+    if (existed) {
+      const probe = await probeSocket(targetPath);
+      if (probe.alive) {
+        logger?.warn?.("rpc-socket-already-alive", targetPath);
+        return { listening: false, skipped: true, socketPath: targetPath };
+      }
+      if (probe.code === "ETIMEDOUT") {
+        throw new Error(`检测到既有 RPC Socket 探活超时：${targetPath}`);
+      }
+      if (probe.code === "EPERM" || probe.code === "EACCES") {
+        throw new Error(`探测既有 RPC Socket 权限被拒（${probe.code}）：${targetPath}`);
+      }
+      if (probe.code === "ECONNREFUSED" || probe.code === "ENOENT" || probe.code === "ENOTSOCK") {
+        await fsp.unlink(targetPath).catch(() => {});
+      }
+    }
+
+    server = net.createServer((socket) => {
+      if (closed || activeHandles.size >= maxConnections) {
+        socket.destroy();
+        return;
+      }
+      const handle = attachRpcConnection({
+        socket,
+        handlers,
+        maxFrameBytes,
+        onClose: () => activeHandles.delete(handle),
+      });
+      activeHandles.add(handle);
+    });
+
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(targetPath, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    server.on("error", (err) => {
+      logger?.warn?.("rpc-server-error", String(err?.message ?? err));
+    });
+    await fsp.chmod(targetPath, 0o600);
+    const st = await fsp.lstat(targetPath);
+    ownedInode = { dev: st.dev, ino: st.ino };
+    return { listening: true, skipped: false, socketPath: targetPath };
+  }
+
+  async function close() {
+    if (closed) return;
+    closed = true;
+    const activeServer = server;
+    server = null;
+    for (const handle of [...activeHandles]) {
+      handle.close();
+    }
+    activeHandles.clear();
+    if (activeServer) {
+      await new Promise((resolve) => activeServer.close(() => resolve()));
+    }
+    if (ownedInode) {
+      const expected = ownedInode;
+      ownedInode = null;
+      try {
+        const cur = await fsp.lstat(targetPath);
+        if (cur.dev === expected.dev && cur.ino === expected.ino) {
+          await fsp.unlink(targetPath);
+        }
+      } catch {}
+    }
+  }
+
+  return { start, close, socketPath: targetPath };
+}
+
 async function runDaemon() {
   const logger = createWakeLogger();
-  let sendQueue = Promise.resolve();
+  const bucketSender = createBucketedSender({ env: process.env });
+  const rpcHandlers = createAgyRpcHandlers({ sender: bucketSender, logger, env: process.env });
   let stopped = false;
   let standbyTimer = null;
-  let currentSrv = null;
+  let currentWakeSrv = null;
+  let currentRpcSrv = null;
 
   const dispatchWake = (event) => {
     const convId = typeof event?.conversationId === "string" ? event.conversationId.trim() : "";
@@ -510,12 +1206,9 @@ async function runDaemon() {
       return Promise.resolve();
     }
     const { title, content } = formatWakeMessage(event);
-    const { command, args } = buildAgentApiInvocation({ conversationId: convId, title, content });
-
-    sendQueue = sendQueue
-      .catch(() => {})
-      .then(async () => {
-        await execFileAsync(command, args, { timeout: 15000 });
+    return bucketSender
+      .send({ conversationId: convId, title, content, timeoutMs: 15000 })
+      .then(() => {
         logger.info("wake-sent", { event: event?.event, task: event?.task, conversationId: convId });
       })
       .catch((err) => {
@@ -525,22 +1218,34 @@ async function runDaemon() {
           error: String(err?.message ?? err),
         });
       });
-    return sendQueue;
   };
+
+  async function ensureRpcStarted() {
+    if (stopped || currentRpcSrv) return;
+    const rpcSrv = createRpcServer({ handlers: rpcHandlers, logger });
+    const rpcStarted = await rpcSrv.start();
+    if (rpcStarted.listening) {
+      currentRpcSrv = rpcSrv;
+      logger.info("rpc-sidecar-started", rpcStarted);
+    }
+  }
 
   async function tryAcquireOrStandby() {
     if (stopped) return;
     const srv = createWakeupServer({ onEvent: dispatchWake, logger });
     const started = await srv.start();
     if (started.listening) {
-      currentSrv = srv;
+      currentWakeSrv = srv;
       logger.info("wake-sidecar-started", started);
+      await ensureRpcStarted().catch((err) => {
+        logger.warn("rpc-sidecar-start-error", String(err?.message ?? err));
+      });
       return;
     }
     // 已有活实例占用 Socket：进入低频待命探活循环而不主动 exit 0（防止 restart_policy: always 重启风暴）
     logger.info("wake-sidecar-standby", started);
     standbyTimer = setInterval(async () => {
-      if (stopped || currentSrv) {
+      if (stopped || currentWakeSrv) {
         clearInterval(standbyTimer);
         standbyTimer = null;
         return;
@@ -551,10 +1256,13 @@ async function runDaemon() {
         const retrySrv = createWakeupServer({ onEvent: dispatchWake, logger });
         const retryStarted = await retrySrv.start();
         if (retryStarted.listening) {
-          currentSrv = retrySrv;
+          currentWakeSrv = retrySrv;
           clearInterval(standbyTimer);
           standbyTimer = null;
           logger.info("wake-sidecar-promoted", retryStarted);
+          await ensureRpcStarted().catch((err) => {
+            logger.warn("rpc-sidecar-start-error", String(err?.message ?? err));
+          });
         }
       } catch (err) {
         logger.warn("wake-standby-probe-error", String(err?.message ?? err));
@@ -570,8 +1278,8 @@ async function runDaemon() {
       clearInterval(standbyTimer);
       standbyTimer = null;
     }
-    await currentSrv?.close();
-    await sendQueue;
+    await Promise.allSettled([currentWakeSrv?.close(), currentRpcSrv?.close()]);
+    await bucketSender.drain();
     await logger.flush();
   };
   process.on("SIGINT", () => {

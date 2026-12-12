@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // tw-mcp — team-work-runtime 标准 Stdio MCP Server 入口。
 import fs from "node:fs";
+import { createAppUiHandlers } from "../mcp/app-ui.mjs";
+import { createConfigStore } from "../mcp/config-store.mjs";
 import { createDispatcher } from "../mcp/dispatcher.mjs";
 import { createExecutionEngine } from "../mcp/execution-engine.mjs";
 import { createMcpLogger } from "../mcp/logger.mjs";
@@ -12,9 +14,14 @@ import { createMcpServer } from "../mcp/server.mjs";
 import { createSidecarRpcClient } from "../mcp/sidecar-client.mjs";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-const logger = createMcpLogger();
+const configStore = createConfigStore({ env: process.env });
+const logger = createMcpLogger({ getConfig: configStore.getLogConfig });
 const notifier = createWakeNotifier({ logger });
-const dshPlatform = new DshAcpPlatform({ expectedVersion: pkg.version, logger });
+const dshPlatform = new DshAcpPlatform({
+  expectedVersion: pkg.version,
+  resolveSocketCandidates: configStore.resolveSocketCandidates,
+  logger,
+});
 const sidecarClient = createSidecarRpcClient({ logger });
 const agyPlatform = new AgyConversationPlatform({ sidecarClient, logger });
 const registry = new PlatformRegistry({ defaultPlatform: "dsh" })
@@ -24,8 +31,11 @@ const executionEngine = createExecutionEngine({
   dshPlatform,
   agyPlatform,
   notifier,
+  getAgyTiers: configStore.getAgyTiers,
+  getStallMs: configStore.getStallMs,
   logger,
 });
+const appUi = createAppUiHandlers({ configStore, executionEngine, env: process.env });
 const dispatcher = createDispatcher({ registry, logger, notifier });
 
 const server = createMcpServer({
@@ -33,11 +43,13 @@ const server = createMcpServer({
   output: process.stdout,
   dispatcher,
   executionEngine,
+  appUi,
   version: pkg.version,
   logger,
 });
 
-// 重启自举对账：异步核验遗留在途记录并仅针对真实未结波次/批次补发中断提醒或恢复轮询（不阻塞 stdio 初始化）
+// 重启自举对账与配置快照同步（异步执行不阻塞 stdio 初始化）
+void configStore.init().catch(() => {});
 void dispatcher.reconcileInterruptedOnStartup().catch(() => {});
 void executionEngine.reconcileDirectInflightOnStartup().catch(() => {});
 

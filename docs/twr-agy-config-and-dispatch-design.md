@@ -267,10 +267,9 @@ flowchart TB
 - `mcp/server.mjs` 在 `initialize` 声明 `capabilities.resources: { listChanged: false }`，仅提供 `uri: "ui://twr/config.html"`（`mimeType: "text/html;profile=mcp-app"`，零外部 CDN，适配 AGY CSP）。
 - 工具分布：
   - `tw-config-open`（`_meta.ui.resourceUri: "ui://twr/config.html"`、`_meta["com.google.antigravity/ui"].entrypoints: [{ type: "global", title: "TWR 配置" }]`）；
-  - 3 个配置页专用内部工具（声明 **`_meta: { ui: { visibility: ["app"] } }`**）：
-    - `tw-app-get-state`：返回当前配置、AGY 可用模型、只读 DSH `tiers` 快照预览；
-    - `tw-app-save-config`：校验 Schema 与 `logDir` 白名单后原子保存并热生效（**仅写 AGY 配置，不触碰 DSH**）；
-    - `tw-app-refresh-agy-models`：调 `agy/list_models({ force: true })` 刷新。
+  - 2 个配置页专用内部工具（声明 **`_meta: { ui: { visibility: ["app"] } }`**，确保单 MCP Server 总工具数保持 `<= 10`）：
+    - `tw-app-get-state`：返回当前配置、AGY 可用模型、只读 DSH `tiers` 快照预览；支持可选布尔参数 `refreshAgy: true` 调 `agy/list_models({ force: true })` 强制刷新 AGY 模型列表；
+    - `tw-app-save-config`：校验 Schema 与 `logDir` 白名单后原子保存并热生效（**仅写 AGY 配置，不触碰 DSH**）。
 - **权限既定边界（依本机个人工作站与官方规范定界）**：
   - 遵循 AGY 官方 `mcp-app-development` 规范，声明 `visibility: ["app"]` 后宿主对模型隐藏工具清单，仅供配置页通过 `app.callServerTool()` 保存；叠加 `logDir` 白名单与成员 Hook 拦截；
   - 若 `tw-mcp` 运行在不支持 `visibility: ["app"]` 隔离的非 AGY 裸 MCP 客户端，提供环境变量开关 `TWR_DISABLE_APP_WRITE_TOOLS=1` 关闭配置写工具退回只读引导手动编辑 `config.json`。

@@ -145,7 +145,6 @@ const CANONICAL_TOOLS = [
   "tw-config-open",
   "tw-app-get-state",
   "tw-app-save-config",
-  "tw-app-refresh-agy-models",
   "tw",
 ];
 

@@ -16,6 +16,7 @@ export function createMcpServer({
   output = process.stdout,
   dispatcher,
   executionEngine = null,
+  appUi = null,
   env = process.env,
   version = "0.0.0",
   maxFrameBytes = DEFAULT_MAX_FRAME_BYTES,
@@ -90,6 +91,7 @@ export function createMcpServer({
           protocolVersion: msg.params?.protocolVersion ?? SUPPORTED_PROTOCOL_VERSION,
           capabilities: {
             tools: { listChanged: false },
+            ...(appUi ? { resources: { listChanged: false } } : {}),
           },
           serverInfo: {
             name: "team-work-runtime",
@@ -99,8 +101,23 @@ export function createMcpServer({
         };
       } else if (method === "ping") {
         result = {};
+      } else if (method === "resources/list" && appUi) {
+        result = { resources: appUi.listResources() };
+      } else if (method === "resources/read" && appUi) {
+        if (!isPlainObject(msg.params) || typeof msg.params.uri !== "string" || !msg.params.uri.trim()) {
+          const err = new Error("resources/read params.uri 必须是非空字符串");
+          err.code = -32602;
+          throw err;
+        }
+        result = await appUi.readResource(msg.params.uri.trim());
       } else if (method === "tools/list") {
-        result = { tools: getToolDefinitions({ includeDirect: Boolean(executionEngine) }) };
+        result = {
+          tools: getToolDefinitions({
+            includeDirect: Boolean(executionEngine),
+            includeAppUi: Boolean(appUi),
+            disableAppWrite: Boolean(appUi?.isWriteDisabled?.()),
+          }),
+        };
       } else if (method === "tools/call") {
         if (!isPlainObject(msg.params) || typeof msg.params.name !== "string" || !msg.params.name) {
           const err = new Error("tools/call params.name 必须是非空字符串");
@@ -116,7 +133,7 @@ export function createMcpServer({
         const toolArgs = msg.params.arguments ?? {};
         let payload;
         try {
-          payload = await dispatchToolCall(toolName, toolArgs, dispatcher, { executionEngine, env });
+          payload = await dispatchToolCall(toolName, toolArgs, dispatcher, { executionEngine, appUi, env });
         } catch (toolErr) {
           // 协议层参数校验失败与未知工具仍返回 JSON-RPC -32602；业务运行时诊断错误保留其 code 并转可读 isError 回执
           if (typeof toolErr?.code === "number") throw toolErr;

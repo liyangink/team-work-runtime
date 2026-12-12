@@ -1,3 +1,4 @@
+import { getAppToolDefinitions } from "./app-ui.mjs";
 import { consumeDirectCallBind } from "./panel-projection.mjs";
 
 /**
@@ -143,8 +144,12 @@ export const DIRECT_TOOL_DEFINITIONS = Object.freeze([
 
 export const TOOL_DEFINITIONS = Object.freeze([...TWR_TOOL_DEFINITIONS, ...DIRECT_TOOL_DEFINITIONS]);
 
-export function getToolDefinitions({ includeDirect = true } = {}) {
-  return includeDirect ? TOOL_DEFINITIONS : TWR_TOOL_DEFINITIONS;
+export function getToolDefinitions({ includeDirect = true, includeAppUi = false, disableAppWrite = false } = {}) {
+  return [
+    ...TWR_TOOL_DEFINITIONS,
+    ...(includeDirect ? DIRECT_TOOL_DEFINITIONS : []),
+    ...(includeAppUi ? getAppToolDefinitions({ disableWrite: disableAppWrite }) : []),
+  ];
 }
 
 function invalidParams(message) {
@@ -173,7 +178,7 @@ export async function dispatchToolCall(
   name,
   args = {},
   dispatcher,
-  { executionEngine = null, env = process.env } = {},
+  { executionEngine = null, appUi = null, env = process.env } = {},
 ) {
   const normalizedArgs = args === undefined ? {} : args;
   switch (name) {
@@ -318,6 +323,27 @@ export async function dispatchToolCall(
         action: normalizedArgs.action ?? "status",
         leadConversationId,
       });
+    }
+    case "tw-config-open": {
+      if (!appUi) throw invalidParams(`未知的 MCP 工具：${name}`);
+      if (!isPlainObject(normalizedArgs)) throw invalidParams("tw-config-open 参数必须是 JSON 对象");
+      return appUi.openConfig(normalizedArgs);
+    }
+    case "tw-app-get-state": {
+      if (!appUi) throw invalidParams(`未知的 MCP 工具：${name}`);
+      assertAllowedKeys(normalizedArgs, ["refreshAgy"], "tw-app-get-state");
+      if (normalizedArgs.refreshAgy !== undefined && typeof normalizedArgs.refreshAgy !== "boolean") {
+        throw invalidParams("tw-app-get-state 参数 refreshAgy 必须是布尔值");
+      }
+      return appUi.getState({ refreshAgy: normalizedArgs.refreshAgy === true });
+    }
+    case "tw-app-save-config": {
+      if (!appUi) throw invalidParams(`未知的 MCP 工具：${name}`);
+      assertAllowedKeys(normalizedArgs, ["config", "forceOverwrite", "schemaVersion", "runtime", "agyTiers"], "tw-app-save-config");
+      if (normalizedArgs.forceOverwrite !== undefined && typeof normalizedArgs.forceOverwrite !== "boolean") {
+        throw invalidParams("tw-app-save-config 参数 forceOverwrite 必须是布尔值");
+      }
+      return appUi.saveConfig(normalizedArgs);
     }
     default: {
       throw invalidParams(`未知的 MCP 工具：${name}`);

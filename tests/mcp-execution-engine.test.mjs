@@ -389,7 +389,7 @@ test("2. twr-wakeup agy-rpc.sock、分桶并发、AGY 4 方法与 wave-settled �
         return {
           ok: false,
           status: 400,
-          text: 'invalid_argument: unknown model; available models: claude-sonnet-4, gemini-2.5-pro, openai/oss-model',
+          text: 'invalid_argument: unknown model; available models: claude-sonnet-4, gemini-2.5-pro, openai/oss-model. Use model ID: flash_lite',
         };
       }
       if (method === "CreateConversation") {
@@ -428,6 +428,7 @@ test("2. twr-wakeup agy-rpc.sock、分桶并发、AGY 4 方法与 wave-settled �
     assert.equal(m2.cached, true);
     assert.equal(modelFetchCount, 1);
     assert.ok(m1.models.some((m) => m.id === "claude-sonnet-4" && m.family === "claude"));
+    assert.equal(m1.models.some((m) => m.id.endsWith(":") || m.id === "ID:"), false, "不得解析出带冒号杂词");
 
     await assert.rejects(
       rpcCli.request("agy/create_session", { leadConversationId: "lead-no-proj", model: "claude-sonnet-4", prompt: "hi" }),

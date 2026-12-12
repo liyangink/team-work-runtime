@@ -36,18 +36,25 @@ export function createMcpLogger({
   logDir = process.env.TWR_LOG_DIR || path.join(os.homedir(), ".team-work", "logs"),
   filename = "tw-mcp.jsonl",
   level = process.env.TWR_LOG_LEVEL || "info",
+  getConfig,
 } = {}) {
-  const rank = LEVEL_RANK[String(level).toLowerCase()] ?? LEVEL_RANK.info;
-  const logPath = path.join(logDir, filename);
   let writeQueue = Promise.resolve();
 
-  async function rotateIfNeeded() {
+  function resolveEffective() {
+    const dynamic = typeof getConfig === "function" ? getConfig() : null;
+    const effectiveDir = (typeof dynamic?.logDir === "string" && dynamic.logDir.trim()) || logDir;
+    const effectiveLevel = (typeof dynamic?.logLevel === "string" && dynamic.logLevel.trim()) || level;
+    const rank = LEVEL_RANK[String(effectiveLevel).toLowerCase()] ?? LEVEL_RANK.info;
+    return { effectiveDir, logPath: path.join(effectiveDir, filename), rank };
+  }
+
+  async function rotateIfNeeded(targetPath) {
     try {
-      const st = await fsp.stat(logPath);
+      const st = await fsp.stat(targetPath);
       if (st.size < MAX_FILE_BYTES) return;
       for (let i = MAX_ROTATIONS; i >= 1; i--) {
-        const src = i === 1 ? logPath : `${logPath}.${i - 1}`;
-        const dst = `${logPath}.${i}`;
+        const src = i === 1 ? targetPath : `${targetPath}.${i - 1}`;
+        const dst = `${targetPath}.${i}`;
         if (fs.existsSync(src)) {
           await fsp.rename(src, dst).catch(() => {});
         }
@@ -56,6 +63,7 @@ export function createMcpLogger({
   }
 
   function write(entryLevel, event, fields = {}) {
+    const { effectiveDir, logPath: targetPath, rank } = resolveEffective();
     if ((LEVEL_RANK[entryLevel] ?? 1) > rank || rank === 0) return;
     const record = {
       ts: new Date().toISOString(),
@@ -70,14 +78,16 @@ export function createMcpLogger({
     };
     const line = JSON.stringify(record) + "\n";
     writeQueue = writeQueue.then(async () => {
-      await fsp.mkdir(logDir, { recursive: true });
-      await rotateIfNeeded();
-      await fsp.appendFile(logPath, line, { encoding: "utf8", mode: 0o600 });
+      await fsp.mkdir(effectiveDir, { recursive: true });
+      await rotateIfNeeded(targetPath);
+      await fsp.appendFile(targetPath, line, { encoding: "utf8", mode: 0o600 });
     }).catch(() => {});
   }
 
   return {
-    logPath,
+    get logPath() {
+      return resolveEffective().logPath;
+    },
     info: (event, fields) => write("info", event, fields),
     debug: (event, fields) => write("debug", event, fields),
     flush: () => writeQueue,

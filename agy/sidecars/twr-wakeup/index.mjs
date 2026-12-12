@@ -32,6 +32,11 @@ export function defaultRpcSocketPath(env = process.env) {
   return custom || path.join(os.homedir(), ".team-work", "agy-rpc.sock");
 }
 
+export function defaultRuntimeSettingsPath(env = process.env) {
+  const custom = env?.TWR_RUNTIME_SETTINGS_PATH?.trim();
+  return custom || path.join(os.homedir(), ".team-work", "mcp", "runtime-settings.json");
+}
+
 function truncateUtf8Bytes(text, maxBytes, suffix = "...") {
   if (typeof text !== "string" || !text) return { text: "", truncated: false };
   const buf = Buffer.from(text, "utf8");
@@ -83,45 +88,78 @@ function sanitizeLogValue(value, keyHint = "") {
   return value;
 }
 
+const WAKE_LEVEL_RANK = { off: 0, info: 1, warn: 1, debug: 2 };
+
 export function createWakeLogger({
   logDir = process.env.TWR_LOG_DIR || path.join(os.homedir(), ".team-work", "logs"),
   filename = "agy-wakeup.jsonl",
+  level = process.env.TWR_LOG_LEVEL || "info",
+  runtimeSettingsPath,
 } = {}) {
-  const logPath = path.join(logDir, filename);
   let queue = Promise.resolve();
+  let lastMtimeMs = -1;
+  let cachedSettings = null;
 
-  async function rotateIfNeeded() {
+  function readRuntimeSettingsIfUpdated() {
+    if (!runtimeSettingsPath) return null;
     try {
-      const st = await fsp.stat(logPath);
+      const st = fs.statSync(runtimeSettingsPath);
+      if (st.mtimeMs === lastMtimeMs && cachedSettings) return cachedSettings;
+      const parsed = JSON.parse(fs.readFileSync(runtimeSettingsPath, "utf8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        lastMtimeMs = st.mtimeMs;
+        cachedSettings = parsed;
+      }
+    } catch {}
+    return cachedSettings;
+  }
+
+  function resolveEffective() {
+    const settings = readRuntimeSettingsIfUpdated();
+    const effectiveDir = (typeof settings?.logDir === "string" && settings.logDir.trim()) || logDir;
+    const effectiveLevel = (typeof settings?.logLevel === "string" && settings.logLevel.trim()) || level;
+    const maxRank = WAKE_LEVEL_RANK[String(effectiveLevel).toLowerCase()] ?? 1;
+    return { effectiveDir, logPath: path.join(effectiveDir, filename), maxRank };
+  }
+
+  async function rotateIfNeeded(targetPath) {
+    try {
+      const st = await fsp.stat(targetPath);
       if (st.size < MAX_LOG_BYTES) return;
       for (let i = MAX_LOG_ROTATIONS; i >= 1; i--) {
-        const src = i === 1 ? logPath : `${logPath}.${i - 1}`;
-        const dst = `${logPath}.${i}`;
+        const src = i === 1 ? targetPath : `${targetPath}.${i - 1}`;
+        const dst = `${targetPath}.${i}`;
         if (fs.existsSync(src)) await fsp.rename(src, dst).catch(() => {});
       }
     } catch {}
   }
 
-  function write(level, event, detail) {
+  function write(entryLevel, event, detail) {
+    const { effectiveDir, logPath: targetPath, maxRank } = resolveEffective();
+    const entryRank = WAKE_LEVEL_RANK[entryLevel] ?? 1;
+    if (maxRank === 0 || entryRank > maxRank) return;
     const rec = {
       ts: new Date().toISOString(),
-      level,
+      level: entryLevel,
       component: "twr-wakeup",
       event,
       ...(detail !== undefined ? { detail: sanitizeLogValue(detail, "detail") } : {}),
     };
     const line = JSON.stringify(rec) + "\n";
     queue = queue.then(async () => {
-      await fsp.mkdir(logDir, { recursive: true, mode: 0o700 });
-      await rotateIfNeeded();
-      await fsp.appendFile(logPath, line, { encoding: "utf8", mode: 0o600 });
+      await fsp.mkdir(effectiveDir, { recursive: true, mode: 0o700 });
+      await rotateIfNeeded(targetPath);
+      await fsp.appendFile(targetPath, line, { encoding: "utf8", mode: 0o600 });
     }).catch(() => {});
   }
 
   return {
-    logPath,
+    get logPath() {
+      return resolveEffective().logPath;
+    },
     info: (event, detail) => write("info", event, detail),
     warn: (event, detail) => write("warn", event, detail),
+    debug: (event, detail) => write("debug", event, detail),
     flush: () => queue,
   };
 }
@@ -649,11 +687,12 @@ function parseAvailableModelsFromError(errorText) {
   const text = String(errorText ?? "");
   const match = text.match(/available models\s*:\s*([^\n\r}]+)/i);
   if (!match) return [];
-  const raw = match[1].replace(/["\[\]]/g, "");
-  const ids = raw
+  const segment = (match[1].split(/[;()\r\n]|\.(?=\s|$)/)[0] ?? "").replace(/["\[\]]/g, "");
+  const stopWords = new Set(["or", "and", "the", "id", "model", "models", "none", "unknown"]);
+  const ids = segment
     .split(/[,\s]+/)
     .map((s) => s.trim())
-    .filter((s) => s && /^[a-z0-9._:/-]+$/i.test(s));
+    .filter((s) => s && /^[a-z0-9][a-z0-9._/-]*[a-z0-9]$/i.test(s) && !stopWords.has(s.toLowerCase()));
   const seen = new Set();
   const models = [];
   for (const id of ids) {
@@ -1191,7 +1230,7 @@ export function createRpcServer({
 }
 
 async function runDaemon() {
-  const logger = createWakeLogger();
+  const logger = createWakeLogger({ runtimeSettingsPath: defaultRuntimeSettingsPath(process.env) });
   const bucketSender = createBucketedSender({ env: process.env });
   const rpcHandlers = createAgyRpcHandlers({ sender: bucketSender, logger, env: process.env });
   let stopped = false;

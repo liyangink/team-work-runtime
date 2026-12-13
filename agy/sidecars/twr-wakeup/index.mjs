@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 自包含 twr-wakeup Sidecar：监听 Unix Socket，收到事件立即 ACK 后通过 agentapi 唤醒原 AGY 对话。
 import { execFile } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import net from "node:net";
@@ -35,6 +36,16 @@ export function defaultRpcSocketPath(env = process.env) {
 export function defaultRuntimeSettingsPath(env = process.env) {
   const custom = env?.TWR_RUNTIME_SETTINGS_PATH?.trim();
   return custom || path.join(os.homedir(), ".team-work", "mcp", "runtime-settings.json");
+}
+
+export function defaultPanelSessionsPath(env = process.env) {
+  const custom = env?.TWR_PANEL_SESSIONS_PATH?.trim();
+  return custom || path.join(os.homedir(), ".team-work", "mcp", "panel-sessions.json");
+}
+
+export function defaultStreamsDir(env = process.env) {
+  const custom = env?.TWR_STREAMS_DIR?.trim();
+  return custom || path.join(os.homedir(), ".team-work", "mcp", "streams");
 }
 
 function truncateUtf8Bytes(text, maxBytes, suffix = "...") {
@@ -504,6 +515,7 @@ export function createWakeupServer({
   onEvent,
   maxConnections = 32,
   probeSocket = probeLiveSocket,
+  createServerFn = net.createServer,
   logger,
 } = {}) {
   if (typeof socketPath !== "string" || !socketPath.trim()) {
@@ -545,7 +557,7 @@ export function createWakeupServer({
       }
     }
 
-    server = net.createServer((socket) => {
+    server = createServerFn((socket) => {
       if (closed || activeHandles.size >= maxConnections) {
         socket.destroy();
         return;
@@ -1172,7 +1184,7 @@ export function createRpcServer({
       }
     }
 
-    server = net.createServer((socket) => {
+    server = createServerFn((socket) => {
       if (closed || activeHandles.size >= maxConnections) {
         socket.destroy();
         return;
@@ -1229,14 +1241,566 @@ export function createRpcServer({
   return { start, close, socketPath: targetPath };
 }
 
+/**
+ * 读取并过滤当前主会话成员快照，受控并发合并 running AGY 实时步数与最后动态，计算 ETag。
+ */
+export function createMembersApiHandler({
+  panelSessionsPath,
+  rpcHandlers,
+  logger,
+  env = process.env,
+} = {}) {
+  const targetPath = panelSessionsPath || defaultPanelSessionsPath(env);
+  const queryStatusFn =
+    typeof rpcHandlers?.["agy/session_status"] === "function"
+      ? rpcHandlers["agy/session_status"]
+      : typeof rpcHandlers?.["agy/get_session_state"] === "function"
+        ? rpcHandlers["agy/get_session_state"]
+        : null;
+
+  async function mapWithConcurrency(items, limit, worker) {
+    const out = new Array(items.length);
+    let idx = 0;
+    const workers = Array.from({ length: Math.min(limit, Math.max(1, items.length)) }, async () => {
+      while (true) {
+        const cur = idx++;
+        if (cur >= items.length) return;
+        out[cur] = await worker(items[cur], cur);
+      }
+    });
+    await Promise.all(workers);
+    return out;
+  }
+
+  return async function handleMembersRequest(query = {}) {
+    const convId = typeof query?.conversationId === "string" ? query.conversationId.trim() : "";
+    if (!convId) {
+      return { ok: true, conversationId: null, unchanged: false, etag: "empty", members: [] };
+    }
+
+    let rawSessions = {};
+    try {
+      const raw = await fsp.readFile(targetPath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed?.sessions && typeof parsed.sessions === "object" && !Array.isArray(parsed.sessions)) {
+        rawSessions = parsed.sessions;
+      }
+    } catch (err) {
+      if (err?.code !== "ENOENT") {
+        logger?.debug?.("panel-sessions-read-error", String(err?.message ?? err));
+      }
+    }
+
+    const scoped = Object.values(rawSessions).filter(
+      (item) => item && typeof item === "object" && item.leadConversationId === convId,
+    );
+
+    const nowMs = Date.now();
+    const enriched = await mapWithConcurrency(scoped, 4, async (item) => {
+      let stepCount = typeof item.stepCount === "number" ? item.stepCount : undefined;
+      let lastActivity = typeof item.lastActivity === "string" ? sanitizePreviewBytes(item.lastActivity, 160) : "";
+      let runState = item.runState;
+
+      if (item.platform === "agy" && item.status === "running" && item.sessionId && queryStatusFn) {
+        try {
+          const live = await queryStatusFn({ sessionId: item.sessionId, includeLastReply: false });
+          if (live && typeof live === "object") {
+            if (typeof live.stepCount === "number") stepCount = live.stepCount;
+            if (typeof live.lastActivity === "string" && live.lastActivity.trim()) {
+              lastActivity = sanitizePreviewBytes(live.lastActivity, 160);
+            }
+            if (typeof live.runState === "string") runState = live.runState;
+          }
+        } catch {}
+      }
+
+      const startedAtMs = item.startedAt ? Date.parse(item.startedAt) : NaN;
+      const settledAtMs = item.settledAt ? Date.parse(item.settledAt) : NaN;
+      let elapsedSec;
+      if (typeof item.elapsedSec === "number" && Number.isFinite(item.elapsedSec)) {
+        elapsedSec = item.elapsedSec;
+      } else if (Number.isFinite(startedAtMs)) {
+        const endMs = item.status !== "running" && Number.isFinite(settledAtMs) ? settledAtMs : nowMs;
+        elapsedSec = Math.max(0, Math.round((endMs - startedAtMs) / 1000));
+      }
+
+      return {
+        sessionId: item.sessionId || "",
+        platform: item.platform === "agy" ? "agy" : "dsh",
+        mode: item.mode === "twr" ? "twr" : "direct",
+        status: typeof item.status === "string" ? item.status : "running",
+        title: typeof item.title === "string" ? cleanText(item.title, 140) : "",
+        model: typeof item.model === "string" ? cleanText(item.model, 80) : "",
+        ...(item.batchId ? { batchId: String(item.batchId) } : {}),
+        ...(item.task ? { task: String(item.task) } : {}),
+        ...(item.waveId ? { waveId: String(item.waveId) } : {}),
+        ...(item.role ? { role: String(item.role) } : {}),
+        ...(item.package ? { package: String(item.package) } : {}),
+        ...(item.key ? { key: String(item.key) } : {}),
+        ...(stepCount !== undefined ? { stepCount } : {}),
+        ...(elapsedSec !== undefined ? { elapsedSec } : {}),
+        ...(runState ? { runState } : {}),
+        ...(lastActivity ? { lastActivity } : {}),
+        ...(item.lastReplyPreview ? { lastReplyPreview: sanitizePreviewBytes(item.lastReplyPreview, 320) } : {}),
+        ...(item.error ? { error: sanitizePreviewBytes(item.error, 200) } : {}),
+        ...(item.startedAt ? { startedAt: item.startedAt } : {}),
+        ...(item.settledAt ? { settledAt: item.settledAt } : {}),
+      };
+    });
+
+    enriched.sort((a, b) => {
+      const aRun = a.status === "running" ? 0 : 1;
+      const bRun = b.status === "running" ? 0 : 1;
+      if (aRun !== bRun) return aRun - bRun;
+      const aTime = String(a.settledAt || a.startedAt || "");
+      const bTime = String(b.settledAt || b.startedAt || "");
+      const cmp = bTime.localeCompare(aTime);
+      if (cmp !== 0) return cmp;
+      return String(a.sessionId).localeCompare(String(b.sessionId));
+    });
+
+    const etag = crypto
+      .createHash("sha256")
+      .update(JSON.stringify(enriched))
+      .digest("hex")
+      .slice(0, 32);
+
+    if (typeof query?.etag === "string" && query.etag && query.etag === etag) {
+      return { ok: true, conversationId: convId, unchanged: true, etag };
+    }
+    return { ok: true, conversationId: convId, unchanged: false, etag, members: enriched };
+  };
+}
+
+/**
+ * 统一只读实时观战时间线查询接口（支持 AGY transcript 与 DSH 脱敏观测流），严格校验主对话归属。
+ */
+export function createMemberStreamApiHandler({
+  panelSessionsPath,
+  streamsDir,
+  appDataDir,
+  rpcHandlers,
+  logger,
+  env = process.env,
+} = {}) {
+  const targetPanelPath = panelSessionsPath || defaultPanelSessionsPath(env);
+  const targetStreamsDir = streamsDir || defaultStreamsDir(env);
+  const effectiveAppData =
+    (typeof appDataDir === "string" && appDataDir.trim()) ||
+    env?.ANTIGRAVITY_APP_DATA_DIR?.trim() ||
+    path.join(os.homedir(), ".gemini", "antigravity");
+  const queryStatusFn =
+    typeof rpcHandlers?.["agy/session_status"] === "function"
+      ? rpcHandlers["agy/session_status"]
+      : typeof rpcHandlers?.["agy/get_session_state"] === "function"
+        ? rpcHandlers["agy/get_session_state"]
+        : null;
+
+  const MAX_TIMELINE_EVENTS = 200;
+  const MAX_FIELD_BYTES = 8192;
+  const MAX_TOOL_TEXT_BYTES = 2048;
+
+  function redactKeepNewlines(text, maxBytes = MAX_FIELD_BYTES) {
+    if (typeof text !== "string" || !text) return "";
+    const redacted = redactSecrets(text);
+    return truncateUtf8Bytes(redacted, maxBytes, "\n...[已截断]").text;
+  }
+
+  function safeParseTimeMs(isoOrNum) {
+    if (typeof isoOrNum === "number" && Number.isFinite(isoOrNum)) return isoOrNum;
+    if (typeof isoOrNum === "string" && isoOrNum.trim()) {
+      const parsed = Date.parse(isoOrNum);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return undefined;
+  }
+
+  async function buildAgyTimeline(sessionId) {
+    const logsDir = path.join(effectiveAppData, "brain", sessionId, ".system_generated", "logs");
+    const compactPath = path.join(logsDir, "transcript.jsonl");
+    const fullPath = path.join(logsDir, "transcript_full.jsonl");
+    let raw = "";
+    try {
+      raw = await fsp.readFile(compactPath, "utf8");
+    } catch {
+      return { events: [], usage: null };
+    }
+    const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+    let fullLines = null;
+    async function loadFullLine(idx) {
+      if (fullLines === null) {
+        try {
+          const fullRaw = await fsp.readFile(fullPath, "utf8");
+          fullLines = fullRaw.split("\n").map((l) => l.trim()).filter(Boolean);
+        } catch {
+          fullLines = [];
+        }
+      }
+      if (!fullLines[idx]) return null;
+      try {
+        return JSON.parse(fullLines[idx]);
+      } catch {
+        return null;
+      }
+    }
+
+    const events = [];
+    let usage = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      let obj;
+      try { obj = JSON.parse(lines[i]); } catch { continue; }
+      const ts = safeParseTimeMs(obj.created_at);
+      const src = obj.source;
+      const type = obj.type;
+
+      if (src === "SYSTEM" && type === "CHECKPOINT") {
+        if (typeof obj.input_tokens === "number" || typeof obj.output_tokens === "number") {
+          usage = {
+            inputTokens: typeof obj.input_tokens === "number" ? obj.input_tokens : 0,
+            cacheReadTokens: typeof obj.cache_read_tokens === "number" ? obj.cache_read_tokens : 0,
+            outputTokens: typeof obj.output_tokens === "number" ? obj.output_tokens : 0,
+          };
+        }
+        continue;
+      }
+
+      if ((src === "USER_EXPLICIT" && type === "USER_INPUT") || obj.role === "user") {
+        const text = typeof obj.content === "string" ? redactKeepNewlines(obj.content, MAX_FIELD_BYTES) : "";
+        if (text) events.push({ kind: "prompt", text, ...(ts !== undefined ? { ts } : {}) });
+        continue;
+      }
+
+      if (src === "SYSTEM" && type === "ERROR_MESSAGE") {
+        const errText = redactKeepNewlines(String(obj.error || obj.content || "执行出错"), 2048);
+        events.push({ kind: "error", text: errText, ...(ts !== undefined ? { ts } : {}) });
+        continue;
+      }
+
+      if ((src === "MODEL" && type === "PLANNER_RESPONSE") || obj.role === "assistant") {
+        const trunc = Array.isArray(obj.truncated_fields) ? obj.truncated_fields : [];
+        let fullObj = null;
+        if (trunc.includes("content") || trunc.includes("thinking")) {
+          fullObj = await loadFullLine(i);
+        }
+        if (typeof obj.input_tokens === "number" || typeof obj.output_tokens === "number") {
+          usage = {
+            inputTokens: typeof obj.input_tokens === "number" ? obj.input_tokens : 0,
+            cacheReadTokens: typeof obj.cache_read_tokens === "number" ? obj.cache_read_tokens : 0,
+            outputTokens: typeof obj.output_tokens === "number" ? obj.output_tokens : 0,
+          };
+        }
+        const thinkingText = typeof (fullObj?.thinking ?? obj.thinking) === "string"
+          ? redactKeepNewlines(fullObj?.thinking ?? obj.thinking, MAX_FIELD_BYTES)
+          : "";
+        if (thinkingText.trim()) {
+          events.push({ kind: "thought", text: thinkingText, ...(ts !== undefined ? { ts } : {}) });
+        }
+        if (Array.isArray(obj.tool_calls)) {
+          for (const tc of obj.tool_calls) {
+            if (!tc || typeof tc !== "object") continue;
+            const rawArgs = typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args ?? {});
+            events.push({
+              kind: "tool",
+              name: String(tc.name || "tool"),
+              status: "done",
+              input: redactKeepNewlines(rawArgs, MAX_TOOL_TEXT_BYTES),
+              output: "",
+              ...(ts !== undefined ? { ts } : {}),
+            });
+          }
+        }
+        const bodyText = typeof (fullObj?.content ?? obj.content) === "string"
+          ? redactKeepNewlines(fullObj?.content ?? obj.content, MAX_FIELD_BYTES)
+          : "";
+        if (bodyText.trim()) {
+          events.push({ kind: "assistant", text: bodyText, ...(ts !== undefined ? { ts } : {}) });
+        }
+        continue;
+      }
+
+      if (src === "MODEL" && type === "GENERIC" && typeof obj.content === "string" && obj.content.trim()) {
+        const outText = redactKeepNewlines(obj.content, MAX_TOOL_TEXT_BYTES);
+        let attached = false;
+        for (let k = events.length - 1; k >= 0; k--) {
+          if (events[k].kind === "tool" && !events[k].output) {
+            events[k].output = outText;
+            attached = true;
+            break;
+          }
+          if (events[k].kind !== "tool") break;
+        }
+        if (!attached) {
+          events.push({ kind: "tool", name: "工具返回", status: "done", input: "", output: outText, ...(ts !== undefined ? { ts } : {}) });
+        }
+      }
+    }
+
+    return {
+      events: events.slice(-MAX_TIMELINE_EVENTS),
+      usage,
+    };
+  }
+
+  async function buildDshTimeline(sessionId) {
+    const safeName = `${String(sessionId).replace(/[^a-zA-Z0-9._-]/g, "_")}.jsonl`;
+    const filePath = path.join(targetStreamsDir, safeName);
+    let raw = "";
+    try {
+      raw = await fsp.readFile(filePath, "utf8");
+    } catch {
+      return { events: [], usage: null };
+    }
+    const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+    const events = [];
+    const toolByCallId = new Map();
+    let usage = null;
+
+    for (const line of lines) {
+      let item;
+      try { item = JSON.parse(line); } catch { continue; }
+      const ts = typeof item.ts === "number" ? item.ts : undefined;
+      const kind = item.kind;
+
+      if (kind === "prompt" && typeof item.text === "string" && item.text.trim()) {
+        events.push({ kind: "prompt", text: redactKeepNewlines(item.text, MAX_FIELD_BYTES), ...(ts !== undefined ? { ts } : {}) });
+      } else if (kind === "thought" && typeof item.text === "string" && item.text.length > 0) {
+        const chunk = redactKeepNewlines(item.text, MAX_FIELD_BYTES);
+        const prev = events[events.length - 1];
+        if (prev && prev.kind === "thought" && Buffer.byteLength(prev.text + chunk, "utf8") <= MAX_FIELD_BYTES) {
+          prev.text += chunk;
+          if (ts !== undefined) prev.ts = ts;
+        } else {
+          events.push({ kind: "thought", text: chunk, ...(ts !== undefined ? { ts } : {}) });
+        }
+      } else if (kind === "assistant" && typeof item.text === "string" && item.text.length > 0) {
+        const chunk = redactKeepNewlines(item.text, MAX_FIELD_BYTES);
+        const prev = events[events.length - 1];
+        if (prev && prev.kind === "assistant" && Buffer.byteLength(prev.text + chunk, "utf8") <= MAX_FIELD_BYTES) {
+          prev.text += chunk;
+          if (ts !== undefined) prev.ts = ts;
+        } else {
+          events.push({ kind: "assistant", text: chunk, ...(ts !== undefined ? { ts } : {}) });
+        }
+      } else if (kind === "tool_call") {
+        const entry = {
+          kind: "tool",
+          ...(item.callId ? { callId: String(item.callId) } : {}),
+          name: String(item.name || "tool"),
+          status: String(item.status || "running"),
+          input: typeof item.input === "string" ? redactKeepNewlines(item.input, MAX_TOOL_TEXT_BYTES) : "",
+          output: "",
+          ...(ts !== undefined ? { ts } : {}),
+        };
+        events.push(entry);
+        if (item.callId) toolByCallId.set(String(item.callId), entry);
+      } else if (kind === "tool_result") {
+        const target = item.callId ? toolByCallId.get(String(item.callId)) : null;
+        const outText = typeof item.output === "string" ? redactKeepNewlines(item.output, MAX_TOOL_TEXT_BYTES) : "";
+        if (target) {
+          target.status = String(item.status || "completed");
+          if (outText) target.output = outText;
+          if (ts !== undefined) target.ts = ts;
+        } else {
+          events.push({
+            kind: "tool",
+            ...(item.callId ? { callId: String(item.callId) } : {}),
+            name: String(item.name || "tool"),
+            status: String(item.status || "completed"),
+            input: "",
+            output: outText,
+            ...(ts !== undefined ? { ts } : {}),
+          });
+        }
+      } else if (kind === "usage" && typeof item.used === "number") {
+        usage = {
+          used: item.used,
+          ...(typeof item.size === "number" ? { size: item.size } : {}),
+        };
+      } else if (kind === "status") {
+        if (item.status === "failed" && item.error) {
+          events.push({ kind: "error", text: redactKeepNewlines(item.error, 2048), ...(ts !== undefined ? { ts } : {}) });
+        } else if (item.status === "truncated") {
+          events.push({ kind: "status", text: String(item.message || "观测流已截断"), ...(ts !== undefined ? { ts } : {}) });
+        } else if (item.status === "done") {
+          events.push({ kind: "status", text: "本轮执行已完成", ...(ts !== undefined ? { ts } : {}) });
+        }
+      }
+    }
+
+    return {
+      events: events.slice(-MAX_TIMELINE_EVENTS),
+      usage,
+    };
+  }
+
+  return async function handleMemberStreamRequest(query = {}) {
+    const convId = typeof query?.conversationId === "string" ? query.conversationId.trim() : "";
+    const sid = typeof query?.sessionId === "string" ? query.sessionId.trim() : "";
+    if (!convId || !sid || sid.includes("..") || sid.includes("/") || sid.includes("\\")) {
+      return { ok: false, code: "INVALID_PARAMS", message: "conversationId 与合法 sessionId 必填" };
+    }
+
+    let member = null;
+    try {
+      const raw = await fsp.readFile(targetPanelPath, "utf8");
+      const parsed = JSON.parse(raw);
+      member = parsed?.sessions?.[sid] ?? null;
+    } catch (err) {
+      if (err?.code !== "ENOENT") {
+        logger?.debug?.("member-stream-panel-read-error", String(err?.message ?? err));
+      }
+    }
+
+    if (!member || member.leadConversationId !== convId) {
+      return { ok: false, code: "FORBIDDEN", message: "无权查看该成员会话（不属于当前主对话或未登记）" };
+    }
+
+    const platform = member.platform === "agy" ? "agy" : "dsh";
+    let stepCount = typeof member.stepCount === "number" ? member.stepCount : undefined;
+    let lastActivity = typeof member.lastActivity === "string" ? sanitizePreviewBytes(member.lastActivity, 160) : "";
+    let runState = member.runState;
+
+    const timelinePromise = platform === "agy" ? buildAgyTimeline(sid) : buildDshTimeline(sid);
+    const livePromise =
+      platform === "agy" && member.status === "running" && queryStatusFn
+        ? queryStatusFn({ sessionId: sid, includeLastReply: false }).catch(() => null)
+        : Promise.resolve(null);
+
+    const [timeline, live] = await Promise.all([timelinePromise, livePromise]);
+    if (live && typeof live === "object") {
+      if (typeof live.stepCount === "number") stepCount = live.stepCount;
+      if (typeof live.lastActivity === "string" && live.lastActivity.trim()) {
+        lastActivity = sanitizePreviewBytes(live.lastActivity, 160);
+      }
+      if (typeof live.runState === "string") runState = live.runState;
+    }
+
+    const memberSummary = {
+      sessionId: sid,
+      platform,
+      mode: member.mode === "twr" ? "twr" : "direct",
+      status: typeof member.status === "string" ? member.status : "running",
+      title: typeof member.title === "string" ? cleanText(member.title, 140) : "",
+      model: typeof member.model === "string" ? cleanText(member.model, 80) : "",
+      ...(member.batchId ? { batchId: String(member.batchId) } : {}),
+      ...(member.task ? { task: String(member.task) } : {}),
+      ...(member.waveId ? { waveId: String(member.waveId) } : {}),
+      ...(member.role ? { role: String(member.role) } : {}),
+      ...(member.package ? { package: String(member.package) } : {}),
+      ...(stepCount !== undefined ? { stepCount } : {}),
+      ...(runState ? { runState } : {}),
+      ...(lastActivity ? { lastActivity } : {}),
+      ...(member.error ? { error: sanitizePreviewBytes(member.error, 200) } : {}),
+      ...(member.startedAt ? { startedAt: member.startedAt } : {}),
+      ...(member.settledAt ? { settledAt: member.settledAt } : {}),
+    };
+
+    const payloadCore = {
+      member: memberSummary,
+      usage: timeline.usage,
+      events: timeline.events,
+    };
+    const etag = crypto
+      .createHash("sha256")
+      .update(JSON.stringify(payloadCore))
+      .digest("hex")
+      .slice(0, 32);
+
+    if (typeof query?.etag === "string" && query.etag && query.etag === etag) {
+      return { ok: true, conversationId: convId, sessionId: sid, unchanged: true, etag };
+    }
+    return {
+      ok: true,
+      conversationId: convId,
+      sessionId: sid,
+      unchanged: false,
+      etag,
+      ...payloadCore,
+    };
+  };
+}
+
+/**
+ * 动态挂载 sidecar_sdk 提供右侧 AUX_PANE 成员观战 Web UI；仅 ERR_MODULE_NOT_FOUND 静默降级，其他异常记日志绝不拖垮 Socket。
+ */
+export async function startPanelWebUi({
+  importSdkFn = () => import("sidecar_sdk"),
+  panelDir = path.dirname(fileURLToPath(import.meta.url)),
+  membersHandler,
+  memberStreamHandler,
+  logger,
+  env = process.env,
+} = {}) {
+  let sdk;
+  try {
+    sdk = await importSdkFn();
+  } catch (err) {
+    if (err?.code === "ERR_MODULE_NOT_FOUND" || /Cannot find (?:package|module) ['"]sidecar_sdk['"]/i.test(String(err?.message ?? ""))) {
+      return { started: false, reason: "sdk-not-found" };
+    }
+    logger?.warn?.("panel-webui-sdk-import-failed", String(err?.message ?? err));
+    return { started: false, reason: "error", error: String(err?.message ?? err) };
+  }
+
+  const SidecarApp = sdk?.SidecarApp;
+  const ResponseCtor = sdk?.Response;
+  if (typeof SidecarApp !== "function") {
+    logger?.warn?.("panel-webui-invalid-sdk", "sidecar_sdk 未导出 SidecarApp");
+    return { started: false, reason: "error", error: "invalid sidecar_sdk" };
+  }
+
+  try {
+    const app = new SidecarApp();
+    const handler = membersHandler ?? createMembersApiHandler({ logger, env });
+    const streamHandler = memberStreamHandler ?? createMemberStreamApiHandler({ logger, env });
+    const makeResponse = (body, contentType) =>
+      typeof ResponseCtor === "function"
+        ? new ResponseCtor(body, { contentType })
+        : { body, contentType };
+
+    app.page("/", () => makeResponse(fs.readFileSync(path.join(panelDir, "panel.html"), "utf8"), "text/html; charset=utf-8"));
+    app.api("/panel.css", () => makeResponse(fs.readFileSync(path.join(panelDir, "panel.css"), "utf8"), "text/css; charset=utf-8"), "GET");
+    app.api("/panel.js", () => makeResponse(fs.readFileSync(path.join(panelDir, "panel.js"), "utf8"), "application/javascript; charset=utf-8"), "GET");
+    app.api("/api/twr/members", async (data = {}) => {
+      const conv = (typeof data.conversationId === "string" && data.conversationId.trim())
+        || (typeof app.config?.conversationId === "string" ? app.config.conversationId.trim() : "");
+      return handler({ conversationId: conv, etag: typeof data.etag === "string" ? data.etag : "" });
+    }, "GET");
+    app.api("/api/twr/member-stream", async (data = {}) => {
+      const conv = (typeof data.conversationId === "string" && data.conversationId.trim())
+        || (typeof app.config?.conversationId === "string" ? app.config.conversationId.trim() : "");
+      return streamHandler({
+        conversationId: conv,
+        sessionId: typeof data.sessionId === "string" ? data.sessionId : "",
+        etag: typeof data.etag === "string" ? data.etag : "",
+      });
+    }, "GET");
+
+    await app.run();
+    logger?.info?.("panel-webui-started", { entrypoint: "SIDECAR_UI_ENTRYPOINT_AUX_PANE" });
+    return {
+      started: true,
+      app,
+      close: () => app.close?.(),
+    };
+  } catch (err) {
+    logger?.warn?.("panel-webui-start-failed", String(err?.message ?? err));
+    return { started: false, reason: "error", error: String(err?.message ?? err) };
+  }
+}
+
 async function runDaemon() {
   const logger = createWakeLogger({ runtimeSettingsPath: defaultRuntimeSettingsPath(process.env) });
   const bucketSender = createBucketedSender({ env: process.env });
   const rpcHandlers = createAgyRpcHandlers({ sender: bucketSender, logger, env: process.env });
+  const membersHandler = createMembersApiHandler({ rpcHandlers, logger, env: process.env });
+  const memberStreamHandler = createMemberStreamApiHandler({ rpcHandlers, logger, env: process.env });
   let stopped = false;
   let standbyTimer = null;
   let currentWakeSrv = null;
   let currentRpcSrv = null;
+  const panelUi = await startPanelWebUi({ membersHandler, memberStreamHandler, logger, env: process.env });
 
   const dispatchWake = (event) => {
     const convId = typeof event?.conversationId === "string" ? event.conversationId.trim() : "";
@@ -1317,7 +1881,7 @@ async function runDaemon() {
       clearInterval(standbyTimer);
       standbyTimer = null;
     }
-    await Promise.allSettled([currentWakeSrv?.close(), currentRpcSrv?.close()]);
+    await Promise.allSettled([currentWakeSrv?.close(), currentRpcSrv?.close(), panelUi?.close?.()]);
     await bucketSender.drain();
     await logger.flush();
   };

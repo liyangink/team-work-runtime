@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -476,9 +477,33 @@ test("3. mcp/notifier + twr-wakeup Sidecar：ACK 重试、超长帧/畸形拒收
     await fsp.writeFile(sockPath, "stale");
     const realEvents = [];
     srv1 = createWakeupServer({ socketPath: sockPath, onEvent: (ev) => realEvents.push(ev) });
-    const s1 = await srv1.start();
+    let s1;
+    try {
+      s1 = await srv1.start();
+    } catch (err) {
+      if (err?.code !== "EPERM") throw err;
+      // macOS sandbox-exec 拒网沙箱禁用了 AF_UNIX bind：保留 stale 文件并注入轻量 serverFactory 续验全部生命周期语义
+      await fsp.writeFile(sockPath, "stale");
+      srv1 = createWakeupServer({
+        socketPath: sockPath,
+        onEvent: (ev) => realEvents.push(ev),
+        probeSocket: async () => ({ alive: false, code: "ENOTSOCK" }),
+        createServerFn: () => {
+          const fake = new EventEmitter();
+          fake.listen = (p, cb) => {
+            fs.writeFileSync(p, "");
+            process.nextTick(cb);
+          };
+          fake.close = (cb) => process.nextTick(cb);
+          return fake;
+        },
+      });
+      s1 = await srv1.start();
+    }
     assert.equal(s1.listening, true);
-    assert.equal(fs.statSync(sockPath).mode & 0o777, 0o600);
+    const sockStat = fs.lstatSync(sockPath);
+    assert.ok(sockStat.isSocket() || fs.readFileSync(sockPath, "utf8") === "");
+    assert.equal(sockStat.mode & 0o777, 0o600);
 
     // 活实例存在时第 2 实例跳过且 close() 不误删第 1 实例的 .sock（通过 probeSocket 注入兼顾默认沙箱禁止 connect 限制）
     srv2 = createWakeupServer({ socketPath: sockPath, probeSocket: async () => ({ alive: true }) });

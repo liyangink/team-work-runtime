@@ -14,6 +14,44 @@ function sliceTailUtf8(text, maxBytes = MAX_LAST_TEXT_BYTES) {
   return { text: buf.subarray(start).toString("utf8"), truncated: true };
 }
 
+function clampUtf8Text(text, maxBytes = 2048) {
+  if (typeof text !== "string" || !text) return "";
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= maxBytes) return text;
+  let end = Math.max(0, maxBytes - 12);
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString("utf8") + "...";
+}
+
+function extractAcpContentText(content, maxBytes = 2048) {
+  if (!content) return "";
+  if (typeof content === "string") return clampUtf8Text(content, maxBytes);
+  if (Array.isArray(content)) {
+    const parts = [];
+    for (const item of content) {
+      const inner = item?.content ?? item;
+      if (typeof inner === "string") parts.push(inner);
+      else if (typeof inner?.text === "string") parts.push(inner.text);
+      else if (typeof inner?.data === "string") parts.push(`[${inner.mimeType || "data"}]`);
+    }
+    return clampUtf8Text(parts.filter(Boolean).join("\n"), maxBytes);
+  }
+  if (typeof content.text === "string") return clampUtf8Text(content.text, maxBytes);
+  if (content.content) return extractAcpContentText(content.content, maxBytes);
+  return "";
+}
+
+function summarizeToolInput(params) {
+  const raw = params?.rawInput ?? params?.input;
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw === "string") return clampUtf8Text(raw, 2048);
+  try {
+    return clampUtf8Text(JSON.stringify(raw), 2048);
+  } catch {
+    return "";
+  }
+}
+
 function summarizeToolTarget(params) {
   const input = params?.rawInput ?? params?.input ?? params;
   if (typeof input === "string") return input.slice(0, 60);
@@ -272,6 +310,7 @@ export class AcpClient {
     slot.lastEventAt = now;
     const upd = params.update ?? params;
     const kind = upd.sessionUpdate ?? upd.type;
+    let streamEvent = null;
 
     if (kind === "tool_call" || kind === "tool_call_update") {
       const callId = upd.toolCallId;
@@ -292,6 +331,14 @@ export class AcpClient {
         if (slot.recentActions.length > MAX_RECENT_ACTIONS) {
           slot.recentActions.shift();
         }
+        streamEvent = {
+          kind: "tool_call",
+          callId: callId || "",
+          name: toolName,
+          status,
+          input: summarizeToolInput(upd) || target,
+          ts: now,
+        };
       } else {
         if (callId) {
           slot.toolCalls.set(callId, { title: toolName, target, entry });
@@ -308,6 +355,20 @@ export class AcpClient {
             slot.recentActions.shift();
           }
         }
+        streamEvent = {
+          kind: "tool_result",
+          callId: callId || "",
+          name: toolName,
+          status,
+          output: extractAcpContentText(upd.content, 2048),
+          ts: now,
+        };
+      }
+    } else if (kind === "agent_thought_chunk") {
+      const thoughtText = extractAcpContentText(upd.content ?? upd, 8192);
+      if (thoughtText) {
+        slot.currentAction = "thinking";
+        streamEvent = { kind: "thought", text: thoughtText, ts: now };
       }
     } else if (kind === "agent_message_chunk") {
       const chunkText = typeof upd.content?.text === "string"
@@ -319,14 +380,28 @@ export class AcpClient {
         const sliced = sliceTailUtf8(slot.lastText + chunkText, MAX_LAST_TEXT_BYTES);
         slot.lastText = sliced.text;
         slot.lastTextTruncated = Boolean(slot.lastTextTruncated || sliced.truncated);
+        streamEvent = { kind: "assistant", text: chunkText, ts: now };
       }
     } else if (kind === "usage_update" || typeof upd.contextTokens === "number") {
-      if (typeof upd.contextTokens === "number") slot.contextTokens = upd.contextTokens;
-      else if (typeof upd.used === "number") slot.contextTokens = upd.used;
+      const used = typeof upd.contextTokens === "number"
+        ? upd.contextTokens
+        : typeof upd.used === "number"
+          ? upd.used
+          : undefined;
+      if (typeof used === "number") {
+        slot.contextTokens = used;
+        const size = typeof upd.size === "number" ? upd.size : undefined;
+        if (size !== undefined) slot.contextWindow = size;
+        streamEvent = { kind: "usage", used, ...(size !== undefined ? { size } : {}), ts: now };
+      }
     }
 
     this.#slots.set(sid, slot);
-    turn.onProgress?.({ sessionId: sid, slot: this.getProgress(sid) });
+    turn.onProgress?.({
+      sessionId: sid,
+      slot: this.getProgress(sid),
+      ...(streamEvent ? { event: streamEvent } : {}),
+    });
   }
 
   /**

@@ -6,7 +6,15 @@
 
 ### 跨宿主 MCP+ACP 桥接与 DSH 同进程 Socket 接入（M1/M2 已完成实施与真机基本流程验证）
 
-[接口与架构设计文档](twr-mcp-acp-design.md)已完成 M1 与 M2 实施（`v1.1.7`），并通过 M1 与 M2 两轮独立技术专家（Expert）与独立架构挑战者（Challenger）代码复核（均 `approve`）及 Antigravity + DSH Desktop 真机基本流程联调。当前已落地：在保持 `workflow/`、`team-work/` 与 `dsh/` 零改动及 `runtime-v3/` 仅 2 处极小只读/上下文接缝的前提下，于 `team-work-runtime` 新增通用 `PlatformBinding`（`bin/tw-mcp.mjs` + `mcp/` 暴露 `tw`/`tw-dispatch`/`tw-progress` 及 `PlatformRegistry` 抽象 + `agy/` 自包含原生插件包，含 Hook 会话追踪与 Sidecar `agentapi` 主动唤醒），对接独立通用仓库 `dsh-plugin-acp-socket`（`0.0.1`，监听 `$DSH_HOME/acp-<profile>.sock`、动态挂载宿主 `@deepseek-ai/dsh-acp` 并提供脱敏配置读取、显式标题锁定与会话状态核验）。当前已完成 L1 全量单元测试与 `dry-run pack` 打包清单校验；完整 L2（`test:e2e`）与发布验收（`prepublishOnly`）尚未运行。
+[接口与架构设计文档](twr-mcp-acp-design.md)已完成 M1 与 M2 实施（`v1.1.7`），并通过 M1 与 M2 两轮独立技术专家（Expert）与独立架构挑战者（Challenger）代码复核（均 `approve`）及 Antigravity + DSH Desktop 真机基本流程联调。当前已落地：在保持 `workflow/`、`team-work/` 与 `dsh/` 零改动及 `runtime-v3/` 仅 2 处极小只读/上下文接缝的前提下，于 `team-work-runtime` 新增通用 `PlatformBinding`（`bin/tw-mcp.mjs` + `mcp/` 暴露 `tw`/`tw-dispatch`/`tw-progress` 及 `PlatformRegistry` 抽象 + `agy/` 自包含原生插件包，含 Hook 会话追踪与 Sidecar `agentapi` 主动唤醒），对接独立通用仓库 `dsh-plugin-acp-socket`（`0.0.1`，监听 `$DSH_HOME/acp-<profile>.sock`、动态挂载宿主 `@deepseek-ai/dsh-acp` 并提供脱敏配置读取、显式标题锁定与会话状态核验）。
+
+### AGY 全局配置中心与统一跨平台异构派发（Step 1–3 已完成实现，待最终实机全套验收）
+
+[设计方案 v2.1](twr-agy-config-and-dispatch-design.md)经原 Expert 与 Challenger 双 `approve` 及 H1/H2 实机核验校准后，已完成三步实施：
+- **Step 1（跨平台公共执行底座 + 方向 A 极轻纯异构派发）**：新增公共 `ExecutionEngine`、`AgyConversationPlatform`（经 `agy-rpc.sock` 代理与按 `sessionId` 分桶并发唤醒）、`panel-projection.mjs`（防串台归属锁、防递归守卫、`panel-sessions.json` 跨波投影、PreToolUse 同构 `callKey` 精确关联），暴露 `agent-models`/`agent-spawn`/`agent-followup`/`agent-status` 与极轻 Skill `agent-dispatch`，已在真机完成 DSH + AGY 混合派发与双向续聊验证。
+- **Step 2（MCP App 左侧全局配置中心，`ef172e4`）**：新增 `config-store.mjs`（`${PLUGIN_DATA}/config.json` `0600` 原子写、`logDir` 受管根目录白名单、损坏保护与 `runtime-settings.json` 双写降级）与 SEP-1865 单页界面 `tw-config-open`（`Provider → Model → Effort` 三栏级联下拉 + DSH 只读对照），将 `tw-app-get-state`（支持 `refreshAgy: true`）与 `tw-app-save-config` 保持在整服 10 工具上限内，已完成真机按钮刷新与保存闭环。
+- **Step 3（Sidecar 右侧 `AUX_PANE` 统一只读实时观战面板 + 方向 B 引擎复用与合并选模）**：`twr-wakeup` 动态加载 `sidecar_sdk`（仅 `ERR_MODULE_NOT_FOUND` 静默降级）提供 `TWR 成员` 右侧面板，暴露 `/api/twr/members` 与 `/api/twr/member-stream`（严格按 `leadConversationId` 隔离、`AbortController` 防并发闪烁；AGY 与 DSH 成员均在面板内直接进入统一只读实时观战时间线，分别读取 AGY `transcript` 与 `tw-mcp` 增量落盘的脱敏 DSH 观测流）；`PlatformRegistry.resolveMergedConfigRecord()` 实现「DSH 优先 · AGY 补充」合并（离线/未配置降级合并、`DSH_CONFIG_CORRUPT` 硬报错、禁止保留字 `agy` 冲突、空档省略键兼容 `dsh-map.mjs`）；`tw-dispatch` / `tw-progress` 接入 `ExecutionEngine` 实现 AGY 成员纳入 TWR 门禁、`promptDigest` 篡改核验、`AGY_SEND_UNKNOWN` 留痕对账与重启恢复自动续挂。
+- **发布门禁与自动验证实证**：物理隔离 DSH `0.2.2-rc.5` 下执行 `npm run prepublishOnly`（macOS `sandbox-exec` 拒外网沙箱），**54 个联合产品文件 859/859 全部通过（0 失败、0 跳过、0 取消、0 todo），G1–G10 全 `pass`，普通与污染双 dry-run pack 136/136 路径与摘要一致且无 `tgz`**；Step 3 的右侧 `AUX_PANE` 面板内统一只读实时观战真机视觉与多波跨宿主 TWR 实机联调待用户最终验收。
 
 ### 工作进程证据修复及四格独立复测（四格均已尝试，待验收）
 

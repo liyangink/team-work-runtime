@@ -3,10 +3,10 @@
 本目录打包了在 Antigravity（AGY）中以门面 Lead 身份驱动 `team-work-runtime`（TWR）所需的全部原生资产：
 
 - `plugin.json`：AGY 插件清单；
-- `mcp_config.json`：声明 `tw-mcp` Stdio MCP Server（暴露 `tw`、`tw-dispatch`、`tw-progress`）；
-- `hooks.json` + `hooks/record-conv.mjs`：`PreToolUse` Hook 在 `tw-dispatch` 调用前原子记录当前对话 `conversationId` 到全局 `~/.team-work/agy-conv-map.json`（按 `projectRoot + task` 隔离，同仓库多对话并发不串台）；
-- `sidecars/twr-wakeup/`：常驻 Unix Socket（`~/.team-work/agy-wake.sock`）唤醒 Sidecar，成员波次结项或静默告警时立即回 `ack: true` 并通过 `agentapi send-message` 唤醒原对话继续推进；
-- `skills/team-work/SKILL.md`：面向 AGY + MCP 的 Lead 协作技能契约。
+- `mcp_config.json`：声明 `tw-mcp` Stdio MCP Server（暴露 `tw`、`tw-dispatch`、`tw-progress`、方向 A 直派 `agent-models`/`agent-spawn`/`agent-followup`/`agent-status` 以及 `tw-config-open` MCP App 全局配置中心）；
+- `hooks.json` + `hooks/record-conv.mjs`：`PreToolUse` Hook 在 `tw-dispatch` 与 `agent-*` 调用前记录当前主对话 `conversationId`，并拦截无归属或越权成员工具调用；
+- `sidecars/twr-wakeup/`：常驻 Unix Socket 唤醒服务 + `agy-rpc.sock` AGY 对话代理 + 右侧栏 `AUX_PANE` **「TWR 成员」** 跨波观战面板（动态加载 `sidecar_sdk`，按 `leadConversationId` 严格隔离；点击 AGY 或 DSH 成员均在面板内直接进入统一只读实时观战时间线，实时呈现下发指令、思考、工具调用与 Token 占用）；
+- `skills/team-work/SKILL.md` & `skills/agent-dispatch/SKILL.md`：分别面向完整 TWR 工作流与轻量异构纯派发的协作技能契约。
 
 ---
 
@@ -44,6 +44,6 @@
 
 ## 排障与观测
 
-- **实时观战与上下文**：在 DSH Desktop / Web 侧栏按 `阶段·角色[@包] · 简述 #任务名` 实时查看成员流式过程与上下文占用（保持只读观战，避免切入接管引发 `active-in-host-ui` 恢复保护）；
+- **实时观战与上下文**：在 AGY 右侧栏打开 **「TWR 成员」** 面板，点击任意 AGY 或 DSH 成员卡片即可在面板内只读实时观战思考过程、工具调用、流式正文与上下文 Token 占用；DSH 成员亦可同时在 DSH 客户端侧栏查看（避免切入接管引发 `active-in-host-ui` 恢复保护）；
 - **全局排障日志**：查看 `~/.team-work/logs/tw-mcp.jsonl` 与 `~/.team-work/logs/agy-wakeup.jsonl`（全量脱敏，绝不写入任何业务仓库目录）；
 - **外置对账索引**：`~/.team-work/mcp-inflight.json` 仅作跨重启在途追踪辅助，唯一权威状态仍在项目根 `.team-work/`。

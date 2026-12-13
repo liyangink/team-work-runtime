@@ -283,7 +283,7 @@ flowchart TB
   - `agy/sidecars/twr-wakeup/sidecar.json` 开启 `has_web_ui: true` 与 `ui_config.views: [{ path: "/", entrypoint: "SIDECAR_UI_ENTRYPOINT_AUX_PANE", title: "TWR 成员" }]`；
   - 进程启动动态加载 `sidecar_sdk`：仅 `ERR_MODULE_NOT_FOUND` 时静默降级为纯 Socket 服务，其他异常写入日志但不拖垮 `agy-wake.sock` 与 `agy-rpc.sock`；
   - `GET /api/twr/members?conversationId=<id>&etag=<etag>`：严格按 `leadConversationId === conversationId` 过滤，对 `running` 的 AGY 成员合并实时 `stepCount` 与 `lastActivity`；前端在 `window.sidecar.conversationId` 切换时先清空列表并使用 `AbortController` 作废在途旧请求，防闪烁串台；
-  - 点击 AGY 成员直接 `window.sidecar.ui.toggleConversation(sessionId)` 展开观战；DSH 成员显示锁定标题与一键复制，方便在 DSH 客户端直接定位。
+  - `GET /api/twr/member-stream?conversationId=<id>&sessionId=<sid>&etag=<etag>`：严格校验证归属后，AGY 成员直接读取本机 `transcript.jsonl`/`transcript_full.jsonl`，DSH 成员读取由 `AcpClient`/`ExecutionEngine` 增量落盘的 `~/.team-work/mcp/streams/<sessionId>.jsonl`（脱敏、2 MiB 上限、LRU 64 份），在面板内统一渲染只读实时观战时间线（下发指令、思考、工具调用与输出、回复正文、实时上下文 Token）并通过 `setTabTitle` 同步标签名，不触发 AGY 原生归档会话窗口打开。
 
 ---
 
@@ -340,4 +340,4 @@ flowchart TB
 - **Step 3 验收（严格对齐 `AGENTS.md` 测试契约）**：
   - 保持 `package.json.scripts` 5 键契约不变；
   - 执行隔离 `DSH_TEST_HOST` 下的完整 **L1 + L2（`npm run test:e2e`，macOS，零失败零跳过）** 及 **`npm run prepublishOnly`**（联合产品选集 + 普通/污染双 dry-run pack，零符号链接、无 `tests/`/`scripts/`/`evals/` 混入）；
-  - 真机验证多主对话并发零串台、TWR 跨波同屏观战及 `toggleConversation` 直达成员会话。
+  - 真机验证多主对话并发零串台、TWR 跨波同屏展示及面板内 AGY/DSH 统一只读实时观战时间线。

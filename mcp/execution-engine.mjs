@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import {
+  appendMemberStreamEvent,
   assertSessionOwner,
   bindSessionOwner,
   markMemberConvRunning,
@@ -134,6 +135,7 @@ export function createExecutionEngine({
 } = {}) {
   const activeBatches = new Map();
   const agyPollers = new Map(); // sessionId -> { timer, stopped }
+  const memberProgressCache = new Map(); // sessionId -> { turnActive, startedAtMs, lastProgressAt, stepCount, currentAction, recentActions }
   let watchdogTimer = null;
   let closing = false;
   let cachedAgyModels = [];
@@ -295,18 +297,62 @@ export function createExecutionEngine({
     await finalizeBatchIfComplete(batch);
   }
 
-  function startAgyPoller(batch, item) {
-    stopAgyPoller(item.sessionId);
+  function updateMemberProgressCache(sessionId, patch = {}) {
+    if (!sessionId) return;
+    const prev = memberProgressCache.get(sessionId) ?? {
+      turnActive: true,
+      startedAtMs: Date.now(),
+      lastProgressAt: Date.now(),
+      stepCount: 0,
+      currentAction: null,
+      recentActions: [],
+    };
+    const nextAction = typeof patch.currentAction === "string" && patch.currentAction.trim()
+      ? patch.currentAction.trim()
+      : prev.currentAction;
+    const recentActions = [...prev.recentActions];
+    if (typeof patch.currentAction === "string" && patch.currentAction.trim()) {
+      if (recentActions[recentActions.length - 1] !== nextAction) {
+        recentActions.push(nextAction);
+        if (recentActions.length > 5) recentActions.shift();
+      }
+    }
+    memberProgressCache.set(sessionId, {
+      ...prev,
+      ...patch,
+      currentAction: nextAction,
+      recentActions,
+    });
+  }
+
+  /**
+   * 公共 AGY 双条件轮询内核：供方向 A 批次与方向 B（TWR / 启动恢复）共用。
+   */
+  function startAgyPollingLoop({
+    sessionId,
+    baselineStepCount = 0,
+    baselineAssistantCount = 0,
+    turnStartedAt = Date.now(),
+    initialStepCount = baselineStepCount,
+    isActive = () => true,
+    onSample,
+    onSettle,
+  }) {
+    stopAgyPoller(sessionId);
     const state = {
       stopped: false,
       timer: null,
       polls: 0,
       consecutiveErrors: 0,
+      sawRunning: false,
+      stepCount: initialStepCount,
+      lastProgressAt: Date.now(),
+      lastActivity: "",
     };
-    agyPollers.set(item.sessionId, state);
+    agyPollers.set(sessionId, state);
 
     const scheduleNext = () => {
-      if (state.stopped || closing || item.status !== "running") return;
+      if (state.stopped || closing || !isActive()) return;
       const delay = state.polls < 5 ? agyPollInitialMs : agyPollBackoffMs;
       state.timer = setTimeout(() => {
         void pollOnce();
@@ -315,17 +361,20 @@ export function createExecutionEngine({
     };
 
     const pollOnce = async () => {
-      if (state.stopped || closing || item.status !== "running") return;
+      if (state.stopped || closing || !isActive()) return;
       state.polls += 1;
       try {
-        const res = await agyPlatform.inspectSession(item.sessionId, { includeLastReply: true });
+        const res = await agyPlatform.inspectSession(sessionId, { includeLastReply: true });
         state.consecutiveErrors = 0;
 
         if (!res.exists) {
-          if (item.sawRunning || Date.now() - item.turnStartedAt >= agyNotStartedTimeoutMs) {
-            await settleMember(batch, item, {
+          if (state.sawRunning || Date.now() - turnStartedAt >= agyNotStartedTimeoutMs) {
+            stopAgyPoller(sessionId);
+            await onSettle({
               status: "failed",
               error: "AGY_SESSION_MISSING: 对话已不存在",
+              stepCount: state.stepCount,
+              lastActivity: "对话不存在",
             });
             return;
           }
@@ -334,30 +383,29 @@ export function createExecutionEngine({
         }
 
         if (res.running || res.runState === "RUN_STATE_RUNNING") {
-          item.sawRunning = true;
+          state.sawRunning = true;
         }
-        if (typeof res.stepCount === "number" && res.stepCount > item.stepCount) {
-          item.lastProgressAt = Date.now();
+        if (typeof res.stepCount === "number" && res.stepCount > state.stepCount) {
+          state.lastProgressAt = Date.now();
         }
-        if (typeof res.stepCount === "number") item.stepCount = res.stepCount;
-        if (res.lastActivity) item.lastActivity = res.lastActivity;
+        if (typeof res.stepCount === "number") state.stepCount = res.stepCount;
+        if (res.lastActivity) state.lastActivity = res.lastActivity;
 
-        await upsertPanelSession(
-          {
-            sessionId: item.sessionId,
-            leadConversationId: batch.leadConversationId,
-            stepCount: item.stepCount,
-            lastActivity: item.lastActivity || (res.running ? "运行中" : "排队中"),
-          },
-          { env },
-        ).catch(() => {});
+        await onSample?.({
+          res,
+          sawRunning: state.sawRunning,
+          stepCount: state.stepCount,
+          lastProgressAt: state.lastProgressAt,
+          lastActivity: state.lastActivity,
+        });
 
         const isIdle = res.runState === "RUN_STATE_IDLE";
-        const hasAssistantAdvance = Number(res.assistantCount || 0) > (item.baselineAssistantCount ?? 0);
-        const hasStepAfterRun = Boolean(item.sawRunning) && Number(res.stepCount || 0) > (item.baselineStepCount ?? 0);
+        const hasAssistantAdvance = Number(res.assistantCount || 0) > baselineAssistantCount;
+        const hasStepAfterRun = Boolean(state.sawRunning) && Number(res.stepCount || 0) > baselineStepCount;
 
         if (isIdle && (hasAssistantAdvance || hasStepAfterRun)) {
-          await settleMember(batch, item, {
+          stopAgyPoller(sessionId);
+          await onSettle({
             status: "done",
             lastText: res.lastReplyFull || res.lastReplyPreview || "",
             lastReplyPreview: res.lastReplyPreview || "",
@@ -369,22 +417,28 @@ export function createExecutionEngine({
         }
 
         const noProgressYet =
-          !item.sawRunning &&
-          Number(res.stepCount || 0) <= (item.baselineStepCount ?? 0) &&
-          Number(res.assistantCount || 0) <= (item.baselineAssistantCount ?? 0);
-        if (noProgressYet && Date.now() - item.turnStartedAt >= agyNotStartedTimeoutMs) {
-          await settleMember(batch, item, {
+          !state.sawRunning &&
+          Number(res.stepCount || 0) <= baselineStepCount &&
+          Number(res.assistantCount || 0) <= baselineAssistantCount;
+        if (noProgressYet && Date.now() - turnStartedAt >= agyNotStartedTimeoutMs) {
+          stopAgyPoller(sessionId);
+          await onSettle({
             status: "failed",
             error: "AGY_TURN_NOT_STARTED: 超过等待上限仍未观测到执行启动或步数变化",
+            stepCount: state.stepCount,
+            lastActivity: "启动超时",
           });
           return;
         }
       } catch (err) {
         state.consecutiveErrors += 1;
         if (state.consecutiveErrors >= 5) {
-          await settleMember(batch, item, {
+          stopAgyPoller(sessionId);
+          await onSettle({
             status: "failed",
             error: `AGY_STATUS_ERROR: ${String(err?.message ?? err)}`,
+            stepCount: state.stepCount,
+            lastActivity: "状态查询失败",
           });
           return;
         }
@@ -393,6 +447,35 @@ export function createExecutionEngine({
     };
 
     scheduleNext();
+  }
+
+  function startAgyPoller(batch, item) {
+    startAgyPollingLoop({
+      sessionId: item.sessionId,
+      baselineStepCount: item.baselineStepCount ?? 0,
+      baselineAssistantCount: item.baselineAssistantCount ?? 0,
+      turnStartedAt: item.turnStartedAt ?? Date.now(),
+      initialStepCount: item.stepCount ?? 0,
+      isActive: () => item.status === "running",
+      onSample: async ({ res, sawRunning, stepCount, lastProgressAt, lastActivity }) => {
+        item.sawRunning = sawRunning;
+        item.stepCount = stepCount;
+        item.lastProgressAt = lastProgressAt;
+        if (lastActivity) item.lastActivity = lastActivity;
+        await upsertPanelSession(
+          {
+            sessionId: item.sessionId,
+            leadConversationId: batch.leadConversationId,
+            stepCount: item.stepCount,
+            lastActivity: item.lastActivity || (res.running ? "运行中" : "排队中"),
+          },
+          { env },
+        ).catch(() => {});
+      },
+      onSettle: async (outcome) => {
+        await settleMember(batch, item, outcome);
+      },
+    });
   }
 
   async function listModels({ refresh = false } = {}) {
@@ -765,13 +848,36 @@ export function createExecutionEngine({
             modelRef: slot.modelRef,
             title: slot.title,
             prompt: slot.prompt,
-            onSessionBound: bindRecords,
-            onProgress: ({ slot: prog }) => {
+            onSessionBound: async (sid) => {
+              await bindRecords(sid);
+              void appendMemberStreamEvent({
+                sessionId: sid,
+                event: { kind: "prompt", text: slot.prompt, ts: Date.now() },
+                env,
+              }).catch(() => {});
+            },
+            onProgress: (progEvt) => {
+              const prog = progEvt?.slot;
               item.lastProgressAt = Date.now();
               if (prog?.currentAction) item.lastActivity = prog.currentAction;
+              if (progEvt?.event && item.sessionId) {
+                void appendMemberStreamEvent({ sessionId: item.sessionId, event: progEvt.event, env }).catch(() => {});
+              }
             },
             onSettled: (outcome) => {
               const failed = outcome?.stopReason === "error";
+              if (item.sessionId) {
+                void appendMemberStreamEvent({
+                  sessionId: item.sessionId,
+                  event: {
+                    kind: "status",
+                    status: failed ? "failed" : "done",
+                    ...(failed && outcome?.error ? { error: outcome.error } : {}),
+                    ts: Date.now(),
+                  },
+                  env,
+                }).catch(() => {});
+              }
               void settleMember(batch, item, {
                 status: failed ? "failed" : "done",
                 error: failed ? (outcome?.error || "DSH 回合异常结束") : null,
@@ -969,13 +1075,32 @@ export function createExecutionEngine({
             },
             { env },
           );
+          void appendMemberStreamEvent({
+            sessionId: sid,
+            event: { kind: "prompt", text: prompt, ts: Date.now() },
+            env,
+          }).catch(() => {});
         },
-        onProgress: ({ slot: prog }) => {
+        onProgress: (progEvt) => {
+          const prog = progEvt?.slot;
           item.lastProgressAt = Date.now();
           if (prog?.currentAction) item.lastActivity = prog.currentAction;
+          if (progEvt?.event) {
+            void appendMemberStreamEvent({ sessionId: sid, event: progEvt.event, env }).catch(() => {});
+          }
         },
         onSettled: (outcome) => {
           const failed = outcome?.stopReason === "error";
+          void appendMemberStreamEvent({
+            sessionId: sid,
+            event: {
+              kind: "status",
+              status: failed ? "failed" : "done",
+              ...(failed && outcome?.error ? { error: outcome.error } : {}),
+              ts: Date.now(),
+            },
+            env,
+          }).catch(() => {});
           void settleMember(batch, item, {
             status: failed ? "failed" : "done",
             error: failed ? (outcome?.error || "DSH 续聊异常结束") : null,
@@ -1349,12 +1474,511 @@ export function createExecutionEngine({
     return { reconciled };
   }
 
+  /**
+   * 挂载方向 B（tw-dispatch / 重启恢复）所需的 AGY 双条件轮询器，并同步面板、防递归表与进展缓存。
+   */
+  function attachAgyWatcher({
+    sessionId,
+    baselineAssistantCount = 0,
+    baselineStepCount = 0,
+    leadConversationId = null,
+    mode = "twr",
+    model = "",
+    title = "",
+    meta = {},
+    onProgress,
+    onSettled,
+  } = {}) {
+    if (!sessionId || !agyPlatform) return;
+    let settled = false;
+    const startedAtMs = Date.now();
+    updateMemberProgressCache(sessionId, {
+      turnActive: true,
+      startedAtMs,
+      lastProgressAt: startedAtMs,
+      stepCount: baselineStepCount,
+      currentAction: meta?.initialAction || "已启动",
+    });
+
+    startAgyPollingLoop({
+      sessionId,
+      baselineStepCount,
+      baselineAssistantCount,
+      turnStartedAt: startedAtMs,
+      initialStepCount: baselineStepCount,
+      isActive: () => !settled,
+      onSample: async ({ res, stepCount, lastProgressAt, lastActivity }) => {
+        const activeText = lastActivity || (res.running ? "运行中" : "排队中");
+        updateMemberProgressCache(sessionId, {
+          turnActive: true,
+          stepCount,
+          lastProgressAt,
+          currentAction: activeText,
+        });
+        onProgress?.({
+          sessionId,
+          slot: {
+            turnActive: true,
+            stepCount,
+            idleMs: Math.max(0, Date.now() - lastProgressAt),
+            currentAction: activeText,
+          },
+        });
+        await upsertPanelSession(
+          {
+            sessionId,
+            ...(leadConversationId ? { leadConversationId } : {}),
+            mode,
+            platform: "agy",
+            ...(meta.task ? { task: meta.task } : {}),
+            ...(meta.waveId ? { waveId: meta.waveId } : {}),
+            ...(meta.role ? { role: meta.role } : {}),
+            ...(meta.package !== undefined ? { package: meta.package } : {}),
+            ...(meta.key ? { key: meta.key } : {}),
+            ...(model ? { model } : {}),
+            ...(title ? { title } : {}),
+            status: "running",
+            stepCount,
+            lastActivity: activeText,
+          },
+          { env },
+        ).catch(() => {});
+      },
+      onSettle: async (outcome) => {
+        if (settled) return;
+        settled = true;
+        const failed = outcome.status !== "done";
+        const status = outcome.status || "done";
+        const settledAt = new Date().toISOString();
+        const preview = outcome.lastReplyPreview || (outcome.lastText ? sanitizePreview(outcome.lastText) : "");
+        const lastActivity = outcome.lastActivity || (failed ? "失败" : "已完成");
+        updateMemberProgressCache(sessionId, {
+          turnActive: false,
+          stepCount: outcome.stepCount ?? baselineStepCount,
+          lastProgressAt: Date.now(),
+          currentAction: lastActivity,
+        });
+        await markMemberConvSettled({ sessionId, status, env }).catch(() => {});
+        await upsertPanelSession(
+          {
+            sessionId,
+            ...(leadConversationId ? { leadConversationId } : {}),
+            mode,
+            platform: "agy",
+            ...(meta.task ? { task: meta.task } : {}),
+            ...(meta.waveId ? { waveId: meta.waveId } : {}),
+            ...(meta.role ? { role: meta.role } : {}),
+            ...(meta.package !== undefined ? { package: meta.package } : {}),
+            ...(meta.key ? { key: meta.key } : {}),
+            ...(model ? { model } : {}),
+            ...(title ? { title } : {}),
+            status,
+            stepCount: outcome.stepCount ?? baselineStepCount,
+            lastActivity,
+            ...(preview ? { lastReplyPreview: preview } : {}),
+            ...(outcome.error ? { error: outcome.error } : {}),
+            settledAt,
+          },
+          { env },
+        ).catch(() => {});
+        await onSettled?.({
+          stopReason: failed ? "error" : "end_turn",
+          ...(outcome.error ? { error: outcome.error } : {}),
+          ...(outcome.lastText ? { lastText: outcome.lastText } : {}),
+          ...(outcome.lastTextTruncated ? { lastTextTruncated: true } : {}),
+          stepCount: outcome.stepCount,
+          lastActivity,
+        });
+      },
+    });
+  }
+
+  /**
+   * 方向 B 公共跨平台成员调度原语（供 tw-dispatch 共用）：统一写入面板投影与防串台锁，AGY 挂载双条件对账。
+   */
+  async function dispatchMemberTurn({
+    platform = "dsh",
+    mode = "new",
+    cwd,
+    sessionId,
+    modelRef,
+    title,
+    prompt,
+    leadConversationId = null,
+    meta = {},
+    onSessionBound,
+    onProgress,
+    onSettled,
+  } = {}) {
+    const modelLabel = formatModelLabel(modelRef);
+    const panelMode = meta?.mode || "twr";
+
+    if (platform === "agy") {
+      if (!agyPlatform) throw makeEngineError("SIDECAR_UNAVAILABLE", "未注册 AGY 执行平台");
+      if (modelRef?.effort !== undefined && String(modelRef.effort).trim() !== "") {
+        throw makeEngineError("AGY_EFFORT_UNSUPPORTED", "AGY 平台不支持独立 effort 参数，请改用带强度后缀的 AGY model-id");
+      }
+      if (mode === "new") {
+        if (!leadConversationId) {
+          throw makeEngineError("LEAD_CONV_UNBOUND", "TWR 派发 AGY 成员需要有效主对话 leadConversationId 绑定");
+        }
+        let boundId = null;
+        const launched = await agyPlatform.launchOrResume({
+          mode: "new",
+          leadConversationId,
+          modelRef,
+          title,
+          prompt,
+          tags: ["twr-member"],
+          onSessionBound: async (sid) => {
+            boundId = sid;
+            await bindSessionOwner({
+              sessionId: sid,
+              leadConversationId,
+              platform: "agy",
+              mode: panelMode,
+              projectRoot: cwd || null,
+              env,
+            });
+            await markMemberConvRunning({
+              sessionId: sid,
+              leadConversationId,
+              platform: "agy",
+              mode: panelMode,
+              env,
+            });
+            await upsertPanelSession(
+              {
+                sessionId: sid,
+                leadConversationId,
+                mode: panelMode,
+                platform: "agy",
+                task: meta.task ?? null,
+                waveId: meta.waveId ?? null,
+                role: meta.role ?? null,
+                package: meta.package ?? null,
+                key: meta.key ?? null,
+                model: modelLabel,
+                effort: null,
+                title,
+                status: "running",
+                stepCount: 0,
+                lastActivity: "已启动",
+                startedAt: new Date().toISOString(),
+                settledAt: null,
+              },
+              { env },
+            );
+            await onSessionBound?.(sid, {
+              baselineAssistantCount: 0,
+              baselineStepCount: 0,
+              sendState: "sent",
+            });
+          },
+        });
+        const sid = boundId || launched.sessionId;
+        attachAgyWatcher({
+          sessionId: sid,
+          baselineAssistantCount: 0,
+          baselineStepCount: 0,
+          leadConversationId,
+          mode: panelMode,
+          model: modelLabel,
+          title,
+          meta,
+          onProgress,
+          onSettled,
+        });
+        return {
+          sessionId: sid,
+          started: true,
+          baselineAssistantCount: 0,
+          baselineStepCount: 0,
+          sendState: "sent",
+        };
+      }
+
+      // AGY 续派：先检查存在性与空闲状态，读取基线并在发包结果未知时仍挂载对账轮询
+      if (!sessionId) throw makeEngineError("INVALID_PARAMS", "AGY 续派缺少 sessionId");
+      const inspected = await agyPlatform.inspectSession(sessionId, { includeLastReply: false });
+      if (!inspected?.exists) {
+        throw makeEngineError("AGY_SESSION_MISSING", `续派 AGY 会话 ${sessionId} 已不存在，禁止静默新建`);
+      }
+      if (inspected.running || inspected.runState === "RUN_STATE_RUNNING") {
+        throw makeEngineError("AGY_SESSION_RUNNING", `续派 AGY 会话 ${sessionId} 仍在运行中，拒绝并发续投正文`);
+      }
+      const baselineStepCount = Number(inspected.stepCount || 0);
+      const baselineAssistantCount = Number(inspected.assistantCount || 0);
+
+      await bindSessionOwner({
+        sessionId,
+        leadConversationId: leadConversationId || null,
+        platform: "agy",
+        mode: panelMode,
+        projectRoot: cwd || null,
+        env,
+      }).catch((err) => {
+        if (err?.code === "SESSION_OWNERSHIP_MISMATCH") throw err;
+      });
+      await markMemberConvRunning({
+        sessionId,
+        leadConversationId: leadConversationId || null,
+        platform: "agy",
+        mode: panelMode,
+        env,
+      });
+
+      try {
+        await agyPlatform.launchOrResume({
+          mode: "followup",
+          leadConversationId,
+          sessionId,
+          prompt,
+          onSessionBound: async (sid) => {
+            await upsertPanelSession(
+              {
+                sessionId: sid,
+                ...(leadConversationId ? { leadConversationId } : {}),
+                mode: panelMode,
+                platform: "agy",
+                ...(meta.task ? { task: meta.task } : {}),
+                ...(meta.waveId ? { waveId: meta.waveId } : {}),
+                ...(meta.role ? { role: meta.role } : {}),
+                ...(meta.package !== undefined ? { package: meta.package } : {}),
+                ...(meta.key ? { key: meta.key } : {}),
+                ...(modelLabel ? { model: modelLabel } : {}),
+                ...(title ? { title } : {}),
+                status: "running",
+                stepCount: baselineStepCount,
+                lastActivity: "续派发送中",
+                settledAt: null,
+              },
+              { env },
+            );
+          },
+        });
+      } catch (err) {
+        if (err?.code === "AGY_SEND_UNKNOWN") {
+          await upsertPanelSession(
+            {
+              sessionId,
+              ...(leadConversationId ? { leadConversationId } : {}),
+              mode: panelMode,
+              platform: "agy",
+              ...(meta.task ? { task: meta.task } : {}),
+              ...(meta.waveId ? { waveId: meta.waveId } : {}),
+              ...(meta.role ? { role: meta.role } : {}),
+              ...(meta.package !== undefined ? { package: meta.package } : {}),
+              ...(meta.key ? { key: meta.key } : {}),
+              status: "running",
+              lastActivity: "发送结果未知，正在对账",
+            },
+            { env },
+          ).catch(() => {});
+          await onSessionBound?.(sessionId, {
+            baselineAssistantCount,
+            baselineStepCount,
+            sendState: "AGY_SEND_UNKNOWN",
+          }).catch(() => {});
+          attachAgyWatcher({
+            sessionId,
+            baselineAssistantCount,
+            baselineStepCount,
+            leadConversationId,
+            mode: panelMode,
+            model: modelLabel,
+            title,
+            meta: { ...meta, initialAction: "发送结果未知，正在对账" },
+            onProgress,
+            onSettled,
+          });
+          err.sessionId = sessionId;
+          err.baselineAssistantCount = baselineAssistantCount;
+          err.baselineStepCount = baselineStepCount;
+        }
+        throw err;
+      }
+
+      await onSessionBound?.(sessionId, {
+        baselineAssistantCount,
+        baselineStepCount,
+        sendState: "sent",
+      });
+      attachAgyWatcher({
+        sessionId,
+        baselineAssistantCount,
+        baselineStepCount,
+        leadConversationId,
+        mode: panelMode,
+        model: modelLabel,
+        title,
+        meta: { ...meta, initialAction: "续派中" },
+        onProgress,
+        onSettled,
+      });
+      return {
+        sessionId,
+        started: true,
+        baselineAssistantCount,
+        baselineStepCount,
+        sendState: "sent",
+      };
+    }
+
+    // DSH 分支
+    if (!dshPlatform) throw makeEngineError("DSH_OFFLINE", "未注册 DSH 执行平台");
+    let boundSid = sessionId || null;
+    const startedAtIso = new Date().toISOString();
+    const launched = await dshPlatform.launchOrResume({
+      mode,
+      cwd,
+      sessionId,
+      modelRef,
+      title,
+      prompt,
+      onSessionBound: async (sid) => {
+        boundSid = sid;
+        await bindSessionOwner({
+          sessionId: sid,
+          leadConversationId: leadConversationId || null,
+          platform: "dsh",
+          mode: panelMode,
+          projectRoot: cwd || null,
+          env,
+        }).catch((err) => {
+          if (err?.code === "SESSION_OWNERSHIP_MISMATCH") throw err;
+        });
+        await upsertPanelSession(
+          {
+            sessionId: sid,
+            ...(leadConversationId ? { leadConversationId } : {}),
+            mode: panelMode,
+            platform: "dsh",
+            ...(meta.task ? { task: meta.task } : {}),
+            ...(meta.waveId ? { waveId: meta.waveId } : {}),
+            ...(meta.role ? { role: meta.role } : {}),
+            ...(meta.package !== undefined ? { package: meta.package } : {}),
+            ...(meta.key ? { key: meta.key } : {}),
+            ...(modelLabel ? { model: modelLabel } : {}),
+            effort: modelRef?.effort ?? null,
+            ...(title ? { title } : {}),
+            status: "running",
+            lastActivity: mode === "new" ? "已启动" : "续派中",
+            ...(mode === "new" ? { startedAt: startedAtIso } : {}),
+            settledAt: null,
+          },
+          { env },
+        );
+        await onSessionBound?.(sid, {
+          baselineAssistantCount: 0,
+          baselineStepCount: 0,
+          sendState: "sent",
+        });
+        void appendMemberStreamEvent({
+          sessionId: sid,
+          event: { kind: "prompt", text: prompt, ts: Date.now() },
+          env,
+        }).catch(() => {});
+      },
+      onProgress: (progEvt) => {
+        if (boundSid) {
+          const act = progEvt?.slot?.currentAction;
+          updateMemberProgressCache(boundSid, {
+            turnActive: true,
+            lastProgressAt: Date.now(),
+            ...(act ? { currentAction: act } : {}),
+          });
+          if (act) {
+            void upsertPanelSession({ sessionId: boundSid, lastActivity: act }, { env }).catch(() => {});
+          }
+          if (progEvt?.event) {
+            void appendMemberStreamEvent({ sessionId: boundSid, event: progEvt.event, env }).catch(() => {});
+          }
+        }
+        onProgress?.(progEvt);
+      },
+      onSettled: async (outcome) => {
+        const sid = boundSid || sessionId || null;
+        const failed = outcome?.stopReason === "error";
+        const preview = outcome?.lastText ? sanitizePreview(outcome.lastText) : "";
+        if (sid) {
+          void appendMemberStreamEvent({
+            sessionId: sid,
+            event: {
+              kind: "status",
+              status: failed ? "failed" : "done",
+              ...(failed && outcome?.error ? { error: outcome.error } : {}),
+              ts: Date.now(),
+            },
+            env,
+          }).catch(() => {});
+          updateMemberProgressCache(sid, {
+            turnActive: false,
+            lastProgressAt: Date.now(),
+            currentAction: failed ? "失败" : "已完成",
+          });
+          await upsertPanelSession(
+            {
+              sessionId: sid,
+              ...(leadConversationId ? { leadConversationId } : {}),
+              mode: panelMode,
+              platform: "dsh",
+              ...(meta.task ? { task: meta.task } : {}),
+              ...(meta.waveId ? { waveId: meta.waveId } : {}),
+              ...(meta.role ? { role: meta.role } : {}),
+              ...(meta.package !== undefined ? { package: meta.package } : {}),
+              ...(meta.key ? { key: meta.key } : {}),
+              status: failed ? "failed" : "done",
+              lastActivity: failed ? "失败" : "已完成",
+              ...(preview ? { lastReplyPreview: preview } : {}),
+              ...(outcome?.error ? { error: outcome.error } : {}),
+              settledAt: new Date().toISOString(),
+            },
+            { env },
+          ).catch(() => {});
+        }
+        await onSettled?.(outcome);
+      },
+    });
+    return launched;
+  }
+
+  async function inspectMemberSession({ platform = "dsh", sessionId, includeLastReply = false } = {}) {
+    if (platform === "agy") {
+      if (!agyPlatform) throw makeEngineError("SIDECAR_UNAVAILABLE", "未注册 AGY 执行平台");
+      return agyPlatform.inspectSession(sessionId, { includeLastReply });
+    }
+    if (!dshPlatform) throw makeEngineError("DSH_OFFLINE", "未注册 DSH 执行平台");
+    return dshPlatform.inspectSession(sessionId);
+  }
+
+  function getMemberProgress({ platform = "dsh", sessionId } = {}) {
+    if (!sessionId) return null;
+    if (platform === "dsh") {
+      const slot = dshPlatform?.getCachedProgress?.(sessionId);
+      if (slot) return slot;
+    }
+    const cached = memberProgressCache.get(sessionId);
+    if (!cached) return null;
+    const now = Date.now();
+    return {
+      turnActive: cached.turnActive,
+      elapsedSec: Math.max(0, Math.round((now - cached.startedAtMs) / 1000)),
+      idleMs: Math.max(0, now - cached.lastProgressAt),
+      idleSec: Math.max(0, Math.round((now - cached.lastProgressAt) / 1000)),
+      stepCount: cached.stepCount,
+      currentAction: cached.currentAction,
+      recentActions: cached.recentActions,
+    };
+  }
+
   function close() {
     closing = true;
     for (const sid of [...agyPollers.keys()]) {
       stopAgyPoller(sid);
     }
     activeBatches.clear();
+    memberProgressCache.clear();
     if (watchdogTimer) {
       clearInterval(watchdogTimer);
       watchdogTimer = null;
@@ -1367,6 +1991,10 @@ export function createExecutionEngine({
     followupSession,
     queryStatus,
     reconcileDirectInflightOnStartup,
+    dispatchMemberTurn,
+    attachAgyWatcher,
+    inspectMemberSession,
+    getMemberProgress,
     close,
     _activeBatches: activeBatches,
   };

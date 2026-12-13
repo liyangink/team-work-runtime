@@ -59,6 +59,8 @@ function updateInflightIndex(indexPath, updater) {
  */
 export function createDispatcher({
   registry,
+  executionEngine = null,
+  readDispatchRecordFn = readTerminalDispatchRecord,
   logger,
   inflightIndexPath,
   convMapPath,
@@ -66,10 +68,18 @@ export function createDispatcher({
   notifier,
   watchdogIntervalMs = 60_000,
   stallThresholdMs,
+  getStallMs = null,
   defaultPlatform = "dsh",
 } = {}) {
   const parsedStall = stallThresholdMs !== undefined ? Number(stallThresholdMs) : Number(env?.TWR_STALL_MS);
-  const effectiveStallMs = Number.isFinite(parsedStall) && parsedStall > 0 ? parsedStall : 10 * 60 * 1000;
+  const fallbackStallMs = Number.isFinite(parsedStall) && parsedStall > 0 ? parsedStall : 10 * 60 * 1000;
+  function resolveEffectiveStallMs() {
+    if (typeof getStallMs === "function") {
+      const val = Number(getStallMs());
+      if (Number.isFinite(val) && val >= 10_000) return val;
+    }
+    return fallbackStallMs;
+  }
   const indexFile = normalizeInflightIndexPath(inflightIndexPath);
   // 按每次派单独立 runId 跟踪仅本次实际已进入 started 的 key（局部失败/重派同 waveId 绝不覆盖）
   const activeWaves = new Map();
@@ -89,23 +99,28 @@ export function createDispatcher({
       return;
     }
     const now = Date.now();
+    const stallMs = resolveEffectiveStallMs();
     for (const wave of activeWaves.values()) {
       if (wave.dispatching) continue;
-      let runner = null;
-      try {
-        runner = registry?.get?.(wave.platform ?? defaultPlatform);
-      } catch {}
       for (const key of wave.expectedKeys) {
         if (wave.settled.has(key) || wave.stalledWarned.has(key)) continue;
         const item = wave.items.get(key);
         if (!item) continue;
-        const slot = item.sessionId ? runner?.getCachedProgress?.(item.sessionId) : null;
+        const itemPlatform = item.platform ?? wave.platform ?? defaultPlatform;
+        let runner = null;
+        try {
+          runner = registry?.get?.(itemPlatform);
+        } catch {}
+        const slot = item.sessionId
+          ? (executionEngine?.getMemberProgress?.({ platform: itemPlatform, sessionId: item.sessionId })
+            ?? runner?.getCachedProgress?.(item.sessionId))
+          : null;
         const idleMs = typeof slot?.idleMs === "number"
           ? slot.idleMs
           : typeof slot?.idleSec === "number"
             ? slot.idleSec * 1000
             : Math.max(0, now - (item.startedAt ?? wave.startedAt));
-        if (idleMs < effectiveStallMs) continue;
+        if (idleMs < stallMs) continue;
         wave.stalledWarned.add(key);
         const idleSec = Math.round(idleMs / 1000);
         logger?.info?.("wave-stall-warning", {
@@ -150,8 +165,27 @@ export function createDispatcher({
   }
 
   async function resolveRuntimeSnapshotForCommand(platformId) {
-    const record = await registry.resolveConfigRecord(platformId);
+    const record = typeof registry?.resolveMergedConfigRecord === "function"
+      ? await registry.resolveMergedConfigRecord()
+      : await registry.resolveConfigRecord(platformId);
     return registry.toRuntimeConfigSnapshot(record);
+  }
+
+  function verifyFrozenPromptDigest(rec, dispatchKey) {
+    if (typeof rec?.delivery !== "string" || !rec.delivery) {
+      const err = new Error(`派发记录 ${dispatchKey} 缺少有效 delivery 正文`);
+      err.code = "PROMPT_DIGEST_MISMATCH";
+      throw err;
+    }
+    if (typeof rec?.promptDigest === "string" && rec.promptDigest.trim()) {
+      const expectedHex = rec.promptDigest.trim().replace(/^sha256:/i, "").toLowerCase();
+      const actualHex = crypto.createHash("sha256").update(rec.delivery, "utf8").digest("hex").toLowerCase();
+      if (expectedHex !== actualHex) {
+        const err = new Error(`派发记录 ${dispatchKey} 正文 sha256 与冻结 promptDigest 不一致（拒绝篡改投递）`);
+        err.code = "PROMPT_DIGEST_MISMATCH";
+        throw err;
+      }
+    }
   }
 
   /**
@@ -263,8 +297,15 @@ export function createDispatcher({
     }
 
     const normalizedRoot = path.resolve(projectRoot);
-    const runner = registry.get(platform);
-    await runner.preflight(normalizedRoot);
+    const defaultRunner = registry.has?.(platform)
+      ? registry.get(platform)
+      : registry.has?.(defaultPlatform)
+        ? registry.get(defaultPlatform)
+        : null;
+    if (defaultRunner?.preflight) {
+      await defaultRunner.preflight(normalizedRoot);
+    }
+    // 校验并解析配置快照（含 DSH 优先合并与 DSH_CONFIG_CORRUPT/PROVIDER_NAME_CONFLICT 硬停）
     const snapshot = await resolveRuntimeSnapshotForCommand(platform);
 
     const args = ["dispatch-plan", "--task", task];
@@ -300,7 +341,48 @@ export function createDispatcher({
           needsRecover = true;
           continue;
         }
-        const status = await runner.inspectSession(sid);
+        const idxEntry = savedIndex.find(
+          (r) => path.resolve(String(r.projectRoot || "")) === normalizedRoot && r.task === task && r.key === item.key && r.sessionId === sid,
+        );
+        const itemPlatform = idxEntry?.platform || "dsh";
+        if (itemPlatform === "agy") {
+          const agyStatus = executionEngine
+            ? await executionEngine.inspectMemberSession({ platform: "agy", sessionId: sid }).catch(() => null)
+            : null;
+          if (idxEntry?.sendState === "AGY_SEND_UNKNOWN") {
+            if (agyStatus?.exists && (agyStatus.running || agyStatus.runState === "RUN_STATE_RUNNING")) {
+              audits.push({ key: item.key, sessionId: sid, platform: "agy", action: "wait", sendState: "AGY_SEND_UNKNOWN", ok: true, receiptVerified: false });
+            } else {
+              audits.push({
+                key: item.key,
+                sessionId: sid,
+                platform: "agy",
+                action: "agy-send-unknown-recover",
+                sendState: "AGY_SEND_UNKNOWN",
+                ok: false,
+                recovery: "AGY 续派发送结果未知且会话未处于运行中，请先用 tw-progress / agent-status 核实后决定是否 recover",
+              });
+              needsRecover = true;
+            }
+          } else if (agyStatus?.exists && (agyStatus.running || agyStatus.runState === "RUN_STATE_RUNNING")) {
+            audits.push({ key: item.key, sessionId: sid, platform: "agy", action: "wait", ok: true, receiptVerified: true });
+          } else if (!agyStatus?.exists) {
+            audits.push({ key: item.key, sessionId: sid, platform: "agy", action: "not-found", ok: false });
+            needsRecover = true;
+          } else {
+            audits.push({
+              key: item.key,
+              sessionId: sid,
+              platform: "agy",
+              action: "persisted-stopped",
+              ok: false,
+              recovery: "AGY 成员会话已停在 IDLE 但未交卷，请核实成员是否已完成或通过 tw retire/重派恢复",
+            });
+            needsRecover = true;
+          }
+          continue;
+        }
+        const status = await registry.get("dsh").inspectSession(sid);
         if (status.ownership === "active-in-host-ui") {
           audits.push({
             key: item.key,
@@ -313,7 +395,6 @@ export function createDispatcher({
         } else if (status.ownership === "owned-by-connection" && status.running) {
           audits.push({ key: item.key, sessionId: sid, action: "wait", ok: true, receiptVerified: true });
         } else if (status.ownership === "persisted-only") {
-          const idxEntry = savedIndex.find((r) => path.resolve(String(r.projectRoot || "")) === normalizedRoot && r.task === task && r.key === item.key && r.sessionId === sid);
           const unprompted = idxEntry && typeof idxEntry.priorUserMessageCount === "number" && status.userMessageCount === idxEntry.priorUserMessageCount;
           audits.push({
             key: item.key,
@@ -370,13 +451,31 @@ export function createDispatcher({
 
     for (const wave of waves) {
       const dispatchKey = wave.dispatchKey ?? wave.key;
+      let targetPlatform = "dsh";
+      let slotModelRef = null;
+      let slotRole = wave.role;
+      let slotPackage = wave.package ?? null;
+      let slotTitle = "";
+      let slotResumeId;
       try {
         const res = await withOwnerLock(dispatchLockPath(normalizedRoot, task, dispatchKey), async () => {
           const rec = await withTerminalConfig(snapshot, () =>
-            readTerminalDispatchRecord(normalizedRoot, task, dispatchKey),
+            readDispatchRecordFn(normalizedRoot, task, dispatchKey),
           );
           if (rec.writerSafety?.required) {
             throw new Error(rec.writerSafety.recovery ?? "存在重叠旧写者未停写，拒绝派发");
+          }
+
+          slotRole = rec.role;
+          slotPackage = rec.package ?? null;
+          slotModelRef = rec.modelRef ?? null;
+          targetPlatform = rec.modelRef?.provider === "agy" ? "agy" : "dsh";
+          verifyFrozenPromptDigest(rec, dispatchKey);
+
+          if (targetPlatform === "agy" && rec.modelRef?.effort !== undefined && String(rec.modelRef.effort).trim() !== "") {
+            const err = new Error("AGY 平台不支持独立 effort 参数，请改用带强度后缀的 AGY model-id");
+            err.code = "AGY_EFFORT_UNSUPPORTED";
+            throw err;
           }
 
           const needsContinuation = Boolean(
@@ -393,88 +492,147 @@ export function createDispatcher({
             if (rec.modelStaleForSession) {
               throw new Error("续派会话模型与当前任务角色模型不同，请先完成换模型确认或显式重置会话");
             }
-            const inspected = await runner.inspectSession(rec.expectedAgentId);
-            if (inspected.ownership === "active-in-host-ui") {
-              throw new Error(`历史会话 ${rec.expectedAgentId} 当前正在 DSH UI 打开（active-in-host-ui），请先关闭 DSH 该会话标签再 recover`);
-            }
-            if (inspected.ownership === "owned-by-connection") {
-              if (inspected.running === true) {
-                throw new Error(`历史会话 ${rec.expectedAgentId} 仍在运行中，拒绝向运行中的会话并发续投正文`);
+            if (targetPlatform === "agy") {
+              if (!executionEngine) {
+                throw new Error("未装配执行引擎 ExecutionEngine，无法向 AGY 会话发起续派");
+              }
+              const inspected = await executionEngine.inspectMemberSession({
+                platform: "agy",
+                sessionId: rec.expectedAgentId,
+              });
+              if (!inspected?.exists) {
+                throw new Error(`续派目标 AGY 会话 ${rec.expectedAgentId} 已不存在，禁止静默降级新建；请人工核实或重置会话`);
+              }
+              if (inspected.running || inspected.runState === "RUN_STATE_RUNNING") {
+                throw new Error(`历史 AGY 会话 ${rec.expectedAgentId} 仍在运行中，拒绝向运行中的会话并发续投正文`);
               }
               launchMode = "followup";
               resumeSessionId = rec.expectedAgentId;
-              priorUserMessageCount = inspected.userMessageCount ?? 0;
-            } else if (inspected.ownership === "persisted-only") {
-              launchMode = "resume";
-              resumeSessionId = rec.expectedAgentId;
-              priorUserMessageCount = inspected.userMessageCount ?? 0;
+              priorUserMessageCount = Number(inspected.assistantCount || 0);
             } else {
-              throw new Error(`续派目标会话 ${rec.expectedAgentId} 在宿主状态为 ${inspected.ownership}，禁止静默降级新建；请人工核实或重置会话`);
+              const targetRunner = registry.get("dsh");
+              const inspected = executionEngine
+                ? await executionEngine.inspectMemberSession({ platform: "dsh", sessionId: rec.expectedAgentId })
+                : await targetRunner.inspectSession(rec.expectedAgentId);
+              if (inspected.ownership === "active-in-host-ui") {
+                throw new Error(`历史会话 ${rec.expectedAgentId} 当前正在 DSH UI 打开（active-in-host-ui），请先关闭 DSH 该会话标签再 recover`);
+              }
+              if (inspected.ownership === "owned-by-connection") {
+                if (inspected.running === true) {
+                  throw new Error(`历史会话 ${rec.expectedAgentId} 仍在运行中，拒绝向运行中的会话并发续投正文`);
+                }
+                launchMode = "followup";
+                resumeSessionId = rec.expectedAgentId;
+                priorUserMessageCount = inspected.userMessageCount ?? 0;
+              } else if (inspected.ownership === "persisted-only") {
+                launchMode = "resume";
+                resumeSessionId = rec.expectedAgentId;
+                priorUserMessageCount = inspected.userMessageCount ?? 0;
+              } else {
+                throw new Error(`续派目标会话 ${rec.expectedAgentId} 在宿主状态为 ${inspected.ownership}，禁止静默降级新建；请人工核实或重置会话`);
+              }
             }
           }
 
+          slotResumeId = resumeSessionId;
           const title = buildDispatchLabel({ task, stage: rec.stage }, rec, note);
+          slotTitle = title;
           waveTracker.expectedKeys.add(dispatchKey);
 
-          const launched = await runner.launchOrResume({
-            mode: launchMode,
-            cwd: normalizedRoot,
-            sessionId: resumeSessionId,
-            modelRef: rec.modelRef,
-            title,
-            prompt: rec.delivery,
-            onSessionBound: async (boundSessionId) => {
-              waveTracker.items.set(dispatchKey, {
+          const onSessionBound = async (boundSessionId, boundMeta = {}) => {
+            waveTracker.items.set(dispatchKey, {
+              role: rec.role,
+              package: rec.package,
+              platform: targetPlatform,
+              sessionId: boundSessionId,
+              startedAt: Date.now(),
+            });
+            const mapped = await withTerminalConfig(snapshot, () =>
+              executeParsedCommand(
+                parseCommand(["agent-map", "--task", task, "--key", dispatchKey, "--agent", boundSessionId], { allowGlobal: false }),
+                { projectRoot: normalizedRoot },
+              ),
+            );
+            if (mapped?.ok === false) {
+              throw new Error(mapped?.message || `agent-map 登记失败：${dispatchKey}`);
+            }
+            const targetRunner = registry.has?.(targetPlatform) ? registry.get(targetPlatform) : null;
+            await updateInflightIndex(indexFile, (rows) => [
+              ...rows.filter((r) => !(r.projectRoot === normalizedRoot && r.task === task && r.key === dispatchKey)),
+              {
+                projectRoot: normalizedRoot,
+                task,
+                waveId,
+                key: dispatchKey,
                 role: rec.role,
-                package: rec.package,
+                package: rec.package ?? null,
+                title,
+                platform: targetPlatform,
+                sendState: boundMeta.sendState ?? "sent",
+                baselineAssistantCount: Number(boundMeta.baselineAssistantCount ?? priorUserMessageCount ?? 0),
+                baselineStepCount: Number(boundMeta.baselineStepCount ?? 0),
                 sessionId: boundSessionId,
+                socketPath: targetRunner?.socketPath ?? null,
+                ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
+                priorUserMessageCount,
                 startedAt: Date.now(),
-              });
-              const mapped = await withTerminalConfig(snapshot, () =>
-                executeParsedCommand(
-                  parseCommand(["agent-map", "--task", task, "--key", dispatchKey, "--agent", boundSessionId], { allowGlobal: false }),
-                  { projectRoot: normalizedRoot },
-                ),
-              );
-              if (mapped?.ok === false) {
-                throw new Error(mapped?.message || `agent-map 登记失败：${dispatchKey}`);
-              }
-              await updateInflightIndex(indexFile, (rows) => [
-                ...rows.filter((r) => !(r.projectRoot === normalizedRoot && r.task === task && r.key === dispatchKey)),
-                {
-                  projectRoot: normalizedRoot,
+              },
+            ]);
+          };
+
+          const onSettled = async (outcome) => {
+            if (closing) return;
+            let reported = false;
+            try {
+              const check = await withTerminalConfig(snapshot, () => listTerminalInflight(normalizedRoot, task));
+              reported = Array.isArray(check.reportedKeys) && check.reportedKeys.includes(dispatchKey);
+            } catch {}
+            recordSettledMember(runId, dispatchKey, { ...outcome, reported });
+          };
+
+          const launched = executionEngine
+            ? await executionEngine.dispatchMemberTurn({
+                platform: targetPlatform,
+                mode: launchMode,
+                cwd: normalizedRoot,
+                sessionId: resumeSessionId,
+                modelRef: rec.modelRef,
+                title,
+                prompt: rec.delivery,
+                leadConversationId: resolvedConversationId,
+                meta: {
+                  mode: "twr",
                   task,
                   waveId,
+                  role: rec.role,
+                  package: rec.package ?? null,
                   key: dispatchKey,
-                  sessionId: boundSessionId,
-                  socketPath: runner.socketPath ?? null,
-                  ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
-                  priorUserMessageCount,
-                  startedAt: Date.now(),
                 },
-              ]);
-            },
-            onSettled: async (outcome) => {
-              if (closing) return;
-              let reported = false;
-              try {
-                const check = await withTerminalConfig(snapshot, () => listTerminalInflight(normalizedRoot, task));
-                reported = Array.isArray(check.reportedKeys) && check.reportedKeys.includes(dispatchKey);
-              } catch {}
-              recordSettledMember(runId, dispatchKey, { ...outcome, reported });
-            },
-          });
+                onSessionBound,
+                onSettled,
+              })
+            : await registry.get(targetPlatform).launchOrResume({
+                mode: launchMode,
+                cwd: normalizedRoot,
+                sessionId: resumeSessionId,
+                modelRef: rec.modelRef,
+                title,
+                prompt: rec.delivery,
+                onSessionBound,
+                onSettled,
+              });
 
           logger?.info?.("member-dispatched", {
             task,
             waveId,
             key: dispatchKey,
             sessionId: launched.sessionId,
-            detail: { role: rec.role, package: rec.package, platform },
+            detail: { role: rec.role, package: rec.package, platform: targetPlatform },
           });
           return {
             ok: true,
             key: dispatchKey,
+            platform: targetPlatform,
             role: rec.role,
             package: rec.package,
             title,
@@ -486,7 +644,10 @@ export function createDispatcher({
         dispatched.push(res);
       } catch (error) {
         failures++;
-        waveTracker.expectedKeys.delete(dispatchKey);
+        const isAgySendUnknown = error?.code === "AGY_SEND_UNKNOWN";
+        if (!isAgySendUnknown) {
+          waveTracker.expectedKeys.delete(dispatchKey);
+        }
         logger?.info?.("member-dispatch-failed", {
           task,
           waveId,
@@ -495,9 +656,13 @@ export function createDispatcher({
         });
         dispatched.push({
           ok: false,
+          ...(error?.code ? { code: error.code } : {}),
+          ...(isAgySendUnknown ? { sendState: "AGY_SEND_UNKNOWN", sessionId: error.sessionId ?? slotResumeId ?? null } : {}),
           key: dispatchKey,
-          role: wave.role,
-          package: wave.package ?? null,
+          platform: targetPlatform,
+          role: slotRole,
+          package: slotPackage,
+          ...(slotTitle ? { title: slotTitle } : {}),
           error: String(error?.message ?? error),
         });
       }
@@ -532,22 +697,40 @@ export function createDispatcher({
       return { ok: false, code: "USAGE", message: "task 与绝对路径 projectRoot 均必填" };
     }
     const normalizedRoot = path.resolve(projectRoot);
-    const runner = registry.get(platform);
     const inflight = await withTerminalConfig(undefined, () => listTerminalInflight(normalizedRoot, task));
     const statusCard = await withTerminalConfig(undefined, () =>
       executeParsedCommand(parseCommand(["status", "--task", task], { allowGlobal: false }), { projectRoot: normalizedRoot }),
     );
+    let savedIndex = [];
+    try {
+      const raw = fs.readFileSync(indexFile, "utf8");
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) savedIndex = parsed;
+    } catch {}
 
     const members = [];
     for (const item of inflight.items ?? []) {
       const sid = item.mappedAgentId ?? item.expectedAgentId ?? null;
-      const slot = sid ? runner.getCachedProgress?.(sid) : null;
+      const idxEntry = savedIndex.find(
+        (r) => path.resolve(String(r.projectRoot || "")) === normalizedRoot && r.task === task && r.key === item.key && (!sid || r.sessionId === sid),
+      );
+      const itemPlatform = idxEntry?.platform || platform;
+      const runner = registry?.has?.(itemPlatform) ? registry.get(itemPlatform) : null;
+      const slot = sid
+        ? (executionEngine?.getMemberProgress?.({ platform: itemPlatform, sessionId: sid })
+          ?? runner?.getCachedProgress?.(sid))
+        : null;
       let hostStatus = null;
       if ((!slot || !slot.turnActive) && sid) {
-        try { hostStatus = await runner.inspectSession(sid); } catch {}
+        try {
+          hostStatus = executionEngine
+            ? await executionEngine.inspectMemberSession({ platform: itemPlatform, sessionId: sid })
+            : await runner?.inspectSession?.(sid);
+        } catch {}
       }
       members.push({
         key: item.key,
+        platform: itemPlatform,
         role: item.role,
         package: item.package ?? null,
         title: buildDispatchLabel({ task, stage: inflight.stage }, item),
@@ -557,12 +740,16 @@ export function createDispatcher({
           ? "running"
           : hostStatus?.running
             ? "running"
-            : hostStatus?.state ?? "unknown",
+            : hostStatus?.runState === "RUN_STATE_IDLE"
+              ? "idle"
+              : hostStatus?.state ?? "unknown",
         elapsedSec: slot?.elapsedSec ?? null,
         idleSec: slot?.idleSec ?? (hostStatus?.lastEventAt ? Math.max(0, Math.round((Date.now() - hostStatus.lastEventAt) / 1000)) : null),
-        currentAction: slot?.currentAction ?? (hostStatus?.lastToolName ? `${hostStatus.lastToolName}` : null),
+        stepCount: slot?.stepCount ?? hostStatus?.stepCount ?? null,
+        currentAction: slot?.currentAction ?? hostStatus?.lastActivity ?? (hostStatus?.lastToolName ? `${hostStatus.lastToolName}` : null),
         recentActions: slot?.recentActions ?? [],
         ...(slot?.contextTokens !== undefined ? { contextTokens: slot.contextTokens } : {}),
+        ...(idxEntry?.sendState ? { sendState: idxEntry.sendState } : {}),
       });
     }
 
@@ -630,12 +817,60 @@ export function createDispatcher({
         if (stillInflight.length > 0) {
           const convId = stillInflight.find((r) => typeof r.conversationId === "string" && r.conversationId.trim())?.conversationId
             ?? (await readConversationId({ projectRoot: normalizedRoot, task: group.task, mapPath: convMapPath, env }));
-          if (convId) {
+          const needInterruptNotice = [];
+          for (const r of stillInflight) {
+            if (r.platform === "agy" && executionEngine && r.sessionId) {
+              const live = await executionEngine
+                .inspectMemberSession({ platform: "agy", sessionId: r.sessionId, includeLastReply: false })
+                .catch(() => null);
+              if (live?.exists && (live.running || live.runState === "RUN_STATE_RUNNING" || Number(live.assistantCount || 0) > Number(r.baselineAssistantCount ?? 0) || r.sendState === "AGY_SEND_UNKNOWN")) {
+                const runId = crypto.randomUUID();
+                const resumeTracker = {
+                  runId,
+                  waveId: group.waveId ?? `wv-rec`,
+                  task: group.task,
+                  projectRoot: normalizedRoot,
+                  platform: "agy",
+                  conversationId: convId,
+                  startedAt: r.startedAt ?? Date.now(),
+                  dispatching: false,
+                  expectedKeys: new Set([r.key]),
+                  settled: new Map(),
+                  items: new Map([[r.key, { role: r.role ?? "owner", package: r.package ?? null, platform: "agy", sessionId: r.sessionId, startedAt: r.startedAt ?? Date.now() }]]),
+                  stalledWarned: new Set(),
+                };
+                activeWaves.set(runId, resumeTracker);
+                executionEngine.attachAgyWatcher({
+                  sessionId: r.sessionId,
+                  baselineAssistantCount: Number(r.baselineAssistantCount ?? 0),
+                  baselineStepCount: Number(r.baselineStepCount ?? 0),
+                  leadConversationId: convId || null,
+                  mode: "twr",
+                  title: r.title || "",
+                  meta: { task: group.task, waveId: group.waveId, role: r.role ?? "owner", package: r.package ?? null, key: r.key, initialAction: "重启恢复对账中" },
+                  onSettled: async (outcome) => {
+                    if (closing) return;
+                    let reported = false;
+                    try {
+                      const check = await withTerminalConfig(undefined, () => listTerminalInflight(normalizedRoot, group.task));
+                      reported = Array.isArray(check.reportedKeys) && check.reportedKeys.includes(r.key);
+                    } catch {}
+                    recordSettledMember(runId, r.key, { ...outcome, reported });
+                  },
+                });
+                ensureWatchdogStarted();
+                continue;
+              }
+            }
+            needInterruptNotice.push(r);
+          }
+
+          if (needInterruptNotice.length > 0 && convId) {
             interruptedWaves++;
             logger?.info?.("mcp-restarted-interrupted", {
               task: group.task,
               waveId: group.waveId,
-              detail: { keys: stillInflight.map((r) => r.key) },
+              detail: { keys: needInterruptNotice.map((r) => r.key) },
             });
             await notifier?.notify?.({
               event: "mcp-restarted-interrupted",
@@ -643,7 +878,7 @@ export function createDispatcher({
               projectRoot: normalizedRoot,
               waveId: group.waveId,
               conversationId: convId,
-              keys: stillInflight.map((r) => ({ key: r.key, sessionId: r.sessionId })),
+              keys: needInterruptNotice.map((r) => ({ key: r.key, sessionId: r.sessionId, platform: r.platform ?? "dsh" })),
             });
           }
         }

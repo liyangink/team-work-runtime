@@ -24,7 +24,10 @@ const dshPlatform = new DshAcpPlatform({
 });
 const sidecarClient = createSidecarRpcClient({ logger });
 const agyPlatform = new AgyConversationPlatform({ sidecarClient, logger });
-const registry = new PlatformRegistry({ defaultPlatform: "dsh" })
+const registry = new PlatformRegistry({
+  defaultPlatform: "dsh",
+  getAgyTiers: configStore.getAgyTiers,
+})
   .register(dshPlatform)
   .register(agyPlatform);
 const executionEngine = createExecutionEngine({
@@ -36,7 +39,13 @@ const executionEngine = createExecutionEngine({
   logger,
 });
 const appUi = createAppUiHandlers({ configStore, executionEngine, env: process.env });
-const dispatcher = createDispatcher({ registry, logger, notifier });
+const dispatcher = createDispatcher({
+  registry,
+  executionEngine,
+  getStallMs: configStore.getStallMs,
+  logger,
+  notifier,
+});
 
 const server = createMcpServer({
   input: process.stdin,

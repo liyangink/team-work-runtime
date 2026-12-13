@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TWR 成员</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/panel.css" />
+  <script src="/panel.js" defer></script>
+</head>
+<body>
+  <div class="panel-root">
+    <!-- 视图 1：当前主会话成员列表 -->
+    <section id="view-list" class="view-section">
+      <header class="panel-header">
+        <div class="header-left">
+          <h1 class="title">TWR 成员</h1>
+          <span id="summary-badge" class="summary-badge">读取中...</span>
+        </div>
+        <div class="header-actions">
+          <button id="btn-refresh" type="button" class="btn-refresh">刷新</button>
+        </div>
+      </header>
+
+      <div id="status-bar" class="status-bar" hidden></div>
+
+      <main id="member-list" class="member-list" aria-live="polite"></main>
+
+      <section id="empty-state" class="empty-state" hidden>
+        <div class="empty-title">当前主会话暂无派发成员</div>
+        <div class="empty-desc">调用 agent-spawn 或 tw-dispatch 派发 AGY / DSH 成员后，可在此实时只读观战每个成员的执行过程。</div>
+      </section>
+    </section>
+
+    <!-- 视图 2：面板内统一只读实时观战页（AGY / DSH 同构） -->
+    <section id="view-watch" class="view-section view-watch" hidden>
+      <header class="watch-header">
+        <div class="watch-header-top">
+          <button id="btn-back" type="button" class="btn-refresh">← 返回列表</button>
+          <div class="header-actions">
+            <span id="watch-token-badge" class="summary-badge" hidden></span>
+            <button id="btn-watch-refresh" type="button" class="btn-refresh">刷新</button>
+          </div>
+        </div>
+        <div class="watch-title-row">
+          <h2 id="watch-title" class="watch-title">观战中...</h2>
+          <div id="watch-badges" class="watch-badges"></div>
+        </div>
+      </header>
+
+      <div id="watch-error" class="status-bar" hidden></div>
+
+      <div id="watch-scroll" class="watch-scroll">
+        <div id="watch-timeline" class="watch-timeline" aria-live="polite"></div>
+        <div id="watch-empty" class="empty-state" hidden>
+          <div class="empty-title">暂无输出事件</div>
+          <div class="empty-desc">成员启动后，思考过程、工具调用与回复正文将在此实时流式呈现。</div>
+        </div>
+      </div>
+
+      <button id="btn-scroll-bottom" type="button" class="btn-scroll-bottom" hidden>↓ 回到底部</button>
+    </section>
+  </div>
+</body>
+</html>

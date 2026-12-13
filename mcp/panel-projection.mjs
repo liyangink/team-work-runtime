@@ -12,6 +12,10 @@ const MEMBER_CONVS_MAX = 256;
 const PANEL_SESSIONS_MAX = 64;
 const DIRECT_RESULTS_MAX = 64;
 const MAX_RESULT_BYTES = 64 * 1024;
+const STREAMS_MAX_FILES = 64;
+const STREAM_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const STREAM_MAX_FIELD_BYTES = 8192;
+const streamCappedFiles = new Set();
 
 const processQueues = new Map();
 
@@ -53,6 +57,10 @@ export function resolveDirectResultsDir(env = process.env) {
 
 export function resolveDirectInflightPath(env = process.env) {
   return env?.TWR_DIRECT_INFLIGHT_PATH?.trim() || path.join(resolveMcpStateDir(env), "direct-inflight.json");
+}
+
+export function resolveStreamsDir(env = process.env) {
+  return env?.TWR_STREAMS_DIR?.trim() || path.join(resolveMcpStateDir(env), "streams");
 }
 
 async function withCrossProcessLock(targetPath, fn) {
@@ -536,6 +544,83 @@ export async function readDirectResult(sessionId, { env = process.env } = {}) {
   const dir = resolveDirectResultsDir(env);
   const targetPath = path.join(dir, `${sanitizeSessionFileId(sid)}.json`);
   return readJsonSafe(targetPath, null);
+}
+
+// —— 5b. streams/<sessionId>.jsonl（DSH 实时脱敏观测流，LRU 64 份，单文件上限 2 MiB） ——
+
+function redactAndClampStreamText(text, maxBytes = STREAM_MAX_FIELD_BYTES) {
+  if (typeof text !== "string" || !text) return "";
+  const redacted = text.replace(/\b(?:Bearer|token|api[_-]?key|secret|password|csrf)\b[=:\s]+\S+/gi, "[REDACTED]");
+  const buf = Buffer.from(redacted, "utf8");
+  if (buf.length <= maxBytes) return redacted;
+  let end = Math.max(0, maxBytes - 15);
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString("utf8") + "\n...[已截断]";
+}
+
+function sanitizeStreamEvent(event) {
+  if (!event || typeof event !== "object") return null;
+  const out = { kind: String(event.kind || "note"), ts: typeof event.ts === "number" ? event.ts : Date.now() };
+  for (const key of ["callId", "name", "status", "message"]) {
+    if (typeof event[key] === "string" && event[key]) out[key] = event[key].slice(0, 240);
+  }
+  for (const key of ["text", "input", "output", "error"]) {
+    if (typeof event[key] === "string" && event[key].length > 0) {
+      out[key] = redactAndClampStreamText(event[key], STREAM_MAX_FIELD_BYTES);
+    }
+  }
+  if (typeof event.used === "number") out.used = event.used;
+  if (typeof event.size === "number") out.size = event.size;
+  return out;
+}
+
+export async function appendMemberStreamEvent({ sessionId, event, env = process.env } = {}) {
+  const sid = typeof sessionId === "string" ? sessionId.trim() : "";
+  const sanitized = sanitizeStreamEvent(event);
+  if (!sid || !sanitized) return false;
+  const dir = resolveStreamsDir(env);
+  const targetPath = path.join(dir, `${sanitizeSessionFileId(sid)}.jsonl`);
+  if (streamCappedFiles.has(targetPath)) return false;
+
+  return runInProcessQueue(`stream:${targetPath}`, async () => {
+    if (streamCappedFiles.has(targetPath)) return false;
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+    const existingStat = await fsp.stat(targetPath).catch(() => null);
+    if (existingStat && existingStat.size >= STREAM_MAX_FILE_BYTES) {
+      streamCappedFiles.add(targetPath);
+      const notice = JSON.stringify({
+        kind: "status",
+        status: "truncated",
+        message: "观测流达到 2 MiB 上限，已停止追加",
+        ts: Date.now(),
+      }) + "\n";
+      await fsp.appendFile(targetPath, notice, { encoding: "utf8", mode: 0o600 }).catch(() => {});
+      return false;
+    }
+
+    await fsp.appendFile(targetPath, JSON.stringify(sanitized) + "\n", { encoding: "utf8", mode: 0o600 });
+    if (!existingStat) {
+      // 首次新建流文件时执行 LRU 64 份上限清理
+      try {
+        const names = (await fsp.readdir(dir)).filter((n) => n.endsWith(".jsonl"));
+        if (names.length > STREAMS_MAX_FILES) {
+          const stats = await Promise.all(
+            names.map(async (n) => {
+              const fp = path.join(dir, n);
+              const st = await fsp.stat(fp).catch(() => null);
+              return st ? { fp, mtimeMs: st.mtimeMs } : null;
+            }),
+          );
+          const valid = stats.filter(Boolean).sort((a, b) => a.mtimeMs - b.mtimeMs);
+          for (let i = 0; i < valid.length - STREAMS_MAX_FILES; i++) {
+            await fsp.unlink(valid[i].fp).catch(() => {});
+            streamCappedFiles.delete(valid[i].fp);
+          }
+        }
+      } catch {}
+    }
+    return true;
+  });
 }
 
 // —— 6. direct-inflight.json ——

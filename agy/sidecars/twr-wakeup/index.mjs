@@ -1143,6 +1143,7 @@ export function createRpcServer({
   maxConnections = 32,
   maxFrameBytes = DEFAULT_MAX_RPC_FRAME_BYTES,
   probeSocket = probeLiveSocket,
+  createServerFn = net.createServer,
   logger,
 } = {}) {
   if (typeof socketPath !== "string" || !socketPath.trim()) {

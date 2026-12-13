@@ -897,6 +897,37 @@ test("4. ExecutionEngine 混合派发、AGY 双条件防早判、摘要唤醒与
   }
 });
 
+test("createRpcServer 默认 createServerFn（net.createServer）可真实创建 0600 Unix Socket", async () => {
+  const sockDir = await fsp.mkdtemp(path.join("/tmp", "twr-rpc-"));
+  const socketPath = path.join(sockDir, "r.sock");
+  const rpcSrv = createRpcServer({
+    socketPath,
+    handlers: {
+      ping: async (params) => ({ echo: params?.msg ?? null }),
+    },
+  });
+  try {
+    const started = await rpcSrv.start();
+    assert.equal(started.listening, true);
+    assert.equal(started.skipped, false);
+    assert.equal(started.socketPath, socketPath);
+    const st = await fsp.lstat(socketPath);
+    assert.equal(st.isSocket(), true);
+    assert.equal(st.mode & 0o777, 0o600);
+    // 沙箱若允许本地 Unix Socket connect，则顺带验证完整 RPC 往返
+    const client = createSidecarRpcClient({ socketPath });
+    try {
+      const res = await client.request("ping", { msg: "ok" });
+      assert.deepEqual(res, { echo: "ok" });
+    } catch (err) {
+      assert.equal(err?.cause?.code, "EPERM");
+    }
+  } finally {
+    await rpcSrv.close();
+    await fsp.rm(sockDir, { recursive: true, force: true });
+  }
+});
+
 test.after(async () => {
   await fsp.rm(TEST_HOME, { recursive: true, force: true });
 });

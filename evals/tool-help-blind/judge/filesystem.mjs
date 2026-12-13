@@ -1,2 +1,0 @@
-// 冷终态中每一登记文件须用实际摘要关联，不把清单字段当磁盘存在证明。
-export function auditedTree(e){return !!(e.worker?.groupExited&&e.isolation?.ok&&e.frozenStable&&e.fullAudit?.ok&&e.fullAudit.canaryVerified&&e.fullAudit.linksChecked&&e.fullAudit.filesChecked>0&&e.fullAudit.directoriesChecked>0&&e.fullAudit.bytesChecked>0&&e.terminal&&Object.values(e.terminal.files).every(f=>/^[a-f0-9]{64}$/.test(f.sha256)&&Number.isSafeInteger(f.bytes)&&f.bytes>=0))}

@@ -13,6 +13,8 @@ export const layers = Object.freeze({
     "tests/runtime-concurrency.test.mjs",
     "tests/runtime-dag-leases.test.mjs",
     "tests/runtime-tools-lifecycle.test.mjs",
+    "tests/transport-orchestrator.test.mjs",
+    "tests/transport-runners.test.mjs",
   ]),
   e2e: Object.freeze([]),
 })

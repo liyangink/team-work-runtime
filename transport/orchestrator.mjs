@@ -1,0 +1,2194 @@
+import crypto from "node:crypto"
+
+import { StoreError } from "../core/fs-atomic.mjs"
+import { parseRuleSections, readMergedRuleText } from "../core/rules-loader.mjs"
+import {
+  FALLBACK_ELIGIBLE_STATIONS,
+  PRIMARY_STATIONS,
+  STATION_KEYS,
+  assertValidRunner,
+  deriveModelFamily,
+  distinctModelKey,
+  modelSpecKey,
+  normalizeModelEntry,
+  normalizeSessionKey,
+  parseSessionKeyPlatform,
+} from "./runner.mjs"
+
+const DEFAULT_POLL_INITIAL_MS = 1500
+const DEFAULT_POLL_BACKOFF_MS = 3000
+const DEFAULT_WATCHDOG_INTERVAL_MS = 60_000
+const DEFAULT_STALL_MS = 10 * 60 * 1000
+const DEFAULT_AGY_NOT_STARTED_MS = 60_000
+const DEFAULT_CONCURRENCY = 4
+const MAX_DIRECT_BATCH = 8
+const MAX_RETAINED_DIRECT_BATCHES = 64
+
+const RECOVERABLE_READ_ERROR_CODES = new Set([
+  "DSH_OFFLINE",
+  "DSH_PLUGIN_UNCONFIGURED",
+  "SIDECAR_UNAVAILABLE",
+  "REQUEST_TIMEOUT",
+  "AGY_MODEL_LIST_UNAVAILABLE",
+])
+
+function defaultStationForKind(kind) {
+  switch (String(kind ?? "").trim().toLowerCase()) {
+    case "research":
+    case "scout":
+      return "scout"
+    case "design":
+    case "spec":
+      return "architect"
+    default:
+      return "builder"
+  }
+}
+
+function parseModelSpecifier(spec) {
+  if (!spec) return null
+  if (typeof spec === "object" && !Array.isArray(spec)) {
+    return normalizeModelEntry(spec, { runnerId: "override" })
+  }
+  const raw = String(spec).trim()
+  if (!raw) return null
+  let base = raw
+  let effort
+  const atIdx = raw.lastIndexOf("@")
+  if (atIdx > 0 && atIdx < raw.length - 1) {
+    base = raw.slice(0, atIdx).trim()
+    effort = raw.slice(atIdx + 1).trim()
+  }
+  const slashIdx = base.indexOf("/")
+  if (slashIdx > 0 && slashIdx < base.length - 1) {
+    return normalizeModelEntry(
+      {
+        provider: base.slice(0, slashIdx).trim(),
+        model: base.slice(slashIdx + 1).trim(),
+        ...(effort ? { effort } : {}),
+      },
+      { runnerId: "override" },
+    )
+  }
+  return normalizeModelEntry(
+    { provider: "agy", model: base, ...(effort ? { effort } : {}), },
+    { runnerId: "override" },
+  )
+}
+
+function markConfirmedNotStarted(err) {
+  if (err && typeof err === "object" && err.confirmedNotStarted === undefined) {
+    err.confirmedNotStarted = true
+  }
+  return err
+}
+
+async function runWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length)
+  let nextIdx = 0
+  async function loop() {
+    while (true) {
+      const idx = nextIdx++
+      if (idx >= items.length) return
+      results[idx] = await worker(items[idx], idx)
+    }
+  }
+  const count = Math.min(Math.max(1, limit), Math.max(1, items.length))
+  await Promise.all(Array.from({ length: count }, () => loop()))
+  return results
+}
+
+function pickCrossReviewModels(pool, seatCount, excludedModelKeys) {
+  if (!Array.isArray(pool) || pool.length === 0) return []
+  const preferred = pool.filter((m) => !excludedModelKeys.has(distinctModelKey(m)))
+  const basePool = preferred.length > 0 ? preferred : pool
+  const selected = []
+  const usedSpec = new Set()
+  const usedFamilies = new Set()
+
+  for (const cand of basePool) {
+    if (selected.length >= seatCount) break
+    const fam = cand.family || deriveModelFamily(cand.model)
+    const spec = modelSpecKey(cand)
+    if (!usedFamilies.has(fam) && !usedSpec.has(spec)) {
+      usedFamilies.add(fam)
+      usedSpec.add(spec)
+      selected.push(cand)
+    }
+  }
+  for (const cand of basePool) {
+    if (selected.length >= seatCount) break
+    const spec = modelSpecKey(cand)
+    if (!usedSpec.has(spec)) {
+      usedSpec.add(spec)
+      selected.push(cand)
+    }
+  }
+  let wrap = 0
+  while (selected.length < seatCount && basePool.length > 0) {
+    selected.push(basePool[wrap % basePool.length])
+    wrap += 1
+  }
+  return selected
+}
+
+/**
+ * 构建跨平台统一编排器：
+ * - 实现 runtime/tools.mjs 所需 5 方法（readRoster / launchOwner / launchReviewSeats / inspectSession / cancelSession）；
+ * - 严格分流明确终态结算与断连/未知对账，防止断连误释写租约；
+ * - 对自由探索（agent-*）实行基于规范化会话键的 Fail-Closed 受管会话隔离。
+ */
+export function createOrchestrator({
+  runners = [],
+  rulesDirs = {},
+  getLeadContext = null,
+  pollInitialMs = DEFAULT_POLL_INITIAL_MS,
+  pollBackoffMs = DEFAULT_POLL_BACKOFF_MS,
+  watchdogIntervalMs = DEFAULT_WATCHDOG_INTERVAL_MS,
+  stallMs = DEFAULT_STALL_MS,
+  agyNotStartedTimeoutMs = DEFAULT_AGY_NOT_STARTED_MS,
+  launchConcurrency = DEFAULT_CONCURRENCY,
+  onWakeLead = null,
+  onProgress = null,
+  logger = null,
+} = {}) {
+  const runnerById = new Map()
+  for (const rawRunner of runners) {
+    const r = assertValidRunner(rawRunner)
+    runnerById.set(r.id, r)
+  }
+
+  let runtimeTools = null
+  let closing = false
+  let watchdogTimer = null
+  const managedSessions = new Map() // normalizedSessionKey -> { mode: "managed", ... }
+  const directSessions = new Map() // normalizedSessionKey -> { batch, item }
+  const directBatches = new Map() // batchId -> batch
+  const sessionPollers = new Map() // normalizedSessionKey -> poller state
+  const managedTrackers = new Map() // `${projectRoot}::${taskId}::${attemptId}` -> tracker
+  const deferredSettlements = new Map() // trackerKey -> 待第三段收口后补发的结算负载
+  const finalizedLaunches = new Set() // trackerKey -> 已完成第三段落盘的标记（防乱序）
+  const settlementRetryTimers = new Map() // trackerKey -> 补结算退避定时器
+  const inFlightSettlements = new Map() // trackerKey -> 当前在途串行结算 Promise
+  const wokeManagedAttempts = new Set() // trackerKey -> 已完成最终唤醒（严格幂等去重）
+
+  function trackerKeyFor(projectRoot, taskId, attemptId) {
+    const normRoot = typeof projectRoot === "string" ? projectRoot.replace(/\/+$/, "") : ""
+    return `${normRoot}::${taskId ?? ""}::${attemptId ?? ""}`
+  }
+
+  function needsProgressProofForSession(sessionRef) {
+    if (!sessionRef) return false
+    const runner = findRunnerForSession(sessionRef)
+    const platform = runner?.platform ?? sessionRef.platform ?? parseSessionKeyPlatform(sessionRef.sessionKey)
+    return platform === "agy"
+  }
+
+  function isTurnProgressProven(baseline, obs) {
+    if (!baseline || baseline.requireProgress !== true) return true
+    if (baseline.unknown === true || !obs) return false
+    const stepAdv = typeof obs.stepCount === "number" && Number.isFinite(obs.stepCount) && obs.stepCount > baseline.stepCount
+    const asstAdv =
+      typeof obs.assistantCount === "number" && Number.isFinite(obs.assistantCount) && obs.assistantCount > baseline.assistantCount
+    return stepAdv || asstAdv
+  }
+
+  function attachRuntime(rt) {
+    runtimeTools = rt
+  }
+
+  function orderedRunners() {
+    const dsh = []
+    const agy = []
+    const dshPriority = (r) => (r.id === "dsh-local" ? 0 : r.id === "dsh-acp" ? 1 : 2)
+    for (const r of runnerById.values()) {
+      if (r.platform === "dsh") dsh.push(r)
+      else agy.push(r)
+    }
+    dsh.sort((a, b) => dshPriority(a) - dshPriority(b))
+    return [...dsh, ...agy]
+  }
+
+  function pickRunnerForModel(modelEntry) {
+    if (modelEntry.provider === "agy") {
+      const agy = runnerById.get("agy-conv") ?? [...runnerById.values()].find((r) => r.platform === "agy")
+      if (!agy) {
+        throw markConfirmedNotStarted(
+          new StoreError("SIDECAR_UNAVAILABLE", "目标模型属于 AGY 平台，但未注册可用的 AGY Runner"),
+        )
+      }
+      return agy
+    }
+    const dsh =
+      runnerById.get("dsh-local") ??
+      runnerById.get("dsh-acp") ??
+      [...runnerById.values()].find((r) => r.platform === "dsh")
+    if (!dsh) {
+      throw markConfirmedNotStarted(
+        new StoreError("DSH_OFFLINE", `模型 ${modelEntry.provider}/${modelEntry.model} 需要 DSH Runner，但未注册或离线`),
+      )
+    }
+    return dsh
+  }
+
+  function findRunnerForSession(ref) {
+    if (ref?.runner && runnerById.has(ref.runner)) {
+      return runnerById.get(ref.runner)
+    }
+    const platform = ref?.platform ?? parseSessionKeyPlatform(ref?.sessionKey)
+    if (platform === "agy") {
+      return runnerById.get("agy-conv") ?? [...runnerById.values()].find((r) => r.platform === "agy") ?? null
+    }
+    if (platform === "dsh") {
+      return (
+        runnerById.get("dsh-local") ??
+        runnerById.get("dsh-acp") ??
+        [...runnerById.values()].find((r) => r.platform === "dsh") ??
+        null
+      )
+    }
+    return null
+  }
+
+  function recordManagedSession(sessionRef, meta = {}) {
+    const normKey = normalizeSessionKey(sessionRef?.sessionKey)
+    if (!normKey) return
+    managedSessions.set(normKey, {
+      mode: "managed",
+      sessionKey: normKey,
+      ...meta,
+    })
+  }
+
+  function enrichManagedSessionRef(sessionRef, { runner, station, model }) {
+    if (!sessionRef) return null
+    const normKey = normalizeSessionKey(sessionRef.sessionKey)
+    const modelObj = model && typeof model === "object"
+      ? {
+          provider: model.provider,
+          model: model.model,
+          ...(model.effort ? { effort: model.effort } : {}),
+          ...(model.family ? { family: model.family } : {}),
+        }
+      : null
+    return {
+      ...sessionRef,
+      ...(normKey ? { sessionKey: normKey } : {}),
+      runner: sessionRef.runner ?? runner.id,
+      platform: sessionRef.platform ?? runner.platform,
+      mode: "managed",
+      station,
+      ...(modelObj ? { model: modelObj } : {}),
+      status: "running",
+    }
+  }
+
+  async function resolveLeadContext(req) {
+    const direct = req?.leadContext
+    if (direct && typeof direct.conversationId === "string" && direct.conversationId.trim()) {
+      return { ...direct, conversationId: direct.conversationId.trim() }
+    }
+    if (typeof getLeadContext === "function") {
+      const resolved = await Promise.resolve(getLeadContext(req))
+      if (resolved && typeof resolved.conversationId === "string" && resolved.conversationId.trim()) {
+        return { ...resolved, conversationId: resolved.conversationId.trim() }
+      }
+      if (resolved) return resolved
+    }
+    return {}
+  }
+
+  async function loadOptionalRoleRuleText(projectRoot, station) {
+    const projectRulesDir = rulesDirs?.projectRulesDir ?? (
+      projectRoot ? `${projectRoot.replace(/\/+$/, "")}/.team-work/rules` : null
+    )
+    if (!rulesDirs?.userRulesDir && !rulesDirs?.packageRulesDir && !projectRulesDir) return ""
+    const relPaths = [`common/index.md`, `roles/${station}.md`]
+    const blocks = []
+    for (const rel of relPaths) {
+      try {
+        const res = await readMergedRuleText({
+          userRulesDir: rulesDirs?.userRulesDir ?? null,
+          packageRulesDir: rulesDirs?.packageRulesDir ?? null,
+          projectRulesDir,
+          relativePath: rel,
+        })
+        if (!res.text) continue
+        const sec = parseRuleSections(res.text)
+        const parts = ["规范", "红线", "建议"]
+          .filter((k) => sec[k])
+          .map((k) => `### ${k}\n${sec[k]}`)
+        blocks.push(parts.length > 0 ? parts.join("\n\n") : res.text.trim())
+      } catch {
+        // 缺省或无效规则文件按契约静默跳过
+      }
+    }
+    return blocks.filter(Boolean).join("\n\n")
+  }
+
+  async function buildOwnerPrompt(req, station, modelEntry) {
+    const unit = req.unit
+    const scopeStr = unit.writeScope.length > 0 ? unit.writeScope.join(", ") : "（只读，禁止修改文件）"
+    const ctxStr = Array.isArray(unit.contextFiles) && unit.contextFiles.length > 0
+      ? unit.contextFiles.map((f) => `- ${typeof f === "string" ? f : (f?.path ?? String(f))}`).join("\n")
+      : "- （无附加参考路径）"
+    const ruleText = await loadOptionalRoleRuleText(req.projectRoot, station)
+    return [
+      `你是本包的执行负责人（工位：${station}，模型：${distinctModelKey(modelEntry)}）。`,
+      `- projectRoot: ${req.projectRoot}`,
+      `- taskId: ${req.taskId}`,
+      `- unitId: ${unit.id}（kind: ${unit.kind}）`,
+      `- attemptId: ${req.attemptId}`,
+      `- 可写范围 (writeScope): ${scopeStr}`,
+      `- 任务目标: ${unit.title}${unit.focus ? ` — ${unit.focus}` : ""}`,
+      `参考文件（按需自行读取，不在派单内全量展开）:\n${ctxStr}`,
+      ruleText ? `执行规范:\n${ruleText}` : "",
+      `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit。`,
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+  }
+
+  async function buildReviewPrompt(req, seat, modelEntry) {
+    const ruleKey = req.mode === "expert" ? "expert" : "reviewer"
+    const ruleText = await loadOptionalRoleRuleText(req.projectRoot, ruleKey)
+    const targetLines = (req.targetUnits ?? []).map((u) => {
+      const snap = req.targets?.find((t) => t.unitId === u.id)
+      return `- unitId=${u.id} (deliveryId=${snap?.deliveryId ?? u.latestDeliveryId ?? "none"}): ${u.title}${u.latestSummary ? ` | 摘要: ${u.latestSummary}` : ""}`
+    })
+    const ctxStr = Array.isArray(req.contextFiles) && req.contextFiles.length > 0
+      ? req.contextFiles.map((p) => `- ${typeof p === "string" ? p : (p?.path ?? String(p))}`).join("\n")
+      : "- （无额外附带文档）"
+    return [
+      `你是独立非作者审查席位（mode=${req.mode}，seatId=${seat.seatId}，模型=${distinctModelKey(modelEntry)}）。`,
+      `- projectRoot: ${req.projectRoot}`,
+      `- taskId: ${req.taskId}`,
+      `- reviewId: ${req.reviewId}`,
+      `- attemptId: ${seat.attemptId}`,
+      req.focus ? `- 审查重点: ${req.focus}` : "",
+      `审查目标包:\n${targetLines.join("\n")}`,
+      `附加参考文档:\n${ctxStr}`,
+      ruleText ? `审查规范:\n${ruleText}` : "",
+      `交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", status="completed"|"blocked", verdict="approved"|"changes_requested", affectedUnitIds, severityCounts: { p0, p1, p2 }, summary, reportPath 或 reportMarkdown）。禁止改动业务源码，禁止不调 tw-submit 直接退出。`,
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+  }
+
+  function stopSessionPoller(sessionKey, { expectedOwnerToken = null } = {}) {
+    const norm = normalizeSessionKey(sessionKey)
+    if (!norm) return
+    const state = sessionPollers.get(norm)
+    if (!state) return
+    if (expectedOwnerToken !== null && expectedOwnerToken !== undefined && state.ownerToken !== expectedOwnerToken) {
+      return
+    }
+    state.stopped = true
+    if (state.timer) clearTimeout(state.timer)
+    sessionPollers.delete(norm)
+  }
+
+  function hasActiveDirectBatches() {
+    for (const b of directBatches.values()) {
+      if (!b.finalized) return true
+    }
+    return false
+  }
+
+  function stopWatchdogIfIdle() {
+    if (managedTrackers.size === 0 && !hasActiveDirectBatches() && watchdogTimer) {
+      clearInterval(watchdogTimer)
+      watchdogTimer = null
+    }
+  }
+
+  function ensureWatchdogStarted() {
+    if (watchdogTimer || watchdogIntervalMs <= 0) return
+    if (managedTrackers.size === 0 && !hasActiveDirectBatches()) return
+    watchdogTimer = setInterval(() => {
+      const now = Date.now()
+      for (const tr of managedTrackers.values()) {
+        if (tr.stalledWarned) continue
+        const idleMs = Math.max(0, now - tr.lastProgressAt)
+        if (idleMs < stallMs) continue
+        tr.stalledWarned = true
+        void Promise.resolve(
+          onWakeLead?.({
+            event: "twr-attempt-stalled",
+            projectRoot: tr.projectRoot,
+            taskId: tr.taskId,
+            attemptId: tr.attemptId,
+            sessionKey: tr.sessionKey,
+            idleSec: Math.round(idleMs / 1000),
+          }),
+        ).catch(() => {})
+      }
+      for (const batch of directBatches.values()) {
+        if (batch.finalized) continue
+        for (const item of batch.items) {
+          if (item.status !== "running" || item.stalledWarned) continue
+          const idleMs = Math.max(0, now - item.lastProgressAt)
+          if (idleMs < stallMs) continue
+          item.stalledWarned = true
+          void Promise.resolve(
+            onWakeLead?.({
+              event: "agent-batch-stalled",
+              batchId: batch.batchId,
+              projectRoot: batch.projectRoot,
+              conversationId: batch.leadConversationId,
+              sessionKey: item.sessionKey,
+              idleSec: Math.round(idleMs / 1000),
+            }),
+          ).catch(() => {})
+        }
+      }
+    }, watchdogIntervalMs)
+    watchdogTimer.unref?.()
+  }
+
+  function clearRetryTimerForAttempt(tKey) {
+    const oldTimer = settlementRetryTimers.get(tKey)
+    if (oldTimer) {
+      clearTimeout(oldTimer)
+      settlementRetryTimers.delete(tKey)
+    }
+  }
+
+  function scheduleManagedDeferredRetry(tKey, payload, { immediate = false } = {}) {
+    if (wokeManagedAttempts.has(tKey)) return
+    deferredSettlements.set(tKey, payload)
+    if (closing) return
+    clearRetryTimerForAttempt(tKey)
+    const curRetry = payload.retryCount ?? 0
+    const maxRetries = immediate ? 3 : 5
+    if (curRetry >= maxRetries) return
+    const delayMs = immediate ? 0 : Math.min(50 * (curRetry + 1), 250)
+    const timer = setTimeout(() => {
+      if (settlementRetryTimers.get(tKey) === timer) settlementRetryTimers.delete(tKey)
+      if (closing || wokeManagedAttempts.has(tKey)) return
+      const curPayload = deferredSettlements.get(tKey)
+      if (!curPayload) return
+      void settleManagedAttempt({ ...curPayload, retryCount: curRetry + 1 })
+    }, delayMs)
+    timer.unref?.()
+    settlementRetryTimers.set(tKey, timer)
+  }
+
+  async function settleManagedAttempt({
+    projectRoot,
+    taskId,
+    attemptId,
+    unitId,
+    reviewId,
+    role,
+    sessionKey,
+    sessionRef = null,
+    runner = null,
+    confirmedStopped = false,
+    stillRunning = false,
+    lastText = "",
+    error = null,
+    retryCount = 0,
+  }) {
+    const tKey = trackerKeyFor(projectRoot, taskId, attemptId)
+
+    if (stillRunning === true) {
+      // Promise 提前结束但宿主会话仍在场：保持 tracker 与原始 error/lastText 并无缝接管为轮询等待真实停写
+      if (runner && sessionRef?.sessionKey && sessionPollers.get(normalizeSessionKey(sessionRef.sessionKey))?.ownerToken !== tKey) {
+        const carryError = error ?? null
+        const carryLastText = lastText ?? ""
+        startSessionPollingLoop({
+          sessionKey: sessionRef.sessionKey,
+          sessionRef,
+          runner,
+          ownerToken: tKey,
+          onObservedRunning:
+            role === "owner"
+              ? () => {
+                  void runtimeTools?.markAttemptObservedRunning?.(projectRoot, taskId, attemptId).catch?.(() => {})
+                }
+              : null,
+          onProgressAdvance: () => {
+            const tr = managedTrackers.get(tKey)
+            if (tr) tr.lastProgressAt = Date.now()
+          },
+          onSettledCallback: async (outcome) => {
+            await settleManagedAttempt({
+              projectRoot,
+              taskId,
+              attemptId,
+              unitId,
+              reviewId,
+              role,
+              sessionKey: sessionRef.sessionKey,
+              sessionRef,
+              runner,
+              confirmedStopped: outcome?.confirmedStopped === true,
+              lastText: outcome?.lastText || carryLastText,
+              error: carryError ?? outcome?.error ?? null,
+            })
+          },
+        })
+      }
+      return
+    }
+
+    if (wokeManagedAttempts.has(tKey)) return
+
+    const basePayload = {
+      projectRoot,
+      taskId,
+      attemptId,
+      unitId,
+      reviewId,
+      role,
+      sessionKey,
+      sessionRef,
+      runner,
+      confirmedStopped,
+      lastText,
+      error,
+      retryCount,
+    }
+
+    // 按实例串行化补结算，防止退避定时器与主动 notifyLaunchFinalized 交叠并发重复唤醒
+    const activeInFlight = inFlightSettlements.get(tKey)
+    if (activeInFlight) {
+      deferredSettlements.set(tKey, basePayload)
+      await activeInFlight.catch(() => {})
+      if (closing || wokeManagedAttempts.has(tKey) || !deferredSettlements.has(tKey)) return
+      const nextPayload = deferredSettlements.get(tKey)
+      return settleManagedAttempt(nextPayload)
+    }
+
+    const runPromise = (async () => {
+      if (wokeManagedAttempts.has(tKey)) return
+      if (sessionKey) stopSessionPoller(sessionKey, { expectedOwnerToken: tKey })
+
+      if (confirmedStopped !== true) {
+        let settlement = null
+        if (runtimeTools && typeof runtimeTools.settleAttempt === "function") {
+          try {
+            settlement = await runtimeTools.settleAttempt(projectRoot, taskId, attemptId, {
+              transportLost: true,
+              lastText,
+            })
+          } catch (err) {
+            logger?.info?.("twr-transport-lost-settle-failed", { attemptId, detail: err?.message ?? String(err) })
+            scheduleManagedDeferredRetry(tKey, basePayload, { immediate: false })
+            return
+          }
+        }
+        if (settlement?.pendingLaunch === true) {
+          scheduleManagedDeferredRetry(tKey, basePayload, { immediate: finalizedLaunches.has(tKey) })
+          return
+        }
+        clearRetryTimerForAttempt(tKey)
+        deferredSettlements.delete(tKey)
+        finalizedLaunches.delete(tKey)
+        managedTrackers.delete(tKey)
+        stopWatchdogIfIdle()
+        if (wokeManagedAttempts.has(tKey)) return
+        wokeManagedAttempts.add(tKey)
+        await Promise.resolve(
+          onWakeLead?.({
+            event: "twr-attempt-unobserved",
+            projectRoot,
+            taskId,
+            attemptId,
+            unitId: unitId ?? null,
+            reviewId: reviewId ?? null,
+            role,
+            sessionKey: sessionKey ?? null,
+            error: error ?? "通信中断或宿主状态未确认停写",
+            settlement,
+          }),
+        ).catch(() => {})
+        return
+      }
+
+      if (!runtimeTools || typeof runtimeTools.settleAttempt !== "function") {
+        clearRetryTimerForAttempt(tKey)
+        deferredSettlements.delete(tKey)
+        finalizedLaunches.delete(tKey)
+        managedTrackers.delete(tKey)
+        stopWatchdogIfIdle()
+        return
+      }
+
+      let settlement = null
+      try {
+        settlement = await runtimeTools.settleAttempt(projectRoot, taskId, attemptId, {
+          exitedWithoutSubmit: true,
+          lastText,
+        })
+      } catch (err) {
+        logger?.info?.("twr-settle-attempt-failed", { attemptId, detail: err?.message ?? String(err) })
+        scheduleManagedDeferredRetry(tKey, basePayload, { immediate: false })
+        return
+      }
+
+      if (settlement?.settled !== true || settlement?.pendingLaunch === true) {
+        scheduleManagedDeferredRetry(tKey, basePayload, { immediate: finalizedLaunches.has(tKey) })
+        return
+      }
+
+      clearRetryTimerForAttempt(tKey)
+      deferredSettlements.delete(tKey)
+      finalizedLaunches.delete(tKey)
+      managedTrackers.delete(tKey)
+      stopWatchdogIfIdle()
+      if (wokeManagedAttempts.has(tKey)) return
+      wokeManagedAttempts.add(tKey)
+      await Promise.resolve(
+        onWakeLead?.({
+          event: "twr-attempt-settled",
+          projectRoot,
+          taskId,
+          attemptId,
+          unitId: unitId ?? null,
+          reviewId: reviewId ?? null,
+          role,
+          sessionKey: sessionKey ?? null,
+          ...(error ? { error } : {}),
+          settlement,
+        }),
+      ).catch(() => {})
+    })()
+
+    inFlightSettlements.set(tKey, runPromise)
+    try {
+      await runPromise
+    } finally {
+      if (inFlightSettlements.get(tKey) === runPromise) {
+        inFlightSettlements.delete(tKey)
+      }
+    }
+  }
+
+  async function notifyLaunchFinalized(projectRoot, taskId, attemptId) {
+    const tKey = trackerKeyFor(projectRoot, taskId, attemptId)
+    finalizedLaunches.add(tKey)
+    const pending = deferredSettlements.get(tKey)
+    if (!pending) return { ok: true, triggered: false }
+    // 成功落盘前保留 pending，只有 settleManagedAttempt 成功收敛才删除，防止补结算异常丢重试
+    await settleManagedAttempt({ ...pending, retryCount: 0 })
+    return { ok: true, triggered: !deferredSettlements.has(tKey) }
+  }
+
+  function startSessionPollingLoop({
+    sessionKey,
+    sessionRef,
+    runner,
+    ownerToken = null,
+    baselineStepCount = 0,
+    baselineAssistantCount = 0,
+    baselineUnknown = false,
+    initialSawRunning = false,
+    initialStepCount = null,
+    initialTurnStartedAt = null,
+    pendingError = null,
+    pendingLastText = "",
+    onObservedRunning = null,
+    onProgressAdvance = null,
+    onSettledCallback,
+  }) {
+    const normKey = normalizeSessionKey(sessionKey)
+    if (!normKey) return
+    stopSessionPoller(normKey)
+
+    const isAgy = runner.platform === "agy"
+    const state = {
+      ownerToken,
+      baselineStepCount,
+      baselineAssistantCount,
+      baselineUnknown,
+      pendingError,
+      pendingLastText,
+      stopped: false,
+      inFlightTickPromise: null,
+      timer: null,
+      polls: 0,
+      consecutiveErrors: 0,
+      sawRunning: Boolean(initialSawRunning),
+      stepCount: typeof initialStepCount === "number" ? initialStepCount : baselineStepCount,
+      lastActivity: "",
+      turnStartedAt: typeof initialTurnStartedAt === "number" ? initialTurnStartedAt : Date.now(),
+      async tick() {
+        if (state.inFlightTickPromise) {
+          // 严格单飞：同一轮询器同一时刻仅允许一个在途探查，防止并发交叠产生乱序旧快照
+          return state.inFlightTickPromise
+        }
+        const runTick = (async () => {
+          if (state.stopped || closing || sessionPollers.get(normKey) !== state) return
+          state.polls += 1
+          const sawRunningBeforeInspect = state.sawRunning
+          try {
+            const obs = await runner.inspect(sessionRef)
+            if (state.stopped || closing || sessionPollers.get(normKey) !== state) return
+            if (state.sawRunning !== sawRunningBeforeInspect) {
+              // 探查窗口期间 sawRunning 状态被外部改变，废弃可能已过时的旧探查
+              state.scheduleNext()
+              return
+            }
+            if (!obs || obs.state === "unknown") {
+              throw new Error("宿主会话状态未知")
+            }
+            state.consecutiveErrors = 0
+
+            if (obs.state === "missing") {
+              if (state.sawRunning || Date.now() - state.turnStartedAt >= agyNotStartedTimeoutMs) {
+                stopSessionPoller(normKey, { expectedOwnerToken: state.ownerToken })
+                await onSettledCallback({
+                  confirmedStopped: false,
+                  status: "failed",
+                  error: `${runner.platform.toUpperCase()}_SESSION_MISSING: 对话已不存在`,
+                  lastText: obs.lastReply ?? "",
+                })
+                return
+              }
+              state.scheduleNext()
+              return
+            }
+
+            if (obs.state === "running" || obs.runState === "RUN_STATE_RUNNING") {
+              const wasRunning = state.sawRunning
+              state.sawRunning = true
+              if (!wasRunning && typeof onObservedRunning === "function") {
+                try {
+                  void Promise.resolve(onObservedRunning(obs)).catch(() => {})
+                } catch {}
+              }
+            }
+
+            const stepAdvanced = typeof obs.stepCount === "number" && obs.stepCount > state.stepCount
+            const activityChanged = Boolean(obs.lastActivity && obs.lastActivity !== state.lastActivity)
+            if (typeof obs.stepCount === "number") state.stepCount = obs.stepCount
+            if (obs.lastActivity) state.lastActivity = obs.lastActivity
+            if (stepAdvanced || activityChanged) {
+              await onProgressAdvance?.(obs)
+            }
+
+            if (!isAgy) {
+              if (obs.state === "stopped") {
+                stopSessionPoller(normKey, { expectedOwnerToken: state.ownerToken })
+                await onSettledCallback({
+                  confirmedStopped: true,
+                  status: "done",
+                  lastText: obs.lastReply ?? "",
+                })
+                return
+              }
+              state.scheduleNext()
+              return
+            }
+
+            const isIdle = obs.state === "stopped"
+            const hasAssistantAdvance =
+              !baselineUnknown && obs.assistantCount !== undefined && Number(obs.assistantCount) > baselineAssistantCount
+            const hasStepAdvance = !baselineUnknown && obs.stepCount !== undefined && Number(obs.stepCount) > baselineStepCount
+
+            if (isIdle && (state.sawRunning || hasAssistantAdvance || hasStepAdvance)) {
+              stopSessionPoller(normKey, { expectedOwnerToken: state.ownerToken })
+              await onSettledCallback({
+                confirmedStopped: true,
+                status: "done",
+                lastText: obs.lastReply ?? "",
+                lastReplyPreview: obs.lastReplyPreview ?? "",
+                stepCount: obs.stepCount,
+                lastActivity: obs.lastActivity || "已完成",
+              })
+              return
+            }
+
+            const noProgress = !state.sawRunning && !hasAssistantAdvance && !hasStepAdvance
+            if (noProgress && Date.now() - state.turnStartedAt >= agyNotStartedTimeoutMs) {
+              stopSessionPoller(normKey, { expectedOwnerToken: state.ownerToken })
+              await onSettledCallback({
+                confirmedStopped: false,
+                status: "failed",
+                error: "AGY_TURN_NOT_STARTED: 超过等待上限仍未观测到执行启动",
+                lastText: obs.lastReply ?? "",
+              })
+              return
+            }
+          } catch (err) {
+            if (state.stopped || closing || sessionPollers.get(normKey) !== state) return
+            state.consecutiveErrors += 1
+            if (state.consecutiveErrors >= 5) {
+              stopSessionPoller(normKey, { expectedOwnerToken: state.ownerToken })
+              await onSettledCallback({
+                confirmedStopped: false,
+                status: "failed",
+                error: `${runner.platform.toUpperCase()}_STATUS_ERROR: ${err?.message ?? String(err)}`,
+              })
+              return
+            }
+          }
+          state.scheduleNext()
+        })()
+        state.inFlightTickPromise = runTick
+        try {
+          await runTick
+        } finally {
+          if (state.inFlightTickPromise === runTick) {
+            state.inFlightTickPromise = null
+          }
+        }
+      },
+      scheduleNext() {
+        if (state.stopped || closing || sessionPollers.get(normKey) !== state) return
+        const delay = state.polls < 5 ? pollInitialMs : pollBackoffMs
+        state.timer = setTimeout(() => {
+          void state.tick()
+        }, delay)
+        state.timer.unref?.()
+      },
+    }
+    sessionPollers.set(normKey, state)
+    state.scheduleNext()
+  }
+
+  async function readRoster({ forceRefresh = false } = {}) {
+    const runnerList = orderedRunners()
+    const results = await Promise.allSettled(runnerList.map((r) => r.readStations({ forceRefresh })))
+
+    const mergedStations = Object.fromEntries(STATION_KEYS.map((k) => [k, []]))
+    const seenByStation = Object.fromEntries(STATION_KEYS.map((k) => [k, new Set()]))
+    const mergedModels = []
+    const seenModels = new Set()
+    const distinctModels = new Set()
+    const runnersSummary = {}
+    const warnings = []
+
+    for (let i = 0; i < runnerList.length; i += 1) {
+      const r = runnerList[i]
+      const res = results[i]
+      if (res.status === "rejected") {
+        const err = res.reason
+        if (!RECOVERABLE_READ_ERROR_CODES.has(err?.code)) {
+          throw err
+        }
+        const message = err?.message ?? String(err)
+        runnersSummary[r.id] = { connected: false, platform: r.platform, warning: message }
+        warnings.push(`${r.id}: ${message}`)
+        continue
+      }
+
+      const data = res.value ?? {}
+      const connected = data.connected !== false
+      runnersSummary[r.id] = {
+        connected,
+        platform: r.platform,
+        profile: data.profile ?? "default",
+        ...(data.warning ? { warning: data.warning } : {}),
+      }
+      if (data.warning) warnings.push(`${r.id}: ${data.warning}`)
+      if (!connected) {
+        // 离线或不可达的宿主仅写入告警，绝不把未证实本地配置混入在线目录与活跃花名册
+        continue
+      }
+
+      for (const sKey of STATION_KEYS) {
+        const list = Array.isArray(data.stations?.[sKey]) ? data.stations[sKey] : []
+        for (const entry of list) {
+          const sk = modelSpecKey(entry)
+          if (!seenByStation[sKey].has(sk)) {
+            seenByStation[sKey].add(sk)
+            mergedStations[sKey].push(entry)
+          }
+          if (PRIMARY_STATIONS.includes(sKey)) {
+            distinctModels.add(distinctModelKey(entry))
+          }
+          const mk = `${r.id}|${distinctModelKey(entry)}`
+          if (!seenModels.has(mk)) {
+            seenModels.add(mk)
+            mergedModels.push({
+              provider: entry.provider,
+              model: entry.model,
+              family: entry.family ?? deriveModelFamily(entry.model),
+              runner: r.id,
+            })
+          }
+        }
+      }
+
+      for (const m of data.models ?? []) {
+        const provider = String(m.provider ?? "").trim()
+        const model = String(m.model ?? "").trim()
+        if (!provider || !model) continue
+        const normalized = {
+          provider,
+          model,
+          family: m.family ? String(m.family).trim().toLowerCase() : deriveModelFamily(model),
+          runner: m.runner ?? r.id,
+        }
+        const mk = `${normalized.runner}|${distinctModelKey(normalized)}`
+        if (!seenModels.has(mk)) {
+          seenModels.add(mk)
+          mergedModels.push(normalized)
+        }
+      }
+    }
+
+    const compactStations = {}
+    for (const sKey of STATION_KEYS) {
+      if (mergedStations[sKey].length > 0) compactStations[sKey] = mergedStations[sKey]
+    }
+
+    return {
+      stations: compactStations,
+      models: mergedModels,
+      runners: runnersSummary,
+      warnings,
+      hasExplicitReviewer: Boolean(compactStations.reviewer?.length > 0),
+      hasExplicitExpert: Boolean(compactStations.expert?.length > 0),
+      distinctModelCount: distinctModels.size,
+    }
+  }
+
+  function resolveOwnerSelection(req, roster) {
+    const existingModelRaw = req.followupSession?.modelSpec ?? req.followupSession?.model ?? null
+    const existingModel = existingModelRaw ? parseModelSpecifier(existingModelRaw) : null
+
+    if (req.modelOverride) {
+      const overrideModel = parseModelSpecifier(req.modelOverride)
+      if (existingModel && modelSpecKey(overrideModel) !== modelSpecKey(existingModel)) {
+        throw markConfirmedNotStarted(
+          new StoreError(
+            "FOLLOWUP_MODEL_MISMATCH",
+            `同会话续派不允许切换模型：原会话使用 ${distinctModelKey(existingModel)}，收到 ${distinctModelKey(overrideModel)}；如需换模请新派会话`,
+          ),
+        )
+      }
+      const station = req.station?.trim() || req.followupSession?.station || defaultStationForKind(req.unit?.kind)
+      return { station, model: existingModel ?? overrideModel, existingModel }
+    }
+    if (req.followupSession?.hostSessionId && existingModel) {
+      const station = req.station?.trim() || req.followupSession.station || defaultStationForKind(req.unit?.kind)
+      return { station, model: existingModel, existingModel }
+    }
+    const station = req.station?.trim() || defaultStationForKind(req.unit?.kind)
+    let candidates = roster.stations?.[station] ?? []
+    if (candidates.length === 0 && FALLBACK_ELIGIBLE_STATIONS.has(station)) {
+      candidates = roster.stations?.default ?? []
+    }
+    if (!Array.isArray(candidates) || candidates.length === 0) {
+      throw markConfirmedNotStarted(
+        new StoreError(
+          "MODEL_UNRESOLVED",
+          `工位 "${station}" 及回落槽 "default" 均未配置可用模型；请在插件配置补充，或传 modelOverride 显式指定`,
+          [{ station, availableModels: roster.models }],
+        ),
+      )
+    }
+    return { station, model: candidates[0], existingModel: null }
+  }
+
+  async function launchOwner(req) {
+    let station
+    let model
+    let existingModel = null
+    let runner
+    let prompt
+    let leadContext
+    const isFollowup = Boolean(req.followupSession?.hostSessionId)
+
+    try {
+      const roster = await readRoster()
+      ;({ station, model, existingModel } = resolveOwnerSelection(req, roster))
+      runner = isFollowup && req.followupSession?.runner && runnerById.has(req.followupSession.runner)
+        ? runnerById.get(req.followupSession.runner)
+        : pickRunnerForModel(model)
+      leadContext = await resolveLeadContext(req)
+      prompt = await buildOwnerPrompt(req, station, model)
+    } catch (err) {
+      throw markConfirmedNotStarted(err)
+    }
+
+    const title = `${req.unit.kind}·${station} @${req.unit.id} #${req.taskId}`
+    const tKey = trackerKeyFor(req.projectRoot, req.taskId, req.attemptId)
+    clearRetryTimerForAttempt(tKey)
+    finalizedLaunches.delete(tKey)
+    deferredSettlements.delete(tKey)
+    wokeManagedAttempts.delete(tKey)
+    let boundRef = req.followupSession ? enrichManagedSessionRef(req.followupSession, { runner, station, model }) : null
+    let boundConfirmed = false
+
+    managedTrackers.set(tKey, {
+      projectRoot: req.projectRoot,
+      taskId: req.taskId,
+      attemptId: req.attemptId,
+      sessionKey: boundRef?.sessionKey ?? null,
+      startedAtMs: Date.now(),
+      lastProgressAt: Date.now(),
+      stalledWarned: false,
+      title,
+      platform: runner.platform,
+    })
+    ensureWatchdogStarted()
+
+    let agyBaseline = { stepCount: 0, assistantCount: 0, unknown: false }
+    if (runner.platform === "agy" && isFollowup && req.followupSession) {
+      const obs = await runner.inspect(req.followupSession).catch(() => null)
+      if (
+        !obs ||
+        obs.state === "unknown" ||
+        obs.state === "missing" ||
+        typeof obs.stepCount !== "number" ||
+        typeof obs.assistantCount !== "number"
+      ) {
+        agyBaseline = { stepCount: 0, assistantCount: 0, unknown: true }
+      } else {
+        agyBaseline = { stepCount: obs.stepCount, assistantCount: obs.assistantCount, unknown: false }
+      }
+    }
+
+    let receipt
+    try {
+      receipt = await runner.launch({
+        mode: isFollowup ? "followup" : "new",
+        attemptId: req.attemptId,
+        ...(isFollowup ? { sessionRef: req.followupSession } : {}),
+        projectRoot: req.projectRoot,
+        leadContext,
+        model,
+        title,
+        prompt,
+        onBound: async (sessionRef) => {
+          const enriched = enrichManagedSessionRef(sessionRef, { runner, station, model })
+          boundRef = enriched
+          const tracker = managedTrackers.get(tKey)
+          if (tracker) tracker.sessionKey = enriched.sessionKey
+          await req.onBound({ sessionKey: enriched.sessionKey, session: enriched })
+          boundConfirmed = true
+          recordManagedSession(enriched, {
+            projectRoot: req.projectRoot,
+            taskId: req.taskId,
+            attemptId: req.attemptId,
+            unitId: req.unit.id,
+            role: "owner",
+            runnerId: runner.id,
+            platform: runner.platform,
+          })
+        },
+        onProgress: (ev) => {
+          const tracker = managedTrackers.get(tKey)
+          if (tracker) tracker.lastProgressAt = Date.now()
+          onProgress?.({ attemptId: req.attemptId, taskId: req.taskId, unitId: req.unit.id, ...ev })
+        },
+        onSettled: async (outcome) => {
+          await settleManagedAttempt({
+            projectRoot: req.projectRoot,
+            taskId: req.taskId,
+            attemptId: req.attemptId,
+            unitId: req.unit.id,
+            role: "owner",
+            sessionKey: boundRef?.sessionKey ?? null,
+            sessionRef: boundRef,
+            runner,
+            confirmedStopped: outcome?.confirmedStopped === true,
+            stillRunning: outcome?.stillRunning === true,
+            lastText: outcome?.lastText ?? "",
+            error: outcome?.error ?? null,
+          })
+        },
+      })
+    } catch (err) {
+      managedTrackers.delete(tKey)
+      stopWatchdogIfIdle()
+      if (runner?.platform === "agy" && isFollowup && err && typeof err === "object") {
+        err.inspectBaseline = { ...agyBaseline, requireProgress: true }
+      }
+      if (boundConfirmed && boundRef?.sessionKey) {
+        recordManagedSession(boundRef, {
+          projectRoot: req.projectRoot,
+          taskId: req.taskId,
+          attemptId: req.attemptId,
+          unitId: req.unit.id,
+          role: "owner",
+          runnerId: runner.id,
+          platform: runner.platform,
+        })
+      }
+      throw err
+    }
+
+    const effectiveReceiptModel = isFollowup && !req.modelOverride ? (existingModel ?? model) : model
+    const ownerBaselinePayload =
+      runner?.platform === "agy" && isFollowup ? { inspectBaseline: { ...agyBaseline, requireProgress: true } } : {}
+
+    if (receipt?.outcome !== "accepted") {
+      managedTrackers.delete(tKey)
+      stopWatchdogIfIdle()
+      const unacceptedRef = receipt?.session
+        ? enrichManagedSessionRef(receipt.session, { runner, station, model })
+        : receipt?.sessionKey
+          ? enrichManagedSessionRef({ sessionKey: receipt.sessionKey, hostSessionId: receipt.sessionKey }, { runner, station, model })
+          : null
+      if (unacceptedRef?.sessionKey) {
+        recordManagedSession(unacceptedRef, {
+          projectRoot: req.projectRoot,
+          taskId: req.taskId,
+          attemptId: req.attemptId,
+          unitId: req.unit.id,
+          role: "owner",
+          runnerId: runner.id,
+          platform: runner.platform,
+        })
+      }
+      return {
+        outcome: receipt?.outcome ?? "unknown",
+        ...(unacceptedRef?.sessionKey ? { sessionKey: unacceptedRef.sessionKey } : {}),
+        ...(unacceptedRef ? { session: unacceptedRef } : {}),
+        ...(receipt?.confirmedNotStarted ? { confirmedNotStarted: true } : {}),
+        ...(receipt?.error ? { error: receipt.error } : {}),
+        ...(effectiveReceiptModel ? { model: effectiveReceiptModel } : {}),
+        ...ownerBaselinePayload,
+      }
+    }
+
+    const activeRef = enrichManagedSessionRef(
+      receipt.session ?? boundRef ?? { sessionKey: receipt.sessionKey, hostSessionId: receipt.sessionKey },
+      { runner, station, model },
+    )
+    if (activeRef?.sessionKey) {
+      recordManagedSession(activeRef, {
+        projectRoot: req.projectRoot,
+        taskId: req.taskId,
+        attemptId: req.attemptId,
+        unitId: req.unit.id,
+        role: "owner",
+        runnerId: runner.id,
+        platform: runner.platform,
+      })
+      if (runner.platform === "agy" || receipt.needsPolling === true) {
+        startSessionPollingLoop({
+          sessionKey: activeRef.sessionKey,
+          sessionRef: activeRef,
+          runner,
+          ownerToken: tKey,
+          baselineStepCount: agyBaseline.stepCount,
+          baselineAssistantCount: agyBaseline.assistantCount,
+          baselineUnknown: agyBaseline.unknown,
+          onObservedRunning: () => {
+            void runtimeTools?.markAttemptObservedRunning?.(req.projectRoot, req.taskId, req.attemptId).catch?.(() => {})
+          },
+          onProgressAdvance: () => {
+            const tr = managedTrackers.get(tKey)
+            if (tr) tr.lastProgressAt = Date.now()
+          },
+          onSettledCallback: async (outcome) => {
+            await settleManagedAttempt({
+              projectRoot: req.projectRoot,
+              taskId: req.taskId,
+              attemptId: req.attemptId,
+              unitId: req.unit.id,
+              role: "owner",
+              sessionKey: activeRef.sessionKey,
+              confirmedStopped: outcome?.confirmedStopped === true,
+              lastText: outcome?.lastText ?? "",
+              error: outcome?.error ?? null,
+            })
+          },
+        })
+      }
+    }
+
+    return {
+      outcome: "accepted",
+      sessionKey: activeRef.sessionKey,
+      session: activeRef,
+      ...(effectiveReceiptModel ? { model: effectiveReceiptModel } : {}),
+      ...ownerBaselinePayload,
+    }
+  }
+
+  function resolveReviewModels(req, roster) {
+    if (Array.isArray(req.models) && req.models.length > 0) {
+      return req.models.map((m) => parseModelSpecifier(m)).filter(Boolean)
+    }
+    const stationList = Array.isArray(req.stations) && req.stations.length > 0
+      ? req.stations
+      : [req.mode === "expert" ? "expert" : "reviewer"]
+    const pool = []
+    const seen = new Set()
+    for (const s of stationList) {
+      for (const cand of roster.stations?.[s] ?? []) {
+        const k = modelSpecKey(cand)
+        if (!seen.has(k)) {
+          seen.add(k)
+          pool.push(cand)
+        }
+      }
+    }
+    if (pool.length === 0) {
+      throw markConfirmedNotStarted(
+        new StoreError(
+          "MODEL_UNRESOLVED",
+          `审查工位 (${stationList.join(", ")}) 未配置可用模型，请在配置中补全或显式传 models 参数`,
+          [{ stations: stationList, availableModels: roster.models }],
+        ),
+      )
+    }
+    const seatCount = Math.max(1, req.seats?.length ?? 1)
+    if (req.mode === "single" || req.mode === "expert") {
+      return Array.from({ length: seatCount }, (_, idx) => pool[idx % pool.length])
+    }
+    const excluded = new Set()
+    for (const u of req.targetUnits ?? []) {
+      for (const m of u.authorModels ?? []) excluded.add(String(m).trim())
+    }
+    return pickCrossReviewModels(pool, seatCount, excluded)
+  }
+
+  async function launchReviewSeats(req) {
+    let roster
+    let seatModels
+    let leadContext
+    try {
+      roster = await readRoster()
+      seatModels = resolveReviewModels(req, roster)
+      leadContext = await resolveLeadContext(req)
+    } catch (err) {
+      throw markConfirmedNotStarted(err)
+    }
+    const seats = req.seats ?? []
+    const role = req.mode === "expert" ? "expert" : "reviewer"
+    const stationName = req.mode === "expert" ? "expert" : "reviewer"
+
+    return runWithConcurrency(seats, launchConcurrency, async (seat, idx) => {
+      const model = seatModels[idx % seatModels.length]
+      let runner
+      try {
+        runner = pickRunnerForModel(model)
+      } catch (err) {
+        return { seatId: seat.seatId, attemptId: seat.attemptId, outcome: "rejected", error: err.message, model }
+      }
+
+      const prompt = await buildReviewPrompt(req, seat, model)
+      const title = `review·${req.mode} (${seat.seatId}) #${req.taskId}`
+      const tKey = trackerKeyFor(req.projectRoot, req.taskId, seat.attemptId)
+      clearRetryTimerForAttempt(tKey)
+      finalizedLaunches.delete(tKey)
+      deferredSettlements.delete(tKey)
+      wokeManagedAttempts.delete(tKey)
+      let boundRef = null
+      let boundConfirmed = false
+
+      managedTrackers.set(tKey, {
+        projectRoot: req.projectRoot,
+        taskId: req.taskId,
+        attemptId: seat.attemptId,
+        sessionKey: null,
+        startedAtMs: Date.now(),
+        lastProgressAt: Date.now(),
+        stalledWarned: false,
+        title,
+        platform: runner.platform,
+      })
+      ensureWatchdogStarted()
+
+      try {
+        const receipt = await runner.launch({
+          mode: "new",
+          attemptId: seat.attemptId,
+          projectRoot: req.projectRoot,
+          leadContext,
+          model,
+          title,
+          prompt,
+          onBound: async (sessionRef) => {
+            const enriched = enrichManagedSessionRef(sessionRef, { runner, station: stationName, model })
+            boundRef = enriched
+            const tr = managedTrackers.get(tKey)
+            if (tr) tr.sessionKey = enriched.sessionKey
+            await req.onBound({ attemptId: seat.attemptId, sessionKey: enriched.sessionKey, session: enriched })
+            boundConfirmed = true
+            recordManagedSession(enriched, {
+              projectRoot: req.projectRoot,
+              taskId: req.taskId,
+              attemptId: seat.attemptId,
+              reviewId: req.reviewId,
+              role,
+              runnerId: runner.id,
+              platform: runner.platform,
+            })
+          },
+          onProgress: (ev) => {
+            const tr = managedTrackers.get(tKey)
+            if (tr) tr.lastProgressAt = Date.now()
+            onProgress?.({ attemptId: seat.attemptId, reviewId: req.reviewId, seatId: seat.seatId, ...ev })
+          },
+          onSettled: async (outcome) => {
+            await settleManagedAttempt({
+              projectRoot: req.projectRoot,
+              taskId: req.taskId,
+              attemptId: seat.attemptId,
+              reviewId: req.reviewId,
+              role,
+              sessionKey: boundRef?.sessionKey ?? null,
+              sessionRef: boundRef,
+              runner,
+              confirmedStopped: outcome?.confirmedStopped === true,
+              stillRunning: outcome?.stillRunning === true,
+              lastText: outcome?.lastText ?? "",
+              error: outcome?.error ?? null,
+            })
+          },
+        })
+
+        if (receipt?.outcome !== "accepted") {
+          managedTrackers.delete(tKey)
+          stopWatchdogIfIdle()
+          const unacceptedRef = receipt?.session
+            ? enrichManagedSessionRef(receipt.session, { runner, station: stationName, model })
+            : receipt?.sessionKey
+              ? enrichManagedSessionRef({ sessionKey: receipt.sessionKey, hostSessionId: receipt.sessionKey }, { runner, station: stationName, model })
+              : null
+          if (unacceptedRef?.sessionKey) {
+            recordManagedSession(unacceptedRef, {
+              projectRoot: req.projectRoot,
+              taskId: req.taskId,
+              attemptId: seat.attemptId,
+              reviewId: req.reviewId,
+              role,
+              runnerId: runner.id,
+              platform: runner.platform,
+            })
+          }
+          return {
+            seatId: seat.seatId,
+            attemptId: seat.attemptId,
+            outcome: receipt?.outcome ?? "unknown",
+            ...(unacceptedRef?.sessionKey ? { sessionKey: unacceptedRef.sessionKey } : {}),
+            ...(unacceptedRef ? { session: unacceptedRef } : {}),
+            ...(receipt?.error ? { error: receipt.error } : {}),
+            model,
+          }
+        }
+
+        const activeRef = enrichManagedSessionRef(
+          receipt.session ?? boundRef ?? { sessionKey: receipt.sessionKey, hostSessionId: receipt.sessionKey },
+          { runner, station: stationName, model },
+        )
+        if (activeRef?.sessionKey) {
+          recordManagedSession(activeRef, {
+            projectRoot: req.projectRoot,
+            taskId: req.taskId,
+            attemptId: seat.attemptId,
+            reviewId: req.reviewId,
+            role,
+            runnerId: runner.id,
+            platform: runner.platform,
+          })
+          if (runner.platform === "agy" || receipt.needsPolling === true) {
+            startSessionPollingLoop({
+              sessionKey: activeRef.sessionKey,
+              sessionRef: activeRef,
+              runner,
+              ownerToken: tKey,
+              onProgressAdvance: () => {
+                const tr = managedTrackers.get(tKey)
+                if (tr) tr.lastProgressAt = Date.now()
+              },
+              onSettledCallback: async (outcome) => {
+                await settleManagedAttempt({
+                  projectRoot: req.projectRoot,
+                  taskId: req.taskId,
+                  attemptId: seat.attemptId,
+                  reviewId: req.reviewId,
+                  role,
+                  sessionKey: activeRef.sessionKey,
+                  confirmedStopped: outcome?.confirmedStopped === true,
+                  lastText: outcome?.lastText ?? "",
+                  error: outcome?.error ?? null,
+                })
+              },
+            })
+          }
+        }
+        return {
+          seatId: seat.seatId,
+          attemptId: seat.attemptId,
+          outcome: "accepted",
+          sessionKey: activeRef.sessionKey,
+          session: activeRef,
+          model,
+        }
+      } catch (err) {
+        managedTrackers.delete(tKey)
+        stopWatchdogIfIdle()
+        if (boundConfirmed && boundRef?.sessionKey) {
+          recordManagedSession(boundRef, {
+            projectRoot: req.projectRoot,
+            taskId: req.taskId,
+            attemptId: seat.attemptId,
+            reviewId: req.reviewId,
+            role,
+            runnerId: runner.id,
+            platform: runner.platform,
+          })
+        }
+        return {
+          seatId: seat.seatId,
+          attemptId: seat.attemptId,
+          outcome: err?.confirmedNotStarted ? "rejected" : "unknown",
+          ...(boundRef?.sessionKey ? { sessionKey: boundRef.sessionKey } : {}),
+          ...(boundRef ? { session: boundRef } : {}),
+          error: err.message,
+          model,
+        }
+      }
+    })
+  }
+
+  async function inspectSession(ref) {
+    const runner = findRunnerForSession(ref)
+    if (!runner) return { state: "unknown" }
+    try {
+      return await runner.inspect(ref)
+    } catch {
+      return { state: "unknown" }
+    }
+  }
+
+  async function cancelSession(ref, { expectedOwnerToken = null, skipPollerStop = false } = {}) {
+    const runner = findRunnerForSession(ref)
+    if (!runner) return { state: "unknown", hostStopRequired: true }
+    try {
+      const res = await runner.cancel(ref)
+      if (!skipPollerStop && ref?.sessionKey && res?.state === "stopped") {
+        stopSessionPoller(ref.sessionKey, { expectedOwnerToken })
+      }
+      return res
+    } catch {
+      return { state: "unknown", hostStopRequired: true }
+    }
+  }
+
+  // —— 纯异构自由探索（agent-*）控制面：所有会话固定 mode="direct"，严禁绕过介入受管会话 ——
+  async function listAgentModels({ force = false } = {}) {
+    const roster = await readRoster({ forceRefresh: Boolean(force) })
+    const missingStations = []
+    if (!roster.hasExplicitReviewer) missingStations.push("reviewer")
+    if (!roster.hasExplicitExpert) missingStations.push("expert")
+    const coverageWeak = missingStations.length > 0 || roster.distinctModelCount < 3
+    return {
+      ok: true,
+      models: roster.models,
+      stations: roster.stations,
+      runners: roster.runners,
+      warnings: roster.warnings,
+      ...(coverageWeak
+        ? {
+            coverageWarning: {
+              code: "station_coverage_weak",
+              missingStations,
+              distinctModelCount: roster.distinctModelCount,
+            },
+          }
+        : {}),
+    }
+  }
+
+  function resolveDirectMemberModel(spec, roster) {
+    if (typeof spec?.station === "string" && spec.station.trim()) {
+      const stationName = spec.station.trim().replace(/^station:/i, "")
+      let pool = roster.stations?.[stationName] ?? []
+      if (pool.length === 0 && FALLBACK_ELIGIBLE_STATIONS.has(stationName)) {
+        pool = roster.stations?.default ?? []
+      }
+      if (pool.length === 0) {
+        throw new StoreError("MODEL_UNRESOLVED", `工位 "${stationName}" 未配置模型`, [
+          { station: stationName, availableModels: roster.models },
+        ])
+      }
+      return pool[0]
+    }
+    if (typeof spec?.model === "string" && spec.model.trim().toLowerCase().startsWith("station:")) {
+      const stationName = spec.model.trim().slice("station:".length).trim()
+      return resolveDirectMemberModel({ station: stationName }, roster)
+    }
+    const modelObj = spec?.provider || typeof spec?.model === "object"
+      ? normalizeModelEntry(
+          typeof spec.model === "object" ? spec.model : { provider: spec.provider, model: spec.model, effort: spec.effort },
+          { runnerId: "direct" },
+        )
+      : parseModelSpecifier(spec?.model)
+    if (!modelObj) {
+      throw new StoreError("INVALID_PARAMS", "agent-spawn 成员必须提供 station 或有效 model")
+    }
+    return modelObj
+  }
+
+  function pruneRetainedBatches() {
+    const finalizedIds = []
+    for (const [id, b] of directBatches.entries()) {
+      if (b.finalized) finalizedIds.push(id)
+    }
+    while (finalizedIds.length > MAX_RETAINED_DIRECT_BATCHES) {
+      const oldest = finalizedIds.shift()
+      directBatches.delete(oldest)
+    }
+  }
+
+  async function finalizeDirectBatchIfComplete(batch) {
+    if (batch.finalized || batch.items.some((i) => i.status === "running" || i.status === "cancelling")) return
+    batch.finalized = true
+    stopWatchdogIfIdle()
+    pruneRetainedBatches()
+    const allCancelled = batch.items.length > 0 && batch.items.every((i) => i.explicitCancelled)
+    if (!allCancelled && batch.leadConversationId) {
+      await Promise.resolve(
+        onWakeLead?.({
+          event: "agent-batch-settled",
+          batchId: batch.batchId,
+          projectRoot: batch.projectRoot,
+          conversationId: batch.leadConversationId,
+          results: batch.items.map((i) => ({
+            sessionKey: i.sessionKey,
+            platform: i.platform,
+            model: distinctModelKey(i.model),
+            status: i.status,
+            ...(i.error ? { error: i.error } : {}),
+            ...(i.lastText ? { lastText: i.lastText } : {}),
+          })),
+        }),
+      ).catch(() => {})
+    }
+  }
+
+  async function settleDirectItem(batch, item, { expectedTurnSeq, status, error = null, lastText = "", explicitCancelled = false }) {
+    if (expectedTurnSeq !== undefined && item.turnSeq !== expectedTurnSeq) {
+      // 自由续派等待回执期间抵达的旧轮结算回调：若处于回滚保护窗口则暂存，避免抛错回滚后丢结算
+      if (item.pendingFollowupRollback && item.pendingFollowupRollback.oldTurnSeq === expectedTurnSeq) {
+        item.pendingFollowupRollback.bufferedSettlement = {
+          expectedTurnSeq,
+          status,
+          error,
+          lastText,
+          explicitCancelled,
+        }
+      }
+      return
+    }
+    if (item.status !== "running" && item.status !== "cancelling") return
+    if (item.sessionKey) {
+      const expectedOwnerToken =
+        expectedTurnSeq !== undefined ? `${normalizeSessionKey(item.sessionKey)}#${expectedTurnSeq}` : null
+      stopSessionPoller(item.sessionKey, { expectedOwnerToken })
+    }
+    item.status = status
+    item.error = error
+    item.lastText = lastText
+    item.explicitCancelled = explicitCancelled
+    item.settledAt = new Date().toISOString()
+    item.effectiveRollbackSnapshot = null
+    item.pendingFollowupRollback = null
+    await finalizeDirectBatchIfComplete(batch)
+  }
+
+  function bufferDirectPollerIfPendingRollback(item, expectedTurnSeq, outcome, baseline = { stepCount: 0, assistantCount: 0, unknown: false }) {
+    if (
+      item?.pendingFollowupRollback &&
+      item.pendingFollowupRollback.oldTurnSeq === expectedTurnSeq &&
+      !item.pendingFollowupRollback.bufferedSettlement
+    ) {
+      item.pendingFollowupRollback.bufferedPollerRequest = {
+        pendingError: outcome?.error ?? null,
+        pendingLastText: outcome?.lastText ?? "",
+        baseline,
+      }
+    }
+  }
+
+  function wireDirectPoller({
+    normKey,
+    sessionRef,
+    runner,
+    turnSeq,
+    batch,
+    item,
+    baseline = { stepCount: 0, assistantCount: 0, unknown: false },
+    initialSawRunning = false,
+    initialStepCount = null,
+    initialTurnStartedAt = null,
+    pendingError = null,
+    pendingLastText = "",
+  }) {
+    if (!normKey || !runner || !sessionRef) return
+    if (item.turnSeq !== turnSeq) return
+    if (item.status !== "running" && item.status !== "cancelling") return
+    const ownerToken = `${normKey}#${turnSeq}`
+    if (sessionPollers.get(normKey)?.ownerToken === ownerToken) return
+    startSessionPollingLoop({
+      sessionKey: normKey,
+      sessionRef,
+      runner,
+      ownerToken,
+      baselineStepCount: baseline.stepCount,
+      baselineAssistantCount: baseline.assistantCount,
+      baselineUnknown: baseline.unknown,
+      initialSawRunning,
+      initialStepCount,
+      initialTurnStartedAt,
+      pendingError,
+      pendingLastText,
+      onProgressAdvance: () => {
+        item.lastProgressAt = Date.now()
+      },
+      onSettledCallback: async (outcome) => {
+        // 停写证明仅补充停写事实，绝不丢失或覆盖仍运行前已产生的原始错误与结果正文
+        const finalError = pendingError ?? outcome?.error ?? null
+        const stopUnproven = outcome?.confirmedStopped === false || outcome?.status === "failed"
+        const effectiveError = finalError ?? (stopUnproven ? "未能确认宿主会话停写" : null)
+        const finalStatus = effectiveError ? "failed" : (item.status === "cancelling" ? "cancelled" : "done")
+        const finalLastText = outcome?.lastText || pendingLastText || ""
+        await settleDirectItem(batch, item, {
+          expectedTurnSeq: turnSeq,
+          status: finalStatus,
+          error: effectiveError,
+          lastText: finalLastText,
+          explicitCancelled: finalStatus === "cancelled",
+        })
+      },
+    })
+  }
+
+  async function spawnDirectBatch({ projectRoot, leadConversationId = null, members = [] } = {}) {
+    if (!Array.isArray(members) || members.length === 0 || members.length > MAX_DIRECT_BATCH) {
+      throw new StoreError("INVALID_PARAMS", `members 必须是长度 1..${MAX_DIRECT_BATCH} 的非空数组`)
+    }
+    const roster = await readRoster()
+    const planned = members.map((member, idx) => {
+      if (typeof member?.prompt !== "string" || !member.prompt.trim()) {
+        throw new StoreError("INVALID_PARAMS", `第 ${idx + 1} 位成员缺少非空 prompt`)
+      }
+      const model = resolveDirectMemberModel(member, roster)
+      const runner = pickRunnerForModel(model)
+      return { member, model, runner, idx }
+    })
+
+    const resolvedLead = leadConversationId
+      ? { conversationId: leadConversationId }
+      : await resolveLeadContext({})
+    const batchId = `batch-${crypto.randomUUID().slice(0, 8)}`
+    const nowMs = Date.now()
+    // 先预填充全部 batch.items，消除并发上限小于 members 数量时的提前结案竞态
+    const items = planned.map(({ member, model, runner }) => ({
+      mode: "direct",
+      batchId,
+      turnSeq: 1,
+      nextTurnSeq: 1,
+      sessionKey: null,
+      sessionRef: null,
+      runnerId: runner.id,
+      platform: runner.platform,
+      model,
+      title: member.title || `explore·${distinctModelKey(model)}`,
+      status: "running",
+      startedAtMs: nowMs,
+      lastProgressAt: nowMs,
+      stalledWarned: false,
+      lastText: "",
+      error: null,
+      explicitCancelled: false,
+    }))
+    const batch = {
+      batchId,
+      projectRoot: projectRoot ?? null,
+      leadConversationId: resolvedLead?.conversationId ?? null,
+      createdAt: new Date().toISOString(),
+      finalized: false,
+      items,
+    }
+    directBatches.set(batchId, batch)
+    ensureWatchdogStarted()
+
+    await runWithConcurrency(planned, launchConcurrency, async ({ member, model, runner, idx }) => {
+      const item = items[idx]
+      const myTurnSeq = item.turnSeq
+      try {
+        const receipt = await runner.launch({
+          mode: "new",
+          attemptId: `${batchId}-m${idx + 1}`,
+          projectRoot,
+          leadContext: resolvedLead,
+          model,
+          title: item.title,
+          prompt: member.prompt,
+          onBound: async (sessionRef) => {
+            const normKey = normalizeSessionKey(sessionRef.sessionKey)
+            item.sessionKey = normKey
+            item.sessionRef = { ...sessionRef, sessionKey: normKey }
+            directSessions.set(normKey, { batch, item })
+          },
+          onProgress: (ev) => {
+            item.lastProgressAt = Date.now()
+            onProgress?.({ batchId, sessionKey: item.sessionKey, ...ev })
+          },
+          onSettled: async (outcome) => {
+            if (outcome?.stillRunning === true) {
+              if (item.turnSeq === myTurnSeq && (item.status === "running" || item.status === "cancelling") && item.sessionRef && item.sessionKey) {
+                wireDirectPoller({
+                  normKey: item.sessionKey,
+                  sessionRef: item.sessionRef,
+                  runner,
+                  turnSeq: myTurnSeq,
+                  batch,
+                  item,
+                  pendingError: outcome?.error ?? null,
+                  pendingLastText: outcome?.lastText ?? "",
+                })
+              } else {
+                bufferDirectPollerIfPendingRollback(item, myTurnSeq, outcome)
+              }
+              return
+            }
+            const stopUnproven = outcome?.confirmedStopped === false
+            const finalError = outcome?.error ?? (stopUnproven ? "宿主会话状态未确认停写" : null)
+            const finalStatus = finalError ? "failed" : (item.status === "cancelling" ? "cancelled" : "done")
+            await settleDirectItem(batch, item, {
+              expectedTurnSeq: myTurnSeq,
+              status: finalStatus,
+              error: finalError,
+              lastText: outcome?.lastText ?? "",
+              explicitCancelled: finalStatus === "cancelled",
+            })
+          },
+        })
+
+        if (receipt?.outcome !== "accepted") {
+          await settleDirectItem(batch, item, {
+            expectedTurnSeq: myTurnSeq,
+            status: "failed",
+            error: receipt?.error ?? `launch ${receipt?.outcome ?? "failed"}`,
+          })
+          return
+        }
+        const activeRef = receipt.session ?? item.sessionRef
+        const normKey = normalizeSessionKey(activeRef?.sessionKey)
+        item.sessionKey = normKey
+        item.sessionRef = { ...activeRef, sessionKey: normKey }
+        directSessions.set(normKey, { batch, item })
+        if (runner.platform === "agy" || receipt.needsPolling === true) {
+          wireDirectPoller({
+            normKey,
+            sessionRef: item.sessionRef,
+            runner,
+            turnSeq: myTurnSeq,
+            batch,
+            item,
+          })
+        }
+      } catch (err) {
+        await settleDirectItem(batch, item, {
+          expectedTurnSeq: myTurnSeq,
+          status: "failed",
+          error: err?.message ?? String(err),
+        })
+      }
+    })
+
+    return {
+      ok: true,
+      batchId,
+      mode: "direct",
+      members: items.map((i) => ({
+        sessionKey: i.sessionKey,
+        platform: i.platform,
+        runner: i.runnerId,
+        model: distinctModelKey(i.model),
+        status: i.status,
+        ...(i.error ? { error: i.error } : {}),
+      })),
+    }
+  }
+
+  async function assertDirectSessionAccess(
+    sessionKey,
+    { isManagedSession = null, isKnownDirectSession = null } = {},
+  ) {
+    const normKey = normalizeSessionKey(sessionKey)
+    if (!normKey) {
+      throw new StoreError("INVALID_PARAMS", "必须提供有效的目标 sessionKey")
+    }
+    const extManaged = typeof isManagedSession === "function" ? await isManagedSession(normKey) : false
+    if (managedSessions.has(normKey) || extManaged === true) {
+      throw new StoreError(
+        "MANAGED_SESSION_FORBIDDEN",
+        `会话 ${normKey} 属于受 tw-dispatch 写租约托管的 mode="managed" 会话，禁止使用自由探索工具介入`,
+      )
+    }
+    const knownDirect =
+      directSessions.has(normKey) ||
+      (typeof isKnownDirectSession === "function" && (await isKnownDirectSession(normKey)) === true)
+    if (!knownDirect) {
+      throw new StoreError(
+        "SESSION_NOT_DIRECT",
+        `会话 ${normKey} 无法确认归属 mode="direct"（默认 Fail-Closed 拒绝未知来源会话）`,
+      )
+    }
+    return normKey
+  }
+
+  async function followupDirectSession({
+    sessionKey,
+    prompt,
+    leadConversationId = null,
+    isManagedSession = null,
+    isKnownDirectSession = null,
+  } = {}) {
+    const normKey = await assertDirectSessionAccess(sessionKey, { isManagedSession, isKnownDirectSession })
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      throw new StoreError("INVALID_PARAMS", "followupDirectSession 需要非空 prompt")
+    }
+    const tracked = directSessions.get(normKey)
+    const ref = tracked?.item?.sessionRef ?? {
+      sessionKey: normKey,
+      platform: parseSessionKeyPlatform(normKey),
+      hostSessionId: normKey.includes(":") ? normKey.slice(normKey.indexOf(":") + 1) : normKey,
+    }
+    const runner = findRunnerForSession(ref)
+    if (!runner) {
+      throw new StoreError("INVALID_RUNNER", `找不到会话 ${normKey} 对应的在线 Runner`)
+    }
+
+    let baseline = { stepCount: 0, assistantCount: 0, unknown: false }
+    if (runner.platform === "agy") {
+      const obs = await runner.inspect(ref).catch(() => null)
+      if (
+        !obs ||
+        obs.state === "unknown" ||
+        obs.state === "missing" ||
+        typeof obs.stepCount !== "number" ||
+        typeof obs.assistantCount !== "number"
+      ) {
+        baseline = { stepCount: 0, assistantCount: 0, unknown: true }
+      } else {
+        baseline = { stepCount: obs.stepCount, assistantCount: obs.assistantCount, unknown: false }
+      }
+    }
+
+    let prevItemSnapshot = null
+    let expectedTurnSeq
+    if (tracked?.item) {
+      const prevPoller = sessionPollers.get(normKey) ?? null
+      const hadActivePoller = Boolean(prevPoller)
+      const oldTurnSeq = tracked.item.turnSeq
+      stopSessionPoller(normKey, { expectedOwnerToken: `${normKey}#${oldTurnSeq}` })
+      const currentSnapshot = {
+        status: tracked.item.status,
+        error: tracked.item.error,
+        turnSeq: oldTurnSeq,
+        finalized: tracked.batch.finalized,
+        hadActivePoller,
+        sawRunning: prevPoller?.sawRunning ?? false,
+        stepCount: prevPoller?.stepCount ?? 0,
+        baselineStepCount: prevPoller?.baselineStepCount ?? 0,
+        baselineAssistantCount: prevPoller?.baselineAssistantCount ?? 0,
+        baselineUnknown: prevPoller?.baselineUnknown ?? false,
+        turnStartedAt: prevPoller?.turnStartedAt ?? Date.now(),
+        pendingError: prevPoller?.pendingError ?? null,
+        pendingLastText: prevPoller?.pendingLastText ?? "",
+      }
+      // 交叠并发续派保护：若已有上一在途请求未生效前的有效轮次快照，直接继承它作为回滚目标
+      if (!tracked.item.effectiveRollbackSnapshot) {
+        tracked.item.effectiveRollbackSnapshot = currentSnapshot
+      }
+      prevItemSnapshot = tracked.item.effectiveRollbackSnapshot
+      if (!tracked.item.pendingFollowupRollback || tracked.item.pendingFollowupRollback.oldTurnSeq !== prevItemSnapshot.turnSeq) {
+        tracked.item.pendingFollowupRollback = {
+          oldTurnSeq: prevItemSnapshot.turnSeq,
+          bufferedSettlement: null,
+          bufferedPollerRequest: null,
+        }
+      }
+      // 单调递增请求代次编号且回滚绝不回退，防止后续新续派复用旧号与迟到在途请求碰撞
+      tracked.item.nextTurnSeq = (tracked.item.nextTurnSeq ?? tracked.item.turnSeq) + 1
+      expectedTurnSeq = tracked.item.nextTurnSeq
+      tracked.item.turnSeq = expectedTurnSeq
+      tracked.item.status = "running"
+      tracked.item.error = null
+      tracked.item.stalledWarned = false
+      tracked.item.lastProgressAt = Date.now()
+      tracked.batch.finalized = false
+      directBatches.set(tracked.batch.batchId, tracked.batch)
+    }
+
+    async function restorePrevDirectStateIfCurrentTurn() {
+      if (!tracked?.item || !prevItemSnapshot) return false
+      if (tracked.item.turnSeq !== expectedTurnSeq) return false
+      const buffered = tracked.item.pendingFollowupRollback?.bufferedSettlement ?? null
+      const bufferedPoller = tracked.item.pendingFollowupRollback?.bufferedPollerRequest ?? null
+      tracked.item.pendingFollowupRollback = null
+      tracked.item.effectiveRollbackSnapshot = null
+      tracked.item.status = prevItemSnapshot.status
+      tracked.item.error = prevItemSnapshot.error
+      tracked.item.turnSeq = prevItemSnapshot.turnSeq
+      tracked.batch.finalized = prevItemSnapshot.finalized
+      if (buffered) {
+        await settleDirectItem(tracked.batch, tracked.item, buffered)
+      } else if (
+        (prevItemSnapshot.hadActivePoller || bufferedPoller) &&
+        (tracked.item.status === "running" || tracked.item.status === "cancelling")
+      ) {
+        wireDirectPoller({
+          normKey,
+          sessionRef: ref,
+          runner,
+          turnSeq: prevItemSnapshot.turnSeq,
+          batch: tracked.batch,
+          item: tracked.item,
+          baseline: bufferedPoller?.baseline ?? {
+            stepCount: prevItemSnapshot.baselineStepCount,
+            assistantCount: prevItemSnapshot.baselineAssistantCount,
+            unknown: prevItemSnapshot.baselineUnknown,
+          },
+          initialSawRunning: prevItemSnapshot.sawRunning,
+          initialStepCount: prevItemSnapshot.stepCount,
+          initialTurnStartedAt: prevItemSnapshot.turnStartedAt,
+          pendingError: bufferedPoller?.pendingError ?? prevItemSnapshot.pendingError,
+          pendingLastText: bufferedPoller?.pendingLastText || prevItemSnapshot.pendingLastText,
+        })
+      }
+      return true
+    }
+
+    let receipt
+    try {
+      receipt = await runner.launch({
+        mode: "followup",
+        attemptId: `fu-${crypto.randomUUID().slice(0, 8)}`,
+        sessionRef: ref,
+        projectRoot: tracked?.batch?.projectRoot,
+        leadContext: { conversationId: leadConversationId ?? tracked?.batch?.leadConversationId },
+        title: tracked?.item?.title,
+        prompt,
+        onBound: async () => {},
+        onSettled: async (outcome) => {
+          if (!tracked) return
+          if (outcome?.stillRunning === true) {
+            if (tracked.item.turnSeq === expectedTurnSeq && (tracked.item.status === "running" || tracked.item.status === "cancelling")) {
+              wireDirectPoller({
+                normKey,
+                sessionRef: ref,
+                runner,
+                turnSeq: expectedTurnSeq,
+                batch: tracked.batch,
+                item: tracked.item,
+                baseline,
+                pendingError: outcome?.error ?? null,
+                pendingLastText: outcome?.lastText ?? "",
+              })
+            } else {
+              bufferDirectPollerIfPendingRollback(tracked.item, expectedTurnSeq, outcome, baseline)
+            }
+            return
+          }
+          const stopUnproven = outcome?.confirmedStopped === false
+          const finalError = outcome?.error ?? (stopUnproven ? "宿主会话状态未确认停写" : null)
+          const finalStatus = finalError ? "failed" : (tracked.item.status === "cancelling" ? "cancelled" : "done")
+          await settleDirectItem(tracked.batch, tracked.item, {
+            expectedTurnSeq,
+            status: finalStatus,
+            error: finalError,
+            lastText: outcome?.lastText ?? "",
+            explicitCancelled: finalStatus === "cancelled",
+          })
+        },
+      })
+    } catch (err) {
+      await restorePrevDirectStateIfCurrentTurn()
+      throw err
+    }
+
+    // 交叠并发保护：若等待期间已有更新一轮 followup 接管该会话，较早请求的迟到回执绝不替换新轮或改动其状态
+    if (tracked?.item && tracked.item.turnSeq !== expectedTurnSeq) {
+      return { ok: false, outcome: receipt?.outcome ?? "superseded", superseded: true, sessionKey: normKey, error: "已由更新续派轮次接管" }
+    }
+
+    // 先消费回滚分支并完整利用 bufferedSettlement，仅在进入新轮或非回滚失败分支后再清理快照
+    if (receipt?.outcome === "rejected" && receipt?.confirmedNotStarted === true) {
+      await restorePrevDirectStateIfCurrentTurn()
+      return { ok: false, outcome: "rejected", confirmedNotStarted: true, sessionKey: normKey, error: receipt?.error }
+    }
+
+    if (tracked?.item) {
+      tracked.item.pendingFollowupRollback = null
+      tracked.item.effectiveRollbackSnapshot = null
+    }
+
+    if (receipt?.outcome !== "accepted") {
+      if (tracked) {
+        await settleDirectItem(tracked.batch, tracked.item, {
+          expectedTurnSeq,
+          status: "failed",
+          error: receipt?.error ?? "followup failed",
+        })
+      }
+      return { ok: false, outcome: receipt?.outcome ?? "unknown", sessionKey: normKey, error: receipt?.error }
+    }
+
+    if ((runner.platform === "agy" || receipt.needsPolling === true) && tracked && tracked.item.turnSeq === expectedTurnSeq) {
+      wireDirectPoller({
+        normKey,
+        sessionRef: ref,
+        runner,
+        turnSeq: expectedTurnSeq,
+        batch: tracked.batch,
+        item: tracked.item,
+        baseline,
+      })
+    }
+    ensureWatchdogStarted()
+    return { ok: true, outcome: "accepted", sessionKey: normKey }
+  }
+
+  async function queryDirectStatus({
+    batchId = null,
+    sessionKey = null,
+    action = "status",
+    isManagedSession = null,
+    isKnownDirectSession = null,
+  } = {}) {
+    if (action === "cancel") {
+      const targetKeys = []
+      if (sessionKey) {
+        targetKeys.push(sessionKey)
+      } else if (batchId && directBatches.has(batchId)) {
+        for (const item of directBatches.get(batchId).items) {
+          if (item.sessionKey) targetKeys.push(item.sessionKey)
+        }
+      }
+      if (targetKeys.length === 0) {
+        throw new StoreError("INVALID_PARAMS", "cancel 操作需要有效 sessionKey 或已知 batchId")
+      }
+      const cancelled = []
+      for (const rawSk of targetKeys) {
+        const normKey = await assertDirectSessionAccess(rawSk, { isManagedSession, isKnownDirectSession })
+        const tracked = directSessions.get(normKey)
+        const ref = tracked?.item?.sessionRef ?? {
+          sessionKey: normKey,
+          platform: parseSessionKeyPlatform(normKey),
+          hostSessionId: normKey.includes(":") ? normKey.slice(normKey.indexOf(":") + 1) : normKey,
+        }
+        const beforeTurnSeq = tracked?.item?.turnSeq
+        const res = await cancelSession(ref, { skipPollerStop: true })
+        if (tracked && tracked.item.turnSeq === beforeTurnSeq) {
+          if (res?.state === "stopped") {
+            const expectedOwnerToken = `${normKey}#${beforeTurnSeq}`
+            const curPoller = sessionPollers.get(normKey)
+            const carriedError = curPoller?.ownerToken === expectedOwnerToken ? (curPoller.pendingError ?? null) : null
+            const carriedLastText = curPoller?.ownerToken === expectedOwnerToken ? (curPoller.pendingLastText ?? "") : ""
+            stopSessionPoller(normKey, { expectedOwnerToken })
+            await settleDirectItem(tracked.batch, tracked.item, {
+              expectedTurnSeq: beforeTurnSeq,
+              status: carriedError ? "failed" : "cancelled",
+              error: carriedError,
+              lastText: carriedLastText,
+              explicitCancelled: !carriedError,
+            })
+          } else if (res?.state === "requested" && tracked.item.status === "running") {
+            tracked.item.status = "cancelling"
+          }
+        } else if (!tracked && res?.state === "stopped") {
+          stopSessionPoller(normKey)
+        }
+        cancelled.push({ sessionKey: normKey, ...res })
+      }
+      return { ok: true, action: "cancel", results: cancelled }
+    }
+
+    if (sessionKey) {
+      const normKey = normalizeSessionKey(sessionKey)
+      const tracked = directSessions.get(normKey)
+      const ref = tracked?.item?.sessionRef ?? {
+        sessionKey: normKey,
+        platform: parseSessionKeyPlatform(normKey),
+        hostSessionId: normKey.includes(":") ? normKey.slice(normKey.indexOf(":") + 1) : normKey,
+      }
+      const obs = await inspectSession(ref)
+      return {
+        ok: true,
+        action,
+        sessionKey: normKey,
+        status: tracked?.item?.status ?? obs.state,
+        observation: obs,
+        ...(action === "result" ? { lastText: tracked?.item?.lastText || obs.lastReply || "" } : {}),
+      }
+    }
+
+    if (batchId && directBatches.has(batchId)) {
+      const batch = directBatches.get(batchId)
+      return {
+        ok: true,
+        action,
+        batchId,
+        finalized: batch.finalized,
+        members: batch.items.map((i) => ({
+          sessionKey: i.sessionKey,
+          platform: i.platform,
+          model: distinctModelKey(i.model),
+          status: i.status,
+          ...(i.error ? { error: i.error } : {}),
+          ...(action === "result" ? { lastText: i.lastText } : {}),
+        })),
+      }
+    }
+
+    throw new StoreError("NOT_FOUND", `找不到指定批次或会话：${batchId ?? sessionKey ?? "?"}`)
+  }
+
+  async function tickPollers() {
+    const active = [...sessionPollers.values()]
+    for (const p of active) {
+      if (p.timer) {
+        clearTimeout(p.timer)
+        p.timer = null
+      }
+      await p.tick()
+    }
+  }
+
+  function close() {
+    closing = true
+    for (const timer of settlementRetryTimers.values()) {
+      clearTimeout(timer)
+    }
+    settlementRetryTimers.clear()
+    inFlightSettlements.clear()
+    deferredSettlements.clear()
+    finalizedLaunches.clear()
+    wokeManagedAttempts.clear()
+    for (const sk of [...sessionPollers.keys()]) {
+      stopSessionPoller(sk)
+    }
+    if (watchdogTimer) {
+      clearInterval(watchdogTimer)
+      watchdogTimer = null
+    }
+    for (const r of runnerById.values()) {
+      try { r.close?.() } catch {}
+    }
+  }
+
+  return {
+    attachRuntime,
+    needsProgressProofForSession,
+    isTurnProgressProven,
+    readRoster,
+    launchOwner,
+    launchReviewSeats,
+    notifyLaunchFinalized,
+    inspectSession,
+    cancelSession,
+    listAgentModels,
+    spawnDirectBatch,
+    followupDirectSession,
+    queryDirectStatus,
+    tickPollers,
+    close,
+  }
+}

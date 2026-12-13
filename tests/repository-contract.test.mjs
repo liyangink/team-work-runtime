@@ -60,3 +60,30 @@ test("runtime/ 严格保持 100% 平台无关，仅依赖 core/ 与 node 内置"
     }
   }
 })
+
+test("transport/ 严格保持零宿主与零 runtime 静态耦合，仅依赖 core/ 与 node 内置", async () => {
+  const transportDir = path.join(projectRoot, "transport")
+  const runnersDir = path.join(transportDir, "runners")
+  const topFiles = (await readdir(transportDir)).filter((f) => f.endsWith(".mjs")).sort()
+  const subFiles = (await readdir(runnersDir)).filter((f) => f.endsWith(".mjs")).sort()
+  assert.deepEqual(topFiles, ["orchestrator.mjs", "runner.mjs"])
+  assert.deepEqual(subFiles, ["acp-client.mjs", "agy-conv.mjs", "dsh-acp.mjs", "dsh-local.mjs", "sidecar-client.mjs"])
+
+  const importPattern = /(?:import|from)\s+["']([^"']+)["']/g
+  for (const rel of [
+    ...topFiles.map((f) => path.join("transport", f)),
+    ...subFiles.map((f) => path.join("transport/runners", f)),
+  ]) {
+    const content = await readFile(path.join(projectRoot, rel), "utf8")
+    for (const match of content.matchAll(importPattern)) {
+      const spec = match[1]
+      const allowed =
+        spec.startsWith("node:") ||
+        spec.startsWith("./") ||
+        spec.startsWith("../runner.mjs") ||
+        spec.startsWith("../core/") ||
+        spec.startsWith("../../core/")
+      assert.equal(allowed, true, `${rel} 禁止引入宿主、runtime 或第三方依赖：${spec}`)
+    }
+  }
+})

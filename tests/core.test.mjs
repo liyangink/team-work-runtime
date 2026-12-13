@@ -17,9 +17,11 @@ import {
 } from "../core/fs-atomic.mjs"
 import {
   assertIdentifier,
+  detectVolumeCaseSensitivity,
   inspectWritableIdentity,
   normalizeProjectPath,
   readStableFileBytes,
+  resolveVolumePolicies,
   writableIdentityOverlap,
   writableMatch,
   writablePathsOverlap,
@@ -107,6 +109,30 @@ test("withOwnerLock：多 OS 子进程并发零丢写，且可自动回收死进
     await new Promise((r) => setTimeout(r, 30))
     const enteredStale = await withOwnerLock(lockPath, async () => "reclaimed-corrupt", { staleMs: 10 })
     assert.equal(enteredStale, "reclaimed-corrupt")
+
+    // .lock.recovery 残留超龄且无存活 PID 持有的恢复锁也应被自动清理
+    await fsp.writeFile(lockPath, JSON.stringify({ ownerId: "dead-owner", pid: deadPid }))
+    await fsp.writeFile(`${lockPath}.recovery`, JSON.stringify({ ownerId: "dead-rec", pid: deadPid }))
+    await new Promise((r) => setTimeout(r, 30))
+    const enteredRec = await withOwnerLock(lockPath, async () => "reclaimed-recovery", { staleMs: 10 })
+    assert.equal(enteredRec, "reclaimed-recovery")
+
+    // 若 .lock.recovery 被存活进程持有（哪怕超过 staleMs），另一竞争者绝不能靠超时抢占破坏互斥
+    const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"])
+    try {
+      await fsp.writeFile(lockPath, JSON.stringify({ ownerId: "dead-owner", pid: deadPid }))
+      await fsp.writeFile(`${lockPath}.recovery`, JSON.stringify({ ownerId: "live-rec", pid: sleeper.pid }))
+      await new Promise((r) => setTimeout(r, 25))
+      await assert.rejects(
+        () => withOwnerLock(lockPath, async () => "must-not-enter", { timeoutMs: 60, staleMs: 10 }),
+        (e) => e.code === "LOCK_UNAVAILABLE",
+      )
+    } finally {
+      sleeper.kill("SIGKILL")
+      await new Promise((r) => sleeper.on("close", r))
+      await fsp.rm(`${lockPath}.recovery`, { force: true }).catch(() => {})
+      await fsp.rm(lockPath, { force: true }).catch(() => {})
+    }
   } finally {
     await fsp.rm(dir, { recursive: true, force: true })
   }
@@ -160,6 +186,36 @@ test("path-guard：标识符白名单、写界重叠、大小写与物理 inode 
 
     const idC = await inspectWritableIdentity(ws, "src/other/c.js")
     assert.equal(writableIdentityOverlap(idA, idC), false)
+
+    // 从项目根顶层起均尚未创建的路径也应通过 rootMeta 正确判重
+    const topA = await inspectWritableIdentity(ws, "top-new/")
+    const topB = await inspectWritableIdentity(ws, "Top-New/a.mjs")
+    assert.equal(writableIdentityOverlap(topA, topB, { caseInsensitive: true }), true)
+    assert.equal(writableIdentityOverlap(topA, topB, { caseInsensitive: false }), false)
+
+    // 同 inode 的大小写硬链接文件不可将大小写探测误导为 "insensitive"；无歧义目录能精确验证盘语义；unknown 必保守拦截冲突不放大授权
+    await fsp.mkdir(path.join(ws, "CaseDir"))
+    await fsp.writeFile(path.join(ws, "HardLinkA.txt"), "h")
+    try {
+      await fsp.link(path.join(ws, "HardLinkA.txt"), path.join(ws, "hardlinka.txt"))
+    } catch {
+      // 不敏感盘下创建大小写硬链接会报 EEXIST
+    }
+    const emptyProbeDir = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-empty-probe-"))
+    try {
+      assert.equal(await detectVolumeCaseSensitivity(emptyProbeDir), "unknown")
+    } finally {
+      await fsp.rm(emptyProbeDir, { recursive: true, force: true })
+    }
+    const sens = await detectVolumeCaseSensitivity(ws)
+    const dirFlipMatch = await fsp
+      .lstat(path.join(ws, "casedir"))
+      .then(() => true)
+      .catch(() => false)
+    assert.equal(sens, dirFlipMatch ? "insensitive" : "sensitive")
+    assert.deepEqual(resolveVolumePolicies("unknown"), { conflictCaseInsensitive: true, authCaseInsensitive: false })
+    assert.deepEqual(resolveVolumePolicies("sensitive"), { conflictCaseInsensitive: false, authCaseInsensitive: false })
+    assert.deepEqual(resolveVolumePolicies("insensitive"), { conflictCaseInsensitive: true, authCaseInsensitive: true })
   } finally {
     await fsp.rm(ws, { recursive: true, force: true })
   }
@@ -209,7 +265,76 @@ test("rules-loader：三层优先级合并（用户含空文件覆盖 -> 出厂�
       () => readMergedRuleText({ userRulesDir: userDir, relativePath: "../outside.md" }),
       (e) => e.code === "RULE_PATH_ESCAPE",
     )
+
+    // 规则目录内包含符号链接必须被拒绝
+    await fsp.writeFile(path.join(root, "escape.md"), "leak")
+    await fsp.symlink(path.join(root, "escape.md"), path.join(pkgDir, "builder/sym.md"))
+    await assert.rejects(
+      () => readMergedRuleText({ packageRulesDir: pkgDir, relativePath: "builder/sym.md" }),
+      (e) => e.code === "RULE_PATH_ESCAPE",
+    )
   } finally {
     await fsp.rm(root, { recursive: true, force: true })
+  }
+})
+
+test("fs-atomic：死亡主锁与死亡恢复锁并发争抢零双持锁者；死亡 .reclaim 安全拒接", async () => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-dead-reclaim-"))
+  try {
+    const lockPath = path.join(dir, ".lock")
+    const recPath = `${lockPath}.recovery`
+    await fsp.writeFile(lockPath, JSON.stringify({ ownerId: "dead-main", pid: 999999 }))
+    await fsp.writeFile(recPath, JSON.stringify({ ownerId: "dead-rec", pid: 999998 }))
+
+    let inCritical = 0
+    let maxConcurrent = 0
+    let doneCount = 0
+    await Promise.all(
+      Array.from({ length: 10 }, () =>
+        withOwnerLock(lockPath, async () => {
+          inCritical += 1
+          maxConcurrent = Math.max(maxConcurrent, inCritical)
+          await new Promise((r) => setTimeout(r, 15))
+          inCritical -= 1
+          doneCount += 1
+        }),
+      ),
+    )
+    assert.equal(maxConcurrent, 1, "死亡恢复锁并发争抢绝不允许双持锁者")
+    assert.equal(doneCount, 10)
+
+    // 死亡 .reclaim 清理牌安全拒绝自动覆盖
+    const lockPath2 = path.join(dir, "case2/.lock")
+    await fsp.mkdir(path.dirname(lockPath2), { recursive: true })
+    await fsp.writeFile(lockPath2, JSON.stringify({ ownerId: "dead-2", pid: 999999 }))
+    await fsp.writeFile(`${lockPath2}.recovery`, JSON.stringify({ ownerId: "dead-rec-2", pid: 999998 }))
+    await fsp.writeFile(
+      `${lockPath2}.recovery.reclaim.id_dead-rec-2`,
+      JSON.stringify({ ownerId: "dead-claim", pid: 999997 }),
+    )
+    await assert.rejects(
+      () => withOwnerLock(lockPath2, async () => {}, { timeoutMs: 80 }),
+      (e) => e.code === "LOCK_RECOVERY_CONTENTION",
+    )
+
+    // 新 P1-2：损坏且超龄（SyntaxError + 旧 mtime）恢复锁与主锁，在 bigint stat 下正常减算且安全回收不抛 TypeError
+    const lockPath3 = path.join(dir, "case3/.lock")
+    await fsp.mkdir(path.dirname(lockPath3), { recursive: true })
+    await fsp.writeFile(lockPath3, "{corrupt-main")
+    await fsp.writeFile(`${lockPath3}.recovery`, "{corrupt-recovery")
+    const past = new Date(Date.now() - 5_000)
+    await fsp.utimes(lockPath3, past, past)
+    await fsp.utimes(`${lockPath3}.recovery`, past, past)
+    let okCase3 = false
+    await withOwnerLock(
+      lockPath3,
+      async () => {
+        okCase3 = true
+      },
+      { staleMs: 50, timeoutMs: 500 },
+    )
+    assert.equal(okCase3, true, "超龄破损恢复锁应安全回收而不因 BigInt mtimeMs 报错")
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true })
   }
 })

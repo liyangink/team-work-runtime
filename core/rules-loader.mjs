@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises"
+import { lstat, readFile, realpath } from "node:fs/promises"
 import path from "node:path"
 
 import { StoreError } from "./fs-atomic.mjs"
-import { insideRoot, normalizeProjectPath } from "./path-guard.mjs"
+import { insideRoot, normalizeProjectPath, rejectSymlinkSegments } from "./path-guard.mjs"
 
 const SECTION_TITLES = Object.freeze(["规范", "红线", "建议"])
 const SECTION_HEADING = /^##\s+(规范|红线|建议)\s*$/
@@ -16,11 +16,37 @@ async function readOptionalRuleFile(baseDir, segments, { readFileFn }) {
   if (typeof baseDir !== "string" || !baseDir.trim()) {
     return { state: "missing", text: "", file: null }
   }
-  const root = path.resolve(baseDir)
+  const unresolvedRoot = path.resolve(baseDir)
+  let root
+  try {
+    const rootStat = await lstat(unresolvedRoot)
+    if (rootStat.isSymbolicLink()) {
+      throw new StoreError("RULE_PATH_ESCAPE", `规则根目录不能为符号链接：${baseDir}`)
+    }
+    root = await realpath(unresolvedRoot)
+  } catch (error) {
+    if (error instanceof StoreError) throw error
+    if (error?.code === "ENOENT") return { state: "missing", text: "", file: null }
+    return { state: "failed", text: "", file: unresolvedRoot, error: error?.message ?? String(error) }
+  }
+
   const target = path.resolve(root, ...segments)
   if (!insideRoot(root, target)) {
     throw new StoreError("RULE_PATH_ESCAPE", `规则路径越出根目录：${segments.join("/")}`)
   }
+
+  if (readFileFn === readFile) {
+    try {
+      await rejectSymlinkSegments(root, target, segments.join("/"))
+    } catch (error) {
+      if (error?.code === "ENOENT") return { state: "missing", text: "", file: target }
+      if (error instanceof StoreError && error.code === "ARTIFACT_PATH_ESCAPE") {
+        throw new StoreError("RULE_PATH_ESCAPE", error.message)
+      }
+      return { state: "failed", text: "", file: target, error: error?.message ?? String(error) }
+    }
+  }
+
   try {
     const raw = await readFileFn(target, "utf8")
     return { state: "ok", text: normalizeLineEndings(raw), file: target }

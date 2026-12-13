@@ -1,11 +1,10 @@
 import { constants } from "node:fs"
-import { lstat, open, realpath } from "node:fs/promises"
+import { lstat, open, readdir, realpath } from "node:fs/promises"
 import path from "node:path"
 
 import { StoreError } from "./fs-atomic.mjs"
 
 const IDENTIFIER_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
-const DEFAULT_CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32"
 
 /**
  * 校验安全标识符（taskId / unitId 等），防止路径逃逸。
@@ -28,7 +27,62 @@ export function comparableWritablePath(rel) {
 }
 
 /**
- * 规范化并校验项目内相对路径，禁止绝对路径、空段、"." / ".." 及默认控制目录 ".team-work"。
+ * 只读探测项目根目录所在文件系统的大小写语义，返回 "insensitive" | "sensitive" | "unknown"。
+ * 严格排除含大小写同目录兄弟条目及硬链接歧义，仅用目录条目判定不敏感性，绝不扩大未知/敏感盘授权。
+ */
+export async function detectVolumeCaseSensitivity(resolvedRoot) {
+  try {
+    const entries = await readdir(resolvedRoot)
+    const lowerGroups = new Map()
+    for (const name of entries) {
+      const k = name.toLowerCase()
+      const list = lowerGroups.get(k) ?? []
+      list.push(name)
+      lowerGroups.set(k, list)
+    }
+    // 若同目录下已经出现仅大小写不同的两个真实名称，该盘必定区分大小写
+    for (const group of lowerGroups.values()) {
+      if (group.length > 1) return "sensitive"
+    }
+
+    // 仅基于单边目录做大小写探查（目录无普通硬链接歧义）
+    for (const name of entries) {
+      const flipped =
+        name !== name.toLowerCase()
+          ? name.toLowerCase()
+          : name !== name.toUpperCase()
+            ? name.toUpperCase()
+            : null
+      if (!flipped || flipped === name) continue
+      const origStat = await lstat(path.join(resolvedRoot, name), { bigint: true }).catch(() => null)
+      if (!origStat || !origStat.isDirectory() || origStat.isSymbolicLink()) continue
+      let flipStat = null
+      let flipMissing = false
+      try {
+        flipStat = await lstat(path.join(resolvedRoot, flipped), { bigint: true })
+      } catch (error) {
+        if (error?.code === "ENOENT") flipMissing = true
+      }
+      if (flipMissing) return "sensitive"
+      if (flipStat && origStat.dev === flipStat.dev && origStat.ino === flipStat.ino) return "insensitive"
+    }
+  } catch {
+    // 不可探测时回退 unknown
+  }
+  return "unknown"
+}
+
+export function resolveVolumePolicies(sensitivity) {
+  return {
+    // 冲突判定保守：仅明确确认敏感 ("sensitive") 时允许大小写变体并行；"insensitive" 与 "unknown" 一律判冲突
+    conflictCaseInsensitive: sensitivity !== "sensitive",
+    // 授权包含不扩大：仅明确探测为不敏感时允许大小写折叠匹配
+    authCaseInsensitive: sensitivity === "insensitive",
+  }
+}
+
+/**
+ * 规范化并校验项目内相对路径，禁止绝对路径、空段、"." / ".." 及默认控制目录 ".team-work"（不区分大小写）。
  */
 export function normalizeProjectPath(value, { allowDirectory = false, allowControl = false } = {}) {
   if (
@@ -47,7 +101,7 @@ export function normalizeProjectPath(value, { allowDirectory = false, allowContr
   const checkedSegments = relative.split(/[\\/]/)
   if (
     checkedSegments.some((part) => !part || part === "." || part === "..") ||
-    (!allowControl && checkedSegments[0] === ".team-work")
+    (!allowControl && checkedSegments[0].toLowerCase() === ".team-work")
   ) {
     return null
   }
@@ -57,7 +111,7 @@ export function normalizeProjectPath(value, { allowDirectory = false, allowContr
 /**
  * 判断相对路径 rel 是否落在声明写界列表 writable 之内。
  */
-export function writableMatch(writable, rel, { caseInsensitive = DEFAULT_CASE_INSENSITIVE } = {}) {
+export function writableMatch(writable, rel, { caseInsensitive = false } = {}) {
   const norm = (s) => (caseInsensitive ? s.toLowerCase() : s)
   const target = norm(comparableWritablePath(rel))
   for (const w of writable ?? []) {
@@ -72,7 +126,7 @@ export function writableMatch(writable, rel, { caseInsensitive = DEFAULT_CASE_IN
 /**
  * 判定两份路径声明是否存在词法交叠（同路、祖先包含；兄弟前缀不重叠）。
  */
-export function writablePathsOverlap(a, b, { caseInsensitive = DEFAULT_CASE_INSENSITIVE } = {}) {
+export function writablePathsOverlap(a, b, { caseInsensitive = true } = {}) {
   const norm = (s) => (caseInsensitive ? s.toLowerCase() : s)
   const left = norm(comparableWritablePath(a))
   const right = norm(comparableWritablePath(b))
@@ -112,7 +166,10 @@ function sameSnapshot(left, right) {
   return sameFile(left, right) && left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs
 }
 
-async function rejectSymlinkSegments(root, candidate, relativePath) {
+/**
+ * 逐段校验从 root 到 candidate 不含任何符号链接。
+ */
+export async function rejectSymlinkSegments(root, candidate, relativePath) {
   const segments = path.relative(root, candidate).split(path.sep)
   let cursor = root
   for (const segment of segments) {
@@ -158,11 +215,15 @@ export async function readStableFileBytes(projectRoot, relativePath, { allowCont
     if (linked.isSymbolicLink() || !linked.isFile() || !sameFile(before, linked)) {
       throw new StoreError("ARTIFACT_UNSTABLE", `文件身份在读取过程中发生变化：${relativePath}`)
     }
+    await rejectSymlinkSegments(root, candidate, relativePath)
     return bytes
   } catch (error) {
     if (error instanceof StoreError) throw error
     if (error.code === "ENOENT") {
       throw new StoreError("ARTIFACT_MISSING", `文件不存在：${relativePath}`)
+    }
+    if (error.code === "ENOTDIR") {
+      throw new StoreError("ARTIFACT_NOT_FILE", `目标父路径不是目录：${relativePath}`)
     }
     if (error.code === "ELOOP" || error.code === "EMLINK") {
       throw new StoreError("ARTIFACT_PATH_ESCAPE", `路径包含符号链接：${relativePath}`)
@@ -178,6 +239,7 @@ export async function readStableFileBytes(projectRoot, relativePath, { allowCont
  */
 export async function inspectWritableIdentity(projectRoot, declaration) {
   const root = await resolveProjectRoot(projectRoot)
+  const rootMeta = await lstat(root, { bigint: true })
   const normalized = normalizeProjectPath(declaration, { allowDirectory: true })
   if (normalized === null) {
     throw new StoreError("ARTIFACT_PATH_ESCAPE", `非规范路径或控制目录不得作为产品写界：${declaration}`)
@@ -194,7 +256,7 @@ export async function inspectWritableIdentity(projectRoot, declaration) {
       metadata = await lstat(current, { bigint: true })
     } catch (error) {
       if (error.code === "ENOENT") {
-        return { path: normalized, tree, parents, missing: segments.slice(i) }
+        return { rootMeta, path: normalized, tree, parents, missing: segments.slice(i) }
       }
       throw error
     }
@@ -209,13 +271,13 @@ export async function inspectWritableIdentity(projectRoot, declaration) {
     }
     parents.push(metadata)
   }
-  return { path: normalized, tree, parents, object: parents.at(-1) }
+  return { rootMeta, path: normalized, tree, parents, object: parents.at(-1) }
 }
 
 /**
- * 结合真实 inode 与共享父目录下未创建段，判定两份写界物理身份是否交叠（支持大小写不敏感盘）。
+ * 结合真实 inode 与共享父目录下未创建段（含项目根未创建首段），判定两份写界物理身份是否交叠。
  */
-export function writableIdentityOverlap(actual, other, { caseInsensitive = DEFAULT_CASE_INSENSITIVE } = {}) {
+export function writableIdentityOverlap(actual, other, { caseInsensitive = true } = {}) {
   const a = actual.object
   const b = other.object
   if (
@@ -225,8 +287,8 @@ export function writableIdentityOverlap(actual, other, { caseInsensitive = DEFAU
   ) {
     return true
   }
-  const lastA = actual.parents.at(-1)
-  const lastB = other.parents.at(-1)
+  const lastA = actual.parents.at(-1) ?? actual.rootMeta
+  const lastB = other.parents.at(-1) ?? other.rootMeta
   if (lastA && lastB && sameFile(lastA, lastB) && actual.missing && other.missing) {
     const norm = (s) => (caseInsensitive ? s.toLowerCase() : s)
     const left = norm(actual.missing.join("/"))

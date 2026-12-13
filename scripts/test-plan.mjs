@@ -10,6 +10,9 @@ export const layers = Object.freeze({
     "tests/core.test.mjs",
     "tests/dsh-subagent-session.test.mjs",
     "tests/repository-contract.test.mjs",
+    "tests/runtime-concurrency.test.mjs",
+    "tests/runtime-dag-leases.test.mjs",
+    "tests/runtime-tools-lifecycle.test.mjs",
   ]),
   e2e: Object.freeze([]),
 })

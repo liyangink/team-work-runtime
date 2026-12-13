@@ -44,3 +44,19 @@ test("core/ 层严格保持零业务与外部模块耦合", async () => {
     }
   }
 })
+
+test("runtime/ 严格保持 100% 平台无关，仅依赖 core/ 与 node 内置", async () => {
+  const runtimeDir = path.join(projectRoot, "runtime")
+  const files = (await readdir(runtimeDir)).filter((f) => f.endsWith(".mjs"))
+  assert.deepEqual(files.sort(), ["board.mjs", "dag.mjs", "leases.mjs", "store.mjs", "tools.mjs"])
+
+  const importPattern = /(?:import|from)\s+["']([^"']+)["']/g
+  for (const file of files) {
+    const content = await readFile(path.join(runtimeDir, file), "utf8")
+    for (const match of content.matchAll(importPattern)) {
+      const spec = match[1]
+      const allowed = spec.startsWith("node:") || spec.startsWith("./") || spec.startsWith("../core/")
+      assert.equal(allowed, true, `runtime/${file} 禁止引入平台或宿主依赖：${spec}`)
+    }
+  }
+})

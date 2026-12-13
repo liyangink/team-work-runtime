@@ -1,0 +1,2990 @@
+import { randomUUID } from "node:crypto"
+import path from "node:path"
+
+import { BYTES_DIGEST_ALGORITHM, digestBytes, digestValue } from "../core/digest.mjs"
+import { StoreError } from "../core/fs-atomic.mjs"
+import {
+  assertIdentifier,
+  normalizeProjectPath,
+  readStableFileBytes,
+  resolveProjectRoot,
+} from "../core/path-guard.mjs"
+import {
+  computeRosterCoverageAlert,
+  projectBoard,
+  renderBoardMarkdown,
+  renderUnitDeltaMarkdown,
+  stableHostIdentity,
+} from "./board.mjs"
+import { assertAcyclic, assertDependenciesSatisfied, normalizeDependsOn } from "./dag.mjs"
+import {
+  acquireLease,
+  assertChangedFilesWithinScope,
+  assertNoWriteScopeConflict,
+  assertUnitLeaseFree,
+  assertValidWriteScope,
+  markLeaseRetiredUnsafe,
+  releaseLease,
+  unlockRetiredLease,
+} from "./leases.mjs"
+import { listTasks, mutateTask, readReportSlice, readTask } from "./store.mjs"
+
+const DEFAULT_KIND_TO_STATION = Object.freeze({
+  research: "scout",
+  design: "architect",
+  code: "builder",
+  integration: "builder",
+  test: "builder",
+  fix: "builder",
+})
+
+const IN_FLIGHT_STATES = new Set(["prepared", "launching", "running", "unknown"])
+const SUBMITTABLE_STATES = new Set(["prepared", "launching", "running", "unknown"])
+const UNOBSERVED_STATES = new Set(["missing", "unknown_no_session", "unknown", "error"])
+const ACTIVE_LAUNCH_KEYS = new Set()
+
+function makeLaunchKey(projectRoot, taskId, attemptId) {
+  return `${projectRoot}::${taskId}::${attemptId}`
+}
+
+function processIsAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if (error.code === "ESRCH") return false
+    return true
+  }
+}
+
+function isLaunchStillInFlight(att, launchKey) {
+  if (!att?.launchPending) return false
+  if (Number.isInteger(att.launchPid) && att.launchPid > 0 && att.launchPid !== process.pid) {
+    return processIsAlive(att.launchPid)
+  }
+  return ACTIVE_LAUNCH_KEYS.has(launchKey)
+}
+
+function extractScopedTokens(sessionKey, session = null) {
+  const tokens = []
+  if (typeof sessionKey === "string" && sessionKey.trim()) tokens.push(sessionKey.trim())
+  if (typeof session?.sessionKey === "string" && session.sessionKey.trim() && session.sessionKey.trim() !== sessionKey?.trim()) {
+    tokens.push(session.sessionKey.trim())
+  }
+  const hostToken = stableHostIdentity(session, sessionKey)
+  if (hostToken) tokens.push(hostToken)
+  return tokens
+}
+
+function collectUnitAuthorIdentities(t, unitId) {
+  const ids = new Set()
+  for (const sid of t.units?.[unitId]?.authorSessionIds ?? []) {
+    if (!sid) continue
+    for (const tok of extractScopedTokens(sid, t.sessions?.[sid])) ids.add(tok)
+  }
+  return ids
+}
+
+function collectProtectedTokens(t, { excludeAttemptIds = [], extraProtectedAttemptIds = [] } = {}) {
+  const excluded = new Set(excludeAttemptIds)
+  const extraProtected = new Set(extraProtectedAttemptIds)
+  const activeLeaseAttempts = new Set(
+    Object.values(t.writeLeases ?? {})
+      .map((l) => l?.attemptId)
+      .filter(Boolean),
+  )
+  const protectedTokens = new Set()
+  for (const att of Object.values(t.attempts ?? {})) {
+    if (!att) continue
+    // 历史已 settled 且不持有写租约的旧轮次不再享有取消保护（避免阻塞 followup 合法续派后的 stop），永久作者校验另走 unit.authorSessionIds
+    const isCurrentlyActive =
+      extraProtected.has(att.attemptId) ||
+      (!excluded.has(att.attemptId) &&
+        (IN_FLIGHT_STATES.has(att.transportState) || activeLeaseAttempts.has(att.attemptId)))
+    if (!isCurrentlyActive) continue
+    const keys = [
+      att.sessionKey,
+      att.lateConflictingSessionKey,
+      ...(att.conflictingSessionKeys ?? []),
+    ].filter(Boolean)
+    for (const k of keys) {
+      for (const tok of extractScopedTokens(k, t.sessions?.[k])) {
+        protectedTokens.add(tok)
+      }
+    }
+  }
+  return protectedTokens
+}
+
+function mergeSessionMetadataInLock(t, sessionKey, incomingSession) {
+  if (!sessionKey || !incomingSession) return
+  const existing = t.sessions?.[sessionKey]
+  if (!existing) {
+    t.sessions[sessionKey] = { ...incomingSession, sessionKey }
+    return
+  }
+  const merged = { ...existing }
+  if (!merged.runner && incomingSession.runner) merged.runner = incomingSession.runner
+  if (!merged.hostSessionId && incomingSession.hostSessionId) merged.hostSessionId = incomingSession.hostSessionId
+  if (!merged.mode && incomingSession.mode) merged.mode = incomingSession.mode
+  if (!merged.station && incomingSession.station) merged.station = incomingSession.station
+  if (!merged.model && incomingSession.model) merged.model = incomingSession.model
+  if (!merged.sessionKey) merged.sessionKey = sessionKey
+  t.sessions[sessionKey] = merged
+}
+
+function isSafeCancelRef(candidateRef, protectedTokens, { outerKey = null, requireMatchingOuterInner = false } = {}) {
+  if (!candidateRef) return false
+  const innerKey = typeof candidateRef.sessionKey === "string" && candidateRef.sessionKey.trim() ? candidateRef.sessionKey.trim() : null
+  const outer = typeof outerKey === "string" && outerKey.trim() ? outerKey.trim() : null
+  if (requireMatchingOuterInner && outer && innerKey && outer !== innerKey) return false
+  const tokens = [
+    ...extractScopedTokens(outer, candidateRef),
+    ...extractScopedTokens(innerKey, candidateRef),
+  ]
+  if (tokens.length === 0) return false
+  return !tokens.some((tok) => protectedTokens.has(tok))
+}
+
+function makeConflictStorageKey(baseKey, incomingSession) {
+  const parts = []
+  if (incomingSession?.sessionKey && incomingSession.sessionKey !== baseKey) {
+    parts.push(`key=${incomingSession.sessionKey}`)
+  }
+  if (incomingSession?.hostSessionId) {
+    parts.push(`host=${incomingSession.hostSessionId}`)
+  }
+  const suffix = parts.join("&") || "mismatch"
+  return `${baseKey || "unbound"}#conflict:${suffix}`
+}
+
+/**
+ * 统一检测 Owner 会话绑定与身份矛盾（异键、内外键矛盾、同键异宿主身份），
+ * 并生成可直接落盘探测与取消的独立冲突记录。
+ */
+function detectOwnerIdentityAnomaly(t, att, expectedSessionKey, incomingKey, incomingSession = null) {
+  const existingKey = att.sessionKey ?? null
+  const innerKey = typeof incomingSession?.sessionKey === "string" && incomingSession.sessionKey.trim() ? incomingSession.sessionKey.trim() : null
+  const hasOuterInnerMismatch = Boolean(incomingKey && innerKey && incomingKey !== innerKey)
+
+  const refKeyForHost = incomingKey ?? existingKey
+  const existingSess = refKeyForHost ? t.sessions?.[refKeyForHost] : null
+  const existingHostTok = existingSess ? stableHostIdentity(existingSess, refKeyForHost) : null
+  const incomingHostTok = incomingSession ? stableHostIdentity(incomingSession, incomingKey ?? innerKey) : null
+  const hasSameKeyHostMismatch = Boolean(existingHostTok && incomingHostTok && existingHostTok !== incomingHostTok)
+
+  const expectedMismatch = Boolean(expectedSessionKey && incomingKey && expectedSessionKey !== incomingKey)
+  const boundMismatch = Boolean(existingKey && incomingKey && existingKey !== incomingKey)
+
+  if (!hasOuterInnerMismatch && !hasSameKeyHostMismatch && !expectedMismatch && !boundMismatch) {
+    return null
+  }
+
+  const code = hasOuterInnerMismatch || hasSameKeyHostMismatch ? "SESSION_IDENTITY_MISMATCH" : "SESSION_BIND_CONFLICT"
+  const message = hasOuterInnerMismatch
+    ? `会话内外键矛盾：外层 ${incomingKey} 与内部 ${innerKey} 不一致`
+    : hasSameKeyHostMismatch
+      ? `同键异宿主身份冲突：${refKeyForHost} 原宿主 ${existingHostTok} 与回执宿主 ${incomingHostTok} 不一致`
+      : `会话绑定冲突：回执 ${incomingKey} 与已确立会话 ${existingKey ?? expectedSessionKey} 不一致，已拒改绑`
+
+  const conflictRecords = []
+  const innerSess = innerKey ? t.sessions?.[innerKey] : null
+  const innerExistingHost = innerSess ? stableHostIdentity(innerSess, innerKey) : null
+  const hasInnerHostDiff = Boolean(
+    incomingSession &&
+      incomingHostTok &&
+      (!innerExistingHost || innerExistingHost !== incomingHostTok),
+  )
+
+  if ((expectedMismatch || boundMismatch) && incomingKey) {
+    if (hasOuterInnerMismatch) {
+      // 三重或内外矛盾时分别隔离记录外键与内键双份独立目标，绝不遗漏外键且不污染常规槽位
+      const outerObj = {
+        sessionKey: incomingKey,
+        hostSessionId: incomingKey,
+        ...(incomingSession?.runner ? { runner: incomingSession.runner } : {}),
+        conflictForSessionKey: existingKey ?? expectedSessionKey,
+      }
+      const outerKeyIsolated = t.sessions?.[incomingKey]
+        ? makeConflictStorageKey(incomingKey, { hostSessionId: `outer=${incomingKey}` })
+        : incomingKey
+      conflictRecords.push({
+        storageKey: outerKeyIsolated,
+        sessionObj: outerObj,
+        cancelRef: { sessionKey: incomingKey, hostSessionId: incomingKey, runner: incomingSession?.runner },
+        outerKey: incomingKey,
+      })
+
+      if (innerKey !== existingKey || hasInnerHostDiff) {
+        const innerObj = {
+          ...incomingSession,
+          sessionKey: innerKey,
+          hostSessionId: incomingSession?.hostSessionId ?? innerKey,
+          conflictForSessionKey: incomingKey,
+        }
+        conflictRecords.push({
+          storageKey: makeConflictStorageKey(incomingKey, incomingSession),
+          sessionObj: innerObj,
+          cancelRef: innerObj,
+          outerKey: innerKey,
+        })
+      }
+    } else {
+      const existingForIncoming = t.sessions?.[incomingKey]
+      const existingIncomingHost = existingForIncoming ? stableHostIdentity(existingForIncoming, incomingKey) : null
+      const needSynth = Boolean(existingIncomingHost && incomingHostTok && existingIncomingHost !== incomingHostTok)
+      const storageKey = needSynth ? makeConflictStorageKey(incomingKey, incomingSession) : incomingKey
+      const sessionObj = incomingSession
+        ? { ...incomingSession, sessionKey: incomingKey }
+        : { sessionKey: incomingKey, hostSessionId: incomingKey }
+      conflictRecords.push({ storageKey, sessionObj, cancelRef: sessionObj, outerKey: incomingKey })
+    }
+  }
+  if ((hasOuterInnerMismatch || hasSameKeyHostMismatch) && !expectedMismatch && !boundMismatch) {
+    if (hasOuterInnerMismatch && incomingKey) {
+      // 未预先绑定但直接返回外键 B + 内键 C：同时保留 B 与 C 两条独立待核查记录
+      const outerObj = {
+        sessionKey: incomingKey,
+        hostSessionId: incomingKey,
+        ...(incomingSession?.runner ? { runner: incomingSession.runner } : {}),
+        conflictForSessionKey: incomingKey,
+      }
+      const outerKeyIsolated = t.sessions?.[incomingKey]
+        ? makeConflictStorageKey(incomingKey, { hostSessionId: `outer=${incomingKey}` })
+        : incomingKey
+      conflictRecords.push({
+        storageKey: outerKeyIsolated,
+        sessionObj: outerObj,
+        cancelRef: outerObj,
+        outerKey: incomingKey,
+      })
+    }
+    const base = incomingKey ?? existingKey ?? innerKey
+    const storageKey = makeConflictStorageKey(base, incomingSession)
+    const sessionObj = {
+      ...incomingSession,
+      sessionKey: innerKey ?? base,
+      hostSessionId: incomingSession?.hostSessionId ?? (innerKey ?? base),
+      conflictForSessionKey: base,
+    }
+    conflictRecords.push({ storageKey, sessionObj, cancelRef: sessionObj, outerKey: innerKey ?? incomingKey })
+  }
+
+  return { code, message, conflictRecords }
+}
+
+/**
+ * 锁内统一会话绑定与不可变核验：一旦非空绑定确立，绝不允许被任何后续回执替换；同时支持同会话补全 hostSessionId 后的非作者再核验。
+ */
+function bindOrVerifySessionInLock(t, att, { sessionKey, session = null, seat = null, unit = null } = {}) {
+  if (typeof sessionKey !== "string" || !sessionKey.trim()) {
+    throw new StoreError("INVALID_PARAMS", "会话绑定需要非空 sessionKey")
+  }
+  if (session?.sessionKey && session.sessionKey !== sessionKey) {
+    throw new StoreError("SESSION_IDENTITY_MISMATCH", `会话标识矛盾：${sessionKey} vs ${session.sessionKey}`)
+  }
+  if (att.sessionKey && att.sessionKey !== sessionKey) {
+    throw new StoreError(
+      "SESSION_BIND_CONFLICT",
+      `执行实例 ${att.attemptId} 已绑定会话 ${att.sessionKey}，禁止改绑至 ${sessionKey}`,
+    )
+  }
+  const existingSess = t.sessions?.[sessionKey]
+  const existingHostTok = existingSess ? stableHostIdentity(existingSess, sessionKey) : null
+  const incomingHostTok = session ? stableHostIdentity(session, sessionKey) : null
+  if (existingHostTok && incomingHostTok && existingHostTok !== incomingHostTok) {
+    throw new StoreError(
+      "SESSION_IDENTITY_MISMATCH",
+      `会话 ${sessionKey} 宿主身份冲突：原 ${existingHostTok} vs 新 ${incomingHostTok}`,
+    )
+  }
+
+  const mergedSession = session
+    ? {
+        ...(existingSess ?? {}),
+        ...session,
+        sessionKey,
+        ...(att.transportState === "settled" ? { status: "completed" } : {}),
+      }
+    : existingSess ?? null
+
+  if (att.role !== "owner" && att.reviewId) {
+    const rev = t.reviews?.[att.reviewId]
+    const candidateIds = extractScopedTokens(sessionKey, mergedSession)
+    for (const target of rev?.targets ?? []) {
+      const authors = collectUnitAuthorIdentities(t, target.unitId)
+      if (candidateIds.some((id) => authors.has(id))) {
+        if (mergedSession) t.sessions[sessionKey] = mergedSession
+        throw new StoreError(
+          "NON_AUTHOR_VIOLATION",
+          `非作者硬拦截：会话 ${sessionKey} 匹配目标包 ${target.unitId} 的历史作者身份`,
+        )
+      }
+    }
+    const targetSeat = seat ?? (rev?.seats ?? []).find((s) => s.attemptId === att.attemptId)
+    if (targetSeat) targetSeat.sessionKey = sessionKey
+  }
+  att.sessionKey = sessionKey
+  if (mergedSession) {
+    t.sessions[sessionKey] = mergedSession
+  } else if (att.transportState === "settled" && t.sessions?.[sessionKey]) {
+    t.sessions[sessionKey].status = "completed"
+  }
+  if (att.role === "owner") {
+    const targetUnit = unit ?? t.units?.[att.unitId]
+    if (targetUnit) appendUnique(targetUnit.authorSessionIds, sessionKey)
+  }
+}
+
+/**
+ * 向执行实例登记待核查/冲突会话：已有记录无冲突时增量补全缺失元数据，宿主冲突时按隔离键单独留存，绝不遗漏新宿主。
+ */
+function recordConflictingSessionInLock(t, att, sessionKey, session = null) {
+  if (!sessionKey) return null
+  let effectiveKey = sessionKey
+  if (session) {
+    const existing = t.sessions?.[sessionKey]
+    if (!existing) {
+      t.sessions[sessionKey] = { ...session, sessionKey: session.sessionKey ?? sessionKey }
+    } else {
+      const existingHost = stableHostIdentity(existing, sessionKey)
+      const incomingHost = stableHostIdentity(session, sessionKey)
+      if (existingHost && incomingHost && existingHost !== incomingHost) {
+        effectiveKey = makeConflictStorageKey(sessionKey, session)
+        t.sessions[effectiveKey] = { ...session, sessionKey: session.sessionKey ?? sessionKey }
+      } else {
+        mergeSessionMetadataInLock(t, sessionKey, session)
+      }
+    }
+  }
+  if (!Array.isArray(att.conflictingSessionKeys)) att.conflictingSessionKeys = []
+  appendUnique(att.conflictingSessionKeys, effectiveKey)
+  if (!Array.isArray(att.unverifiedConflictingSessions)) att.unverifiedConflictingSessions = []
+  appendUnique(att.unverifiedConflictingSessions, effectiveKey)
+  att.lateConflictingSessionKey = effectiveKey
+  return effectiveKey
+}
+
+export const TOOL_DEFINITIONS = Object.freeze([
+  {
+    name: "tw-board",
+    description:
+      "只读查询：无参返回在线模型目录与合并工位花名册；传 projectRoot 返回活跃任务；传 taskId 返回拓扑分层 Markdown 看板与实时告警；传 reportId 分页读外置报告。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        projectRoot: { type: "string", description: "项目根目录绝对路径（查全局花名册时可省略）" },
+        taskId: { type: "string", description: "任务 ID" },
+        reportId: { type: "string", description: "外置报告 ID（如 rpt-xxx、attemptId 或 deliveryId）" },
+        offset: { type: "integer", minimum: 0 },
+        limit: { type: "integer", minimum: 1, maximum: 48000 },
+      },
+    },
+  },
+  {
+    name: "tw-unit",
+    description:
+      "包拓扑与结案管理：支持单条或批量 add / update、显式结案 finish（reviewing->done）与 cancel，首次 add 自动建任务，返回变更增量。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["projectRoot", "taskId", "action"],
+      properties: {
+        projectRoot: { type: "string" },
+        taskId: { type: "string" },
+        taskTitle: { type: "string" },
+        action: { type: "string", enum: ["add", "update", "finish", "cancel"] },
+        unit: { type: "object" },
+        units: { type: "array", items: { type: "object" } },
+        unitId: { type: "string" },
+        reason: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "tw-dispatch",
+    description:
+      "调度、多席审查与租约控制：run（含 inlineUnit 一步直派）、review（single/cross/expert 排除全部历史作者）、stop（撤权设危险锁）、unlock（人工核验解锁）。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["projectRoot", "taskId", "action"],
+      properties: {
+        projectRoot: { type: "string" },
+        taskId: { type: "string" },
+        action: { type: "string", enum: ["run", "review", "stop", "unlock"] },
+        unitId: { type: "string" },
+        inlineUnit: { type: "object" },
+        station: { type: "string" },
+        modelOverride: { type: "object" },
+        force: { type: "boolean" },
+        reason: { type: "string" },
+        followupToSessionId: { type: "string" },
+        targetUnitIds: { type: "array", items: { type: "string" } },
+        mode: { type: "string", enum: ["single", "cross", "expert"] },
+        stations: { type: "array", items: { type: "string" } },
+        models: { type: "array", items: { type: "object" } },
+        focus: { type: "string" },
+        contextFiles: { type: "array", items: { type: "string" } },
+        verificationNote: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "tw-submit",
+    description:
+      "全成员统一交卷工具：无论调研、设计、编码还是审查/专家结论，均通过此入口提交；支持互斥 reportPath 与 reportMarkdown。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["projectRoot", "taskId", "status", "summary"],
+      properties: {
+        projectRoot: { type: "string" },
+        taskId: { type: "string" },
+        unitId: { type: "string" },
+        reviewId: { type: "string" },
+        status: { type: "string", enum: ["completed", "blocked"] },
+        summary: { type: "string" },
+        changedFiles: { type: "array", items: { type: "string" } },
+        reportPath: { type: "string" },
+        reportMarkdown: { type: "string" },
+        verdict: { type: "string", enum: ["approved", "changes_requested"] },
+        affectedUnitIds: { type: "array", items: { type: "string" } },
+        severityCounts: {
+          type: "object",
+          properties: {
+            p0: { type: "integer", minimum: 0 },
+            p1: { type: "integer", minimum: 0 },
+            p2: { type: "integer", minimum: 0 },
+          },
+        },
+      },
+    },
+  },
+])
+
+function requireAbsoluteProjectRoot(projectRoot) {
+  if (typeof projectRoot !== "string" || !projectRoot.trim() || !path.isAbsolute(projectRoot.trim())) {
+    throw new StoreError("INVALID_PROJECT_ROOT", `projectRoot 必须是绝对路径：收到 ${String(projectRoot)}`)
+  }
+  return projectRoot.trim()
+}
+
+async function computeContextDigests(projectRoot, contextFiles = []) {
+  if (!Array.isArray(contextFiles)) {
+    throw new StoreError("INVALID_PARAMS", "contextFiles 必须是路径字符串数组")
+  }
+  const files = []
+  const digests = {}
+  const seen = new Set()
+  for (const raw of contextFiles) {
+    const norm = normalizeProjectPath(raw, { allowDirectory: false, allowControl: true })
+    if (!norm) {
+      throw new StoreError("ARTIFACT_PATH_ESCAPE", `contextFiles 包含非法路径：${String(raw)}`)
+    }
+    if (seen.has(norm)) continue
+    seen.add(norm)
+    const bytes = await readStableFileBytes(projectRoot, norm, { allowControl: true })
+    files.push(norm)
+    digests[norm] = `sha256:${digestBytes(bytes)}`
+  }
+  return { contextFiles: files, contextDigest: digests, digestAlgorithm: BYTES_DIGEST_ALGORITHM }
+}
+
+async function captureDirtyBaseline(projectRoot, dirtyList) {
+  if (!Array.isArray(dirtyList)) return null
+  const out = {}
+  for (const file of dirtyList) {
+    if (typeof file !== "string" || !file || file.startsWith(".team-work/")) continue
+    try {
+      const bytes = await readStableFileBytes(projectRoot, file, { allowControl: false })
+      out[file] = `sha256:${digestBytes(bytes)}`
+    } catch (err) {
+      if (err?.code === "ARTIFACT_MISSING") out[file] = "deleted"
+    }
+  }
+  return out
+}
+
+function nextSequenceId(mapObj, prefix) {
+  let max = 0
+  for (const key of Object.keys(mapObj ?? {})) {
+    const match = new RegExp(`^${prefix}-(\\d+)$`).exec(key)
+    if (match) max = Math.max(max, Number(match[1]))
+  }
+  return `${prefix}-${String(max + 1).padStart(3, "0")}`
+}
+
+function appendUnique(arr, val) {
+  if (!val) return
+  if (!arr.includes(val)) arr.push(val)
+}
+
+function createNoopOrchestrator() {
+  return {
+    async readRoster() {
+      return { stations: {}, catalog: [], distinctModelCount: 0, hasExplicitReviewer: false, hasExplicitExpert: false }
+    },
+    async inspectSession() {
+      return { state: "unknown" }
+    },
+    async launchOwner() {
+      throw new StoreError("ORCHESTRATOR_UNBOUND", "当前上下文未绑定执行调度器 orchestrator")
+    },
+    async launchReviewSeats() {
+      throw new StoreError("ORCHESTRATOR_UNBOUND", "当前上下文未绑定执行调度器 orchestrator")
+    },
+    async cancelSession() {
+      return { state: "unknown" }
+    },
+  }
+}
+
+/**
+ * 构建平台无关的 3+1 控制面工具执行器。
+ */
+/**
+ * 持久化作废已证实存在非作者或身份伪造违规的审查席位（哪怕此前已提前交卷，也剥夺其通过与消解告警资格）。
+ */
+function invalidateReviewAttemptInLock(t, att, { code, message, sessionKey = null, session = null } = {}) {
+  if (!att) return
+  att.identityInvalidated = true
+  att.invalidatedCode = code
+  att.invalidatedReason = message
+  att.launchPending = false
+  att.transportState = "rejected"
+  att.failureCode = code
+  if (sessionKey && session) {
+    mergeSessionMetadataInLock(t, sessionKey, session)
+  }
+  const rev = att.reviewId ? t.reviews?.[att.reviewId] : null
+  if (rev) {
+    const seat = (rev.seats ?? []).find((s) => s.attemptId === att.attemptId)
+    if (seat) {
+      seat.status = "failed"
+      seat.verdict = null
+      seat.error = code
+      seat.invalidatedReason = message
+    }
+    rev.resolved = (rev.seats ?? []).every((s) => s.status === "completed" || s.status === "failed")
+  }
+}
+
+/**
+ * 锁内安全收口未匹配/失败的审查席位：若已标注 identityInvalidated 一律强制失效；否则保护合法早交席位。
+ */
+function finalizeUnmatchedReviewSeatInLock(att, seat) {
+  if (!att) return
+  att.launchPending = false
+  if (att.identityInvalidated || seat?.invalidatedReason) {
+    att.transportState = "rejected"
+    if (seat) {
+      seat.status = "failed"
+      seat.verdict = null
+    }
+    return
+  }
+  if (att.submittedDigest) {
+    if (att.transportState === "prepared" || att.transportState === "launching") {
+      att.transportState = "unknown"
+    }
+    return
+  }
+  if (att.transportState === "prepared" || att.transportState === "launching") {
+    att.transportState = "rejected"
+    if (seat) seat.status = "failed"
+  }
+}
+
+export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), inspectWorkspaceDirty = null } = {}) {
+  function applySettledReviewerInLock(t, att) {
+    const sess = att.sessionKey ? t.sessions?.[att.sessionKey] : null
+    if (sess && sess.status === "running") sess.status = "completed"
+    if (att.launchPending === true) {
+      att.hostSettledPendingLaunch = true
+      return false
+    }
+    att.transportState = "settled"
+    att.hostSettledPendingLaunch = false
+    return true
+  }
+
+  function applySettledOwnerInLock(t, unit, att, { allowLeaseRelease = true } = {}) {
+    const sess = att.sessionKey ? t.sessions?.[att.sessionKey] : null
+    if (sess && sess.status === "running") sess.status = "completed"
+    if (att.launchPending === true) {
+      // 启动回执尚未完整收口前，仅登记宿主结算意图，绝不清除 launchPending 或释放写租约
+      att.hostSettledPendingLaunch = true
+      return false
+    }
+    att.transportState = "settled"
+    att.hostSettledPendingLaunch = false
+    const hasUnverifiedConflicts =
+      Array.isArray(att.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0
+    if (hasUnverifiedConflicts) {
+      if (unit?.writeScope?.length > 0) {
+        markLeaseRetiredUnsafe(
+          t,
+          unit.id,
+          `存在尚未确认停写的冲突会话（${att.unverifiedConflictingSessions.join(", ")}），禁止普通结算释放写租约`,
+          { expectedAttemptId: att.attemptId },
+        )
+      }
+      return false
+    }
+    if (allowLeaseRelease) {
+      // 普通结算仅允许释放 active 租约，绝不清除 retired_unsafe
+      releaseLease(t, unit.id, { expectedAttemptId: att.attemptId, allowRetired: false })
+    }
+    return !t.writeLeases?.[unit.id]
+  }
+
+  /**
+   * 锁内绑定宿主会话到执行实例（供 Runner onBound 在创建好会话即刻调用）：
+   * 若实例已撤权或发生身份冲突，必须先把真实建出的会话留痕落盘及挂危险锁，绝不丢痕后再抛出异常。
+   */
+  async function bindAttemptSession(
+    projectRoot,
+    taskId,
+    attemptId,
+    {
+      sessionKey,
+      session = null,
+      allowedAttemptIds = null,
+      expectedRoles = null,
+      expectedUnitId = null,
+      expectedReviewId = null,
+    } = {},
+  ) {
+    const absRoot = requireAbsoluteProjectRoot(projectRoot)
+    assertIdentifier(taskId, "taskId")
+    if (typeof sessionKey !== "string" || !sessionKey.trim()) {
+      throw new StoreError("INVALID_PARAMS", "bindAttemptSession 需要非空 sessionKey")
+    }
+    if (allowedAttemptIds && !allowedAttemptIds.has(attemptId)) {
+      throw new StoreError(
+        expectedReviewId ? "REVIEW_ATTEMPT_FORBIDDEN" : "ATTEMPT_SCOPE_FORBIDDEN",
+        `拒绝越权绑定不属于当前调度上下文的实例编号：${attemptId}`,
+      )
+    }
+    const outcome = await mutateTask(absRoot, taskId, async (t) => {
+      const att = t.attempts?.[attemptId]
+      if (!att) throw new StoreError("UNKNOWN_ATTEMPT", `未知执行实例：${attemptId}`)
+      if (expectedRoles && !expectedRoles.includes(att.role)) {
+        throw new StoreError(
+          expectedReviewId ? "REVIEW_ATTEMPT_FORBIDDEN" : "ATTEMPT_ROLE_MISMATCH",
+          `角色越权拦截：实例 ${attemptId} 角色为 ${att.role}，不允许在当前回调中绑定`,
+        )
+      }
+      if (expectedReviewId && att.reviewId !== expectedReviewId) {
+        throw new StoreError(
+          "REVIEW_ATTEMPT_FORBIDDEN",
+          `审查归属拦截：实例 ${attemptId} 属于 ${att.reviewId ?? "非审查"}，而非 ${expectedReviewId}`,
+        )
+      }
+      if (expectedUnitId && att.unitId !== expectedUnitId) {
+        throw new StoreError(
+          "UNIT_ATTEMPT_MISMATCH",
+          `包归属拦截：实例 ${attemptId} 属于 ${att.unitId}，而非 ${expectedUnitId}`,
+        )
+      }
+
+      const conflictInfo = detectOwnerIdentityAnomaly(t, att, null, sessionKey, session)
+      if (["revoked", "rejected", "failed", "unlocked_abandoned"].includes(att.transportState)) {
+        if (conflictInfo) {
+          for (const rec of conflictInfo.conflictRecords) {
+            recordConflictingSessionInLock(t, att, rec.storageKey, rec.sessionObj)
+          }
+        } else {
+          if (!att.sessionKey && !(att.conflictingSessionKeys?.length > 0)) {
+            if (session) mergeSessionMetadataInLock(t, sessionKey, session)
+            att.sessionKey = sessionKey
+            if (att.role === "owner" && t.units?.[att.unitId]) {
+              appendUnique(t.units[att.unitId].authorSessionIds, sessionKey)
+            }
+          } else if (att.sessionKey === sessionKey) {
+            if (session) mergeSessionMetadataInLock(t, sessionKey, session)
+          } else {
+            recordConflictingSessionInLock(
+              t,
+              att,
+              sessionKey,
+              session ?? { hostSessionId: sessionKey, sessionKey },
+            )
+          }
+        }
+        if (att.role === "owner" && t.units?.[att.unitId]?.writeScope?.length > 0) {
+          markLeaseRetiredUnsafe(t, att.unitId, `实例已终结（${att.transportState}）后触发 onBound 创建会话 ${sessionKey}`, {
+            expectedAttemptId: attemptId,
+          })
+        }
+        return {
+          auditEvent: { type: "attempt-late-bound-recorded", attemptId, sessionKey, state: att.transportState },
+          result: {
+            rejectedCode: "ATTEMPT_REVOKED",
+            rejectedMessage: `执行实例 ${attemptId} 已终止（${att.transportState}），已记录迟到会话 ${sessionKey} 待清理，禁止恢复提交`,
+            recordedSession: session ?? { hostSessionId: sessionKey, sessionKey },
+          },
+        }
+      }
+
+      if (conflictInfo) {
+        for (const rec of conflictInfo.conflictRecords) {
+          recordConflictingSessionInLock(t, att, rec.storageKey, rec.sessionObj)
+        }
+        if (att.role !== "owner") {
+          invalidateReviewAttemptInLock(t, att, {
+            code: conflictInfo.code,
+            message: conflictInfo.message,
+            sessionKey,
+            session,
+          })
+        }
+        if (att.role === "owner" && t.units?.[att.unitId]?.writeScope?.length > 0) {
+          markLeaseRetiredUnsafe(t, att.unitId, `onBound 发生身份异常：${conflictInfo.message}`, {
+            expectedAttemptId: attemptId,
+          })
+        }
+        return {
+          auditEvent: { type: "attempt-bind-conflict-recorded", attemptId, code: conflictInfo.code, sessionKey },
+          result: {
+            rejectedCode: conflictInfo.code,
+            rejectedMessage: conflictInfo.message,
+            recordedSession: session ?? { hostSessionId: sessionKey, sessionKey },
+            conflictRecords: conflictInfo.conflictRecords,
+          },
+        }
+      }
+
+      try {
+        bindOrVerifySessionInLock(t, att, { sessionKey, session })
+      } catch (err) {
+        if (att.role !== "owner" && (err?.code === "NON_AUTHOR_VIOLATION" || err?.code === "SESSION_IDENTITY_MISMATCH" || err?.code === "SESSION_BIND_CONFLICT")) {
+          invalidateReviewAttemptInLock(t, att, {
+            code: err.code,
+            message: err.message,
+            sessionKey,
+            session,
+          })
+          return {
+            auditEvent: { type: "review-attempt-invalidated-on-bound", attemptId, code: err.code, sessionKey },
+            result: {
+              rejectedCode: err.code,
+              rejectedMessage: err.message,
+              recordedSession: session ?? { hostSessionId: sessionKey, sessionKey },
+            },
+          }
+        }
+        throw err
+      }
+      return {
+        auditEvent: { type: "attempt-session-bound", attemptId, sessionKey },
+        result: { ok: true, attemptId, sessionKey },
+      }
+    })
+
+    if (outcome?.rejectedCode) {
+      throw new StoreError(outcome.rejectedCode, outcome.rejectedMessage, [
+        { attemptId, sessionKey, session: outcome.recordedSession, conflictRecords: outcome.conflictRecords ?? [] },
+      ])
+    }
+    return outcome
+  }
+
+  async function handleBoard(args = {}) {
+    if (args.reportId && !args.taskId) {
+      throw new StoreError("INVALID_PARAMS", "传 reportId 查询外置报告时必须同时传入 taskId")
+    }
+    const roster = await orchestrator.readRoster()
+    const rosterAlert = computeRosterCoverageAlert(roster)
+    if (!args.taskId) {
+      const tasks = args.projectRoot ? await listTasks(requireAbsoluteProjectRoot(args.projectRoot)) : []
+      return {
+        ok: true,
+        roster,
+        tasks,
+        alerts: rosterAlert ? [rosterAlert] : [],
+      }
+    }
+    const projectRoot = requireAbsoluteProjectRoot(args.projectRoot)
+    assertIdentifier(args.taskId, "taskId")
+    if (args.reportId) {
+      const slice = await readReportSlice(projectRoot, args.taskId, args.reportId, {
+        offset: args.offset,
+        limit: args.limit,
+      })
+      return { ok: true, report: slice }
+    }
+
+    const { task } = await readTask(projectRoot, args.taskId)
+    const liveObservations = []
+    for (const att of Object.values(task.attempts ?? {})) {
+      if (!IN_FLIGHT_STATES.has(att.transportState)) continue
+      if (!att.sessionKey) {
+        liveObservations.push({
+          attemptId: att.attemptId,
+          role: att.role,
+          unitId: att.unitId,
+          reviewId: att.reviewId,
+          state: att.transportState === "prepared" || att.transportState === "launching" ? att.transportState : "unknown_no_session",
+        })
+        continue
+      }
+      const sess = task.sessions?.[att.sessionKey]
+      try {
+        const obs = await orchestrator.inspectSession({
+          runner: sess?.runner,
+          hostSessionId: sess?.hostSessionId,
+          sessionKey: att.sessionKey,
+        })
+        if (obs?.state && obs.state !== "running") {
+          liveObservations.push({
+            attemptId: att.attemptId,
+            role: att.role,
+            unitId: att.unitId,
+            reviewId: att.reviewId,
+            state: obs.state,
+          })
+        }
+      } catch {
+        liveObservations.push({
+          attemptId: att.attemptId,
+          role: att.role,
+          unitId: att.unitId,
+          reviewId: att.reviewId,
+          state: "error",
+        })
+      }
+    }
+    const dirtyFiles = inspectWorkspaceDirty ? await inspectWorkspaceDirty(projectRoot).catch(() => null) : null
+    const projection = await projectBoard(task, {
+      projectRoot,
+      liveObservations,
+      rosterSummary: roster,
+      workspaceDirtyFiles: dirtyFiles,
+    })
+    return {
+      ok: true,
+      markdown: renderBoardMarkdown(projection),
+      projection,
+    }
+  }
+
+  async function applyUnitSpecPrecheck(projectRoot, spec) {
+    assertIdentifier(spec?.id, "unit.id")
+    const writeScope = await assertValidWriteScope(projectRoot, spec.writeScope ?? [])
+    const dependsOn = spec.dependsOn === undefined ? [] : normalizeDependsOn(spec.dependsOn)
+    const fixesReviewIds =
+      spec.fixesReviewIds === undefined
+        ? []
+        : Array.isArray(spec.fixesReviewIds)
+          ? spec.fixesReviewIds.filter((x) => typeof x === "string" && x.trim())
+          : (() => {
+              throw new StoreError("INVALID_PARAMS", "fixesReviewIds 必须是字符串数组")
+            })()
+    const ctx = await computeContextDigests(projectRoot, spec.contextFiles ?? [])
+    return {
+      id: spec.id,
+      title: typeof spec.title === "string" ? spec.title.trim() : "",
+      kind: typeof spec.kind === "string" && spec.kind.trim() ? spec.kind.trim() : "code",
+      focus: typeof spec.focus === "string" ? spec.focus.trim() : "",
+      preferredStation: typeof spec.station === "string" && spec.station.trim() ? spec.station.trim() : null,
+      writeScope,
+      dependsOn,
+      fixesReviewIds,
+      ...ctx,
+    }
+  }
+
+  async function handleUnit(args) {
+    const projectRoot = requireAbsoluteProjectRoot(args.projectRoot)
+    assertIdentifier(args.taskId, "taskId")
+    const action = args.action
+    const roster = await orchestrator.readRoster().catch(() => null)
+
+    if (action === "add") {
+      const rawUnits = Array.isArray(args.units) ? args.units : args.unit ? [args.unit] : []
+      if (rawUnits.length === 0) {
+        throw new StoreError("INVALID_PARAMS", "tw-unit add 需要提供 unit 或非空 units 数组")
+      }
+      const preparedList = []
+      for (const item of rawUnits) {
+        preparedList.push(await applyUnitSpecPrecheck(projectRoot, item))
+      }
+      const changedIds = preparedList.map((u) => u.id)
+      const task = await mutateTask(
+        projectRoot,
+        args.taskId,
+        async (t) => {
+          const auditEvents = []
+          for (const u of preparedList) {
+            if (t.units[u.id]) {
+              throw new StoreError("UNIT_EXISTS", `包已存在：${u.id}`)
+            }
+            t.units[u.id] = {
+              ...u,
+              status: "pending",
+              authorSessionIds: [],
+              authorModels: [],
+              reworkCount: 0,
+              currentAttemptId: null,
+              latestDeliveryId: null,
+              latestSummary: "",
+            }
+            auditEvents.push({ type: "unit-added", unitId: u.id, writeScope: u.writeScope, dependsOn: u.dependsOn })
+          }
+          assertAcyclic(t.units)
+          return { auditEvents, result: t }
+        },
+        { createIfMissing: true, title: args.taskTitle ?? "" },
+      )
+      const projection = await projectBoard(task, { projectRoot, rosterSummary: roster })
+      const affectedSet = new Set(changedIds)
+      const affectedRows = projection.rows.filter((r) => affectedSet.has(r.unitId) || r.dependsOn.some((d) => affectedSet.has(d)))
+      return {
+        ok: true,
+        revision: task.revision,
+        changedUnitIds: changedIds,
+        markdown: renderUnitDeltaMarkdown(projection, changedIds),
+        delta: { affectedRows, alerts: projection.alerts },
+      }
+    }
+
+    if (action === "update") {
+      const rawUnits = Array.isArray(args.units) ? args.units : args.unit ? [args.unit] : []
+      if (rawUnits.length === 0) {
+        throw new StoreError("INVALID_PARAMS", "tw-unit update 需要提供 unit 或非空 units 数组")
+      }
+      const preparedUpdates = []
+      for (const item of rawUnits) {
+        assertIdentifier(item?.id, "unit.id")
+        const nextScope = item.writeScope !== undefined ? await assertValidWriteScope(projectRoot, item.writeScope) : undefined
+        const nextDeps = item.dependsOn !== undefined ? normalizeDependsOn(item.dependsOn) : undefined
+        const nextCtx = item.contextFiles !== undefined ? await computeContextDigests(projectRoot, item.contextFiles) : undefined
+        const nextStation =
+          item.station !== undefined
+            ? typeof item.station === "string" && item.station.trim()
+              ? item.station.trim()
+              : null
+            : undefined
+        preparedUpdates.push({ raw: item, id: item.id, nextScope, nextDeps, nextCtx, nextStation })
+      }
+      const changedIds = preparedUpdates.map((u) => u.id)
+      const task = await mutateTask(projectRoot, args.taskId, async (t) => {
+        const auditEvents = []
+        for (const u of preparedUpdates) {
+          const existing = t.units[u.id]
+          if (!existing) throw new StoreError("UNIT_NOT_FOUND", `包不存在：${u.id}`)
+          if (u.raw.kind !== undefined && u.raw.kind !== existing.kind) {
+            throw new StoreError("IMMUTABLE_FIELD", `包 ${u.id} 的 kind 不可变，请作废后重建`)
+          }
+          if (u.nextScope !== undefined) {
+            if (existing.status === "running") {
+              throw new StoreError("UNIT_RUNNING", `包 ${u.id} 正在运行中，请先 stop 并 unlock 后再修改 writeScope`)
+            }
+            assertUnitLeaseFree(t, u.id, "修改 writeScope")
+            existing.writeScope = u.nextScope
+          }
+          if (u.nextDeps !== undefined) {
+            if (existing.status === "done" || existing.status === "cancelled") {
+              throw new StoreError("IMMUTABLE_STATE", `包 ${u.id} 处于 ${existing.status} 态，不可修改 dependsOn`)
+            }
+            existing.dependsOn = u.nextDeps
+          }
+          if (typeof u.raw.title === "string") existing.title = u.raw.title.trim()
+          if (typeof u.raw.focus === "string") existing.focus = u.raw.focus.trim()
+          if (u.nextStation !== undefined) existing.preferredStation = u.nextStation
+          if (Array.isArray(u.raw.fixesReviewIds)) {
+            existing.fixesReviewIds = u.raw.fixesReviewIds.filter((x) => typeof x === "string" && x.trim())
+          }
+          if (u.nextCtx) {
+            existing.contextFiles = u.nextCtx.contextFiles
+            existing.contextDigest = u.nextCtx.contextDigest
+          }
+          auditEvents.push({ type: "unit-updated", unitId: u.id })
+        }
+        assertAcyclic(t.units)
+        return { auditEvents, result: t }
+      })
+      const projection = await projectBoard(task, { projectRoot, rosterSummary: roster })
+      const affectedSet = new Set(changedIds)
+      const affectedRows = projection.rows.filter((r) => affectedSet.has(r.unitId) || r.dependsOn.some((d) => affectedSet.has(d)))
+      return {
+        ok: true,
+        revision: task.revision,
+        changedUnitIds: changedIds,
+        markdown: renderUnitDeltaMarkdown(projection, changedIds),
+        delta: { affectedRows, alerts: projection.alerts },
+      }
+    }
+
+    const targetId = args.unitId ?? args.unit?.id
+    assertIdentifier(targetId, "unitId")
+
+    if (action === "finish") {
+      const task = await mutateTask(projectRoot, args.taskId, async (t) => {
+        const existing = t.units[targetId]
+        if (!existing) throw new StoreError("UNIT_NOT_FOUND", `包不存在：${targetId}`)
+        if (existing.status !== "reviewing") {
+          throw new StoreError("INVALID_STATE", `仅 reviewing 态包可调用 finish 结案，当前状态为 ${existing.status}`)
+        }
+        existing.status = "done"
+        return {
+          auditEvent: { type: "unit-finished", unitId: targetId, reason: args.reason ?? "" },
+          result: t,
+        }
+      })
+      const projection = await projectBoard(task, { projectRoot, rosterSummary: roster })
+      return { ok: true, revision: task.revision, changedUnitIds: [targetId], markdown: renderUnitDeltaMarkdown(projection, [targetId]), status: "done", alerts: projection.alerts }
+    }
+
+    if (action === "cancel") {
+      const task = await mutateTask(projectRoot, args.taskId, async (t) => {
+        const existing = t.units[targetId]
+        if (!existing) throw new StoreError("UNIT_NOT_FOUND", `包不存在：${targetId}`)
+        if (existing.status === "running") {
+          throw new StoreError("UNIT_RUNNING", `包 ${targetId} 正在运行中，请先调用 tw-dispatch stop`)
+        }
+        if (existing.status === "cancelled") {
+          throw new StoreError("ALREADY_CANCELLED", `包 ${targetId} 已处于 cancelled 态`)
+        }
+        assertUnitLeaseFree(t, targetId, "作废 cancel")
+        existing.status = "cancelled"
+        return {
+          auditEvent: { type: "unit-cancelled", unitId: targetId, reason: args.reason ?? "" },
+          result: t,
+        }
+      })
+      const projection = await projectBoard(task, { projectRoot, rosterSummary: roster })
+      return { ok: true, revision: task.revision, changedUnitIds: [targetId], markdown: renderUnitDeltaMarkdown(projection, [targetId]), status: "cancelled", alerts: projection.alerts }
+    }
+
+    throw new StoreError("INVALID_PARAMS", `未知 tw-unit action：${String(action)}`)
+  }
+
+  async function handleDispatch(args) {
+    const projectRoot = requireAbsoluteProjectRoot(args.projectRoot)
+    const resolvedRoot = await resolveProjectRoot(projectRoot)
+    assertIdentifier(args.taskId, "taskId")
+    const action = args.action
+
+    if (action === "run") {
+      const hasInline = Boolean(args.inlineUnit)
+      const hasUnitId = typeof args.unitId === "string" && args.unitId.length > 0
+      if (hasInline === hasUnitId) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch run 必须传入 unitId 或 inlineUnit 之一（不可同时提供或均缺）")
+      }
+      const preparedInline = hasInline ? await applyUnitSpecPrecheck(projectRoot, args.inlineUnit) : null
+      const targetUnitId = preparedInline ? preparedInline.id : assertIdentifier(args.unitId, "unitId")
+      const dirtyBeforeList = inspectWorkspaceDirty ? await inspectWorkspaceDirty(projectRoot).catch(() => null) : null
+      const dirtyBeforeDigests = dirtyBeforeList ? await captureDirtyBaseline(projectRoot, dirtyBeforeList) : null
+
+      // 锁外预计算，但锁内须比对 unit.contextFiles 未被并发修改，不一致时用最新列表重算，绝不覆盖更新后的 Unit 配置
+      let preSnapContext = null
+      let preSnapFilesKey = null
+      if (!preparedInline) {
+        const { task: curSnap } = await readTask(projectRoot, args.taskId)
+        const curUnit = curSnap.units[targetUnitId]
+        if (curUnit?.contextFiles?.length > 0) {
+          preSnapFilesKey = JSON.stringify(curUnit.contextFiles)
+          preSnapContext = await computeContextDigests(projectRoot, curUnit.contextFiles)
+        }
+      }
+
+      // 第一段：锁内严格占坑（在释放任务锁前同步登记进程活跃启动，避免与并发对账交错）
+      let registeredOwnerLaunchKey = null
+      let prep
+      try {
+        prep = await mutateTask(
+          projectRoot,
+          args.taskId,
+          async (t) => {
+            if (dirtyBeforeDigests && !t.baselineDirtyDigests) {
+              t.baselineDirtyDigests = dirtyBeforeDigests
+            }
+            if (preparedInline) {
+              if (t.units[targetUnitId]) {
+                throw new StoreError("UNIT_EXISTS", `inlineUnit 包已存在：${targetUnitId}`)
+              }
+              t.units[targetUnitId] = {
+                ...preparedInline,
+                status: "pending",
+                authorSessionIds: [],
+                authorModels: [],
+                reworkCount: 0,
+                currentAttemptId: null,
+                latestDeliveryId: null,
+                latestSummary: "",
+              }
+              assertAcyclic(t.units)
+            }
+
+            const unit = t.units[targetUnitId]
+            if (!unit) throw new StoreError("UNIT_NOT_FOUND", `包不存在：${targetUnitId}`)
+            if (unit.status === "cancelled" || unit.status === "running") {
+              throw new StoreError("INVALID_STATE", `包 ${targetUnitId} 当前状态为 ${unit.status}，无法发起 run`)
+            }
+            assertUnitLeaseFree(t, targetUnitId, "发起 run")
+            await assertNoWriteScopeConflict(projectRoot, t, targetUnitId, unit.writeScope)
+            const depOutcome = assertDependenciesSatisfied(t.units, targetUnitId, {
+              force: Boolean(args.force),
+              reason: args.reason ?? "",
+            })
+
+            // 若锁外计算期间 unit.contextFiles 没变化才使用预计算；发生变化则以当前锁内最新 unit.contextFiles 现算，且只写进本轮快照不覆写 unit
+            let attemptContextDigest = { ...(unit.contextDigest ?? {}) }
+            if (unit.contextFiles?.length > 0) {
+              if (preSnapContext && preSnapFilesKey === JSON.stringify(unit.contextFiles)) {
+                attemptContextDigest = preSnapContext.contextDigest
+              } else {
+                attemptContextDigest = (await computeContextDigests(projectRoot, unit.contextFiles)).contextDigest
+              }
+            }
+
+            let existingSession = null
+            if (args.followupToSessionId) {
+              existingSession = t.sessions?.[args.followupToSessionId]
+              if (!existingSession) {
+                throw new StoreError("SESSION_NOT_FOUND", `续聊会话不存在：${args.followupToSessionId}`)
+              }
+              if (existingSession.mode !== "managed") {
+                throw new StoreError("SESSION_MODE_INVALID", `会话 ${args.followupToSessionId} 不是正式受管会话（mode=${existingSession.mode}）`)
+              }
+              if (existingSession.status === "running") {
+                throw new StoreError("SESSION_BUSY", `原会话 ${args.followupToSessionId} 尚未结束，禁止直接续派混淆新旧轮次`)
+              }
+              const hasActiveAttempt = Object.values(t.attempts ?? {}).some(
+                (a) => a.sessionKey === existingSession.sessionKey && IN_FLIGHT_STATES.has(a.transportState),
+              )
+              if (hasActiveAttempt) {
+                throw new StoreError("SESSION_BUSY", `原会话 ${args.followupToSessionId} 尚有未结算轮次，禁止复用`)
+              }
+            }
+
+            const prevAttemptId = unit.currentAttemptId ?? null
+            const attemptId = nextSequenceId(t.attempts, "att")
+            const station = args.station || unit.preferredStation || DEFAULT_KIND_TO_STATION[unit.kind] || "builder"
+            const isRework = Boolean(unit.latestDeliveryId)
+            t.attempts[attemptId] = {
+              attemptId,
+              unitId: targetUnitId,
+              reviewId: null,
+              seatId: null,
+              sessionKey: existingSession?.sessionKey ?? null,
+              role: "owner",
+              transportState: "prepared",
+              launchPending: true,
+              launchPid: process.pid,
+              deliveryId: null,
+              isRework,
+              inputSnapshot: {
+                focus: unit.focus,
+                writeScope: [...unit.writeScope],
+                contextFiles: [...unit.contextFiles],
+                contextDigest: attemptContextDigest,
+                forcedReason: depOutcome.bypassed ? depOutcome.reason : null,
+              },
+            }
+            acquireLease(t, { unitId: targetUnitId, paths: unit.writeScope, attemptId })
+            unit.currentAttemptId = attemptId
+            registeredOwnerLaunchKey = makeLaunchKey(resolvedRoot, args.taskId, attemptId)
+            ACTIVE_LAUNCH_KEYS.add(registeredOwnerLaunchKey)
+
+            return {
+              auditEvent: {
+                type: "dispatch-prepared",
+                unitId: targetUnitId,
+                attemptId,
+                station,
+                forced: depOutcome.bypassed,
+                ...(depOutcome.bypassed ? { forceReason: depOutcome.reason } : {}),
+              },
+              result: {
+                attemptId,
+                prevAttemptId,
+                station,
+                isRework,
+                unitSnapshot: structuredClone(unit),
+                existingSession: existingSession ? structuredClone(existingSession) : null,
+              },
+            }
+          },
+          { createIfMissing: Boolean(preparedInline), title: args.inlineUnit?.title ?? "" },
+        )
+      } catch (err) {
+        if (registeredOwnerLaunchKey) ACTIVE_LAUNCH_KEYS.delete(registeredOwnerLaunchKey)
+        throw err
+      }
+
+      // 第二段与第三段均处于 ACTIVE_LAUNCH_KEYS 生命周期保护内，防止回执尚未落盘时被对账误认冷遗留
+      const allowedOwnerAttempts = new Set([prep.attemptId])
+      const lateCancelMap = new Map()
+      let onBoundConflictErr = null
+      let finalOut
+      let bindConflictCode = null
+      let bindConflictError = null
+      const verifiedConflictKeysToClear = []
+      const cancelResults = []
+
+      try {
+        let launchReceipt
+        try {
+          launchReceipt = await orchestrator.launchOwner({
+            projectRoot,
+            taskId: args.taskId,
+            unit: prep.unitSnapshot,
+            attemptId: prep.attemptId,
+            station: prep.station,
+            modelOverride: args.modelOverride ?? null,
+            followupSession: prep.existingSession,
+            onBound: async ({ sessionKey, session } = {}) => {
+              const obOuter = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : null
+              const obInner = typeof session?.sessionKey === "string" && session.sessionKey.trim() ? session.sessionKey.trim() : null
+              const obKey = obOuter ?? obInner
+              try {
+                await bindAttemptSession(projectRoot, args.taskId, prep.attemptId, {
+                  sessionKey: obKey,
+                  session,
+                  allowedAttemptIds: allowedOwnerAttempts,
+                  expectedRoles: ["owner"],
+                  expectedUnitId: targetUnitId,
+                })
+              } catch (err) {
+                if (
+                  err?.code === "ATTEMPT_REVOKED" ||
+                  err?.code === "SESSION_BIND_CONFLICT" ||
+                  err?.code === "SESSION_IDENTITY_MISMATCH"
+                ) {
+                  const conflictRecs = err?.details?.[0]?.conflictRecords
+                  if (Array.isArray(conflictRecs) && conflictRecs.length > 0) {
+                    for (const rec of conflictRecs) {
+                      lateCancelMap.set(rec.storageKey, { ref: rec.cancelRef, outerKey: rec.outerKey })
+                    }
+                  } else if (obKey) {
+                    const cRef = session ?? { hostSessionId: obKey, sessionKey: obKey }
+                    lateCancelMap.set(obKey, { ref: cRef, outerKey: obKey })
+                  }
+                  if (err.code === "SESSION_BIND_CONFLICT" || err.code === "SESSION_IDENTITY_MISMATCH") {
+                    onBoundConflictErr = err
+                  }
+                }
+                throw err
+              }
+            },
+          })
+        } catch (error) {
+          launchReceipt = error?.confirmedNotStarted === true
+            ? { outcome: "rejected", error: error.message }
+            : { outcome: "unknown", error: error.message }
+        }
+
+        // 第三段：锁内重读回填；严禁覆盖已确认会话身份、已交卷（submittedDigest）或已结算/已撤权轮次；冲突先落盘再报异常
+        finalOut = await mutateTask(projectRoot, args.taskId, async (t) => {
+          const unit = t.units[targetUnitId]
+          const att = t.attempts[prep.attemptId]
+          att.launchPending = false
+
+          const protectedTokens = collectProtectedTokens(t, { excludeAttemptIds: [prep.attemptId] })
+          // 对 onBound 期间暂存进 lateCancelMap 的引用先按他者保护集过滤一遍，防误杀他人在跑实例
+          for (const [k, entry] of lateCancelMap.entries()) {
+            if (!isSafeCancelRef(entry.ref, protectedTokens, { outerKey: entry.outerKey })) {
+              lateCancelMap.delete(k)
+            }
+          }
+
+          const alreadySubmitted = Boolean(att.submittedDigest)
+          const notWaitingLaunch = att.transportState !== "prepared" && att.transportState !== "launching"
+          const incomingOuterKey =
+            typeof launchReceipt?.sessionKey === "string" && launchReceipt.sessionKey.trim()
+              ? launchReceipt.sessionKey.trim()
+              : null
+          const incomingInnerKey =
+            typeof launchReceipt?.session?.sessionKey === "string" && launchReceipt.session.sessionKey.trim()
+              ? launchReceipt.session.sessionKey.trim()
+              : null
+          const effectiveIncomingKey = incomingOuterKey ?? incomingInnerKey
+          const expectedFollowupKey = prep.existingSession?.sessionKey ?? null
+          const anomaly = detectOwnerIdentityAnomaly(t, att, expectedFollowupKey, effectiveIncomingKey, launchReceipt?.session)
+          const hasIdentityConflict = Boolean(onBoundConflictErr) || Boolean(anomaly)
+
+          if (onBoundConflictErr && !bindConflictError) {
+            bindConflictCode = onBoundConflictErr.code
+            bindConflictError = onBoundConflictErr.message
+          }
+
+          const recordAnomalyAndQueueCancel = (anomalyObj, queueAcceptedOrUnknown = true, throwError = true) => {
+            if (!anomalyObj) return
+            if (throwError) {
+              if (!bindConflictCode) bindConflictCode = anomalyObj.code
+              if (!bindConflictError) bindConflictError = anomalyObj.message
+            }
+            for (const rec of anomalyObj.conflictRecords) {
+              const storedKey = recordConflictingSessionInLock(t, att, rec.storageKey, rec.sessionObj) ?? rec.storageKey
+              if (
+                queueAcceptedOrUnknown &&
+                isSafeCancelRef(rec.cancelRef, protectedTokens, { outerKey: rec.outerKey })
+              ) {
+                lateCancelMap.set(storedKey, { ref: rec.cancelRef, outerKey: rec.outerKey })
+              }
+            }
+          }
+
+          // 若已撤权或失败终结却迟到启动（含 onBound 留痕以及 accepted/unknown 回执带来的任何会话/异宿主）
+          if (notWaitingLaunch) {
+            const isRevokedOrDead = ["revoked", "failed", "rejected", "unlocked_abandoned"].includes(att.transportState)
+            if (isRevokedOrDead && (effectiveIncomingKey || anomaly || lateCancelMap.size > 0)) {
+              if (anomaly) {
+                recordAnomalyAndQueueCancel(
+                  anomaly,
+                  launchReceipt.outcome === "accepted" || launchReceipt.outcome === "unknown",
+                  Boolean(onBoundConflictErr),
+                )
+              } else if (effectiveIncomingKey) {
+                const candidateRef = launchReceipt.session ?? { hostSessionId: effectiveIncomingKey, sessionKey: effectiveIncomingKey }
+                if (
+                  (launchReceipt.outcome === "accepted" || launchReceipt.outcome === "unknown") &&
+                  isSafeCancelRef(candidateRef, protectedTokens, { outerKey: effectiveIncomingKey })
+                ) {
+                  lateCancelMap.set(effectiveIncomingKey, { ref: candidateRef, outerKey: effectiveIncomingKey })
+                }
+                if (!att.sessionKey && !hasIdentityConflict && !(att.conflictingSessionKeys?.length > 0)) {
+                  if (launchReceipt.session) {
+                    mergeSessionMetadataInLock(t, effectiveIncomingKey, launchReceipt.session)
+                  }
+                  att.sessionKey = effectiveIncomingKey
+                  appendUnique(unit.authorSessionIds, effectiveIncomingKey)
+                } else if (att.sessionKey === effectiveIncomingKey) {
+                  if (launchReceipt.session) {
+                    mergeSessionMetadataInLock(t, effectiveIncomingKey, launchReceipt.session)
+                  }
+                } else {
+                  recordConflictingSessionInLock(
+                    t,
+                    att,
+                    effectiveIncomingKey,
+                    launchReceipt.session ?? { hostSessionId: effectiveIncomingKey, sessionKey: effectiveIncomingKey },
+                  )
+                }
+              }
+              if (
+                unit.writeScope.length > 0 &&
+                ((att.conflictingSessionKeys?.length ?? 0) > 0 || launchReceipt.outcome === "unknown" || !att.sessionKey)
+              ) {
+                markLeaseRetiredUnsafe(t, targetUnitId, "已终结轮次存在迟到启动、身份矛盾或未知会话，保留保护待 unlock", {
+                  expectedAttemptId: prep.attemptId,
+                })
+              }
+            } else if (hasIdentityConflict) {
+              recordAnomalyAndQueueCancel(anomaly, launchReceipt.outcome === "accepted" || launchReceipt.outcome === "unknown")
+              if (!anomaly) {
+                if (
+                  launchReceipt.outcome !== "rejected" &&
+                  effectiveIncomingKey &&
+                  (!att.sessionKey || att.sessionKey === effectiveIncomingKey)
+                ) {
+                  bindOrVerifySessionInLock(t, att, { sessionKey: effectiveIncomingKey, session: launchReceipt.session, unit })
+                } else if (
+                  att.sessionKey &&
+                  launchReceipt.session &&
+                  (!effectiveIncomingKey || effectiveIncomingKey === att.sessionKey)
+                ) {
+                  mergeSessionMetadataInLock(t, att.sessionKey, launchReceipt.session)
+                }
+              }
+              if (unit.writeScope.length > 0) {
+                markLeaseRetiredUnsafe(
+                  t,
+                  targetUnitId,
+                  `启动发生身份冲突（${bindConflictError}），禁止普通结算释锁`,
+                  { expectedAttemptId: prep.attemptId },
+                )
+              }
+            } else {
+              // 如属窗口内提前交卷/已结算，仅补齐真实会话（且若是 settled 则同步标 session completed）与返工/作者记录，绝不改 unit.status
+              if (effectiveIncomingKey) {
+                bindOrVerifySessionInLock(t, att, { sessionKey: effectiveIncomingKey, session: launchReceipt.session, unit })
+              } else if (att.transportState === "settled" && att.sessionKey && t.sessions?.[att.sessionKey]) {
+                t.sessions[att.sessionKey].status = "completed"
+              }
+              if (launchReceipt.model) {
+                appendUnique(unit.authorModels, `${launchReceipt.model.provider}/${launchReceipt.model.model}`)
+              }
+              if (launchReceipt.outcome === "accepted" && prep.isRework && !att.reworkCounted) {
+                unit.reworkCount = (unit.reworkCount ?? 0) + 1
+                att.reworkCounted = true
+              }
+            }
+            return {
+              auditEvent: {
+                type: "dispatch-late-receipt-merged",
+                unitId: targetUnitId,
+                attemptId: prep.attemptId,
+                currentState: att.transportState,
+                lateCancelAttempted: lateCancelMap.size > 0,
+                identityConflict: Boolean(bindConflictError),
+              },
+              result: {
+                ok: launchReceipt.outcome === "accepted" && lateCancelMap.size === 0 && !bindConflictError,
+                outcome: launchReceipt.outcome,
+                unitId: targetUnitId,
+                attemptId: prep.attemptId,
+                sessionKey: att.sessionKey,
+                mergedWithoutDowngrade: true,
+                lateCancelAttempted: lateCancelMap.size > 0,
+              },
+            }
+          }
+
+          if (launchReceipt.outcome === "rejected" && !hasIdentityConflict && !alreadySubmitted) {
+            att.transportState = "rejected"
+            att.error = launchReceipt.error ?? "launch rejected"
+            releaseLease(t, targetUnitId, { expectedAttemptId: prep.attemptId, allowRetired: false })
+            if (unit.currentAttemptId === prep.attemptId) {
+              unit.currentAttemptId = prep.prevAttemptId
+            }
+            return {
+              auditEvent: { type: "dispatch-rejected", unitId: targetUnitId, attemptId: prep.attemptId, error: att.error },
+              result: { ok: false, outcome: "rejected", unitId: targetUnitId, attemptId: prep.attemptId, error: att.error },
+            }
+          }
+
+          const missingAcceptedKey = launchReceipt.outcome === "accepted" && !incomingOuterKey
+          const contradictoryRejectedAfterSubmit = launchReceipt.outcome === "rejected" && alreadySubmitted
+
+          if (
+            launchReceipt.outcome === "unknown" ||
+            missingAcceptedKey ||
+            hasIdentityConflict ||
+            contradictoryRejectedAfterSubmit
+          ) {
+            if (hasIdentityConflict) {
+              recordAnomalyAndQueueCancel(anomaly, launchReceipt.outcome === "accepted" || launchReceipt.outcome === "unknown")
+              if (unit.writeScope.length > 0) {
+                markLeaseRetiredUnsafe(t, targetUnitId, `启动发生身份冲突（${bindConflictError}），存在待核查多写者`, {
+                  expectedAttemptId: prep.attemptId,
+                })
+              }
+            }
+            const conflictMsg = hasIdentityConflict
+              ? bindConflictError
+              : contradictoryRejectedAfterSubmit
+                ? `实例已生成有效交卷但启动回执矛盾返回 rejected（${launchReceipt.error ?? "rejected"}），保留交付与写租约待对账`
+                : missingAcceptedKey
+                  ? "launch accepted 但缺失 sessionKey"
+                  : (launchReceipt.error ?? "launch outcome unknown")
+            att.error = conflictMsg
+            if (!alreadySubmitted) {
+              att.transportState = "unknown"
+            } else if (contradictoryRejectedAfterSubmit && att.transportState === "prepared") {
+              att.transportState = "unknown"
+            }
+            if (
+              !anomaly &&
+              !contradictoryRejectedAfterSubmit &&
+              launchReceipt.outcome !== "rejected" &&
+              effectiveIncomingKey &&
+              (!att.sessionKey || att.sessionKey === effectiveIncomingKey)
+            ) {
+              // 历史绑定冲突不阻断对原已确立会话（或仅提供内层 sessionKey）宿主元数据的核验补齐
+              bindOrVerifySessionInLock(t, att, { sessionKey: effectiveIncomingKey, session: launchReceipt.session, unit })
+            } else if (
+              !anomaly &&
+              !contradictoryRejectedAfterSubmit &&
+              att.sessionKey &&
+              launchReceipt.session &&
+              (!effectiveIncomingKey || effectiveIncomingKey === att.sessionKey)
+            ) {
+              mergeSessionMetadataInLock(t, att.sessionKey, launchReceipt.session)
+            } else if (!hasIdentityConflict && unit.writeScope.length > 0 && !alreadySubmitted && !att.sessionKey) {
+              markLeaseRetiredUnsafe(t, targetUnitId, "启动未知且未返回合法会话 ID", { expectedAttemptId: prep.attemptId })
+              unit.status = "blocked"
+            }
+            return {
+              auditEvent: {
+                type: "dispatch-unknown",
+                unitId: targetUnitId,
+                attemptId: prep.attemptId,
+                hasSession: Boolean(att.sessionKey),
+                identityAnomalyCode: bindConflictCode,
+                contradictoryRejectedAfterSubmit,
+              },
+              result: {
+                ok: false,
+                outcome: "unknown",
+                unitId: targetUnitId,
+                attemptId: prep.attemptId,
+                sessionKey: att.sessionKey,
+                guidance: att.sessionKey
+                  ? "已保留原绑定会话与写租约，可通过 tw-board / reconcileTask 或 stop 恢复"
+                  : "未获取合法会话 ID，请至宿主界面核查确认未运行或停写后再调 unlock",
+              },
+            }
+          }
+
+          // accepted（无任何身份冲突）
+          bindOrVerifySessionInLock(t, att, { sessionKey: effectiveIncomingKey, session: launchReceipt.session, unit })
+          if (launchReceipt.model) {
+            appendUnique(unit.authorModels, `${launchReceipt.model.provider}/${launchReceipt.model.model}`)
+          }
+          if (prep.isRework && !att.reworkCounted) {
+            unit.reworkCount = (unit.reworkCount ?? 0) + 1
+            att.reworkCounted = true
+          }
+          // 关键：即使在 prepared 期间成员通过 onBound 提前交了卷，也绝不能覆盖已经流转的业务状态
+          if (!alreadySubmitted) {
+            att.transportState = "running"
+            unit.status = "running"
+          } else if (att.hostSettledPendingLaunch === true) {
+            applySettledOwnerInLock(t, unit, att, { allowLeaseRelease: true })
+          }
+
+          return {
+            auditEvent: { type: "dispatch-running", unitId: targetUnitId, attemptId: prep.attemptId, sessionKey: att.sessionKey },
+            result: {
+              ok: true,
+              outcome: "accepted",
+              unitId: targetUnitId,
+              attemptId: prep.attemptId,
+              sessionKey: att.sessionKey,
+              model: launchReceipt.model ?? null,
+              ...(alreadySubmitted ? { mergedWithoutDowngrade: true } : {}),
+            },
+          }
+        })
+      } finally {
+        if (registeredOwnerLaunchKey) ACTIVE_LAUNCH_KEYS.delete(registeredOwnerLaunchKey)
+      }
+
+      for (const [sKey, entry] of lateCancelMap.entries()) {
+        const rec = await orchestrator
+          .cancelSession(entry.ref)
+          .catch((error) => ({ state: "unknown", hostStopRequired: true, error: error.message }))
+        cancelResults.push({ sessionKey: sKey, receipt: rec })
+        if (rec?.state === "stopped" && !rec?.hostStopRequired) {
+          verifiedConflictKeysToClear.push(sKey)
+        }
+      }
+
+      if (verifiedConflictKeysToClear.length > 0) {
+        await mutateTask(projectRoot, args.taskId, async (t) => {
+          const att = t.attempts?.[prep.attemptId]
+          if (!att || !Array.isArray(att.unverifiedConflictingSessions)) {
+            return { noChange: true, result: null }
+          }
+          att.unverifiedConflictingSessions = att.unverifiedConflictingSessions.filter(
+            (k) => !verifiedConflictKeysToClear.includes(k),
+          )
+          return {
+            auditEvent: { type: "conflicting-sessions-verified-stopped", attemptId: prep.attemptId, keys: verifiedConflictKeysToClear },
+            result: null,
+          }
+        }).catch(() => {})
+      }
+
+      if (bindConflictError) {
+        throw new StoreError(bindConflictCode || "SESSION_BIND_CONFLICT", bindConflictError, [
+          {
+            unitId: targetUnitId,
+            attemptId: prep.attemptId,
+            sessionKey: finalOut.sessionKey,
+            ...(cancelResults.length > 0 ? { cancelResults } : {}),
+          },
+        ])
+      }
+      if (finalOut.lateCancelAttempted) {
+        const allStopped =
+          cancelResults.length > 0 && cancelResults.every((c) => c.receipt?.state === "stopped" && !c.receipt?.hostStopRequired)
+        const anyRequested = cancelResults.some((c) => c.receipt?.state === "requested")
+        const anyHostStopRequired = cancelResults.some((c) => Boolean(c.receipt?.hostStopRequired))
+        delete finalOut.lateCancelAttempted
+        finalOut.lateLaunchCancelled = allStopped
+        if (anyRequested && !allStopped) finalOut.lateCancelRequested = true
+        finalOut.lateCancelReceipt = cancelResults.length === 1 ? cancelResults[0].receipt : cancelResults
+        if (!allStopped) {
+          finalOut.hostStopRequired = anyHostStopRequired
+          finalOut.warning = anyRequested
+            ? "已对迟到启动发起取消请求，但尚未收到停写确认；已保留会话记录，unlock 前仍须核验停写"
+            : "已撤权轮次迟到启动成功但宿主未确认停写，请核查宿主或手动停止该会话后再调 unlock"
+        }
+      }
+      return finalOut
+    }
+
+    if (action === "review") {
+      if (!Array.isArray(args.targetUnitIds) || args.targetUnitIds.length === 0) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 必须提供非空 targetUnitIds 数组")
+      }
+      const targetIds = [...new Set(args.targetUnitIds)]
+      targetIds.forEach((id) => assertIdentifier(id, "targetUnitIds"))
+      const mode = args.mode ?? "single"
+      const expectedSeatCount = Array.isArray(args.models) && args.models.length > 0
+        ? args.models.length
+        : Array.isArray(args.stations) && args.stations.length > 0
+          ? args.stations.length
+          : mode === "cross"
+            ? 2
+            : 1
+
+      // 第一段：锁内占用 reviewId、记录单调 createdRevision 并预先分配每席专属 attemptId（同步加入活跃保护）
+      let registeredReviewLaunchKeys = []
+      let prep
+      try {
+        prep = await mutateTask(projectRoot, args.taskId, async (t) => {
+          const targets = []
+          const excludedSessions = new Set()
+          for (const uid of targetIds) {
+            const u = t.units[uid]
+            if (!u) throw new StoreError("UNIT_NOT_FOUND", `审查目标包不存在：${uid}`)
+            if (u.status === "cancelled") throw new StoreError("INVALID_STATE", `已作废包不可发起审查：${uid}`)
+            if (!u.latestDeliveryId) {
+              throw new StoreError("NO_DELIVERY_TO_REVIEW", `包 ${uid} 尚无有效交付，无法发起审查`)
+            }
+            targets.push({ unitId: uid, deliveryId: u.latestDeliveryId })
+            for (const sid of u.authorSessionIds ?? []) excludedSessions.add(sid)
+          }
+          const reviewId = nextSequenceId(t.reviews, "rev")
+          const createdRevision = (t.revision ?? 0) + 1
+          const preSeats = []
+          for (let i = 0; i < expectedSeatCount; i += 1) {
+            const seatId = `seat-${i + 1}`
+            const attemptId = nextSequenceId(t.attempts, "att")
+            t.attempts[attemptId] = {
+              attemptId,
+              unitId: null,
+              reviewId,
+              seatId,
+              sessionKey: null,
+              role: mode === "expert" ? "expert" : "reviewer",
+              transportState: "prepared",
+              launchPending: true,
+              launchPid: process.pid,
+              deliveryId: null,
+            }
+            preSeats.push({
+              seatId,
+              attemptId,
+              sessionKey: null,
+              status: "running",
+              verdict: null,
+              affectedUnitIds: [],
+              severityCounts: { p0: 0, p1: 0, p2: 0 },
+              reportId: null,
+              reportPath: null,
+            })
+          }
+          t.reviews[reviewId] = {
+            reviewId,
+            createdRevision,
+            mode,
+            targets,
+            expectedSeats: preSeats.length,
+            stale: false,
+            resolved: false,
+            seats: preSeats,
+            createdAt: new Date().toISOString(),
+          }
+          registeredReviewLaunchKeys = preSeats.map((s) => makeLaunchKey(resolvedRoot, args.taskId, s.attemptId))
+          for (const k of registeredReviewLaunchKeys) ACTIVE_LAUNCH_KEYS.add(k)
+          return {
+            auditEvent: { type: "review-prepared", reviewId, mode, targets, expectedSeats: preSeats.length },
+            result: {
+              reviewId,
+              targets,
+              excludedSessionIds: [...excludedSessions],
+              targetUnits: targetIds.map((id) => structuredClone(t.units[id])),
+              preSeats: preSeats.map((s) => ({ seatId: s.seatId, attemptId: s.attemptId })),
+            },
+          }
+        })
+      } catch (err) {
+        for (const k of registeredReviewLaunchKeys) ACTIVE_LAUNCH_KEYS.delete(k)
+        throw err
+      }
+
+      // 第二段与第三段均受 ACTIVE_LAUNCH_KEYS 保护，直至第三段回填完才退出活跃集合
+      const expectedByAttempt = new Map(prep.preSeats.map((s) => [s.attemptId, s.seatId]))
+      const expectedBySeat = new Map(prep.preSeats.map((s) => [s.seatId, s.attemptId]))
+      const expectedAttemptSet = new Set(expectedByAttempt.keys())
+      const expectedReviewRole = mode === "expert" ? "expert" : "reviewer"
+      const sessionsToCancel = []
+      let receiptValidationError = null
+      let reviewRecord
+
+      try {
+        let seatPlans
+        try {
+          seatPlans = await orchestrator.launchReviewSeats({
+            projectRoot,
+            taskId: args.taskId,
+            reviewId: prep.reviewId,
+            mode,
+            targets: prep.targets,
+            targetUnits: prep.targetUnits,
+            excludedSessionIds: prep.excludedSessionIds,
+            stations: args.stations ?? null,
+            models: args.models ?? null,
+            focus: args.focus ?? "",
+            contextFiles: args.contextFiles ?? [],
+            seats: prep.preSeats,
+            onBound: async ({ attemptId, sessionKey, session }) => {
+              if (!attemptId || !expectedByAttempt.has(attemptId)) {
+                throw new StoreError(
+                  "REVIEW_ATTEMPT_FORBIDDEN",
+                  `审查绑定回调尝试绑定非本次预占席位的执行编号：${String(attemptId)}`,
+                )
+              }
+              await bindAttemptSession(projectRoot, args.taskId, attemptId, {
+                sessionKey,
+                session,
+                allowedAttemptIds: expectedAttemptSet,
+                expectedRoles: [expectedReviewRole],
+                expectedReviewId: prep.reviewId,
+              })
+            },
+          })
+          if (!Array.isArray(seatPlans) || seatPlans.length === 0) {
+            throw new StoreError("NO_REVIEW_SEATS", "未能为本次审查创建任何有效非作者席位")
+          }
+        } catch (err) {
+          await mutateTask(projectRoot, args.taskId, async (t) => {
+            const rev = t.reviews[prep.reviewId]
+            for (const seat of rev?.seats ?? []) {
+              finalizeUnmatchedReviewSeatInLock(t.attempts[seat.attemptId], seat)
+            }
+            if (rev && rev.seats.every((s) => s.status === "completed" || s.status === "failed")) {
+              rev.resolved = true
+            }
+            return { auditEvent: { type: "review-launch-error", reviewId: prep.reviewId, error: err.message }, result: rev }
+          }).catch(() => {})
+          throw err
+        }
+
+        // 第三段：严格仅接受属于本审查 preSeats 预占的 attemptId；检查同批重复席位；严禁误杀他人持有会话
+        reviewRecord = await mutateTask(projectRoot, args.taskId, async (t) => {
+          const rev = t.reviews[prep.reviewId]
+          const latestAuthors = new Set()
+          for (const target of rev.targets) {
+            const u = t.units[target.unitId]
+            for (const sid of collectUnitAuthorIdentities(t, target.unitId)) latestAuthors.add(sid)
+            if (!u || u.latestDeliveryId !== target.deliveryId) {
+              rev.stale = true
+            }
+          }
+
+          // 两趟统一匹配解析：先校验结构与非空会话，再确定显式与匿名席位，避免重名 seatId 或残留僵尸
+          const resolvedPlans = new Array(seatPlans.length).fill(null)
+          const seenAttemptIds = new Set()
+          const seenSeatIds = new Set()
+          const invalidatedAttemptIds = new Set()
+
+          for (let i = 0; i < seatPlans.length; i += 1) {
+            const sp = seatPlans[i]
+            if (!sp || typeof sp !== "object" || Array.isArray(sp)) {
+              receiptValidationError = new StoreError("INVALID_REVIEW_RECEIPT", `审查回执第 ${i + 1} 项不是有效对象`)
+              break
+            }
+            if (sp.sessionKey !== undefined && (typeof sp.sessionKey !== "string" || !sp.sessionKey.trim())) {
+              receiptValidationError = new StoreError("INVALID_REVIEW_RECEIPT", `审查回执第 ${i + 1} 项包含空白 sessionKey`)
+              break
+            }
+            if (sp.session?.sessionKey !== undefined && (typeof sp.session.sessionKey !== "string" || !sp.session.sessionKey.trim())) {
+              receiptValidationError = new StoreError("INVALID_REVIEW_RECEIPT", `审查回执第 ${i + 1} 项包含空白 session.sessionKey`)
+              break
+            }
+            if (sp.attemptId) {
+              if (!expectedByAttempt.has(sp.attemptId)) {
+                receiptValidationError = new StoreError(
+                  "REVIEW_ATTEMPT_FORBIDDEN",
+                  `审查回执尝试使用未预占或外部所属的执行编号：${sp.attemptId}`,
+                )
+                break
+              }
+              if (sp.seatId && expectedByAttempt.get(sp.attemptId) !== sp.seatId) {
+                receiptValidationError = new StoreError(
+                  "REVIEW_SEAT_MISMATCH",
+                  `审查回执 seatId (${sp.seatId}) 与 attemptId (${sp.attemptId}) 归属矛盾`,
+                )
+                break
+              }
+            }
+            const isExplicitSeat = Boolean(sp.attemptId || (sp.seatId && expectedBySeat.has(sp.seatId)))
+            if (!isExplicitSeat) continue
+
+            const targetAttemptId = sp.attemptId ?? expectedBySeat.get(sp.seatId)
+            const targetSeatId = sp.seatId ?? expectedByAttempt.get(targetAttemptId)
+            if (seenAttemptIds.has(targetAttemptId) || seenSeatIds.has(targetSeatId)) {
+              receiptValidationError = new StoreError(
+                "REVIEW_DUPLICATE_SEAT",
+                `审查回执在同批中重复指定席位或执行编号：${targetAttemptId} / ${targetSeatId}`,
+              )
+              break
+            }
+            seenAttemptIds.add(targetAttemptId)
+            seenSeatIds.add(targetSeatId)
+            resolvedPlans[i] = { sp, targetAttemptId, targetSeatId, isExtra: false }
+          }
+
+          if (!receiptValidationError) {
+            for (let i = 0; i < seatPlans.length; i += 1) {
+              if (resolvedPlans[i]) continue
+              const sp = seatPlans[i]
+              if (sp.seatId) {
+                if (seenSeatIds.has(sp.seatId)) {
+                  receiptValidationError = new StoreError(
+                    "REVIEW_DUPLICATE_SEAT",
+                    `审查回执在同批中重复指定额外席位：${sp.seatId}`,
+                  )
+                  break
+                }
+                seenSeatIds.add(sp.seatId)
+                resolvedPlans[i] = { sp, targetAttemptId: null, targetSeatId: sp.seatId, isExtra: true }
+              } else {
+                const freeSeat = rev.seats.find((s) => !seenAttemptIds.has(s.attemptId)) ?? null
+                if (freeSeat) {
+                  seenAttemptIds.add(freeSeat.attemptId)
+                  seenSeatIds.add(freeSeat.seatId)
+                  resolvedPlans[i] = { sp, targetAttemptId: freeSeat.attemptId, targetSeatId: freeSeat.seatId, isExtra: false }
+                } else {
+                  resolvedPlans[i] = { sp, targetAttemptId: null, targetSeatId: null, isExtra: true }
+                }
+              }
+            }
+          }
+
+          // 全量席位身份/作者/同批冲突审计（分别独立反查外/内键与宿主，绝不因外层不匹配遗漏内层早交席位）
+          const batchHostByKey = new Map()
+          const resolveMappedAttemptIds = (idx, sp) => {
+            const ids = new Set()
+            if (resolvedPlans[idx]?.targetAttemptId) ids.add(resolvedPlans[idx].targetAttemptId)
+            if (sp && typeof sp === "object" && !Array.isArray(sp)) {
+              if (sp.attemptId && expectedByAttempt.has(sp.attemptId)) ids.add(sp.attemptId)
+              if (sp.seatId && expectedBySeat.has(sp.seatId)) ids.add(expectedBySeat.get(sp.seatId))
+              const spOuter = typeof sp.sessionKey === "string" && sp.sessionKey.trim() ? sp.sessionKey.trim() : null
+              const spInner = typeof sp.session?.sessionKey === "string" && sp.session.sessionKey.trim() ? sp.session.sessionKey.trim() : null
+              for (const ck of [spOuter, spInner].filter(Boolean)) {
+                for (const s of rev.seats) {
+                  if (s.sessionKey === ck || t.attempts?.[s.attemptId]?.sessionKey === ck) {
+                    ids.add(s.attemptId)
+                  }
+                }
+              }
+            }
+            return [...ids]
+          }
+          const invalidateMapped = (attemptIds, err, extra = null) => {
+            for (const aid of attemptIds) {
+              invalidatedAttemptIds.add(aid)
+              invalidateReviewAttemptInLock(t, t.attempts?.[aid], {
+                code: err.code,
+                message: err.message,
+                ...(extra ?? {}),
+              })
+            }
+          }
+
+          for (let idx = 0; idx < seatPlans.length; idx += 1) {
+            const sp = resolvedPlans[idx]?.sp ?? seatPlans[idx]
+            if (!sp || typeof sp !== "object" || Array.isArray(sp)) continue
+            const mappedAttemptIds = resolveMappedAttemptIds(idx, sp)
+            const primaryAttemptId = mappedAttemptIds[0] ?? null
+            const primaryAtt = primaryAttemptId ? t.attempts?.[primaryAttemptId] : null
+            const spOuter = typeof sp.sessionKey === "string" && sp.sessionKey.trim() ? sp.sessionKey.trim() : null
+            const spInner = typeof sp.session?.sessionKey === "string" && sp.session.sessionKey.trim() ? sp.session.sessionKey.trim() : null
+
+            if (spOuter && spInner && spOuter !== spInner) {
+              const err = new StoreError(
+                "SESSION_IDENTITY_MISMATCH",
+                `审查回执外层 sessionKey (${spOuter}) 与内部 session.sessionKey (${spInner}) 不一致`,
+              )
+              if (!receiptValidationError) receiptValidationError = err
+              invalidateMapped(mappedAttemptIds, err)
+              continue
+            }
+
+            const effectiveKey = spOuter ?? spInner ?? primaryAtt?.sessionKey ?? null
+            const conflictingBoundAtt = mappedAttemptIds
+              .map((aid) => t.attempts?.[aid])
+              .find((a) => a && effectiveKey && a.sessionKey && a.sessionKey !== effectiveKey)
+            if (conflictingBoundAtt) {
+              const err = new StoreError(
+                "SESSION_BIND_CONFLICT",
+                `审查席位 ${conflictingBoundAtt.attemptId} 已绑定 ${conflictingBoundAtt.sessionKey}，禁止改绑为 ${effectiveKey}`,
+              )
+              if (!receiptValidationError) receiptValidationError = err
+              invalidateMapped(mappedAttemptIds, err)
+              continue
+            }
+
+            const existingSess = effectiveKey ? t.sessions?.[effectiveKey] : null
+            const existingHostTok = existingSess ? stableHostIdentity(existingSess, effectiveKey) : null
+            const incomingHostTok = sp.session ? stableHostIdentity(sp.session, effectiveKey) : null
+
+            if (existingHostTok && incomingHostTok && existingHostTok !== incomingHostTok) {
+              const err = new StoreError(
+                "SESSION_IDENTITY_MISMATCH",
+                `审查席位 ${primaryAttemptId ?? sp.seatId ?? "?"} 同键宿主身份矛盾（${existingHostTok} vs ${incomingHostTok}）`,
+              )
+              if (!receiptValidationError) receiptValidationError = err
+              invalidateMapped(mappedAttemptIds, err)
+              continue
+            }
+
+            // P1-2：核对同批其他席位是否以相同 sessionKey 返回了不同 hostSessionId
+            const activeHostTok = incomingHostTok ?? existingHostTok
+            if (effectiveKey && activeHostTok) {
+              const prevBatch = batchHostByKey.get(effectiveKey)
+              if (prevBatch && prevBatch.hostToken !== activeHostTok) {
+                const err = new StoreError(
+                  "SESSION_IDENTITY_MISMATCH",
+                  `审查同批不同席位返回同键异宿主身份（${effectiveKey}: ${prevBatch.hostToken} vs ${activeHostTok}）`,
+                )
+                if (!receiptValidationError) receiptValidationError = err
+                invalidateMapped([...prevBatch.attemptIds], err)
+                invalidateMapped(mappedAttemptIds, err)
+                continue
+              }
+              if (!prevBatch) {
+                batchHostByKey.set(effectiveKey, { hostToken: activeHostTok, attemptIds: new Set(mappedAttemptIds) })
+              } else {
+                for (const aid of mappedAttemptIds) prevBatch.attemptIds.add(aid)
+              }
+            }
+
+            const mergedSess = sp.session ? { ...(existingSess ?? {}), ...sp.session } : existingSess
+            const candidateAuthorIds = [
+              ...extractScopedTokens(effectiveKey, mergedSess),
+              ...(spInner && spInner !== effectiveKey ? extractScopedTokens(spInner, mergedSess) : []),
+            ]
+            if (candidateAuthorIds.some((id) => latestAuthors.has(id))) {
+              const err = new StoreError(
+                "NON_AUTHOR_VIOLATION",
+                `审查回执席位 ${primaryAttemptId ?? sp.seatId ?? "?"} 命中目标包历史作者身份，禁止伪装独立审查`,
+              )
+              if (!receiptValidationError) receiptValidationError = err
+              if (mappedAttemptIds.length > 0) {
+                invalidateMapped(mappedAttemptIds, err, { sessionKey: effectiveKey, session: mergedSess })
+              } else if (effectiveKey && mergedSess) {
+                mergeSessionMetadataInLock(t, effectiveKey, mergedSess)
+              }
+            }
+          }
+
+          if (receiptValidationError) {
+            const reviewAttIds = (rev.seats ?? []).map((s) => s.attemptId)
+            const validEarlyAttemptIds = reviewAttIds.filter((aid) => {
+              const a = t.attempts?.[aid]
+              return Boolean(a?.submittedDigest) && !a?.identityInvalidated && !invalidatedAttemptIds.has(aid)
+            })
+            // 将本批回执中已核实无害且属合法早交席位补齐的宿主元数据同步吸收进保护集
+            for (let idx = 0; idx < seatPlans.length; idx += 1) {
+              const sp = resolvedPlans[idx]?.sp ?? seatPlans[idx]
+              if (!sp || typeof sp !== "object" || Array.isArray(sp)) continue
+              const mappedAttIds = resolveMappedAttemptIds(idx, sp)
+              if (mappedAttIds.length !== 1 || !validEarlyAttemptIds.includes(mappedAttIds[0])) continue
+              const validAtt = t.attempts?.[mappedAttIds[0]]
+              const validKey = validAtt?.sessionKey
+              if (!validKey || !sp.session) continue
+              const spOuter = typeof sp.sessionKey === "string" && sp.sessionKey.trim() ? sp.sessionKey.trim() : null
+              const spInner = typeof sp.session?.sessionKey === "string" && sp.session.sessionKey.trim() ? sp.session.sessionKey.trim() : null
+              if (spOuter && spOuter !== validKey) continue
+              if (spInner && spInner !== validKey) continue
+              mergeSessionMetadataInLock(t, validKey, sp.session)
+            }
+            const protectedTokens = collectProtectedTokens(t, {
+              excludeAttemptIds: reviewAttIds,
+              extraProtectedAttemptIds: validEarlyAttemptIds,
+            })
+
+            for (let idx = 0; idx < seatPlans.length; idx += 1) {
+              const item = resolvedPlans[idx]
+              const sp = item?.sp ?? seatPlans[idx]
+              if (!sp || typeof sp !== "object" || Array.isArray(sp)) continue
+              const mappedAttIds = item?.targetAttemptId ? [item.targetAttemptId] : resolveMappedAttemptIds(idx, sp)
+              const matchedAtt = mappedAttIds.length === 1 ? t.attempts?.[mappedAttIds[0]] : null
+              if (matchedAtt?.submittedDigest && !invalidatedAttemptIds.has(matchedAtt.attemptId) && !matchedAtt.identityInvalidated) {
+                const spOuter = typeof sp.sessionKey === "string" && sp.sessionKey.trim() ? sp.sessionKey.trim() : null
+                const spInner = typeof sp.session?.sessionKey === "string" && sp.session.sessionKey.trim() ? sp.session.sessionKey.trim() : null
+                if ((!spOuter || spOuter === matchedAtt.sessionKey) && (!spInner || spInner === matchedAtt.sessionKey)) {
+                  continue
+                }
+              }
+              const candidateRef = sp.session ?? (sp.sessionKey ? { hostSessionId: sp.sessionKey, sessionKey: sp.sessionKey } : null)
+              if (isSafeCancelRef(candidateRef, protectedTokens, { outerKey: sp.sessionKey, requireMatchingOuterInner: true })) {
+                sessionsToCancel.push(candidateRef)
+              }
+            }
+            for (const seat of rev.seats) {
+              const seatAtt = t.attempts?.[seat.attemptId]
+              if (invalidatedAttemptIds.has(seat.attemptId)) {
+                if (seatAtt) {
+                  seatAtt.launchPending = false
+                  seatAtt.transportState = "rejected"
+                  seatAtt.failureCode = receiptValidationError.code
+                }
+                seat.status = "failed"
+                seat.verdict = null
+                seat.error = receiptValidationError.code
+                seat.invalidatedReason = receiptValidationError.message
+              } else {
+                finalizeUnmatchedReviewSeatInLock(seatAtt, seat)
+              }
+            }
+            rev.resolved = rev.seats.every((s) => s.status === "completed" || s.status === "failed")
+            return {
+              auditEvent: {
+                type: "review-launch-receipt-invalid",
+                reviewId: prep.reviewId,
+                code: receiptValidationError.code,
+                error: receiptValidationError.message,
+              },
+              result: rev,
+            }
+          }
+
+          const reservedSeatIds = new Set([
+            ...rev.seats.map((s) => s.seatId),
+            ...resolvedPlans.map((p) => p?.targetSeatId).filter(Boolean),
+          ])
+          const reviewProtectedForAuthorErr = collectProtectedTokens(t, {
+            excludeAttemptIds: (rev.seats ?? []).map((s) => s.attemptId),
+          })
+
+          for (const item of resolvedPlans) {
+            const { sp, targetAttemptId, targetSeatId, isExtra } = item
+            let attemptId = targetAttemptId
+            let seat = attemptId ? rev.seats.find((s) => s.attemptId === attemptId) : null
+
+            // 仅超出预占的真实额外席位分配全新未使用 attemptId 与无重名 seatId
+            if (isExtra || !seat) {
+              attemptId = nextSequenceId(t.attempts, "att")
+              let newSeatId
+              if (targetSeatId && !rev.seats.some((s) => s.seatId === targetSeatId)) {
+                newSeatId = targetSeatId
+              } else {
+                let candidateIdx = rev.seats.length + 1
+                while (reservedSeatIds.has(`seat-${candidateIdx}`) || rev.seats.some((s) => s.seatId === `seat-${candidateIdx}`)) {
+                  candidateIdx += 1
+                }
+                newSeatId = `seat-${candidateIdx}`
+              }
+              reservedSeatIds.add(newSeatId)
+              t.attempts[attemptId] = {
+                attemptId,
+                unitId: null,
+                reviewId: prep.reviewId,
+                seatId: newSeatId,
+                sessionKey: null,
+                role: mode === "expert" ? "expert" : "reviewer",
+                transportState: "prepared",
+                launchPending: false,
+                deliveryId: null,
+              }
+              seat = {
+                seatId: newSeatId,
+                attemptId,
+                sessionKey: null,
+                status: "running",
+                verdict: null,
+                affectedUnitIds: [],
+                severityCounts: { p0: 0, p1: 0, p2: 0 },
+                reportId: null,
+                reportPath: null,
+              }
+              rev.seats.push(seat)
+            }
+
+            const att = t.attempts[attemptId]
+            att.launchPending = false
+
+            const seatEffectiveKey =
+              (typeof sp.sessionKey === "string" && sp.sessionKey.trim() ? sp.sessionKey.trim() : null) ??
+              (typeof sp.session?.sessionKey === "string" && sp.session.sessionKey.trim() ? sp.session.sessionKey.trim() : null)
+            const candIds = extractScopedTokens(seatEffectiveKey ?? att.sessionKey, sp.session)
+            if (candIds.some((id) => latestAuthors.has(id))) {
+              att.transportState = "rejected"
+              att.failureCode = "NON_AUTHOR_VIOLATION"
+              seat.status = "failed"
+              seat.verdict = null
+              seat.error = "NON_AUTHOR_VIOLATION"
+              seat.invalidatedReason = "命中目标包历史作者身份，作废该审查席位"
+              const candidateRef = sp.session ?? (sp.sessionKey ? { hostSessionId: sp.sessionKey, sessionKey: sp.sessionKey } : null)
+              if (isSafeCancelRef(candidateRef, reviewProtectedForAuthorErr, { outerKey: sp.sessionKey, requireMatchingOuterInner: true })) {
+                sessionsToCancel.push(candidateRef)
+              }
+              continue
+            }
+            if (seatEffectiveKey && sp.outcome !== "rejected") {
+              bindOrVerifySessionInLock(t, att, { sessionKey: seatEffectiveKey, session: sp.session, seat })
+            }
+            if (att.submittedDigest) {
+              if ((att.transportState === "prepared" || att.transportState === "launching") && sp.outcome === "accepted" && sp.sessionKey) {
+                att.transportState = "running"
+              }
+              if (att.hostSettledPendingLaunch === true) {
+                applySettledReviewerInLock(t, att)
+              } else if (att.transportState === "settled" && att.sessionKey && t.sessions?.[att.sessionKey]) {
+                t.sessions[att.sessionKey].status = "completed"
+              }
+              continue
+            }
+            if (att.transportState === "prepared" || att.transportState === "launching") {
+              if (sp.outcome === "rejected") {
+                att.transportState = "rejected"
+                seat.status = "failed"
+              } else if (sp.outcome === "unknown" || !sp.sessionKey) {
+                att.transportState = "unknown"
+              } else {
+                att.transportState = "running"
+              }
+            }
+          }
+
+          for (const seat of rev.seats) {
+            finalizeUnmatchedReviewSeatInLock(t.attempts[seat.attemptId], seat)
+          }
+          rev.expectedSeats = rev.seats.length
+          rev.resolved = rev.seats.every((s) => s.status === "completed" || s.status === "failed")
+          return {
+            auditEvent: { type: "review-started", reviewId: prep.reviewId, stale: rev.stale, seats: rev.seats.length },
+            result: rev,
+          }
+        })
+      } finally {
+        for (const k of registeredReviewLaunchKeys) ACTIVE_LAUNCH_KEYS.delete(k)
+      }
+
+      for (const sRef of sessionsToCancel) {
+        await orchestrator.cancelSession(sRef).catch(() => {})
+      }
+      if (receiptValidationError) {
+        throw receiptValidationError
+      }
+      if (sessionsToCancel.length > 0) {
+        throw new StoreError("NON_AUTHOR_VIOLATION", "检测到候选审查者匹配了目标包历史作者，已拒绝并触发清理")
+      }
+
+      return { ok: true, review: reviewRecord }
+    }
+
+    if (action === "stop") {
+      assertIdentifier(args.unitId, "unitId")
+      if (typeof args.reason !== "string" || !args.reason.trim()) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch stop 必须提供非空 reason")
+      }
+      const stopped = await mutateTask(projectRoot, args.taskId, async (t) => {
+        const unit = t.units[args.unitId]
+        if (!unit) throw new StoreError("UNIT_NOT_FOUND", `包不存在：${args.unitId}`)
+        const curAtt = unit.currentAttemptId ? t.attempts[unit.currentAttemptId] : null
+        const lease = t.writeLeases?.[args.unitId]
+        const inFlightAtt =
+          (curAtt && IN_FLIGHT_STATES.has(curAtt.transportState) ? curAtt : null) ??
+          Object.values(t.attempts ?? {}).find(
+            (a) => a.role === "owner" && a.unitId === args.unitId && IN_FLIGHT_STATES.has(a.transportState),
+          )
+        const hasActiveLease = lease?.state === "active"
+        if (unit.status !== "running" && !inFlightAtt && !hasActiveLease) {
+          throw new StoreError("INVALID_STATE", `包 ${args.unitId} 当前无运行实例或未释放活跃租约（status=${unit.status}），无需 stop`)
+        }
+
+        const targetAtt = inFlightAtt ?? curAtt
+        const sessionRefs = []
+        if (targetAtt) {
+          const allKeys = new Set([
+            ...(targetAtt.sessionKey ? [targetAtt.sessionKey] : []),
+            ...(targetAtt.conflictingSessionKeys ?? []),
+          ])
+          if (IN_FLIGHT_STATES.has(targetAtt.transportState)) {
+            targetAtt.transportState = "revoked"
+            targetAtt.stopReason = args.reason.trim()
+          }
+          const protectedOnStop = collectProtectedTokens(t, {
+            excludeAttemptIds: targetAtt ? [targetAtt.attemptId] : [],
+          })
+          for (const sk of allKeys) {
+            const sess = t.sessions?.[sk]
+            const ref = sess
+              ? { runner: sess.runner, hostSessionId: sess.hostSessionId ?? (sess.sessionKey ?? sk), sessionKey: sess.sessionKey ?? sk }
+              : { hostSessionId: sk, sessionKey: sk }
+            if (isSafeCancelRef(ref, protectedOnStop, { outerKey: sess?.sessionKey ?? sk })) {
+              sessionRefs.push(ref)
+            }
+          }
+        }
+        const retired = markLeaseRetiredUnsafe(t, args.unitId, args.reason.trim(), {
+          expectedAttemptId: targetAtt?.attemptId ?? null,
+        })
+        unit.status = "blocked"
+        return {
+          auditEvent: { type: "unit-stopped", unitId: args.unitId, attemptId: targetAtt?.attemptId ?? null, reason: args.reason.trim() },
+          result: {
+            unitId: args.unitId,
+            attemptId: targetAtt?.attemptId ?? null,
+            sessionRefs,
+            leaseState: retired ? retired.state : (t.writeLeases?.[args.unitId]?.state ?? null),
+          },
+        }
+      })
+
+      let cancelReceipt = { state: "unknown" }
+      if (stopped.sessionRefs.length > 0) {
+        const receipts = []
+        for (const sRef of stopped.sessionRefs) {
+          const r = await orchestrator.cancelSession(sRef).catch(() => ({ state: "unknown", hostStopRequired: true }))
+          receipts.push(r)
+        }
+        cancelReceipt = receipts.length === 1
+          ? receipts[0]
+          : {
+              state: receipts.every((r) => r.state === "stopped" && !r.hostStopRequired) ? "stopped" : "unknown",
+              hostStopRequired: receipts.some((r) => Boolean(r.hostStopRequired)),
+              receipts,
+            }
+      }
+
+      return {
+        ok: true,
+        unitId: stopped.unitId,
+        status: "blocked",
+        leaseState: stopped.leaseState,
+        cancelReceipt,
+        ...(cancelReceipt?.hostStopRequired
+          ? { warning: "目标宿主不支持外部物理强停，请在宿主界面手动停止该会话并在确认停写后再调用 unlock" }
+          : {}),
+      }
+    }
+
+    if (action === "unlock") {
+      assertIdentifier(args.unitId, "unitId")
+      if (typeof args.verificationNote !== "string" || !args.verificationNote.trim()) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch unlock 必须提供非空 verificationNote 核查说明")
+      }
+
+      const { task: snapshot } = await readTask(projectRoot, args.taskId)
+      const lease = snapshot.writeLeases?.[args.unitId]
+      if (!lease || lease.state !== "retired_unsafe") {
+        throw new StoreError("LEASE_NOT_RETIRED", `包 ${args.unitId} 当前不存在需要解锁的 retired_unsafe 写租约`)
+      }
+      const expectedAttemptId = lease.attemptId ?? null
+      const att = expectedAttemptId ? snapshot.attempts?.[expectedAttemptId] : null
+      // 严禁在任何远端启动尚未落盘回来前提前解锁（即使已通过 onBound 写入 sessionKey）；冷恢复遗留须先 reconcileTask 清理
+      if (att?.launchPending === true) {
+        const hint = isLaunchStillInFlight(att, makeLaunchKey(resolvedRoot, args.taskId, expectedAttemptId))
+          ? "宿主启动请求仍在途等待回执，请等待启动落盘后再核查解锁"
+          : "发现冷重启或异常中断遗留的未收口启动标记，请先运行 reconcileTask 对账收敛后再核查解锁"
+        throw new StoreError("LAUNCH_STILL_IN_FLIGHT", `关联执行实例 ${expectedAttemptId}：${hint}`)
+      }
+
+      const buildInspectProfile = (sKey, sess) => {
+        const runner = sess?.runner ?? ""
+        const sessionKey = sess?.sessionKey ?? sKey
+        const hostSessionId = sess?.hostSessionId ?? sessionKey
+        return {
+          target: { ...(runner ? { runner } : {}), hostSessionId, sessionKey },
+          fingerprint: JSON.stringify([runner, hostSessionId, sessionKey]),
+        }
+      }
+
+      const sessionsToInspect = new Set([
+        ...(att?.sessionKey ? [att.sessionKey] : []),
+        ...(att?.lateConflictingSessionKey ? [att.lateConflictingSessionKey] : []),
+        ...(att?.conflictingSessionKeys ?? []),
+      ])
+      const inspectedProfiles = new Map()
+      for (const sKey of sessionsToInspect) {
+        const { target, fingerprint } = buildInspectProfile(sKey, snapshot.sessions?.[sKey])
+        inspectedProfiles.set(sKey, fingerprint)
+        const obs = await orchestrator
+          .inspectSession(target)
+          .catch(() => ({ state: "unknown" }))
+        if (obs?.state === "running") {
+          throw new StoreError(
+            "SESSION_STILL_RUNNING",
+            `关联会话 ${sKey} 仍在宿主中运行，请先在宿主侧停止写者后再解锁`,
+          )
+        }
+      }
+
+      return mutateTask(projectRoot, args.taskId, async (t) => {
+        const curAtt = expectedAttemptId ? t.attempts?.[expectedAttemptId] : null
+        if (curAtt?.launchPending === true) {
+          throw new StoreError("LAUNCH_STILL_IN_FLIGHT", `关联执行实例 ${expectedAttemptId} 仍在启动中或未对账清理`)
+        }
+        const currentKeys = new Set([
+          ...(curAtt?.sessionKey ? [curAtt.sessionKey] : []),
+          ...(curAtt?.lateConflictingSessionKey ? [curAtt.lateConflictingSessionKey] : []),
+          ...(curAtt?.conflictingSessionKeys ?? []),
+        ])
+        for (const ck of currentKeys) {
+          const { fingerprint } = buildInspectProfile(ck, t.sessions?.[ck])
+          if (!inspectedProfiles.has(ck) || inspectedProfiles.get(ck) !== fingerprint) {
+            throw new StoreError(
+              "SESSION_SET_CHANGED_CONFLICT",
+              `解锁探测期间会话 ${ck} 发生变化或未完整核验，请重新探测停写后再解锁`,
+            )
+          }
+        }
+        unlockRetiredLease(t, args.unitId, { expectedAttemptId })
+        if (curAtt) {
+          if (IN_FLIGHT_STATES.has(curAtt.transportState)) {
+            curAtt.transportState = "unlocked_abandoned"
+          }
+          if (Array.isArray(curAtt.unverifiedConflictingSessions)) {
+            curAtt.unverifiedConflictingSessions = []
+          }
+        }
+        const unlockedUnit = t.units?.[args.unitId]
+        if (
+          unlockedUnit &&
+          unlockedUnit.status !== "cancelled" &&
+          unlockedUnit.currentAttemptId === expectedAttemptId &&
+          !curAtt?.deliveryId
+        ) {
+          unlockedUnit.status = "blocked"
+        }
+        return {
+          auditEvent: {
+            type: "lease-unlocked",
+            unitId: args.unitId,
+            attemptId: expectedAttemptId,
+            verificationNote: args.verificationNote.trim(),
+          },
+          result: { ok: true, unitId: args.unitId, status: t.units[args.unitId]?.status ?? "blocked", leaseCleared: true },
+        }
+      })
+    }
+
+    throw new StoreError("INVALID_PARAMS", `未知 tw-dispatch action：${String(action)}`)
+  }
+
+  async function handleSubmit(args, callerContext = {}) {
+    const projectRoot = requireAbsoluteProjectRoot(args.projectRoot)
+    assertIdentifier(args.taskId, "taskId")
+    if (args.status !== "completed" && args.status !== "blocked") {
+      throw new StoreError("INVALID_PARAMS", `tw-submit status 必须为 completed 或 blocked：收到 ${String(args.status)}`)
+    }
+    if (args.verdict !== undefined && args.verdict !== "approved" && args.verdict !== "changes_requested") {
+      throw new StoreError("INVALID_PARAMS", `verdict 必须为 approved 或 changes_requested：收到 ${String(args.verdict)}`)
+    }
+    if (args.severityCounts !== undefined) {
+      for (const k of ["p0", "p1", "p2"]) {
+        const v = args.severityCounts?.[k]
+        if (v !== undefined && (!Number.isInteger(v) || v < 0)) {
+          throw new StoreError("INVALID_PARAMS", `severityCounts.${k} 必须为非负整数`)
+        }
+      }
+    }
+    if (args.reportPath !== undefined && args.reportMarkdown !== undefined) {
+      throw new StoreError("INVALID_PARAMS", "reportPath 与 reportMarkdown 互斥，只能传其一")
+    }
+    if (typeof args.summary !== "string" || !args.summary.trim()) {
+      throw new StoreError("INVALID_PARAMS", "summary 必须是非空字符串")
+    }
+
+    // 强制由宿主注入受信任原始执行轮次与调用会话，绝不允许任何缺失会话跳过防伪校验
+    const boundAttemptId = callerContext?.boundAttemptId
+    if (typeof boundAttemptId !== "string" || !boundAttemptId.trim()) {
+      throw new StoreError("MISSING_ATTEMPT_BINDING", "tw-submit 缺少宿主注入的原始 boundAttemptId，拒绝交卷")
+    }
+    const callerSessionKey = callerContext?.callerSessionKey
+    if (typeof callerSessionKey !== "string" || !callerSessionKey.trim()) {
+      throw new StoreError("MISSING_CALLER_SESSION", "tw-submit 缺少真实绑定调用会话 callerSessionKey，拒绝无身份交卷")
+    }
+
+    let externalReportPath = null
+    let externalReportDigest = null
+    if (typeof args.reportPath === "string" && args.reportPath.trim()) {
+      const normReport = normalizeProjectPath(args.reportPath.trim(), { allowDirectory: false, allowControl: true })
+      if (!normReport) {
+        throw new StoreError("ARTIFACT_PATH_ESCAPE", `非法 reportPath：${args.reportPath}`)
+      }
+      const bytes = await readStableFileBytes(projectRoot, normReport, { allowControl: true })
+      externalReportPath = normReport
+      externalReportDigest = `sha256:${digestBytes(bytes)}`
+    }
+
+    const reportMarkdownDigest =
+      typeof args.reportMarkdown === "string"
+        ? `sha256:${digestBytes(Buffer.from(args.reportMarkdown, "utf8"))}`
+        : null
+
+    return mutateTask(projectRoot, args.taskId, async (t) => {
+      const att = t.attempts?.[boundAttemptId]
+      if (!att) throw new StoreError("UNKNOWN_ATTEMPT", `未知执行实例：${boundAttemptId}`)
+
+      // 任何已被撤权/作废/失败的终态（包含先交卷后被 stop 撤销）均必须放在幂等分支之前拦截！
+      if (["revoked", "rejected", "failed", "unlocked_abandoned"].includes(att.transportState)) {
+        throw new StoreError("ATTEMPT_REVOKED", `执行实例 ${boundAttemptId} 已处于终结或撤销状态 (${att.transportState})，拒收交卷`)
+      }
+
+      if (!att.sessionKey || att.sessionKey !== callerSessionKey) {
+        throw new StoreError(
+          "CALLER_SESSION_MISMATCH",
+          `调用会话 ${callerSessionKey} 与绑定实例 ${boundAttemptId} (${String(att.sessionKey ?? "unbound")}) 不一致`,
+        )
+      }
+
+      if (att.role === "owner" && args.unitId && args.unitId !== att.unitId) {
+        throw new StoreError("UNIT_MISMATCH", `提交 unitId (${args.unitId}) 与绑定包 (${att.unitId}) 不一致`)
+      }
+
+      let checkedFiles = { changedFiles: [], fileDigests: {} }
+      if (att.role === "owner") {
+        const unit = t.units?.[att.unitId]
+        if (!unit) throw new StoreError("UNIT_NOT_FOUND", `包不存在：${att.unitId}`)
+        checkedFiles = await assertChangedFilesWithinScope(projectRoot, unit, args.changedFiles)
+      } else if (Array.isArray(args.changedFiles) && args.changedFiles.length > 0) {
+        throw new StoreError("READONLY_WRITE_VIOLATION", `只读审查/专家席位严禁申报写产物：${args.changedFiles.join(", ")}`)
+      }
+
+      const contentDigest = digestValue({
+        status: args.status,
+        summary: args.summary.trim(),
+        changedFiles: checkedFiles.changedFiles,
+        fileDigests: checkedFiles.fileDigests,
+        externalReportPath,
+        externalReportDigest,
+        reportMarkdownDigest,
+        verdict: args.verdict ?? null,
+        affectedUnitIds: Array.isArray(args.affectedUnitIds) ? [...new Set(args.affectedUnitIds)].sort() : null,
+        severityCounts: args.severityCounts ?? null,
+      })
+
+      if (att.submittedDigest) {
+        if (att.submittedDigest !== contentDigest) {
+          throw new StoreError("DUPLICATE_SUBMIT_CONFLICT", `执行实例 ${boundAttemptId} 已经交卷且本次提交内容不一致`)
+        }
+        if (
+          callerContext.hostSettled === true &&
+          att.transportState !== "settled" &&
+          !(att.launchPending && att.hostSettledPendingLaunch)
+        ) {
+          let leaseCleared = false
+          let settledNow = true
+          if (att.role === "owner") {
+            leaseCleared = applySettledOwnerInLock(t, t.units[att.unitId], att, { allowLeaseRelease: true })
+            settledNow = att.transportState === "settled"
+          } else {
+            settledNow = applySettledReviewerInLock(t, att)
+          }
+          return {
+            auditEvent: { type: "submit-idempotent-settled", attemptId: boundAttemptId, leaseCleared },
+            result: {
+              ok: true,
+              idempotent: true,
+              settledNow,
+              ...(att.launchPending ? { pendingLaunch: true } : {}),
+              ...(att.role === "owner" ? { leaseCleared } : {}),
+              attemptId: boundAttemptId,
+              deliveryId: att.deliveryId ?? null,
+            },
+          }
+        }
+        return {
+          noChange: true,
+          result: { ok: true, idempotent: true, attemptId: boundAttemptId, deliveryId: att.deliveryId ?? null },
+        }
+      }
+
+      if (!SUBMITTABLE_STATES.has(att.transportState)) {
+        throw new StoreError("ATTEMPT_REVOKED", `执行实例 ${boundAttemptId} 当前状态为 ${att.transportState}，拒收交卷`)
+      }
+
+      if (att.role === "owner") {
+        const unit = t.units[att.unitId]
+        if (unit.status === "cancelled") {
+          throw new StoreError("UNIT_CANCELLED", `包 ${unit.id} 已作废，拒收交卷`)
+        }
+        if (unit.currentAttemptId !== boundAttemptId) {
+          throw new StoreError("ATTEMPT_SUPERSEDED", `包 ${unit.id} 当前有效轮次已变更为 ${unit.currentAttemptId}，拒收旧轮次 ${boundAttemptId}`)
+        }
+        if (unit.writeScope.length > 0) {
+          const curLease = t.writeLeases?.[unit.id]
+          if (!curLease || curLease.state !== "active" || curLease.attemptId !== boundAttemptId) {
+            throw new StoreError(
+              "LEASE_LOST",
+              `写包 ${unit.id} 的有效写租约已不再归属轮次 ${boundAttemptId}（leaseState=${curLease?.state ?? "none"}），拒收迟到交卷`,
+            )
+          }
+        }
+      }
+
+      let reportWrite = null
+      let finalReportId = null
+      let finalReportPath = externalReportPath
+      let finalReportDigest = externalReportDigest
+      if (typeof args.reportMarkdown === "string") {
+        finalReportId = `rpt-${boundAttemptId}`
+        const fileName = `${finalReportId}.md`
+        finalReportPath = `.team-work/tasks/${args.taskId}/reports/${fileName}`
+        finalReportDigest = reportMarkdownDigest
+        reportWrite = { path: fileName, content: args.reportMarkdown }
+      }
+
+      att.submittedDigest = contentDigest
+      att.reportId = finalReportId
+      att.reportPath = finalReportPath
+      att.reportDigest = finalReportDigest
+
+      if (att.role === "owner") {
+        const unit = t.units[att.unitId]
+        appendUnique(unit.authorSessionIds, att.sessionKey)
+        if (callerContext.hostSettled === true) {
+          applySettledOwnerInLock(t, unit, att, { allowLeaseRelease: true })
+        }
+        unit.latestSummary = args.summary.trim()
+
+        if (args.status === "completed") {
+          const deliveryId = nextSequenceId(t.deliveries, "del")
+          t.deliveries[deliveryId] = {
+            deliveryId,
+            unitId: unit.id,
+            attemptId: boundAttemptId,
+            hadWriteScope: unit.writeScope.length > 0,
+            changedFiles: checkedFiles.changedFiles,
+            fileDigests: checkedFiles.fileDigests,
+            reportId: finalReportId,
+            reportPath: finalReportPath,
+            reportDigest: finalReportDigest,
+            createdAt: new Date().toISOString(),
+          }
+          att.deliveryId = deliveryId
+          unit.latestDeliveryId = deliveryId
+          unit.status = "reviewing"
+
+          for (const rev of Object.values(t.reviews ?? {})) {
+            if ((rev.targets ?? []).some((target) => target.unitId === unit.id && target.deliveryId !== deliveryId)) {
+              rev.stale = true
+            }
+          }
+
+          return {
+            reportWrite,
+            auditEvent: { type: "owner-submit-completed", unitId: unit.id, attemptId: boundAttemptId, deliveryId },
+            result: { ok: true, idempotent: false, role: "owner", unitId: unit.id, status: unit.status, deliveryId },
+          }
+        }
+
+        att.blockedReason = args.summary.trim()
+        unit.status = "blocked"
+        return {
+          reportWrite,
+          auditEvent: { type: "owner-submit-blocked", unitId: unit.id, attemptId: boundAttemptId },
+          result: {
+            ok: true,
+            idempotent: false,
+            role: "owner",
+            unitId: unit.id,
+            status: unit.status,
+            deliveryId: null,
+            latestDeliveryId: unit.latestDeliveryId,
+          },
+        }
+      }
+
+      // Reviewer / Expert 交卷
+      const targetReviewId = args.reviewId ?? att.reviewId
+      const review = t.reviews?.[targetReviewId]
+      if (!review) {
+        throw new StoreError("REVIEW_NOT_FOUND", `审查记录不存在：${String(targetReviewId)}`)
+      }
+      if (att.reviewId && targetReviewId !== att.reviewId) {
+        throw new StoreError("REVIEW_MISMATCH", `提交 reviewId (${targetReviewId}) 与绑定实例归属 (${att.reviewId}) 不符`)
+      }
+
+      for (const target of review.targets ?? []) {
+        const authors = collectUnitAuthorIdentities(t, target.unitId)
+        const submitterTokens = extractScopedTokens(att.sessionKey, t.sessions?.[att.sessionKey])
+        if (submitterTokens.some((tok) => authors.has(tok))) {
+          throw new StoreError("NON_AUTHOR_VIOLATION", `非作者硬拦截：审查者 ${att.sessionKey} 匹配目标包 ${target.unitId} 的历史作者`)
+        }
+      }
+
+      const targetIdSet = new Set((review.targets ?? []).map((target) => target.unitId))
+      const affectedUnitIds = Array.isArray(args.affectedUnitIds) ? [...new Set(args.affectedUnitIds)] : []
+      for (const uid of affectedUnitIds) {
+        if (!targetIdSet.has(uid)) {
+          throw new StoreError("INVALID_AFFECTED_UNIT", `affectedUnitIds 包含不在本次审查目标内的包：${uid}`)
+        }
+      }
+
+      const seat = (review.seats ?? []).find((s) => s.attemptId === boundAttemptId)
+      if (!seat) {
+        throw new StoreError("SEAT_NOT_FOUND", `审查 ${targetReviewId} 中找不到对应席位 ${boundAttemptId}`)
+      }
+      if (callerContext.hostSettled === true) {
+        applySettledReviewerInLock(t, att)
+      }
+
+      const commitRevision = (t.revision ?? 0) + 1
+      if (args.status === "blocked") {
+        seat.status = "failed"
+        seat.verdict = null
+        seat.summary = args.summary.trim()
+      } else {
+        seat.status = "completed"
+        seat.verdict = args.verdict ?? null
+        seat.summary = args.summary.trim()
+        seat.affectedUnitIds = affectedUnitIds
+        seat.severityCounts = {
+          p0: Number(args.severityCounts?.p0 ?? 0),
+          p1: Number(args.severityCounts?.p1 ?? 0),
+          p2: Number(args.severityCounts?.p2 ?? 0),
+        }
+        seat.submittedRevision = commitRevision
+      }
+      seat.reportId = finalReportId
+      seat.reportPath = finalReportPath
+      seat.reportDigest = finalReportDigest
+
+      if ((review.seats ?? []).every((s) => s.status === "completed" || s.status === "failed")) {
+        review.resolved = true
+      }
+
+      return {
+        reportWrite,
+        auditEvent: {
+          type: "review-seat-submitted",
+          reviewId: review.reviewId,
+          seatId: seat.seatId,
+          attemptId: boundAttemptId,
+          seatStatus: seat.status,
+          verdict: seat.verdict,
+          resolved: review.resolved,
+        },
+        result: {
+          ok: true,
+          idempotent: false,
+          role: att.role,
+          reviewId: review.reviewId,
+          seatId: seat.seatId,
+          seatStatus: seat.status,
+          resolved: review.resolved,
+        },
+      }
+    })
+  }
+
+  /**
+   * 宿主回合结算收敛回调（幂等且严格校验当前轮次）。
+   */
+  async function settleAttempt(projectRoot, taskId, attemptId, { exitedWithoutSubmit = false, lastText = "" } = {}) {
+    const absRoot = requireAbsoluteProjectRoot(projectRoot)
+    assertIdentifier(taskId, "taskId")
+    return mutateTask(absRoot, taskId, async (t) => {
+      const att = t.attempts?.[attemptId]
+      if (!att) throw new StoreError("UNKNOWN_ATTEMPT", `未知执行实例：${attemptId}`)
+      if (!IN_FLIGHT_STATES.has(att.transportState)) {
+        return { noChange: true, result: { settled: true, noop: true, attemptId } }
+      }
+
+      if (att.role === "owner") {
+        const unit = t.units[att.unitId]
+        const sess = att.sessionKey ? t.sessions?.[att.sessionKey] : null
+        if (sess && sess.status === "running") sess.status = "completed"
+
+        if (att.submittedDigest) {
+          const leaseCleared = applySettledOwnerInLock(t, unit, att, { allowLeaseRelease: true })
+          return {
+            auditEvent: { type: "owner-settled-after-submit", unitId: unit.id, attemptId, leaseCleared },
+            result: {
+              settled: att.transportState === "settled",
+              ...(att.launchPending ? { pendingLaunch: true } : {}),
+              unitId: unit.id,
+              attemptId,
+              leaseCleared,
+            },
+          }
+        }
+
+        if (exitedWithoutSubmit) {
+          att.transportState = "failed"
+          att.failureCode = "NO_SUBMISSION"
+          if (lastText) att.diagnosticLastText = String(lastText).slice(0, 2000)
+          if (unit.writeScope.length > 0) {
+            markLeaseRetiredUnsafe(t, unit.id, "会话退出未调用 tw-submit", { expectedAttemptId: attemptId })
+          }
+          if (unit.currentAttemptId === attemptId) {
+            unit.status = "blocked"
+          }
+          return {
+            auditEvent: { type: "owner-no-submission", unitId: unit.id, attemptId, launchPendingPreserved: Boolean(att.launchPending) },
+            result: { settled: !att.launchPending, unitId: unit.id, attemptId, code: "NO_SUBMISSION", leaseCleared: !t.writeLeases?.[unit.id] },
+          }
+        }
+        return { noChange: true, result: { settled: false, attemptId } }
+      }
+
+      const sess = att.sessionKey ? t.sessions?.[att.sessionKey] : null
+      if (sess && sess.status === "running") sess.status = "completed"
+
+      if (att.submittedDigest) {
+        const settledNow = applySettledReviewerInLock(t, att)
+        return {
+          auditEvent: { type: "review-settled-after-submit", reviewId: att.reviewId, attemptId },
+          result: { settled: settledNow, ...(att.launchPending ? { pendingLaunch: true } : {}), reviewId: att.reviewId, attemptId },
+        }
+      }
+      if (exitedWithoutSubmit) {
+        att.transportState = "failed"
+        att.failureCode = "NO_SUBMISSION"
+        if (lastText) att.diagnosticLastText = String(lastText).slice(0, 2000)
+        const rev = t.reviews?.[att.reviewId]
+        if (rev) {
+          const seat = (rev.seats ?? []).find((s) => s.attemptId === attemptId)
+          if (seat) seat.status = "failed"
+          if ((rev.seats ?? []).every((s) => s.status === "completed" || s.status === "failed")) {
+            rev.resolved = true
+          }
+        }
+        return {
+          auditEvent: { type: "review-seat-failed-no-submission", reviewId: att.reviewId, attemptId },
+          result: { settled: !att.launchPending, reviewId: att.reviewId, attemptId, seatFailed: true },
+        }
+      }
+      return { noChange: true, result: { settled: false, attemptId } }
+    })
+  }
+
+  /**
+   * 轻量冷恢复/异常启动对账入口：
+   * 1. 仅当宿主明确确认 "stopped"（有合法会话且状态可观测）才释放已交卷的 active 租约；
+   * 2. "missing" / "unknown_no_session" / "unknown" 无法观察停写者绝不自动释锁，改为 retired_unsafe 待核查解锁；
+   * 3. 已提交过（submittedDigest）的绝不倒退 unit.status；
+   * 4. 区分当前仍存活的在途启动与冷恢复遗留预占（含已被 stop 标为 revoked 的残留 launchPending），防止永久死锁。
+   */
+  async function reconcileTask(projectRoot, taskId) {
+    const absRoot = requireAbsoluteProjectRoot(projectRoot)
+    const resolvedRoot = await resolveProjectRoot(absRoot)
+    assertIdentifier(taskId, "taskId")
+    const { task } = await readTask(absRoot, taskId)
+    const probes = []
+    for (const att of Object.values(task.attempts ?? {})) {
+      const hasUnverifiedConflicts =
+        Array.isArray(att.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0
+      const needsReconcile = IN_FLIGHT_STATES.has(att.transportState) || att.launchPending === true || hasUnverifiedConflicts
+      if (!needsReconcile) continue
+      if (att.launchPending === true && isLaunchStillInFlight(att, makeLaunchKey(resolvedRoot, taskId, att.attemptId))) {
+        // 本进程或存活父进程仍在途等待启动回执，绝不抢改
+        continue
+      }
+      const conflictObservations = {}
+      for (const cKey of att.unverifiedConflictingSessions ?? []) {
+        const cSess = task.sessions?.[cKey]
+        conflictObservations[cKey] = await orchestrator
+          .inspectSession({
+            runner: cSess?.runner,
+            hostSessionId: cSess?.hostSessionId ?? (cSess?.sessionKey ?? cKey),
+            sessionKey: cSess?.sessionKey ?? cKey,
+          })
+          .catch(() => ({ state: "unknown" }))
+      }
+      if (!att.sessionKey) {
+        probes.push({
+          attemptId: att.attemptId,
+          probedSessionKey: null,
+          probedState: att.transportState,
+          probedLaunchPending: Boolean(att.launchPending),
+          obs: { state: "unknown_no_session" },
+          conflictObservations,
+        })
+        continue
+      }
+      const sess = task.sessions?.[att.sessionKey]
+      const obs = await orchestrator
+        .inspectSession({
+          runner: sess?.runner,
+          hostSessionId: sess?.hostSessionId ?? att.sessionKey,
+          sessionKey: att.sessionKey,
+        })
+        .catch(() => ({ state: "unknown" }))
+      probes.push({
+        attemptId: att.attemptId,
+        probedSessionKey: att.sessionKey,
+        probedState: att.transportState,
+        probedLaunchPending: Boolean(att.launchPending),
+        obs,
+        conflictObservations,
+      })
+    }
+    if (probes.length === 0) return { ok: true, reconciled: 0 }
+
+    return mutateTask(absRoot, taskId, async (t) => {
+      let count = 0
+      const auditEvents = []
+      for (const { attemptId, probedSessionKey, probedState, probedLaunchPending, obs, conflictObservations } of probes) {
+        const att = t.attempts?.[attemptId]
+        const hasUnverifiedConflicts =
+          Array.isArray(att?.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0
+        if (!att || (!IN_FLIGHT_STATES.has(att.transportState) && att.launchPending !== true && !hasUnverifiedConflicts)) {
+          continue
+        }
+        if (att.sessionKey !== probedSessionKey || att.transportState !== probedState || Boolean(att.launchPending) !== probedLaunchPending) {
+          continue
+        }
+        if (att.launchPending === true && isLaunchStillInFlight(att, makeLaunchKey(resolvedRoot, taskId, attemptId))) {
+          continue
+        }
+
+        // 若有未确认停写的冲突会话，先核销确认已停止的条目
+        let clearedStoppedConflicts = false
+        if (Array.isArray(att.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0) {
+          const beforeLen = att.unverifiedConflictingSessions.length
+          att.unverifiedConflictingSessions = att.unverifiedConflictingSessions.filter(
+            (ck) => conflictObservations?.[ck]?.state !== "stopped",
+          )
+          if (att.unverifiedConflictingSessions.length < beforeLen) {
+            clearedStoppedConflicts = true
+          }
+        }
+
+        // 先对冷恢复遗留（非存活在途）清除 launchPending，避免与 retired_unsafe 叠加构成永久死锁
+        const hadOrphanLaunchPending = att.launchPending === true
+        if (hadOrphanLaunchPending) {
+          att.launchPending = false
+        }
+
+        // 已被 stop 撤权（revoked）或已非在途态：保留 retired_unsafe 并核销冷预占/已停写冲突会话
+        if (!IN_FLIGHT_STATES.has(att.transportState)) {
+          if (hadOrphanLaunchPending || clearedStoppedConflicts) {
+            if (att.role === "owner" && t.units?.[att.unitId]?.writeScope?.length > 0 && t.writeLeases?.[att.unitId]?.state === "active") {
+              markLeaseRetiredUnsafe(t, att.unitId, "冷恢复清理遗留启动预占或冲突核查，保留危险租约待 unlock", { expectedAttemptId: attemptId })
+            }
+            count += 1
+            auditEvents.push({ type: "reconcile-orphaned-launch-cleared", attemptId, transportState: att.transportState })
+          }
+          continue
+        }
+
+        if (
+          (att.transportState === "unknown" || att.transportState === "prepared" || att.transportState === "launching") &&
+          obs.state === "running"
+        ) {
+          if (att.role === "owner") {
+            const unit = t.units[att.unitId]
+            if (att.sessionKey) appendUnique(unit.authorSessionIds, att.sessionKey)
+            if (att.isRework && !att.reworkCounted) {
+              unit.reworkCount = (unit.reworkCount ?? 0) + 1
+              att.reworkCounted = true
+            }
+            if (!att.submittedDigest) {
+              att.transportState = "running"
+              if (unit.currentAttemptId === attemptId) unit.status = "running"
+            }
+            count += 1
+            auditEvents.push({ type: "reconcile-unknown-running", unitId: unit.id, attemptId, preservedSubmit: Boolean(att.submittedDigest) })
+          } else {
+            if (!att.submittedDigest) {
+              att.transportState = "running"
+            }
+            count += 1
+            auditEvents.push({ type: "reconcile-review-running", reviewId: att.reviewId, attemptId, preservedSubmit: Boolean(att.submittedDigest) })
+          }
+          continue
+        }
+
+        if (obs.state === "stopped") {
+          // 明确确认停止
+          if (att.submittedDigest) {
+            if (att.role === "owner") applySettledOwnerInLock(t, t.units[att.unitId], att, { allowLeaseRelease: true })
+            else applySettledReviewerInLock(t, att)
+            count += 1
+            auditEvents.push({ type: "reconcile-stopped-settled", attemptId })
+          } else {
+            att.transportState = "failed"
+            att.failureCode = "BRIDGE_INTERRUPTED"
+            if (att.role === "owner") {
+              const unit = t.units[att.unitId]
+              if (unit.writeScope.length > 0) {
+                markLeaseRetiredUnsafe(t, unit.id, "对账确认写者已停止但未交卷", { expectedAttemptId: attemptId })
+              }
+              if (unit.currentAttemptId === attemptId) unit.status = "blocked"
+            } else {
+              const rev = t.reviews?.[att.reviewId]
+              const seat = (rev?.seats ?? []).find((s) => s.attemptId === attemptId)
+              if (seat) seat.status = "failed"
+              if (rev && rev.seats.every((s) => s.status === "completed" || s.status === "failed")) {
+                rev.resolved = true
+              }
+            }
+            count += 1
+            auditEvents.push({ type: "reconcile-stopped-failed", attemptId })
+          }
+          continue
+        }
+
+        if (UNOBSERVED_STATES.has(obs.state)) {
+          // 失联 / 无法观察停写者：绝不自动释锁，即使已交卷也转 retired_unsafe 等待人工核实
+          if (att.submittedDigest) {
+            att.transportState = "failed"
+            att.failureCode = "UNOBSERVED_AFTER_SUBMIT"
+            if (att.role === "owner") {
+              const unit = t.units[att.unitId]
+              if (unit.writeScope.length > 0) {
+                markLeaseRetiredUnsafe(t, unit.id, `无法观察原写者是否停写 (${obs.state})，保留保护待 unlock`, {
+                  expectedAttemptId: attemptId,
+                })
+              }
+            }
+            count += 1
+            auditEvents.push({ type: "reconcile-unobserved-after-submit", attemptId, observed: obs.state })
+          } else {
+            att.transportState = "failed"
+            att.failureCode = obs.state === "unknown_no_session" ? "LAUNCH_UNKNOWN_LOST" : "BRIDGE_UNOBSERVED"
+            if (att.role === "owner") {
+              const unit = t.units[att.unitId]
+              if (unit.writeScope.length > 0) {
+                markLeaseRetiredUnsafe(t, unit.id, `对账失联 (${obs.state})`, { expectedAttemptId: attemptId })
+              }
+              if (unit.currentAttemptId === attemptId) unit.status = "blocked"
+            } else {
+              const rev = t.reviews?.[att.reviewId]
+              const seat = (rev?.seats ?? []).find((s) => s.attemptId === attemptId)
+              if (seat) seat.status = "failed"
+              if (rev && rev.seats.every((s) => s.status === "completed" || s.status === "failed")) {
+                rev.resolved = true
+              }
+            }
+            count += 1
+            auditEvents.push({ type: "reconcile-unobserved", attemptId, observed: obs.state })
+          }
+          continue
+        }
+
+        if (hadOrphanLaunchPending) {
+          count += 1
+          auditEvents.push({ type: "reconcile-orphaned-launch-cleared", attemptId, transportState: att.transportState })
+        }
+      }
+      if (count === 0) return { noChange: true, result: { ok: true, reconciled: 0 } }
+      return { auditEvents, result: { ok: true, reconciled: count } }
+    })
+  }
+
+  async function executeTool(name, args = {}, callerContext = {}) {
+    if (callerContext?.isMember === true && (name === "tw-unit" || name === "tw-dispatch")) {
+      throw new StoreError("FORBIDDEN_FOR_MEMBER", `协作成员会话禁止调用控制工具：${name}`)
+    }
+    switch (name) {
+      case "tw-board":
+        return handleBoard(args)
+      case "tw-unit":
+        return handleUnit(args)
+      case "tw-dispatch":
+        return handleDispatch(args)
+      case "tw-submit":
+        return handleSubmit(args, callerContext)
+      default:
+        throw new StoreError("UNKNOWN_TOOL", `未知的 TWR 控制面工具：${String(name)}`)
+    }
+  }
+
+  return {
+    definitions: TOOL_DEFINITIONS,
+    executeTool,
+    bindAttemptSession,
+    settleAttempt,
+    reconcileTask,
+  }
+}

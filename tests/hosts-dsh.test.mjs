@@ -18,7 +18,7 @@ async function withTempProject(fn) {
   try {
     return await fn(root)
   } finally {
-    await fsp.rm(root, { recursive: true, force: true })
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 }
 

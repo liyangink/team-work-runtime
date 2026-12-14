@@ -1,90 +1,176 @@
 # team-work-runtime
 
-> DSH 里的虚拟研发团队：一句话派活，Owner 干活、Challenger 挑错、Expert 裁决，人工门把关，全程留痕、随时恢复。
+> DSH 与 Antigravity（AGY）跨平台多智能体协作 Harness（v4）：先讨论定边界，再按动态包静音自治推进；工位选模、非作者多席交叉审查、本地 `task.json` 全程留痕、随时中断恢复。
 
-在 DSH 对话里说一句“审查这段代码”或“设计并实现这个功能”，`team-work` skill 会组建一支虚拟研发团队，按机器可读的研发流程分阶段推进任务。成员各司其职、互相制衡；方案审查与最终验收两道人工门必须由你确认；所有状态落在你项目的 `.team-work/` 目录里，随时中断、随时继续。
+在 DSH 或 Antigravity 对话里说一句“设计并重构这个模块”或“交叉审查最近三天的改动”，`team-work` 会在你拍板需求边界后，由旗舰主控 **Lead** 自动拆解动态工作包（Unit），调度高性价比工程模型专才实施，再交给干净上下文中的异构审查者（`reviewer`）与专家（`expert`）把关挑刺；所有任务状态、写界租约与交付快照全部落在项目 `.team-work/tasks/<taskId>/` 目录，随时中断、随时原地恢复。
 
-![TWR 房间与门：三级异构对抗与确定性门禁](<docs/assets/rooms-and-gates.png>)
+![TWR v4 极简协作闭环：动态包与原生 3+1 工具](<docs/assets/v4-unit-lifecycle.png>)
 
 ## 基准测评表现
 
-在物理断网防作弊沙箱中，基于 15 道真实开源工程难题 × 9 个实验组（共 135 次实测，含主控 Lead 全部协调开销），**TWR 标准组（轻量写手 + 主力审查 + 专家单波终裁）**仅以 **$0.73/题** 的成本斩获 **99.3 分**，逼近 $4.40/题 的旗舰单模型天花板（99.5 分）；而在模型池完全一致的情况下，不加门禁的自由协作团队（`Free-Team`）仅得 95.1 分、成本反高 32.5%，审查降档则会因漏检返工使总花费反增 28.7%。
+在物理断网防作弊沙箱中，基于 15 道真实开源工程难题 × 9 个实验组（共 135 次实测，含主控 Lead 全部协调开销），**TWR 标准组（轻量写手 + 主力审查 + 专家单波终裁）**仅以 **\$0.73/题** 的成本斩获 **99.3 分**，逼近 \$4.40/题 的旗舰单模型天花板（99.5 分）；而在模型池完全一致的情况下，不加门禁的自由协作团队（`Free-Team`）仅得 95.1 分、成本反高 32.5%，审查降档则会因漏检返工使总花费反增 28.7%。
+
+v4 在保留上述“**工位分工 + 上下文隔离 + 非作者审查**”核心红利的基础上，彻底移除了 v3 中冗余的固定阶段门、波次机和 CLI 状态搬运，让 Lead 把算力集中在架构拆包与关键把关上。
 
 ![15 题 × 9 组全矩阵质量-成本帕累托前沿对比](<docs/assets/article/03-benchmark-matrix.png>)
 
 ## 功能特性
 
-- 🎯 **对话即派活**：用自然语言提出研发需求（审查、设计、实现、测试……），团队自动判断入口阶段与审查强度，精准区分“必须做到”、“本轮免做”和“严禁触碰”，无需了解内部流程。
-- 👥 **分工制衡，干净上下文挑错**：Owner 独享写权限并消化繁重的搜索、编译与试错噪音；非作者 Challenger 在零历史偏见的干净上下文里对照需求直接挑刺；关键门前由 Expert 单波终裁并驳回过度挑刺的误报。
-- ⚖️ **跨模型工位互补**：不锁定任何单一厂商——把擅长理解与中文沟通的模型放在 Lead 位拆解意图并说人话汇报，把繁重开发、守界审查与终裁分派给各家高性价比工程模型，打破“能力—沟通—价格”三角困局。
-- 🚧 **双人工门与指纹重核**：只在方案定型后与最终交付前两道关键节点请你拍板，核心结论与风险前置呈现；批准后一旦修改产出或调整要求，自动重新触发确认。
-- 🧩 **多模块并行，局部出错不连坐**：复杂任务自动拆分成写范围互不重叠的子包并行推进；某一部分被挑出问题时，只返工对应模块，已通过的模块保持锁定零浪费。
-- 🎛️ **模型透明可控，随时口头调整**：在插件面板配好三档模型即可开箱使用；任务启动后模型明确展示，执行过程中随时可以直接用自然语言要求换模型、追加约束或调整目标。
-- 🛡️ **明确写界与同步收单检查**：每个 Owner 只能按当前有效合同和派单租约在授权写界内工作。Runtime 在交付、阶段门和恢复入口核验材料及真实停写，不替代宿主文件沙箱，也不承诺任意越界写盘都能在写入时回滚。成员不另发交卷摘要，范围分歧先停手请示。
-- 💤 **全量本地留痕，断线随时续跑**：任务进度、交付快照、评审意见和决策记录全部保存在项目 `.team-work/` 目录，关闭会话或重启设备后可随时原地继续。
+- 🎯 **先讨论对齐，后静音自治**：前期与 Lead 一问一答自由探索、确定需求与边界，不强迫走重流程；一旦拍板即进入静音自治推进，仅在需求显著超界、撞上设计矛盾或关键里程碑时主动请你拍板。
+- 🧩 **动态包（Unit）DAG 编排，原地增删改**：取消刚性“波次”与固定多阶段链。每个包依 `dependsOn` 自动形成 `L0 / L1...` 并行拓扑层级，运行途中随时可以新增修复包、调整依赖、局部重派或提前 `finish`/`cancel`，无需推倒重开。
+- ⚖️ **六工位异构专才（Stations）**：废弃旧三档 `tiers`，改用 `scout / architect / builder / reviewer / expert / default` 六个清晰工位——让会说人话的旗舰模型坐镇 Lead 对话拆包，把只读检索、结构设计、繁重编码、多视角挑刺与关键终裁派给最适配的异构模型。
+- 🛡️ **同任务写界互斥与可确认越界拒收**：同任务内所有写包通过 `writeLeases` 校验物理路径（含 macOS 大小写与软链解析）独占并行；`tw-submit` 强核 `changedFiles` 白名单，越界交付当场拦回。支持 `stop` 撤权并置 `retired_unsafe` 安全锁，核实停写后经 `unlock` 解锁恢复。
+- 👥 **非作者物理隔离与多席交叉审查**：系统持久化追踪每个包的 `authorSessionIds` 与 `authorModels`，硬性拦截任何历史作者自审；支持 `single / cross / expert` 三类审查，独立标出 `P0 / P1 / P2` 分级缺陷，并按 `affectedUnitIds` 仅唤醒受影响包原地返修。
+- 🪶 **内容双向零搬运**：输入通过 `contextFiles` 按路径引用与字节摘要（`contextDigest`）追踪漂移，不再跨工具反复拷贝整份方案正文；成员已落盘项目文件时，`tw-submit` 直接传 `reportPath` 校验证据摘要，只读报告传 `reportMarkdown` 外置落盘，省掉二次序列化开销。
+- 🔗 **DSH 原生 + AGY 跨平台混编**：全仓仅一套通用引擎 `runtime/ + transport/ + core/`。DSH 端同进程原生直调（零 MCP）；AGY 端经标准 Stdio `tw-mcp` 挂载 10 个精简工具，既可派发 AGY 原生会话，也可联动本机 DSH（ACP）并在右侧 `TWR 成员` 面板实时观战、结项自动唤醒原对话。
+- 💤 **全量本地留痕，冷重启可对账**：所有任务态原子提交至 `<项目根>/.team-work/tasks/<taskId>/task.json`，附纯追加审计流 `history.jsonl` 与外置长文 `reports/*.md`；进程中断或重启后，`tw-board` 与冷对账逻辑自动核验在途会话并保护现场。
 
-## 工具使用边界
+---
 
-查询用 `tw status <任务名>` 或 `tw gate <任务名>`，只读并在本次停止；`run` 是状态查询别名。正式推进前用 `tw plan --path <路径>` 准备单主责范围，多产物/辅助文件用 `--writable <路径>:<kind>`，明确无文件用 `--no-files`，多包用 `--packages`。复用实际准备/决定/状态回执或原成员结项通知提供的 ready.ref；没有当前事实时才调用 `tw-dispatch({task})` 取就绪。Lead 按实际 slot 写一次简短业务 brief，通过 `tw-dispatch({task, ready, brief})` 由插件冻结并直接把唯一正文、租约和原样规则送达正式成员，不向 Lead 回吐子代正文。wait-children 只证本轮实际收单；旧轮未送、未知回执或停写未证不能猜补投。成员 `deliver --path` 登记完整清单、实际检查 C/F；纯复验不传路径、不换材料版。Challenger 用 `review --recommendation`，Expert 仅用 `review --verdict accept|rework|choose-option|need-more-evidence|escalate-to-user`，依据、风险和下一步写 summary。恢复和归档先只读预览，核对本次影响和停写，实际确认须 `--confirm --preview-token <本次凭据> --user-quote <实际原话>`。缺损、失效或待用户时保留原件并停止。`tw help <命令>` 查看实际参数，主 Skill 导航，异常按需查参考；历史格式不能续写。
+## 快速开始：DSH 与 AGY 双平台安装引导
 
-## 快速开始
+你可以单独在 **DSH** 或 **Antigravity（AGY）** 中安装使用，也可以同时安装两套宿主并在同一台机器上异构混编。
 
-### 1. 安装
+### 一、平台 A：DSH（DeepSeek Harness）安装与配置
 
-要求 DSH `>=0.2.0-rc.2`。支持直接通过包名或 Git 仓库地址安装：
+要求 DSH 版本 `>=0.2.0-rc.2`（当前已于 `0.2.2-rc.5` 实机与物理隔离环境完整核验）。
 
-**方式一：DSH 界面安装**
+#### 1. 安装插件
 
-打开 DSH **插件（Plugins）** 页面，直接输入包名 `team-work-runtime` 或 Git 地址 `https://github.com/liyangink/team-work-runtime.git` 即可安装。
-
-**方式二：命令行安装**（Web 版常用 `--profile web`，Desktop 桌面版常用 `--profile desktop`）
+- **方式一：从安装包名或 Git 地址安装（CLI Profile，如 `web` / `tui`）**
 
 ```bash
-# 从注册表按名称安装（以 Web 版为例；桌面版将 web 替换为 desktop）
+# 从 npm 注册表安装（以 web profile 为例）
 dsh plugin --profile web add team-work-runtime
 
-# 或直接从 Git 仓库安装
-dsh plugin --profile desktop add https://github.com/liyangink/team-work-runtime.git
+# 或从 Git 仓库直接安装
+dsh plugin --profile web add https://github.com/liyangink/team-work-runtime.git
 ```
 
-**方式三：本地源码打包安装**（适合本地修改调试或离线安装）
+- **方式二：本地打包 `.tgz` 安装（适合源码调试或离线环境）**
 
 ```bash
-npm pack   # 在仓库根目录执行，生成 team-work-runtime-<版本>.tgz
+# 1. 在仓库根目录打包出 team-work-runtime-<版本>.tgz
+npm pack --ignore-scripts
+
+# 2. 安装到指定的 CLI profile（例如 web）
 dsh plugin --profile web add ./team-work-runtime-<版本>.tgz
 ```
 
-### 2. 配置三档模型
+> [!NOTE]
+> 在 DSH `0.2.x` 中，CLI 命令明确将 `desktop` profile 设为 Electron 应用独占管理（`dsh plugin --profile desktop` 会被直接拦截）。若使用 **DSH Desktop 桌面客户端**，请在应用内 **插件（Plugins）** 页面输入包名 `team-work-runtime`、Git 仓库地址或选择本地打包生成的 `.tgz` 文件完成安装与升级。
 
-安装后前往 **DSH → 插件（Plugins）→ `team-work-runtime`（配置项 `team-work-dsh`）**，为三个档位选择模型并保存，同一 Profile 下的所有项目会自动共用这套配置。
+#### 2. 配置工位模型（Stations）与快捷点名
 
-> **选模建议**：主控 **Lead** 由你当前对话窗口选用的主模型担任（推荐理解力与中文表达强的沟通向模型）；插件内三档对应后台执行工位，推荐采用异构互补组合：
+安装后前往 **DSH → 插件（Plugins）→ `team-work-runtime`（配置命名空间 `team-work-dsh`）**，为工位配置模型候选（`provider` 与 `model` 必填，`effort` 与 `family` 可选；同一 Profile 下跨项目共用）。
 
-| 档位 | 负责工位 | 选模建议 |
+- 日常除了走完整多包协作，也可以在 DSH 输入框直接输入 **`@scout`、`@architect`、`@builder`、`@reviewer` 或 `@expert`** 快捷点名对应工位协助处理单次子任务。
+
+---
+
+### 二、平台 B：Antigravity（AGY）安装与配置
+
+AGY 通过标准 Stdio MCP Server（`tw-mcp`）、PreToolUse 防递归 Hook、内置 Skills 与常驻 `twr-wakeup` Sidecar 观战/唤醒面板接入 v4 运行时。详细集成契约见 [AGY 宿主集成指南](<hosts/agy/README.md>)。
+
+#### 1. 全局安装提供 `tw-mcp` 可执行入口
+
+确保包中的 `bin/tw-mcp.mjs` 作为全局命令 `tw-mcp` 注册到系统 `PATH`：
+
+```bash
+# 方式 A：从 npm 全局安装正式发布包
+npm install -g team-work-runtime
+
+# 方式 B：从本机源码仓库开发安装（在仓库根目录执行）
+npm link
+```
+
+安装后可执行 `which tw-mcp` 确认命令已就绪（由 `hosts/agy/mcp_config.json` 自动拉起）。
+
+#### 2. 挂载 AGY 原生插件包（推荐使用目录符号链接）
+
+v4 的 `hosts/agy/` 复用了包内根目录下的 `core/`、`runtime/` 与 `transport/` 模块（不再拷贝多份冗余副本）。请将 AGY 全局插件目录通过**符号链接**指向已安装 npm 包内的 `hosts/agy`：
+
+```bash
+mkdir -p ~/.gemini/config/plugins
+
+# 指向全局包内的 hosts/agy 目录（Node ESM 将沿 realpath 自动解析 shared 模块）
+ln -sfn "$(npm root -g)/team-work-runtime/hosts/agy" ~/.gemini/config/plugins/team-work-runtime
+```
+
+> [!TIP]
+> **切勿只孤立复制 `hosts/agy/` 目录内容到 `~/.gemini/config/plugins/`**。脱离原包根会导致 `hooks/record-conv.mjs` 与 `sidecars/twr-wakeup/index.mjs` 解析上级 `../../core/`、`../../../../runtime/` 时找不到模块。使用上述 `ln -sfn` 符号链接即可在升级包版本后自动同步全部 Hook、Sidecar、MCP 清单与内置 Skills（`team-work`、`agent-dispatch`）。
+
+#### 3. 启用插件与配置 AGY 工位（支持与 DSH 混编）
+
+1. 在 Antigravity 客户端的 **Plugins / Customizations** 面板启用 `team-work-runtime` 插件（包含 `mcp_config.json`、`hooks.json` 与 `twr-wakeup` Sidecar）。
+2. 在对话中调用 `tw-config-open` 打开图形化配置面板（配置原子保存在 `~/.team-work/agy-stations.json`，AGY 侧模型固定 `provider: "agy"` 且不携带独立 `effort` 字段）。
+3. **跨宿主混编（可选）**：若本机同时开启了挂载 `dsh-plugin-acp-socket` 的 DSH Desktop，AGY 端调度器会自动发现本机 DSH ACP Socket 并动态合并双方花名册；你在左侧 `tw-config-open` 即可同时对照两侧工位与模型，派发出的 AGY 与 DSH 成员均会汇入右侧 **`TWR 成员`** Sidecar 观战面板，并在结项时主动唤醒当前对话。
+
+---
+
+### 三、六工位选模建议（DSH & AGY 通用）
+
+| 工位键 | 定位与职责 | 选模建议 |
 | --- | --- | --- |
-| `junior` | 唯一写手（Owner）：日常编码、资料检索与试错 | 高吞吐、低单价的轻量编码模型 |
-| `senior` | 独立审查（Challenger）：方案设计、复杂开发与挑错 | 逻辑严密、守界可靠的主力工程模型（不建议降档） |
-| `expert` | 终裁专家（Expert）：疑难攻关与门前单波把关 | 具备深度推理能力的顶级模型（仅核心关口按需出场） |
+| `scout` | 只读源码检索、资料核查与前置调研 | 高吞吐、低延迟的轻量模型 |
+| `architect` | 架构拆分、底层数据结构与疑难排障设计 | 强推演与结构化设计向模型 |
+| `builder` | 编码实现、重构、单测与边改边测 | 工具调用稳健、代码执行力强的工程模型 |
+| `reviewer` | 非作者代码/方案审查（`P0/P1/P2` 分级挑错） | **建议配多个不同家族模型**以实现真正交叉视角 |
+| `expert` | 核心边界冲突或审查分歧时的门前定音裁决 | 高推理上限旗舰模型（按需触发） |
+| `default` *(可选)* | 未单独配置的普通工位显式兜底槽 | 均衡通用模型（未配且缺失时显式报 `MODEL_UNRESOLVED`） |
 
+> 💡 **覆盖度提醒**：当 `reviewer` 或 `expert` 未显式配置，或全局去重后的独立模型少于 **3 个** 时，`tw-board` 与配置状态会发出 `station_coverage_weak` 软提醒，建议补足不同模型家族以充分发挥交叉审查与纠偏威力。
 
-- **随时口头调整**：新开任务默认使用面板里的配置；若某次任务想临时换用特定模型，或跳过/开启专家终裁，直接在对话里告诉 Lead 即可。
-- **快捷点名**：平时不跑完整团队流程时，也可以直接在聊天框通过 `@junior`、`@senior` 或 `@expert` 调用对应档位处理小问题。
+![v4 六工位配置模型与双宿主运行时动态融合](<docs/assets/v4-stations-and-hosts.png>)
 
-### 3. 第一次使用
+### 四、开始你的第一次协作
 
-在 DSH 会话里直接用自然语言说出你的目标和边界，例如：
+直接在 DSH 或 Antigravity 会话中用自然语言说明目标、范围与约束，例如：
 
-> 审查一下 `src/auth` 最近三天的改动，重点看权限校验边界；本轮不用补写压测脚本。
+> 帮我把 `auth` 和 `billing` 模块改造成幂等 Token 刷新服务；先出设计与改动面清单再并行开发，暂时不要动数据库迁移文件。
 
-团队会自动完成组团、执行、独立审查、专家终裁，最后把结论摘要摆在你面前——你只需要**看重点、做决定**，认可就放行，有异议就让它继续改。
+主控 **Lead** 会先与你对齐边界，然后主动拆包、调度工位、交叉挑错并只把关键结果或真正需要拍板的矛盾呈现在你面前。
+
+---
+
+## 工具全景与协作边界
+
+v4 彻底废除了复杂的旧 `tw` CLI 命令行控制面，所有核心能力收敛为面向 LLM 友好的 **`3 + 1` 原生协作工具**，外加自由探索与配置面板（AGY MCP 总计严格控制在 **10 个工具**内）：
+
+| 工具组 | 工具名 | 调用方 | 核心职责 |
+| --- | --- | --- | --- |
+| **协作看板** | `tw-board` | Lead / 观察者 | 只读查询在线模型与合并花名册（含软告警）、当前项目任务列表、单任务 GFM Markdown 拓扑看板及外置报告分段读取（不修改任务态）。 |
+| **动态拓扑** | `tw-unit` | Lead | `add` / `update` / `finish` / `cancel` 管理动态包与 `dependsOn`（硬检无环、批量返回增量视图、仅结案与作废推进终态）。 |
+| **调度控制** | `tw-dispatch` | Lead | `run`（支持 `inlineUnit` 一步建包起跑、`followupToSessionId` 原会话续派及 `modelOverride`）、`review`（`single \| cross \| expert` 多席隔离审查）、`stop`（撤权置 `retired_unsafe`）、`unlock`（核验停写后解锁）。 |
+| **统一交卷** | `tw-submit` | 全部协作成员 | Owner 交付或阻塞回报、Reviewer/Expert 审查结论的**唯一交卷出口**；强绑定 `attemptId`，校验 `writeScope` 与 `changedFiles`，支持 `reportPath \| reportMarkdown` 零搬运。 |
+| **自由探索** | `agent-models` / `agent-spawn` / `agent-followup` / `agent-status` | Lead（仅 MCP 端） | 不建 TWR 任务的轻量单次异构派发与追问（支持 `station:<工位>` 或精确模型；严格隔离禁止操作已受 `tw-dispatch` 托管的 `managed` 会话）。 |
+| **配置中心** | `tw-config-open` / `tw-app-config` | Lead（仅 MCP 端） | 打开 AGY 图形化工位配置 App（SEP-1865）及底层状态读写（DSH 侧直接在客户端插件设置页编辑，不额外占用工具槽位）。 |
+
+> **身份防作弊**：DSH 宿主通过 `exec.agent` 与 `parentSession`、AGY 宿主通过 `hosts/agy/hooks/record-conv.mjs` PreToolUse 守卫物理锁定调用方身份——成员会话被严格禁止调用 `tw-unit`、`tw-dispatch` 与全局配置工具，Lead 也不代理成员调用 `tw-submit`。
+
+---
 
 ## 自定义团队规则
 
-成员和 Lead 优先使用用户公共 `~/.team-work/rules/` 下的同名文件（空文件也是有效覆盖），缺失或读取失败时回退包内出厂 `team-work/rules/`。项目补充放在项目根 `.team-work/rules/`，使用相同的内部相对路径，例如 `.team-work/rules/common/index.md`；成员按 `## 规范` / `## 红线` / `## 建议` 标题追加，Lead 整文追加。固定工作流职责、任务授权和验收合同不受 DIY 规则覆盖。改规则在下一次适用的派单或规则帮助读取时生效，不改已冻结的派单。`tw rules lead` 读取通用规则；`tw rules lead decision`、`tw rules lead dispatch`、`tw rules lead progress` 按时点读取实际规则正文及来源。`tw init` 只安装技能和同步用户公共规则，不创建或迁移项目规则，也不覆盖用户修改过的公共文件。
+v4 内置 6 份精简出厂规则，覆盖公共约定与五大执行角色：
 
-**从旧项目规则目录升级**：新版本只读取 `.team-work/rules/` 的项目补充，不自动回退到旧项目 `team-work/rules/`。先停用受影响的旧版本写者/任务编辑，核清并备份自己维护的旧定制文件，再按原相对路径复制到新根；无冲突才清理或移动原定制，两处有不同正文时人工逐项合并，不覆盖已有目标。不要把包内整棵出厂模板复制成项目补充。核实际规则来源和 Git diff 后再切换；如需回退，选择此前获准的软件版本和相应旧配置副本，旧任务只读查资料、另名重开并重新授权，不交给不兼容的写协议。
+- `rules/common/index.md`（公共基础协作规范）
+- `rules/roles/scout.md` / `architect.md` / `builder.md` / `reviewer.md` / `expert.md`
 
-**将规则纳入版本控制**：若 `.gitignore` 原先忽略整个 `.team-work/`，可在项目根人工改为以下顺序（保留其他已有忽略规则）：
+### 三层优先级合并机制
+
+由 `core/rules-loader.mjs` 统一装配并注入派单上下文，**遵循“用户公共层覆盖出厂、项目层追加补充”**：
+
+1. **用户公共层（优先）**：`~/.team-work/rules/<相对路径>`（存在即覆盖包内出厂默认值；**空文件亦视为有效覆盖**；缺失时自动回退至包内 `rules/` 出厂文件）。
+2. **包内出厂层（默认回退）**：`<包根>/rules/<相对路径>`。
+3. **项目补充层（追加合并）**：`<项目根>/.team-work/rules/<相对路径>`（若存在，自动追加到有效正文末尾，方便沉淀项目专属编译命令、代码红线与目录约定）。
+
+> [!IMPORTANT]
+> **从 v3 升级的用户注意**：如果你过去在 `~/.team-work/rules/` 自定义并保存过含旧 `tw deliver` / `tw review` 命令指引的旧规则文件，v4 不会自动删除你的个人目录且会优先读取 `~/.team-work/rules/`，请检查并清理旧版自定义规则，以免覆盖 v4 新出厂规则导致成员误找旧 CLI。
+
+### 将项目规则纳入 Git 版本控制
+
+若 `.gitignore` 原先整目录忽略了 `.team-work/`，可改为以下顺序，仅放行规则子树而继续保护本地任务档案：
 
 ```gitignore
 .team-work/
@@ -93,92 +179,79 @@ dsh plugin --profile web add ./team-work-runtime-<版本>.tgz
 !/.team-work/rules/
 ```
 
-这四行仅重新开放根项目的规则子树，任务、归档、项目标记及其他运行数据仍忽略，嵌套项目的 `.team-work/` 保护不变。用 `git check-ignore -v --no-index` 核规则路径未被忽略（带 `!` 的匹配为取消忽略），并用 `git status --short --untracked-files=all` 核规则可跟踪、任务和归档不可跟踪；其他 Git 层仍可能有忽略规则，已跟踪文件也不会因此被删除。不要将凭据、私密数据或真实任务档案放入规则树。
+---
 
-## 使用示例
-
-### 一次代码审查的完整体验
+## 使用示例：多包并行与定点返工
 
 ```text
-你：审查一下 src/auth 最近三天的改动，重点看权限校验边界；
-    本轮不用补写压测脚本，不要动数据库迁移文件。
+你：帮我把 auth 和 billing 模块改造成幂等服务并补全联调，暂时不要动数据库迁移。
 
-团队：意图清晰无歧义，直接开启代码审查任务（review-auth）：
-      - 必达：核查 src/auth 权限边界并输出审查报告
-      - 免做：本轮不补写压测脚本
-      - 禁区：不修改数据库迁移文件
-      ① Owner 检索相关提交与调用链，完成审查并交付报告 CODE_REVIEW.md。
-      ② Challenger 在干净上下文中独立复核，发现 2 处越权漏检 → 定点打回 Owner 修订一轮。
-      ③ Owner 补全后复审通过；Expert 门前单波终裁：结论扎实，放行。
-      ④ 评估端到端测试：本次为纯静态代码审查，附依据跳过。
+Lead：需求与边界清晰，开启任务 auth-billing-v4：
+      - 调用 tw-unit 拆分三个包：
+        L0: u-auth（writeScope: ["src/auth/"]）
+        L0: u-billing（writeScope: ["src/billing/"]）
+        L1: u-integrate（dependsOn: ["u-auth", "u-billing"]）
+      ① tw-dispatch run 并发派发 L0 的 u-auth 与 u-billing（物理写租约互斥并行）。
+      ② 两包交卷后，调用 tw-dispatch review(mode: "cross") 派发两席异构交叉审查：
+         - u-auth 通过独立审查；
+         - 审查者报告 u-billing 存在 P1 幂等锁缺失（affectedUnitIds: ["u-billing"]）。
+      ③ Lead 保持 u-auth 冻结不重跑，仅对 u-billing 续派原会话定点修复并通过复审，
+         再调用 tw-unit finish 结案 L0、自动解锁推进 L1 联调。
 
-你：◀ 收到最终验收摘要（核心结论 + 风险清单 + 确认选项置顶）。回复确认通过。
-
-团队：任务完成，审查报告与全过程档案已归档至 .team-work/tasks/review-auth/。
+Lead：◀ 向你汇报最终改动范围、交叉审查闭环与单测结果，请确认。
 ```
 
-- 内部拉锯默认最多 3 轮；3 轮仍未收敛会自动停机把分歧和选项摆到你面前，由你拍板。
-- 执行途中随时可以说“新增一条要求……”或“取消某项限制”，团队会自动按最新标准重新核验。
+![动态包 DAG 拓扑、同任务写租约互斥与按包定点返工](<docs/assets/v4-dag-selective-rework.png>)
 
-### 多包并行
+---
 
-提出“把 `auth` 和 `billing` 两个模块都迁到新框架并汇总文档”这类包含多个独立目标的需求时，系统会自动拆成可写路径互不重叠的并行工作包同时施工；如果复审只发现 `billing` 模块有问题，系统**只会唤醒 `billing` 的写手原地返工**，已经通过的 `auth` 与接口文档保持锁定零消耗。
+## 工作原理与系统架构
 
-![多工作包 DAG 物理写互斥与不连坐定点返工机制](<docs/assets/article/05-dag-selective-rework.png>)
+### 上下文物理隔离墙
 
-## 开发验证：按风险选择入口
-
-| 命令 | 实际范围 |
-|---|---|
-| `npm test` | L1 快速产品单测与关键实际盘写契约；有无宿主选集相同。 |
-| `npm run test:e2e` | L2 完整产品集成、宿主、规模/持久化以及普通与污染双 dry-run pack；不额外跑 L1。 |
-| `npm run test:evals` | L3 评测底座 12 个入口，合成运行/预约与独立探针，零真实模型。 |
-| `npm run prepublishOnly` | release：L1＋L2 一次联合执行，真实 pack 清单逐路径/字节核，零 tgz；不发布。 |
-
-`npm run test:v3` 保留产品 runtime-v3 两层定向诊断，`node scripts/test-layers.mjs group G5` 从 G1–G10 中选择指定的一个治理组（此例为 G5），按当次明确用例去重。`test:e2e` 与 `prepublishOnly` 的完整验收要求 macOS（Darwin）。完整 L2、评测和 release 需要显式物理隔离 `DSH_TEST_HOST`、Node 24.15.0 的已验证机器事件协议、当前在场依赖；评测另需固定旧 Git 对象和 Python/sqlite3。产品安装版本要求未变，未验证工具链的普通单测仅可作定向诊断。
-
-影响评测证明或正式开批时直接选择 [完整 offline](evals/tool-help-blind/README.md)：同一候选的 L3、L1∪L2、Z1–Z7 和实际 pack 各一次，不先无故逐层热身，也不把零模型通过当付费授权。缺证或跳过一律不得宣称正式门通过。
-
-## 当前精简候选与评测边界
-
-本次 lease/1 收回通用钥匙、重复派单和裁决双选项，保留任务事实、独审与必要裁决、人门、三层规则合并和精确恢复。现有 [Flash 20 格部分实测](evals/tool-help-blind/results-v2/full/batch-2/partial-report.md) 与 [GLM-5.3 12 格部分实测](evals/tool-help-blind/results-v2/glm53/full/partial-report.md) 均为旧协议历史观察，不证明新候选已经降低真实 token 或价格。新评测 A 固定历史提交，B′ 使用实际物理发行冻结；零模型和产品机械验证记录见 [盲测入口](evals/tool-help-blind/README.md) 与 [当前路线图](docs/runtime-roadmap.md)。未经另次实际用户批准，不运行付费五格冒烟或后续十九格、不覆盖本机配置、不发布。
-
-## 工作原理
-
-### 房间与门
-
-TWR 把复杂的研发协作抽象为“**房间与门**”流水线：写手在自己的房间里自由检索改码并独自消化过程噪音，经 `.team-work/` 物理隔离过滤后只把纯净成品递给下游独立挑错，过门前全部由系统硬把关。
+写手成员在自己的执行会话中独自消化数十个文件的源码翻查、失败报错堆栈与编译试错噪音；经 `.team-work/` 本地存储与简洁交付物边界过滤后，审查成员在一个零历史偏见的干净上下文里对照设计与需求直接挑错，避免“自己批改自己作业”的盲区。
 
 ![脏活隔离与上下文纯洁性机制](<docs/assets/article/02-context-isolation.png>)
 
-### 跨模型工位分工
+### 四条核心工程信念
 
-把“**理解人话**”与“**后台苦干**”解耦：Lead 负责对齐需求并用简洁中文向你汇报，后台繁重的检索试错、代码审查与关键终裁交由最适配的高性价比工程模型各司其职，既省掉高昂预算，又避开工程模型直接对话时的晦涩“黑话”。
+1. **目录即唯一真相源**：不维护平行内存状态或冗余缓存视图。任务的一切状态、拓扑、租约与交付历史全部原子写入 `<项目根>/.team-work/tasks/<taskId>/task.json`（辅以 `history.jsonl` 与 `reports/*.md`），跨进程文件锁保护并发安全。
+2. **硬拦截做减法，软告警全透明**：Runtime 仅死守不可退让的三条底线——**同任务写界互斥与越界拒收**、**非作者强制隔离**、**DAG 无环校验**；像 `doc_drifted`、`review_stale`、`unreviewed_done`、`open_critical_findings`、`rework_high` 等信号不卡死流程，只在看板实时高亮并透传给人与 Lead 决定。
+3. **单一控制面，拒绝双套逻辑**：整个仓库只有一份 `runtime/tools.mjs` 与 `transport/orchestrator.mjs`。DSH 插件与 MCP Server 只作极薄的宿主胶水与协议翻译层，两条通道行为严格等价。
+4. **参数极简，工具即门禁**：不再让模型记十几个命令和繁琐 ID 拼装。成员交卷与审查共用同一接口 `tw-submit`，会话与 `attemptId` 由宿主自动绑定；工具调用内同步完成全部物理校验，拒绝时立即给出可修复错误码。
 
-![TWR 跨模型工位互补：让会说话的当管家，让能苦干的写代码](<docs/assets/article/03b-model-complementarity.png>)
+### 系统架构全景
 
-### 三条设计信念
+![team-work-runtime v4 全景架构：唯一通用核心与双薄宿主壳](<docs/assets/v4-architecture-overview.png>)
 
-- **任务目录即状态**：没有藏在内存里的平行状态总账。项目下的 `.team-work/tasks/<name>/` 目录就是唯一事实源，当前走到哪一阶段、谁在干活、能不能过门全由本地目录实时重算，随时断电重连都不丢进度。
-- **精确标号**：lease/1 格式 4 的有效合同与单次租约承载实际人授、当前写界和材料/角色身份；检查 C、失败 F 与条款 O 仍取实际事实来源行，复验、调整及决定按原号。keyseal/1 格式 3 及更早仅查原事实，核实停写后另名恢复或封存，不原地迁移。
-- **工具调用是唯一检查点**：成员每次交卷或出具评审意见，都在同一次命令行调用内同步完成白名单、完整度与快照核验，出错当场拦回并直接给出修复指引，彻底告别事后异步拒签。
-- **模型只供语义，接口物理防作弊**：模型只需专注写代码或找漏洞，ID 关联与流转簿记全由引擎自动推导；写手工具删掉了自评选项，审查工具删掉了改码路径，从物理接口上堵死“自己批改自己作业”。
+核心目录结构职责一览：
 
-![传统长 Skill 模式 vs TWR 确定性工具底座对比](<docs/assets/article/02b-tool-vs-skill.png>)
+```text
+core/                 # 零业务通用原语：原子写/进程锁 (fs-atomic)、inode 路径防护 (path-guard)、双口径摘要 (digest)、三层规则合并 (rules-loader)
+runtime/              # 唯一控制面引擎：3+1 工具逻辑 (tools)、包态存储 (store)、DAG 拓扑 (dag)、写租约互斥 (leases)、看板投影 (board)
+transport/            # 跨宿主执行抽象：调度与合模 (orchestrator)、DSH 同进程 (dsh-local)、DSH 跨进程 (dsh-acp)、AGY 会话 (agy-conv)
+hosts/dsh/            # DSH 原生插件壳（零 MCP 耦合）与 Web 端配置/徽标组件 (client/badge.js)
+hosts/mcp/            # 极薄 Stdio MCP Server（10 工具上限）与 SEP-1865 配置面板 (tw-config-open)
+hosts/agy/            # AGY 原生配套包：hooks/record-conv.mjs、config-store、sidecars/twr-wakeup 面板、内置 skills/
+rules/                # 6 份 v4 出厂工位规则库
+bin/tw-mcp.mjs        # 全局唯一可执行入口（启动 hosts/mcp/server.mjs）
+```
 
-### 四条协作铁律
+---
 
-- **作者不自审**：每个工作单元必须由非作者 Challenger 独立挑战，核心阶段由非作者 Expert 在门前单波技术终裁。
-- **拒绝必带出路**：任何拦截或打回都必须附带具体原因、证据与合法恢复路径，从设计上杜绝卡死不动的“死门”。
-- **自主上限三轮**：房间内的返工拉锯默认 3 轮封顶，未达成一致即交由人类裁定，追加轮次须获显式授权。
-- **双指纹人工门**：批准凭证同时绑定产物内容指纹与评审链指纹，批准后的内容只要改动过就必须重新确认。
+## 开发验证
 
-## 系统架构
+按变更影响范围分层执行机械验证（L1 与 macOS 隔离 L2/发布验收）：
 
-核心引擎、工作流定义与策略规则库完全平台无关（零第三方运行时依赖），仅通过最外层薄适配层对接宿主，所有任务档案始终留在你项目的 `.team-work/` 目录中：
-
-![TWR 四模块架构与本地事实源概览](<docs/assets/architecture-overview.png>)
+| 命令 | 验证范围与环境要求 |
+| --- | --- |
+| `npm test` | **L1 单元与合约契约测试**：覆盖 `core/`、`runtime/`、`transport/`、`hosts/` 与仓库结构契约（10 个文件，无需外部宿主即可运行）。 |
+| `DSH_TEST_HOST=<@deepseek-ai/dsh路径> npm run test:e2e` | **L2 真实隔离宿主与安装 E2E**：必须在 **macOS（Darwin）** 下通过 `sandbox-exec` 拒外网隔离运行，真实挂载 `@deepseek-ai/dsh` 校验 4 工具与子代理流程，并构建独立临时安装副本验证 `tw-mcp` 与 `hooks.json` 子进程。 |
+| `DSH_TEST_HOST=<@deepseek-ai/dsh路径> npm run prepublishOnly` | **Release 联合验收与打包守卫**：单次联合运行全部 L1＋L2（12 个测试文件），并对 `npm pack --dry-run` 开展精确 52 项文件与摘要核验及污染包拒收测试（零跳过、零 `.tgz` 残留）。 |
 
 ## 延伸阅读
 
-- 📖 [《1/6 成本追平顶尖模型：多Agent协作引擎开发实战》](<docs/twr-architecture-and-benchmark.md>) —— 分享从自由群聊踩坑、三代架构演进到 135 次基准实测背后的设计思考与取舍，欢迎阅读交流与指正。
+- 📐 [team-work-runtime v4 架构设计与控制面规范](<docs/twr-v4-architecture-design.md>) —— 详细阐述 v4 三层职责拆分、动态包状态机、双向零搬运机制与双宿主配置协议。
+- 🔌 [AGY 宿主集成指南](<hosts/agy/README.md>) —— 说明 AGY 侧 MCP、Hook、Sidecar 观战面板与配置存储约定。
+- 📖 [《1/6 成本追平顶尖模型：多Agent协作引擎开发实战》](<docs/twr-architecture-and-benchmark.md>) —— 分享从自由群聊踩坑到多智能体协作引擎演进与 135 次基准实测背后的设计思考与取舍。
+- 📜 [仓库开发契约](<AGENTS.md>) —— 跨平台开发与修改仓库的架构约束、脱敏要求与分层测试契约。

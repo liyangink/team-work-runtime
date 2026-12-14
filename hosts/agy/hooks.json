@@ -1,0 +1,16 @@
+{
+  "twr-record-conversation": {
+    "PreToolUse": [
+      {
+        "matcher": "^(?:call_mcp_tool|mcp_tool|.*(?:tw[-_](?:board|unit|dispatch|submit|config[-_]open|app[-_]config)|agent[-_](?:models|spawn|followup|status)).*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/record-conv.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

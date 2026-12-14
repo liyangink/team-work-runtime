@@ -16,12 +16,51 @@ export function deriveModelFamily(model) {
   return m.split(/[-_./]/)[0] || "unknown"
 }
 
+const SENSITIVE_KEY_PATTERN = /(?:api[_-]?key|token|secret|password|passwd|csrf|authorization|cookie|credential)/i
+
+export function redactSensitiveText(text) {
+  if (typeof text !== "string" || !text) return ""
+  return text
+    .replace(
+      /("(?:[^"]*(?:api[_-]?key|token|secret|password|passwd|csrf|authorization|cookie|credential)[^"]*)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
+      '$1"[REDACTED]"',
+    )
+    .replace(
+      /('(?:[^']*(?:api[_-]?key|token|secret|password|passwd|csrf|authorization|cookie|credential)[^']*)'\s*:\s*)'(?:\\.|[^'\\])*'/gi,
+      "$1'[REDACTED]'",
+    )
+    .replace(/\bAuthorization\s*:\s*(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?\S+/gi, "Authorization: [REDACTED]")
+    .replace(/\b(?:Bearer|token|api[_-]?key|secret|password|passwd|csrf|authorization|access[_-]?token|refresh[_-]?token)\b[=:\s]+\S+/gi, "[REDACTED]")
+}
+
+export function redactSensitiveValue(value, depth = 0) {
+  if (depth > 8) return "[TRUNCATED]"
+  if (typeof value === "string") return redactSensitiveText(value)
+  if (Array.isArray(value)) return value.map((v) => redactSensitiveValue(v, depth + 1))
+  if (!value || typeof value !== "object") return value
+  const out = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (SENSITIVE_KEY_PATTERN.test(k)) {
+      out[k] = "[REDACTED]"
+    } else {
+      out[k] = redactSensitiveValue(v, depth + 1)
+    }
+  }
+  return out
+}
+
 export function normalizeModelEntry(raw, { runnerId = "unknown", station = null, forbidProviderAgy = false } = {}) {
   if (!isPlainObject(raw)) {
     throw new StoreError("CONFIG_CORRUPT", `${runnerId} 工位${station ? ` ${station}` : ""} 模型配置项必须是对象`)
   }
+  if (Object.hasOwn(raw, "tier")) {
+    throw new StoreError("INVALID_MODEL", `tier 语法已在 v4 废除，请直接指定精确 provider/model`)
+  }
   const provider = typeof raw.provider === "string" ? raw.provider.trim() : ""
   const model = typeof (raw.model ?? raw.modelName) === "string" ? String(raw.model ?? raw.modelName).trim() : ""
+  if (/^tier:/i.test(provider) || /^tier:/i.test(model)) {
+    throw new StoreError("INVALID_MODEL", `tier 语法已在 v4 废除，请直接指定精确 provider/model`)
+  }
   if (!provider || !model) {
     throw new StoreError("CONFIG_CORRUPT", `${runnerId} 工位${station ? ` ${station}` : ""} 模型配置缺少非空 provider/model`)
   }

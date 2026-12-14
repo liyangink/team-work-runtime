@@ -1359,7 +1359,8 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
   assert.equal(dshOutcomeEvents[1].stillRunning, true)
   assert.equal(dshOutcomeEvents[1].error, "boom before stop")
 
-  // 3. agy-conv null/空串计数绝不转成 0
+  // 3. agy-conv 缺失 runState 仅 running:false 返 unknown；带 RUN_STATE_IDLE 且 null/空串计数绝不转成 0
+  let agyStatusResp = { exists: true, running: false, stepCount: null, assistantCount: "" }
   const agyNullClient = createSidecarRpcClient({
     socketPath: "/tmp/agy-null.sock",
     connectFn: async () => {
@@ -1373,7 +1374,7 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
           JSON.stringify({
             reqId: req.reqId,
             ok: true,
-            result: { exists: true, running: false, stepCount: null, assistantCount: "" },
+            result: agyStatusResp,
           }) + "\n",
         )
         return true
@@ -1382,6 +1383,10 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
     },
   })
   const agyNullRunner = new AgyConvRunner({ sidecarClient: agyNullClient })
+  const obsMissingRunState = await agyNullRunner.inspect({ hostSessionId: "agy-n1" })
+  assert.equal(obsMissingRunState.state, "unknown")
+
+  agyStatusResp = { exists: true, runState: "RUN_STATE_IDLE", running: false, stepCount: null, assistantCount: "" }
   const obsNull = await agyNullRunner.inspect({ hostSessionId: "agy-n1" })
   assert.equal(obsNull.state, "stopped")
   assert.equal(obsNull.stepCount, undefined)

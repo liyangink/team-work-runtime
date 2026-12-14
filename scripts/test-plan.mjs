@@ -3,12 +3,14 @@ import fs from "node:fs"
 import path from "node:path"
 
 /**
- * v4 显式测试分层登记清单（包 0–3 逐步补全 L1，包 4 补全 L2）。
+ * v4 显式测试分层登记清单。
  */
 export const layers = Object.freeze({
   unit: Object.freeze([
     "tests/core.test.mjs",
-    "tests/dsh-subagent-session.test.mjs",
+    "tests/hosts-agy.test.mjs",
+    "tests/hosts-dsh.test.mjs",
+    "tests/hosts-mcp.test.mjs",
     "tests/repository-contract.test.mjs",
     "tests/runtime-concurrency.test.mjs",
     "tests/runtime-dag-leases.test.mjs",

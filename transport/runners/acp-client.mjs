@@ -84,6 +84,7 @@ export class AcpClient {
   #slots = new Map()
   #activeTurns = new Map()
   #onCloseCallbacks = new Set()
+  #pendingSettlements = new Set()
   #permissionPolicy = null
 
   constructor(stream, { maxFrameBytes = DEFAULT_MAX_FRAME_BYTES, permissionPolicy = null } = {}) {
@@ -132,6 +133,10 @@ export class AcpClient {
 
   get closed() {
     return this.#closed
+  }
+
+  get hasPendingSettlements() {
+    return this.#pendingSettlements.size > 0
   }
 
   onClose(fn) {
@@ -443,7 +448,23 @@ export class AcpClient {
       lastText: "",
       lastTextTruncated: false,
     }
-    this.#activeTurns.set(sessionId, { turnId, startedAt, onProgress })
+    let settled = false
+    const triggerSettled = (payload) => {
+      if (settled) return
+      settled = true
+      const cur = this.#activeTurns.get(sessionId)
+      if (cur?.turnId === turnId) this.#activeTurns.delete(sessionId)
+      if (typeof onSettled !== "function") return
+      const job = Promise.resolve()
+        .then(() => onSettled(payload))
+        .catch(() => {})
+      this.#pendingSettlements.add(job)
+      void job.finally(() => {
+        this.#pendingSettlements.delete(job)
+      })
+    }
+
+    this.#activeTurns.set(sessionId, { turnId, startedAt, onProgress, slot, triggerSettled })
     this.#slots.set(sessionId, slot)
     if (this.#slots.size > MAX_RETAINED_SLOTS) {
       for (const oldSid of this.#slots.keys()) {
@@ -461,15 +482,13 @@ export class AcpClient {
 
     promptPromise.then(
       (res) => {
-        const cur = this.#activeTurns.get(sessionId)
-        if (cur?.turnId === turnId) this.#activeTurns.delete(sessionId)
         const normalizedStopReason =
           res && typeof res === "object" && typeof res.stopReason === "string"
             ? res.stopReason.trim().toLowerCase()
             : ""
         const validStopReason = VALID_ACP_STOP_REASONS.has(normalizedStopReason) ? normalizedStopReason : null
         if (!validStopReason) {
-          onSettled?.({
+          triggerSettled({
             confirmedStopped: false,
             transportLost: true,
             stopReason: normalizedStopReason || "error",
@@ -479,7 +498,7 @@ export class AcpClient {
           })
           return
         }
-        onSettled?.({
+        triggerSettled({
           confirmedStopped: true,
           stopReason: validStopReason,
           ...(slot.lastText ? { lastText: slot.lastText } : {}),
@@ -487,9 +506,7 @@ export class AcpClient {
         })
       },
       (err) => {
-        const cur = this.#activeTurns.get(sessionId)
-        if (cur?.turnId === turnId) this.#activeTurns.delete(sessionId)
-        onSettled?.({
+        triggerSettled({
           confirmedStopped: false,
           transportLost: true,
           stopReason: "error",
@@ -523,6 +540,12 @@ export class AcpClient {
     }
   }
 
+  async drainSettlements() {
+    while (this.#pendingSettlements.size > 0) {
+      await Promise.allSettled([...this.#pendingSettlements])
+    }
+  }
+
   close(reason = new Error("ACP 客户端已关闭")) {
     if (this.#closed) return
     this.#closed = true
@@ -534,6 +557,17 @@ export class AcpClient {
     for (const [id, waiter] of this.#pending) {
       this.#pending.delete(id)
       waiter.reject(reason)
+    }
+    const errText = String(reason?.message ?? reason)
+    for (const [, turn] of [...this.#activeTurns.entries()]) {
+      turn.triggerSettled?.({
+        confirmedStopped: false,
+        transportLost: true,
+        stopReason: "error",
+        error: errText,
+        ...(turn.slot?.lastText ? { lastText: turn.slot.lastText } : {}),
+        ...(turn.slot?.lastTextTruncated ? { lastTextTruncated: true } : {}),
+      })
     }
     this.#activeTurns.clear()
     this.#slots.clear()

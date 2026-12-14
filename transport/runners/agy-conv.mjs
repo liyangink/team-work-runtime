@@ -121,14 +121,20 @@ export class AgyConvRunner {
       )
       if (Array.isArray(res?.models)) {
         models = res.models
-          .filter((m) => typeof m === "string" ? m.trim() : typeof m?.model === "string" && m.model.trim())
           .map((m) => {
-            const modelName = typeof m === "string" ? m.trim() : m.model.trim()
-            const family = typeof m === "object" && m?.family
-              ? String(m.family).trim().toLowerCase()
-              : deriveModelFamily(modelName)
-            return { provider: "agy", model: modelName, family, runner: this.id }
+            if (typeof m === "string") {
+              const name = m.trim()
+              return name ? { provider: "agy", model: name, family: deriveModelFamily(name), runner: this.id } : null
+            }
+            if (m && typeof m === "object") {
+              const rawName = typeof m.model === "string" && m.model.trim() ? m.model.trim() : typeof m.id === "string" ? m.id.trim() : ""
+              if (!rawName) return null
+              const family = m.family ? String(m.family).trim().toLowerCase() : deriveModelFamily(rawName)
+              return { provider: "agy", model: rawName, family, runner: this.id }
+            }
+            return null
           })
+          .filter(Boolean)
       }
     } catch (err) {
       connected = false
@@ -288,36 +294,42 @@ export class AgyConvRunner {
     return { outcome: "rejected", confirmedNotStarted: true, error: `AGY 平台不支持启动模式：${mode}` }
   }
 
-  async inspect(sessionRef) {
+  async inspect(sessionRef, { includeLastReply = true } = {}) {
     const hostSessionId = sessionRef?.hostSessionId ?? null
     if (!hostSessionId) return { state: "unknown" }
     try {
       const res = await this.#client.request(
         "agy/session_status",
-        { sessionId: hostSessionId, includeLastReply: true },
+        { sessionId: hostSessionId, includeLastReply: Boolean(includeLastReply) },
         { timeoutMs: this.#statusTimeoutMs, timeoutCode: "AGY_STATUS_TIMEOUT" },
       )
       if (!res || res.exists === false) return { state: "missing" }
-      const indicatesRunning = res.running === true || res.runState === "RUN_STATE_RUNNING"
-      const indicatesIdle = res.running === false || res.runState === "RUN_STATE_IDLE"
-      if (indicatesRunning && indicatesIdle) {
-        return { state: "unknown" }
-      }
+      const rawRunState = typeof res.runState === "string" ? res.runState.trim() : ""
       let state = "unknown"
-      if (indicatesRunning) {
+      if (rawRunState) {
+        if (rawRunState === "RUN_STATE_RUNNING" || rawRunState === "RUN_STATE_CANCELLING") {
+          if (res.running === false) return { state: "unknown" }
+          state = "running"
+        } else if (rawRunState === "RUN_STATE_IDLE") {
+          if (res.running === true) return { state: "unknown" }
+          state = "stopped"
+        } else {
+          return { state: "unknown", runState: rawRunState }
+        }
+      } else if (res.running === true) {
         state = "running"
-      } else if (indicatesIdle) {
-        state = "stopped"
+      } else {
+        return { state: "unknown" }
       }
       return {
         state,
-        ...(res.runState !== undefined ? { runState: res.runState } : {}),
+        ...(rawRunState ? { runState: rawRunState } : {}),
         ...(typeof res.stepCount === "number" && Number.isFinite(res.stepCount) ? { stepCount: res.stepCount } : {}),
         ...(typeof res.assistantCount === "number" && Number.isFinite(res.assistantCount)
           ? { assistantCount: res.assistantCount }
           : {}),
         ...(res.lastActivity !== undefined ? { lastActivity: res.lastActivity } : {}),
-        ...(res.lastReplyFull !== undefined || res.lastReplyPreview !== undefined
+        ...(includeLastReply && (res.lastReplyFull !== undefined || res.lastReplyPreview !== undefined)
           ? { lastReply: res.lastReplyFull ?? res.lastReplyPreview }
           : {}),
         ...(res.lastReplyPreview !== undefined ? { lastReplyPreview: res.lastReplyPreview } : {}),

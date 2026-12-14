@@ -63,6 +63,7 @@ export class DshAcpRunner {
   id = "dsh-acp"
   platform = "dsh"
   #client = null
+  #retiredClients = new Set()
   #connecting = null
   #connectedSocketPath = null
   #clientInit = new WeakMap()
@@ -145,6 +146,9 @@ export class DshAcpRunner {
 
       const client = new AcpClient(stream)
       client.onClose(() => {
+        if (client.hasPendingSettlements) {
+          this.#retiredClients.add(client)
+        }
         if (this.#client === client) {
           this.#client = null
           this.#connectedSocketPath = null
@@ -495,7 +499,7 @@ export class DshAcpRunner {
     return { outcome: "rejected", confirmedNotStarted: true, error: `未知启动模式：${mode}` }
   }
 
-  async inspect(sessionRef) {
+  async inspect(sessionRef, { includeLastReply = true } = {}) {
     const hostSessionId = sessionRef?.hostSessionId ?? null
     if (!hostSessionId) return { state: "unknown" }
     try {
@@ -516,7 +520,7 @@ export class DshAcpRunner {
       }
       return {
         state,
-        ...(res.lastReply !== undefined ? { lastReply: res.lastReply } : {}),
+        ...(includeLastReply && res.lastReply !== undefined ? { lastReply: res.lastReply } : {}),
         progress: this.getCachedProgress(hostSessionId),
       }
     } catch {
@@ -547,9 +551,37 @@ export class DshAcpRunner {
     return this.#client.getLastReply(hostSessionId)
   }
 
+  hasPendingDrain() {
+    return Boolean(this.#client?.hasPendingSettlements || this.#retiredClients.size > 0)
+  }
+
+  async drain() {
+    while (true) {
+      const targets = [
+        ...(this.#client ? [this.#client] : []),
+        ...this.#retiredClients,
+      ]
+      let hadPending = false
+      for (const c of targets) {
+        if (c.hasPendingSettlements) hadPending = true
+        await c.drainSettlements?.().catch(() => {})
+        if (c !== this.#client && !c.hasPendingSettlements) {
+          this.#retiredClients.delete(c)
+        }
+      }
+      if (!hadPending && this.#retiredClients.size === 0 && !this.#client?.hasPendingSettlements) {
+        break
+      }
+    }
+  }
+
   close() {
-    this.#client?.close()
-    this.#client = null
+    const c = this.#client
+    if (c) {
+      this.#retiredClients.add(c)
+      c.close()
+      this.#client = null
+    }
     this.#connectedSocketPath = null
   }
 }

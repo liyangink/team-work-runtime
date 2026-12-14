@@ -7,9 +7,16 @@ import { StringDecoder } from "node:string_decoder"
 const DEFAULT_MAX_FRAME_BYTES = 4 * 1024 * 1024
 const DEFAULT_TIMEOUT_MS = 8000
 
+function resolveHomeDir(env = process.env) {
+  const h =
+    (typeof env?.HOME === "string" && env.HOME.trim()) ||
+    (typeof env?.USERPROFILE === "string" && env.USERPROFILE.trim())
+  return h || os.homedir()
+}
+
 export function defaultRpcSocketPath(env = process.env) {
   const custom = env?.TWR_RPC_SOCKET?.trim()
-  return custom || path.join(os.homedir(), ".team-work", "agy-rpc.sock")
+  return custom || path.join(resolveHomeDir(env), ".team-work", "agy-rpc.sock")
 }
 
 /**

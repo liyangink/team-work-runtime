@@ -112,9 +112,9 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
     const earlyGate = new Promise((r) => { releaseEarly = r })
     let earlyReq = null
     customLaunch = async (req) => {
-      earlyReq = req
       const session = { sessionKey: "dsh:bound-1", runner: "dsh-local", hostSessionId: "bound-1", mode: "managed", station: "builder", status: "running" }
       await req.onBound({ sessionKey: "dsh:bound-1", session })
+      earlyReq = req
       await earlyGate
       return { outcome: "accepted", sessionKey: "dsh:bound-1", model: { provider: "p", model: "m" }, session }
     }
@@ -244,9 +244,9 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         },
         async launchOwner(req) {
           if (req.unit.id === "id-u" && !req.followupSession) {
-            boundHoldAttId = req.attemptId
             const sA = { sessionKey: "dsh:bound-a", runner: "dsh-local", hostSessionId: "bound-a", mode: "managed", station: "builder", status: "running" }
             await req.onBound({ sessionKey: "dsh:bound-a", session: sA })
+            boundHoldAttId = req.attemptId
             await boundHoldGate
             // 故意返回冲突的 sessionKey dsh:wrong-b 验证不被覆盖且抛 SESSION_BIND_CONFLICT
             return {
@@ -1607,11 +1607,11 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         },
         async cancelSession() { return { state: "unknown", hostStopRequired: true } },
         async launchOwner(req) {
-          shAtt = req.attemptId
           await req.onBound({
             sessionKey: "dsh:sh-1",
             session: { sessionKey: "dsh:sh-1", runner: "dsh-local", mode: "managed" },
           })
+          shAtt = req.attemptId
           await shGate
           return {
             outcome: "unknown",

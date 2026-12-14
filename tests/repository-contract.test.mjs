@@ -4,6 +4,7 @@ import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 
+import { MCP_TOOL_NAMES } from "../hosts/mcp/server.mjs"
 import { validateLayout } from "../scripts/test-plan.mjs"
 
 const projectRoot = path.resolve(fileURLToPath(new URL("../", import.meta.url)))
@@ -18,6 +19,9 @@ test("v3 纯历史业务目录已清理且测试分层布局完整", async () =>
     "policy",
     "skills/team-work-v3",
     "bin/tw.mjs",
+    "dsh",
+    "mcp",
+    "agy",
   ]) {
     await assert.rejects(
       access(path.join(projectRoot, removed)),
@@ -86,4 +90,48 @@ test("transport/ 严格保持零宿主与零 runtime 静态耦合，仅依赖 co
       assert.equal(allowed, true, `${rel} 禁止引入宿主、runtime 或第三方依赖：${spec}`)
     }
   }
+})
+
+test("rules/ 出厂规则完整，hosts/dsh 零 MCP 耦合，hosts/mcp 工具数严格 <= 10，bin/tw-mcp 极薄", async () => {
+  for (const relRule of [
+    "rules/common/index.md",
+    "rules/roles/scout.md",
+    "rules/roles/architect.md",
+    "rules/roles/builder.md",
+    "rules/roles/reviewer.md",
+    "rules/roles/expert.md",
+  ]) {
+    await assert.doesNotReject(access(path.join(projectRoot, relRule)), `缺少出厂规则文件：${relRule}`)
+  }
+
+  const dshDir = path.join(projectRoot, "hosts/dsh")
+  const collectCodeFiles = async (dir) => {
+    const entries = await readdir(dir, { withFileTypes: true })
+    const out = []
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name)
+      if (ent.isDirectory()) out.push(...(await collectCodeFiles(full)))
+      else if (ent.name.endsWith(".mjs") || ent.name.endsWith(".js")) out.push(full)
+    }
+    return out
+  }
+  const importPattern = /(?:import|from)\s+["']([^"']+)["']/g
+  for (const file of await collectCodeFiles(dshDir)) {
+    const content = await readFile(file, "utf8")
+    for (const match of content.matchAll(importPattern)) {
+      const spec = match[1]
+      assert.equal(
+        spec.includes("mcp") || spec.includes("sidecar") || spec.includes("@modelcontextprotocol"),
+        false,
+        `${path.relative(projectRoot, file)} 不得耦合 MCP/Sidecar 逻辑：${spec}`,
+      )
+    }
+  }
+
+  assert.equal(MCP_TOOL_NAMES.length <= 10, true)
+  assert.equal(MCP_TOOL_NAMES.length, 10)
+
+  const twMcpBin = await readFile(path.join(projectRoot, "bin/tw-mcp.mjs"), "utf8")
+  assert.match(twMcpBin, /from\s+["']\.\.\/hosts\/mcp\/server\.mjs["']/)
+  assert.doesNotMatch(twMcpBin, /\.\.\/mcp\//)
 })

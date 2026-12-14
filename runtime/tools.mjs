@@ -127,6 +127,7 @@ function mergeSessionMetadataInLock(t, sessionKey, incomingSession) {
   const merged = { ...existing }
   if (!merged.runner && incomingSession.runner) merged.runner = incomingSession.runner
   if (!merged.hostSessionId && incomingSession.hostSessionId) merged.hostSessionId = incomingSession.hostSessionId
+  if (!merged.parentSessionId && incomingSession.parentSessionId) merged.parentSessionId = incomingSession.parentSessionId
   if (!merged.mode && incomingSession.mode) merged.mode = incomingSession.mode
   if (!merged.station && incomingSession.station) merged.station = incomingSession.station
   if (!merged.model && incomingSession.model) merged.model = incomingSession.model
@@ -881,6 +882,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           runner: sess?.runner,
           hostSessionId: sess?.hostSessionId,
           sessionKey: att.sessionKey,
+          ...(sess?.parentSessionId ? { parentSessionId: sess.parentSessionId } : {}),
         })
         if (obs?.state && obs.state !== "running") {
           liveObservations.push({
@@ -1212,6 +1214,23 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             }
 
             const prevAttemptId = unit.currentAttemptId ?? null
+            const prevSessionAttemptId = existingSession
+              ? (existingSession.attemptId ??
+                 Object.values(t.attempts ?? {})
+                   .filter(
+                     (a) =>
+                       a.sessionKey === existingSession.sessionKey &&
+                       a.attemptId &&
+                       a.transportState !== "rejected",
+                   )
+                   .sort(
+                     (a, b) =>
+                       Number(String(a.attemptId).split("-")[1] || 0) -
+                       Number(String(b.attemptId).split("-")[1] || 0),
+                   )
+                   .at(-1)?.attemptId ??
+                 null)
+              : null
             const attemptId = nextSequenceId(t.attempts, "att")
             const station = args.station || unit.preferredStation || DEFAULT_KIND_TO_STATION[unit.kind] || "builder"
             const isRework = Boolean(unit.latestDeliveryId)
@@ -1263,6 +1282,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               result: {
                 attemptId,
                 prevAttemptId,
+                prevSessionAttemptId,
                 station,
                 isRework,
                 unitSnapshot: structuredClone(unit),
@@ -1299,6 +1319,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             station: prep.station,
             modelOverride: args.modelOverride ?? null,
             followupSession: prep.existingSession,
+            ...(prep.prevSessionAttemptId ? { prevAttemptId: prep.prevSessionAttemptId } : {}),
             ...(leadContext ? { leadContext } : {}),
             onBound: async ({ sessionKey, session } = {}) => {
               const obOuter = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : null
@@ -1605,7 +1626,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                 attemptId: prep.attemptId,
                 sessionKey: att.sessionKey,
                 guidance: att.sessionKey
-                  ? "已保留原绑定会话与写租约，可通过 tw-board / reconcileTask 或 stop 恢复"
+                  ? "已保留原绑定会话与写租约，可通过 tw-board 查看状态，并在确认停写后通过 tw-dispatch(stop/unlock) 恢复"
                   : "未获取合法会话 ID，请至宿主界面核查确认未运行或停写后再调 unlock",
               },
             }
@@ -2300,7 +2321,12 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           for (const sk of allKeys) {
             const sess = t.sessions?.[sk]
             const ref = sess
-              ? { runner: sess.runner, hostSessionId: sess.hostSessionId ?? (sess.sessionKey ?? sk), sessionKey: sess.sessionKey ?? sk }
+              ? {
+                  runner: sess.runner,
+                  hostSessionId: sess.hostSessionId ?? (sess.sessionKey ?? sk),
+                  sessionKey: sess.sessionKey ?? sk,
+                  ...(sess.parentSessionId ? { parentSessionId: sess.parentSessionId } : {}),
+                }
               : { hostSessionId: sk, sessionKey: sk }
             if (isSafeCancelRef(ref, protectedOnStop, { outerKey: sess?.sessionKey ?? sk })) {
               sessionRefs.push(ref)
@@ -2356,28 +2382,67 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         throw new StoreError("INVALID_PARAMS", "tw-dispatch unlock 必须提供非空 verificationNote 核查说明")
       }
 
-      const { task: snapshot } = await readTask(projectRoot, args.taskId)
-      const lease = snapshot.writeLeases?.[args.unitId]
+      let { task: snapshot } = await readTask(projectRoot, args.taskId)
+      let lease = snapshot.writeLeases?.[args.unitId]
       if (!lease || lease.state !== "retired_unsafe") {
         throw new StoreError("LEASE_NOT_RETIRED", `包 ${args.unitId} 当前不存在需要解锁的 retired_unsafe 写租约`)
       }
       const expectedAttemptId = lease.attemptId ?? null
-      const att = expectedAttemptId ? snapshot.attempts?.[expectedAttemptId] : null
-      // 严禁在任何远端启动尚未落盘回来前提前解锁（即使已通过 onBound 写入 sessionKey）；冷恢复遗留须先 reconcileTask 清理
+      let att = expectedAttemptId ? snapshot.attempts?.[expectedAttemptId] : null
+      // 严禁在任何远端启动尚未落盘回来前提前解锁；若为进程崩溃/冷重启遗留的孤儿 launchPending，则先仅针对原实例执行单实例对账收敛
       if (att?.launchPending === true) {
-        const hint = isLaunchStillInFlight(att, makeLaunchKey(resolvedRoot, args.taskId, expectedAttemptId))
-          ? "宿主启动请求仍在途等待回执，请等待启动落盘后再核查解锁"
-          : "发现冷重启或异常中断遗留的未收口启动标记，请先运行 reconcileTask 对账收敛后再核查解锁"
-        throw new StoreError("LAUNCH_STILL_IN_FLIGHT", `关联执行实例 ${expectedAttemptId}：${hint}`)
+        if (isLaunchStillInFlight(att, makeLaunchKey(resolvedRoot, args.taskId, expectedAttemptId))) {
+          throw new StoreError(
+            "LAUNCH_STILL_IN_FLIGHT",
+            `关联执行实例 ${expectedAttemptId} 宿主启动请求仍在途等待回执，请等待启动落盘后再核查解锁`,
+          )
+        }
+        await reconcileTask(projectRoot, args.taskId, {
+          attemptIds: expectedAttemptId ? [expectedAttemptId] : null,
+        })
+        ;({ task: snapshot } = await readTask(projectRoot, args.taskId))
+        lease = snapshot.writeLeases?.[args.unitId]
+        if (!lease) {
+          return {
+            ok: true,
+            unitId: args.unitId,
+            status: snapshot.units?.[args.unitId]?.status ?? "blocked",
+            leaseCleared: true,
+            reconciled: true,
+          }
+        }
+        if (lease.attemptId !== expectedAttemptId) {
+          throw new StoreError(
+            "LEASE_CHANGED_CONFLICT",
+            `对账期间包 ${args.unitId} 写租约已从 ${expectedAttemptId} 变更为 ${lease.attemptId ?? "未知"}，拒绝跨轮解锁`,
+          )
+        }
+        if (lease.state !== "retired_unsafe") {
+          throw new StoreError("LEASE_NOT_RETIRED", `包 ${args.unitId} 当前租约状态为 ${lease.state}，无法按 retired_unsafe 解锁`)
+        }
+        att = expectedAttemptId ? snapshot.attempts?.[expectedAttemptId] : null
+        if (att?.launchPending === true) {
+          throw new StoreError(
+            "LAUNCH_STILL_IN_FLIGHT",
+            `关联执行实例 ${expectedAttemptId} 启动标记仍未收敛，请确认启动状态后再核查解锁`,
+          )
+        }
       }
 
       const buildInspectProfile = (sKey, sess) => {
         const runner = sess?.runner ?? ""
         const sessionKey = sess?.sessionKey ?? sKey
         const hostSessionId = sess?.hostSessionId ?? sessionKey
+        const parentSessionId =
+          typeof sess?.parentSessionId === "string" && sess.parentSessionId.trim() ? sess.parentSessionId.trim() : ""
         return {
-          target: { ...(runner ? { runner } : {}), hostSessionId, sessionKey },
-          fingerprint: JSON.stringify([runner, hostSessionId, sessionKey]),
+          target: {
+            ...(runner ? { runner } : {}),
+            hostSessionId,
+            sessionKey,
+            ...(parentSessionId ? { parentSessionId } : {}),
+          },
+          fingerprint: JSON.stringify([runner, hostSessionId, sessionKey, parentSessionId]),
         }
       }
 
@@ -2792,6 +2857,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     return mutateTask(absRoot, taskId, async (t) => {
       const att = t.attempts?.[attemptId]
       if (!att) throw new StoreError("UNKNOWN_ATTEMPT", `未知执行实例：${attemptId}`)
+      const seatMeta =
+        att.role === "owner" ? null : ((t.reviews?.[att.reviewId]?.seats ?? []).find((s) => s.attemptId === attemptId) ?? null)
       if (!IN_FLIGHT_STATES.has(att.transportState)) {
         return {
           noChange: true,
@@ -2800,6 +2867,15 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(att.launchPending ? { pendingLaunch: true } : {}),
             noop: true,
             attemptId,
+            submitted: Boolean(att.submittedDigest),
+            ...(att.failureCode ? { code: att.failureCode } : {}),
+            ...(att.role !== "owner"
+              ? {
+                  reviewId: att.reviewId,
+                  seatFailed: att.transportState === "failed" || seatMeta?.status === "failed",
+                  verdict: seatMeta?.verdict ?? null,
+                }
+              : { unitId: att.unitId }),
           },
         }
       }
@@ -2819,7 +2895,18 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           }
           return {
             auditEvent: { type: "attempt-transport-lost-after-submit", attemptId, code: att.failureCode },
-            result: { settled: !att.launchPending, ...(att.launchPending ? { pendingLaunch: true } : {}), unobserved: true, attemptId, leaseCleared: false },
+            result: {
+              settled: !att.launchPending,
+              ...(att.launchPending ? { pendingLaunch: true } : {}),
+              unobserved: true,
+              attemptId,
+              submitted: true,
+              code: att.failureCode,
+              ...(att.role !== "owner"
+                ? { reviewId: att.reviewId, seatFailed: false, verdict: seatMeta?.verdict ?? null }
+                : { unitId: att.unitId }),
+              leaseCleared: false,
+            },
           }
         }
         att.transportState = "failed"
@@ -2840,7 +2927,16 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         }
         return {
           auditEvent: { type: "attempt-transport-lost", attemptId, code: att.failureCode },
-          result: { settled: !att.launchPending, ...(att.launchPending ? { pendingLaunch: true } : {}), unobserved: true, attemptId, leaseCleared: false },
+          result: {
+            settled: !att.launchPending,
+            ...(att.launchPending ? { pendingLaunch: true } : {}),
+            unobserved: true,
+            attemptId,
+            submitted: Boolean(att.submittedDigest),
+            code: att.failureCode,
+            ...(att.role !== "owner" ? { reviewId: att.reviewId, seatFailed: true, verdict: null } : { unitId: att.unitId }),
+            leaseCleared: false,
+          },
         }
       }
 
@@ -2858,6 +2954,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               ...(att.launchPending ? { pendingLaunch: true } : {}),
               unitId: unit.id,
               attemptId,
+              submitted: true,
               leaseCleared,
             },
           }
@@ -2880,6 +2977,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               ...(att.launchPending ? { pendingLaunch: true } : {}),
               unitId: unit.id,
               attemptId,
+              submitted: false,
               code: "NO_SUBMISSION",
               leaseCleared: !t.writeLeases?.[unit.id],
             },
@@ -2893,9 +2991,18 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
 
       if (att.submittedDigest) {
         const settledNow = applySettledReviewerInLock(t, att)
+        const rev = t.reviews?.[att.reviewId]
+        const seat = (rev?.seats ?? []).find((s) => s.attemptId === attemptId)
         return {
           auditEvent: { type: "review-settled-after-submit", reviewId: att.reviewId, attemptId },
-          result: { settled: settledNow, ...(att.launchPending ? { pendingLaunch: true } : {}), reviewId: att.reviewId, attemptId },
+          result: {
+            settled: settledNow,
+            ...(att.launchPending ? { pendingLaunch: true } : {}),
+            reviewId: att.reviewId,
+            attemptId,
+            submitted: true,
+            verdict: seat?.verdict ?? null,
+          },
         }
       }
       if (exitedWithoutSubmit) {
@@ -2917,6 +3024,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(att.launchPending ? { pendingLaunch: true } : {}),
             reviewId: att.reviewId,
             attemptId,
+            submitted: false,
+            verdict: null,
             seatFailed: true,
           },
         }
@@ -2932,13 +3041,18 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
    * 3. 已提交过（submittedDigest）的绝不倒退 unit.status；
    * 4. 区分当前仍存活的在途启动与冷恢复遗留预占（含已被 stop 标为 revoked 的残留 launchPending），防止永久死锁。
    */
-  async function reconcileTask(projectRoot, taskId) {
+  async function reconcileTask(projectRoot, taskId, { attemptIds = null } = {}) {
     const absRoot = requireAbsoluteProjectRoot(projectRoot)
     const resolvedRoot = await resolveProjectRoot(absRoot)
     assertIdentifier(taskId, "taskId")
+    const filterIds =
+      attemptIds && (Array.isArray(attemptIds) || attemptIds instanceof Set)
+        ? new Set([...attemptIds].filter((id) => typeof id === "string" && id.trim()))
+        : null
     const { task } = await readTask(absRoot, taskId)
     const probes = []
     for (const att of Object.values(task.attempts ?? {})) {
+      if (filterIds && !filterIds.has(att.attemptId)) continue
       const hasUnverifiedConflicts =
         Array.isArray(att.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0
       const needsReconcile = IN_FLIGHT_STATES.has(att.transportState) || att.launchPending === true || hasUnverifiedConflicts
@@ -2955,6 +3069,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             runner: cSess?.runner,
             hostSessionId: cSess?.hostSessionId ?? (cSess?.sessionKey ?? cKey),
             sessionKey: cSess?.sessionKey ?? cKey,
+            ...(cSess?.parentSessionId ? { parentSessionId: cSess.parentSessionId } : {}),
           })
           .catch(() => ({ state: "unknown" }))
       }
@@ -2977,6 +3092,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           runner: sess?.runner,
           hostSessionId: sess?.hostSessionId ?? att.sessionKey,
           sessionKey: att.sessionKey,
+          ...(sess?.parentSessionId ? { parentSessionId: sess.parentSessionId } : {}),
         })
         .catch(() => ({ state: "unknown" }))
       probes.push({

@@ -13,6 +13,7 @@ import {
   normalizeModelEntry,
   normalizeSessionKey,
   parseSessionKeyPlatform,
+  redactSensitiveText,
 } from "./runner.mjs"
 
 const DEFAULT_POLL_INITIAL_MS = 1500
@@ -48,16 +49,25 @@ function defaultStationForKind(kind) {
 function parseModelSpecifier(spec) {
   if (!spec) return null
   if (typeof spec === "object" && !Array.isArray(spec)) {
+    if (Object.hasOwn(spec, "tier")) {
+      throw new StoreError("INVALID_PARAMS", '旧版 "tier" 参数已在 v4 废除，请改用 station 参数或精确 provider/model')
+    }
     return normalizeModelEntry(spec, { runnerId: "override" })
   }
   const raw = String(spec).trim()
   if (!raw) return null
+  if (/^tier:/i.test(raw)) {
+    throw new StoreError("INVALID_PARAMS", `旧版 "${raw}" 语法已在 v4 废除，请改用 station 参数或精确 "provider/model"`)
+  }
   let base = raw
   let effort
   const atIdx = raw.lastIndexOf("@")
   if (atIdx > 0 && atIdx < raw.length - 1) {
     base = raw.slice(0, atIdx).trim()
     effort = raw.slice(atIdx + 1).trim()
+  }
+  if (/^tier:/i.test(base)) {
+    throw new StoreError("INVALID_PARAMS", `旧版 "${raw}" 语法已在 v4 废除，请改用 station 参数或精确 "provider/model"`)
   }
   const slashIdx = base.indexOf("/")
   if (slashIdx > 0 && slashIdx < base.length - 1) {
@@ -150,6 +160,9 @@ export function createOrchestrator({
   launchConcurrency = DEFAULT_CONCURRENCY,
   onWakeLead = null,
   onProgress = null,
+  onSessionBound = null,
+  onSessionRevoked = null,
+  getDirectSessionOwner = null,
   logger = null,
 } = {}) {
   const runnerById = new Map()
@@ -170,7 +183,17 @@ export function createOrchestrator({
   const finalizedLaunches = new Set() // trackerKey -> 已完成第三段落盘的标记（防乱序）
   const settlementRetryTimers = new Map() // trackerKey -> 补结算退避定时器
   const inFlightSettlements = new Map() // trackerKey -> 当前在途串行结算 Promise
+  const pendingAsyncEffects = new Set() // 等待 close()/drain() 排空的异步回调集合
+  const activePollerTicks = new Set() // 正在运行的轮询探测 Promise
   const wokeManagedAttempts = new Set() // trackerKey -> 已完成最终唤醒（严格幂等去重）
+
+  function trackAsyncEffect(promise) {
+    if (!promise || typeof promise.then !== "function") return promise
+    pendingAsyncEffects.add(promise)
+    return promise.finally(() => {
+      pendingAsyncEffects.delete(promise)
+    })
+  }
 
   function trackerKeyFor(projectRoot, taskId, attemptId) {
     const normRoot = typeof projectRoot === "string" ? projectRoot.replace(/\/+$/, "") : ""
@@ -402,15 +425,34 @@ export function createOrchestrator({
     }
   }
 
+  function resolveEffectiveStallMs() {
+    if (typeof stallMs === "function") {
+      const val = Number(stallMs())
+      if (Number.isFinite(val) && val > 0) return val
+    }
+    return typeof stallMs === "number" && Number.isFinite(stallMs) && stallMs > 0 ? stallMs : DEFAULT_STALL_MS
+  }
+
+  function sanitizePreviewSnippet(text, maxBytes = 600) {
+    if (typeof text !== "string" || !text.trim()) return ""
+    const cleaned = redactSensitiveText(text).replace(/[\x00-\x1f\x7f]+/g, " ").trim()
+    const buf = Buffer.from(cleaned, "utf8")
+    if (buf.length <= maxBytes) return cleaned
+    let end = Math.max(0, maxBytes - 3)
+    while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1
+    return buf.subarray(0, end).toString("utf8") + "..."
+  }
+
   function ensureWatchdogStarted() {
     if (watchdogTimer || watchdogIntervalMs <= 0) return
     if (managedTrackers.size === 0 && !hasActiveDirectBatches()) return
     watchdogTimer = setInterval(() => {
       const now = Date.now()
+      const currentStallMs = resolveEffectiveStallMs()
       for (const tr of managedTrackers.values()) {
         if (tr.stalledWarned) continue
         const idleMs = Math.max(0, now - tr.lastProgressAt)
-        if (idleMs < stallMs) continue
+        if (idleMs < currentStallMs) continue
         tr.stalledWarned = true
         void Promise.resolve(
           onWakeLead?.({
@@ -419,6 +461,7 @@ export function createOrchestrator({
             taskId: tr.taskId,
             attemptId: tr.attemptId,
             sessionKey: tr.sessionKey,
+            ...(tr.leadConversationId ? { conversationId: tr.leadConversationId } : {}),
             idleSec: Math.round(idleMs / 1000),
           }),
         ).catch(() => {})
@@ -428,7 +471,7 @@ export function createOrchestrator({
         for (const item of batch.items) {
           if (item.status !== "running" || item.stalledWarned) continue
           const idleMs = Math.max(0, now - item.lastProgressAt)
-          if (idleMs < stallMs) continue
+          if (idleMs < currentStallMs) continue
           item.stalledWarned = true
           void Promise.resolve(
             onWakeLead?.({
@@ -484,6 +527,7 @@ export function createOrchestrator({
     sessionKey,
     sessionRef = null,
     runner = null,
+    leadConversationId = null,
     confirmedStopped = false,
     stillRunning = false,
     lastText = "",
@@ -491,6 +535,8 @@ export function createOrchestrator({
     retryCount = 0,
   }) {
     const tKey = trackerKeyFor(projectRoot, taskId, attemptId)
+    const trackerRef = managedTrackers.get(tKey)
+    const effectiveLeadConvId = leadConversationId ?? trackerRef?.leadConversationId ?? null
 
     if (stillRunning === true) {
       // Promise 提前结束但宿主会话仍在场：保持 tracker 与原始 error/lastText 并无缝接管为轮询等待真实停写
@@ -504,8 +550,8 @@ export function createOrchestrator({
           ownerToken: tKey,
           onObservedRunning:
             role === "owner"
-              ? () => {
-                  void runtimeTools?.markAttemptObservedRunning?.(projectRoot, taskId, attemptId).catch?.(() => {})
+              ? async () => {
+                  await runtimeTools?.markAttemptObservedRunning?.(projectRoot, taskId, attemptId)?.catch?.(() => {})
                 }
               : null,
           onProgressAdvance: () => {
@@ -523,6 +569,7 @@ export function createOrchestrator({
               sessionKey: sessionRef.sessionKey,
               sessionRef,
               runner,
+              leadConversationId: effectiveLeadConvId,
               confirmedStopped: outcome?.confirmedStopped === true,
               lastText: outcome?.lastText || carryLastText,
               error: carryError ?? outcome?.error ?? null,
@@ -545,6 +592,7 @@ export function createOrchestrator({
       sessionKey,
       sessionRef,
       runner,
+      leadConversationId: effectiveLeadConvId,
       confirmedStopped,
       lastText,
       error,
@@ -600,6 +648,8 @@ export function createOrchestrator({
             reviewId: reviewId ?? null,
             role,
             sessionKey: sessionKey ?? null,
+            ...(effectiveLeadConvId ? { conversationId: effectiveLeadConvId } : {}),
+            status: "failed",
             error: error ?? "通信中断或宿主状态未确认停写",
             settlement,
           }),
@@ -640,20 +690,38 @@ export function createOrchestrator({
       stopWatchdogIfIdle()
       if (wokeManagedAttempts.has(tKey)) return
       wokeManagedAttempts.add(tKey)
-      await Promise.resolve(
-        onWakeLead?.({
-          event: "twr-attempt-settled",
-          projectRoot,
-          taskId,
-          attemptId,
-          unitId: unitId ?? null,
-          reviewId: reviewId ?? null,
-          role,
-          sessionKey: sessionKey ?? null,
-          ...(error ? { error } : {}),
-          settlement,
-        }),
-      ).catch(() => {})
+      const submitted = settlement?.submitted === true
+      const finalError =
+        error ??
+        (settlement?.code === "NO_SUBMISSION"
+          ? "成员结束前未调用 tw-submit"
+          : settlement?.seatFailed
+            ? "审查席位失败退出"
+            : null)
+      const settledStatus =
+        finalError || settlement?.code === "NO_SUBMISSION" || settlement?.seatFailed === true
+          ? "failed"
+          : "settled"
+      await trackAsyncEffect(
+        Promise.resolve(
+          onWakeLead?.({
+            event: "twr-attempt-settled",
+            projectRoot,
+            taskId,
+            attemptId,
+            unitId: unitId ?? null,
+            reviewId: reviewId ?? null,
+            role,
+            sessionKey: sessionKey ?? null,
+            ...(effectiveLeadConvId ? { conversationId: effectiveLeadConvId } : {}),
+            status: settledStatus,
+            submitted,
+            ...(settlement?.verdict ? { verdict: settlement.verdict } : {}),
+            ...(finalError ? { error: finalError } : {}),
+            settlement,
+          }),
+        ).catch(() => {}),
+      )
     })()
 
     inFlightSettlements.set(tKey, runPromise)
@@ -756,7 +824,7 @@ export function createOrchestrator({
               state.sawRunning = true
               if (!wasRunning && typeof onObservedRunning === "function") {
                 try {
-                  void Promise.resolve(onObservedRunning(obs)).catch(() => {})
+                  await Promise.resolve(onObservedRunning(obs))
                 } catch {}
               }
             }
@@ -828,9 +896,11 @@ export function createOrchestrator({
           state.scheduleNext()
         })()
         state.inFlightTickPromise = runTick
+        activePollerTicks.add(runTick)
         try {
           await runTick
         } finally {
+          activePollerTicks.delete(runTick)
           if (state.inFlightTickPromise === runTick) {
             state.inFlightTickPromise = null
           }
@@ -993,6 +1063,7 @@ export function createOrchestrator({
     let prompt
     let leadContext
     const isFollowup = Boolean(req.followupSession?.hostSessionId)
+    const prevAttemptId = req.prevAttemptId ?? req.followupSession?.attemptId ?? null
 
     try {
       const roster = await readRoster()
@@ -1012,14 +1083,42 @@ export function createOrchestrator({
     finalizedLaunches.delete(tKey)
     deferredSettlements.delete(tKey)
     wokeManagedAttempts.delete(tKey)
+    const frozenLeadConvId = leadContext?.conversationId ?? null
     let boundRef = req.followupSession ? enrichManagedSessionRef(req.followupSession, { runner, station, model }) : null
     let boundConfirmed = false
+    let emittedBoundKey = null
+
+    async function notifySessionBoundOnce(ref) {
+      if (!onSessionBound || !ref?.sessionKey) return
+      const normKey = normalizeSessionKey(ref.sessionKey)
+      if (!normKey || emittedBoundKey === normKey) return
+      emittedBoundKey = normKey
+      await Promise.resolve().then(() =>
+        onSessionBound({
+          mode: "managed",
+          role: "owner",
+          projectRoot: req.projectRoot,
+          taskId: req.taskId,
+          unitId: req.unit.id,
+          attemptId: req.attemptId,
+          station,
+          runnerId: runner.id,
+          platform: runner.platform,
+          sessionKey: normKey,
+          hostSessionId: ref.hostSessionId,
+          model: distinctModelKey(model),
+          title,
+          leadConversationId: frozenLeadConvId,
+        }),
+      )
+    }
 
     managedTrackers.set(tKey, {
       projectRoot: req.projectRoot,
       taskId: req.taskId,
       attemptId: req.attemptId,
       sessionKey: boundRef?.sessionKey ?? null,
+      leadConversationId: frozenLeadConvId,
       startedAtMs: Date.now(),
       lastProgressAt: Date.now(),
       stalledWarned: false,
@@ -1071,11 +1170,12 @@ export function createOrchestrator({
             runnerId: runner.id,
             platform: runner.platform,
           })
+          await notifySessionBoundOnce(enriched)
         },
         onProgress: (ev) => {
           const tracker = managedTrackers.get(tKey)
           if (tracker) tracker.lastProgressAt = Date.now()
-          onProgress?.({ attemptId: req.attemptId, taskId: req.taskId, unitId: req.unit.id, ...ev })
+          onProgress?.({ attemptId: req.attemptId, taskId: req.taskId, unitId: req.unit.id, sessionKey: boundRef?.sessionKey ?? null, hostSessionId: boundRef?.hostSessionId ?? null, ...ev })
         },
         onSettled: async (outcome) => {
           await settleManagedAttempt({
@@ -1087,6 +1187,7 @@ export function createOrchestrator({
             sessionKey: boundRef?.sessionKey ?? null,
             sessionRef: boundRef,
             runner,
+            leadConversationId: frozenLeadConvId,
             confirmedStopped: outcome?.confirmedStopped === true,
             stillRunning: outcome?.stillRunning === true,
             lastText: outcome?.lastText ?? "",
@@ -1100,7 +1201,28 @@ export function createOrchestrator({
       if (runner?.platform === "agy" && isFollowup && err && typeof err === "object") {
         err.inspectBaseline = { ...agyBaseline, requireProgress: true }
       }
-      if (boundConfirmed && boundRef?.sessionKey) {
+      if (err?.confirmedNotStarted === true) {
+        const revokeKey = emittedBoundKey ?? (boundConfirmed ? normalizeSessionKey(boundRef?.sessionKey) : null)
+        if (!isFollowup && revokeKey) {
+          managedSessions.delete(revokeKey)
+        }
+        if (revokeKey && onSessionRevoked) {
+          await Promise.resolve()
+            .then(() =>
+              onSessionRevoked({
+                mode: "managed",
+                isFollowup,
+                projectRoot: req.projectRoot,
+                taskId: req.taskId,
+                unitId: req.unit.id,
+                attemptId: req.attemptId,
+                ...(prevAttemptId ? { prevAttemptId } : {}),
+                sessionKey: revokeKey,
+              }),
+            )
+            .catch(() => {})
+        }
+      } else if (boundConfirmed && boundRef?.sessionKey) {
         recordManagedSession(boundRef, {
           projectRoot: req.projectRoot,
           taskId: req.taskId,
@@ -1126,7 +1248,31 @@ export function createOrchestrator({
         : receipt?.sessionKey
           ? enrichManagedSessionRef({ sessionKey: receipt.sessionKey, hostSessionId: receipt.sessionKey }, { runner, station, model })
           : null
-      if (unacceptedRef?.sessionKey) {
+      if (receipt?.outcome === "rejected" && receipt?.confirmedNotStarted === true) {
+        const revokeKey =
+          emittedBoundKey ??
+          (boundConfirmed ? normalizeSessionKey(boundRef?.sessionKey) : null) ??
+          normalizeSessionKey(unacceptedRef?.sessionKey)
+        if (!isFollowup && revokeKey) {
+          managedSessions.delete(revokeKey)
+        }
+        if (revokeKey && onSessionRevoked) {
+          await Promise.resolve()
+            .then(() =>
+              onSessionRevoked({
+                mode: "managed",
+                isFollowup,
+                projectRoot: req.projectRoot,
+                taskId: req.taskId,
+                unitId: req.unit.id,
+                attemptId: req.attemptId,
+                ...(prevAttemptId ? { prevAttemptId } : {}),
+                sessionKey: revokeKey,
+              }),
+            )
+            .catch(() => {})
+        }
+      } else if (unacceptedRef?.sessionKey) {
         recordManagedSession(unacceptedRef, {
           projectRoot: req.projectRoot,
           taskId: req.taskId,
@@ -1162,6 +1308,7 @@ export function createOrchestrator({
         runnerId: runner.id,
         platform: runner.platform,
       })
+      await notifySessionBoundOnce(activeRef)
       if (runner.platform === "agy" || receipt.needsPolling === true) {
         startSessionPollingLoop({
           sessionKey: activeRef.sessionKey,
@@ -1171,8 +1318,8 @@ export function createOrchestrator({
           baselineStepCount: agyBaseline.stepCount,
           baselineAssistantCount: agyBaseline.assistantCount,
           baselineUnknown: agyBaseline.unknown,
-          onObservedRunning: () => {
-            void runtimeTools?.markAttemptObservedRunning?.(req.projectRoot, req.taskId, req.attemptId).catch?.(() => {})
+          onObservedRunning: async () => {
+            await runtimeTools?.markAttemptObservedRunning?.(req.projectRoot, req.taskId, req.attemptId)?.catch?.(() => {})
           },
           onProgressAdvance: () => {
             const tr = managedTrackers.get(tKey)
@@ -1186,6 +1333,7 @@ export function createOrchestrator({
               unitId: req.unit.id,
               role: "owner",
               sessionKey: activeRef.sessionKey,
+              leadConversationId: frozenLeadConvId,
               confirmedStopped: outcome?.confirmedStopped === true,
               lastText: outcome?.lastText ?? "",
               error: outcome?.error ?? null,
@@ -1257,6 +1405,8 @@ export function createOrchestrator({
     const role = req.mode === "expert" ? "expert" : "reviewer"
     const stationName = req.mode === "expert" ? "expert" : "reviewer"
 
+    const frozenReviewLeadConvId = leadContext?.conversationId ?? null
+
     return runWithConcurrency(seats, launchConcurrency, async (seat, idx) => {
       const model = seatModels[idx % seatModels.length]
       let runner
@@ -1275,12 +1425,40 @@ export function createOrchestrator({
       wokeManagedAttempts.delete(tKey)
       let boundRef = null
       let boundConfirmed = false
+      let emittedSeatBoundKey = null
+
+      async function notifySeatSessionBoundOnce(ref) {
+        if (!onSessionBound || !ref?.sessionKey) return
+        const normKey = normalizeSessionKey(ref.sessionKey)
+        if (!normKey || emittedSeatBoundKey === normKey) return
+        emittedSeatBoundKey = normKey
+        await Promise.resolve().then(() =>
+          onSessionBound({
+            mode: "managed",
+            role,
+            projectRoot: req.projectRoot,
+            taskId: req.taskId,
+            reviewId: req.reviewId,
+            seatId: seat.seatId,
+            attemptId: seat.attemptId,
+            station: stationName,
+            runnerId: runner.id,
+            platform: runner.platform,
+            sessionKey: normKey,
+            hostSessionId: ref.hostSessionId,
+            model: distinctModelKey(model),
+            title,
+            leadConversationId: frozenReviewLeadConvId,
+          }),
+        )
+      }
 
       managedTrackers.set(tKey, {
         projectRoot: req.projectRoot,
         taskId: req.taskId,
         attemptId: seat.attemptId,
         sessionKey: null,
+        leadConversationId: frozenReviewLeadConvId,
         startedAtMs: Date.now(),
         lastProgressAt: Date.now(),
         stalledWarned: false,
@@ -1314,11 +1492,12 @@ export function createOrchestrator({
               runnerId: runner.id,
               platform: runner.platform,
             })
+            await notifySeatSessionBoundOnce(enriched)
           },
           onProgress: (ev) => {
             const tr = managedTrackers.get(tKey)
             if (tr) tr.lastProgressAt = Date.now()
-            onProgress?.({ attemptId: seat.attemptId, reviewId: req.reviewId, seatId: seat.seatId, ...ev })
+            onProgress?.({ attemptId: seat.attemptId, reviewId: req.reviewId, seatId: seat.seatId, sessionKey: boundRef?.sessionKey ?? null, hostSessionId: boundRef?.hostSessionId ?? null, ...ev })
           },
           onSettled: async (outcome) => {
             await settleManagedAttempt({
@@ -1330,6 +1509,7 @@ export function createOrchestrator({
               sessionKey: boundRef?.sessionKey ?? null,
               sessionRef: boundRef,
               runner,
+              leadConversationId: frozenReviewLeadConvId,
               confirmedStopped: outcome?.confirmedStopped === true,
               stillRunning: outcome?.stillRunning === true,
               lastText: outcome?.lastText ?? "",
@@ -1346,7 +1526,30 @@ export function createOrchestrator({
             : receipt?.sessionKey
               ? enrichManagedSessionRef({ sessionKey: receipt.sessionKey, hostSessionId: receipt.sessionKey }, { runner, station: stationName, model })
               : null
-          if (unacceptedRef?.sessionKey) {
+          if (receipt?.outcome === "rejected" && receipt?.confirmedNotStarted === true) {
+            const revokeKey =
+              emittedSeatBoundKey ??
+              (boundConfirmed ? normalizeSessionKey(boundRef?.sessionKey) : null) ??
+              normalizeSessionKey(unacceptedRef?.sessionKey)
+            if (revokeKey) {
+              managedSessions.delete(revokeKey)
+              if (onSessionRevoked) {
+                await Promise.resolve()
+                  .then(() =>
+                    onSessionRevoked({
+                      mode: "managed",
+                      isFollowup: false,
+                      projectRoot: req.projectRoot,
+                      taskId: req.taskId,
+                      reviewId: req.reviewId,
+                      attemptId: seat.attemptId,
+                      sessionKey: revokeKey,
+                    }),
+                  )
+                  .catch(() => {})
+              }
+            }
+          } else if (unacceptedRef?.sessionKey) {
             recordManagedSession(unacceptedRef, {
               projectRoot: req.projectRoot,
               taskId: req.taskId,
@@ -1361,6 +1564,7 @@ export function createOrchestrator({
             seatId: seat.seatId,
             attemptId: seat.attemptId,
             outcome: receipt?.outcome ?? "unknown",
+            ...(receipt?.confirmedNotStarted ? { confirmedNotStarted: true } : {}),
             ...(unacceptedRef?.sessionKey ? { sessionKey: unacceptedRef.sessionKey } : {}),
             ...(unacceptedRef ? { session: unacceptedRef } : {}),
             ...(receipt?.error ? { error: receipt.error } : {}),
@@ -1382,6 +1586,7 @@ export function createOrchestrator({
             runnerId: runner.id,
             platform: runner.platform,
           })
+          await notifySeatSessionBoundOnce(activeRef)
           if (runner.platform === "agy" || receipt.needsPolling === true) {
             startSessionPollingLoop({
               sessionKey: activeRef.sessionKey,
@@ -1400,6 +1605,7 @@ export function createOrchestrator({
                   reviewId: req.reviewId,
                   role,
                   sessionKey: activeRef.sessionKey,
+                  leadConversationId: frozenReviewLeadConvId,
                   confirmedStopped: outcome?.confirmedStopped === true,
                   lastText: outcome?.lastText ?? "",
                   error: outcome?.error ?? null,
@@ -1419,7 +1625,27 @@ export function createOrchestrator({
       } catch (err) {
         managedTrackers.delete(tKey)
         stopWatchdogIfIdle()
-        if (boundConfirmed && boundRef?.sessionKey) {
+        if (err?.confirmedNotStarted === true) {
+          const revokeKey = emittedSeatBoundKey ?? (boundConfirmed ? normalizeSessionKey(boundRef?.sessionKey) : null)
+          if (revokeKey) {
+            managedSessions.delete(revokeKey)
+            if (onSessionRevoked) {
+              await Promise.resolve()
+                .then(() =>
+                  onSessionRevoked({
+                    mode: "managed",
+                    isFollowup: false,
+                    projectRoot: req.projectRoot,
+                    taskId: req.taskId,
+                    reviewId: req.reviewId,
+                    attemptId: seat.attemptId,
+                    sessionKey: revokeKey,
+                  }),
+                )
+                .catch(() => {})
+            }
+          }
+        } else if (boundConfirmed && boundRef?.sessionKey) {
           recordManagedSession(boundRef, {
             projectRoot: req.projectRoot,
             taskId: req.taskId,
@@ -1434,6 +1660,7 @@ export function createOrchestrator({
           seatId: seat.seatId,
           attemptId: seat.attemptId,
           outcome: err?.confirmedNotStarted ? "rejected" : "unknown",
+          ...(err?.confirmedNotStarted ? { confirmedNotStarted: true } : {}),
           ...(boundRef?.sessionKey ? { sessionKey: boundRef.sessionKey } : {}),
           ...(boundRef ? { session: boundRef } : {}),
           error: err.message,
@@ -1443,11 +1670,11 @@ export function createOrchestrator({
     })
   }
 
-  async function inspectSession(ref) {
+  async function inspectSession(ref, options = {}) {
     const runner = findRunnerForSession(ref)
     if (!runner) return { state: "unknown" }
     try {
-      return await runner.inspect(ref)
+      return await runner.inspect(ref, options)
     } catch {
       return { state: "unknown" }
     }
@@ -1540,26 +1767,34 @@ export function createOrchestrator({
     pruneRetainedBatches()
     const allCancelled = batch.items.length > 0 && batch.items.every((i) => i.explicitCancelled)
     if (!allCancelled && batch.leadConversationId) {
-      await Promise.resolve(
-        onWakeLead?.({
-          event: "agent-batch-settled",
-          batchId: batch.batchId,
-          projectRoot: batch.projectRoot,
-          conversationId: batch.leadConversationId,
-          results: batch.items.map((i) => ({
-            sessionKey: i.sessionKey,
-            platform: i.platform,
-            model: distinctModelKey(i.model),
-            status: i.status,
-            ...(i.error ? { error: i.error } : {}),
-            ...(i.lastText ? { lastText: i.lastText } : {}),
-          })),
-        }),
-      ).catch(() => {})
+      await trackAsyncEffect(
+        Promise.resolve(
+          onWakeLead?.({
+            event: "agent-batch-settled",
+            batchId: batch.batchId,
+            projectRoot: batch.projectRoot,
+            conversationId: batch.leadConversationId,
+            results: batch.items.map((i) => ({
+              sessionKey: i.sessionKey,
+              platform: i.platform,
+              model: distinctModelKey(i.model),
+              status: i.status,
+              turnSeq: i.turnSeq,
+              confirmedStopped: i.confirmedStopped === true,
+              ...(i.error ? { error: i.error } : {}),
+              ...(i.lastText ? { lastReplyPreview: sanitizePreviewSnippet(i.lastText) } : {}),
+            })),
+          }),
+        ).catch(() => {}),
+      )
     }
   }
 
-  async function settleDirectItem(batch, item, { expectedTurnSeq, status, error = null, lastText = "", explicitCancelled = false }) {
+  async function settleDirectItem(
+    batch,
+    item,
+    { expectedTurnSeq, status, error = null, lastText = "", explicitCancelled = false, confirmedStopped = false },
+  ) {
     if (expectedTurnSeq !== undefined && item.turnSeq !== expectedTurnSeq) {
       // 自由续派等待回执期间抵达的旧轮结算回调：若处于回滚保护窗口则暂存，避免抛错回滚后丢结算
       if (item.pendingFollowupRollback && item.pendingFollowupRollback.oldTurnSeq === expectedTurnSeq) {
@@ -1569,6 +1804,7 @@ export function createOrchestrator({
           error,
           lastText,
           explicitCancelled,
+          confirmedStopped,
         }
       }
       return
@@ -1583,6 +1819,8 @@ export function createOrchestrator({
     item.error = error
     item.lastText = lastText
     item.explicitCancelled = explicitCancelled
+    item.confirmedStopped = confirmedStopped === true
+    item.activeProtection = confirmedStopped !== true
     item.settledAt = new Date().toISOString()
     item.effectiveRollbackSnapshot = null
     item.pendingFollowupRollback = null
@@ -1651,6 +1889,7 @@ export function createOrchestrator({
           error: effectiveError,
           lastText: finalLastText,
           explicitCancelled: finalStatus === "cancelled",
+          confirmedStopped: outcome?.confirmedStopped === true,
         })
       },
     })
@@ -1694,6 +1933,8 @@ export function createOrchestrator({
       lastText: "",
       error: null,
       explicitCancelled: false,
+      confirmedStopped: false,
+      activeProtection: true,
     }))
     const batch = {
       batchId,
@@ -1709,6 +1950,30 @@ export function createOrchestrator({
     await runWithConcurrency(planned, launchConcurrency, async ({ member, model, runner, idx }) => {
       const item = items[idx]
       const myTurnSeq = item.turnSeq
+      let emittedDirectBoundKey = null
+      async function notifyDirectBoundOnce(ref) {
+        if (!onSessionBound || !ref?.sessionKey) return
+        const normKey = normalizeSessionKey(ref.sessionKey)
+        if (!normKey || emittedDirectBoundKey === normKey) return
+        emittedDirectBoundKey = normKey
+        await Promise.resolve().then(() =>
+          onSessionBound({
+            mode: "direct",
+            active: true,
+            turnSeq: myTurnSeq,
+            batchId,
+            projectRoot,
+            runnerId: runner.id,
+            platform: runner.platform,
+            sessionKey: normKey,
+            hostSessionId: ref.hostSessionId,
+            model: distinctModelKey(model),
+            title: item.title,
+            leadConversationId: resolvedLead?.conversationId ?? null,
+          }),
+        )
+      }
+      let boundConfirmedOk = false
       try {
         const receipt = await runner.launch({
           mode: "new",
@@ -1720,13 +1985,16 @@ export function createOrchestrator({
           prompt: member.prompt,
           onBound: async (sessionRef) => {
             const normKey = normalizeSessionKey(sessionRef.sessionKey)
+            const pendingRef = { ...sessionRef, sessionKey: normKey }
+            await notifyDirectBoundOnce(pendingRef)
+            boundConfirmedOk = true
             item.sessionKey = normKey
-            item.sessionRef = { ...sessionRef, sessionKey: normKey }
+            item.sessionRef = pendingRef
             directSessions.set(normKey, { batch, item })
           },
           onProgress: (ev) => {
             item.lastProgressAt = Date.now()
-            onProgress?.({ batchId, sessionKey: item.sessionKey, ...ev })
+            onProgress?.({ batchId, sessionKey: item.sessionKey, hostSessionId: item.sessionRef?.hostSessionId ?? null, ...ev })
           },
           onSettled: async (outcome) => {
             if (outcome?.stillRunning === true) {
@@ -1755,22 +2023,38 @@ export function createOrchestrator({
               error: finalError,
               lastText: outcome?.lastText ?? "",
               explicitCancelled: finalStatus === "cancelled",
+              confirmedStopped: outcome?.confirmedStopped === true,
             })
           },
         })
 
         if (receipt?.outcome !== "accepted") {
+          if (receipt?.outcome === "rejected" && receipt?.confirmedNotStarted === true) {
+            const revokedKey = item.sessionKey
+            if (revokedKey) {
+              directSessions.delete(revokedKey)
+              item.sessionKey = null
+              item.sessionRef = null
+              await Promise.resolve(onSessionRevoked?.({ sessionKey: revokedKey })).catch(() => {})
+            }
+          } else if (!boundConfirmedOk && item.sessionKey) {
+            directSessions.delete(item.sessionKey)
+          }
           await settleDirectItem(batch, item, {
             expectedTurnSeq: myTurnSeq,
             status: "failed",
             error: receipt?.error ?? `launch ${receipt?.outcome ?? "failed"}`,
+            confirmedStopped: Boolean(receipt?.confirmedNotStarted),
           })
           return
         }
         const activeRef = receipt.session ?? item.sessionRef
         const normKey = normalizeSessionKey(activeRef?.sessionKey)
+        const enrichedRef = { ...activeRef, sessionKey: normKey }
+        await notifyDirectBoundOnce(enrichedRef)
+        boundConfirmedOk = true
         item.sessionKey = normKey
-        item.sessionRef = { ...activeRef, sessionKey: normKey }
+        item.sessionRef = enrichedRef
         directSessions.set(normKey, { batch, item })
         if (runner.platform === "agy" || receipt.needsPolling === true) {
           wireDirectPoller({
@@ -1783,6 +2067,7 @@ export function createOrchestrator({
           })
         }
       } catch (err) {
+        if (!boundConfirmedOk && item.sessionKey) directSessions.delete(item.sessionKey)
         await settleDirectItem(batch, item, {
           expectedTurnSeq: myTurnSeq,
           status: "failed",
@@ -1808,7 +2093,12 @@ export function createOrchestrator({
 
   async function assertDirectSessionAccess(
     sessionKey,
-    { isManagedSession = null, isKnownDirectSession = null } = {},
+    {
+      isManagedSession = null,
+      isKnownDirectSession = null,
+      callerLeadConversationId = null,
+      expectedLeadConversationId = null,
+    } = {},
   ) {
     const normKey = normalizeSessionKey(sessionKey)
     if (!normKey) {
@@ -1821,13 +2111,27 @@ export function createOrchestrator({
         `会话 ${normKey} 属于受 tw-dispatch 写租约托管的 mode="managed" 会话，禁止使用自由探索工具介入`,
       )
     }
+    const trackedInMem = directSessions.get(normKey)
     const knownDirect =
-      directSessions.has(normKey) ||
-      (typeof isKnownDirectSession === "function" && (await isKnownDirectSession(normKey)) === true)
+      typeof isKnownDirectSession === "function"
+        ? (await isKnownDirectSession(normKey)) === true
+        : Boolean(trackedInMem)
     if (!knownDirect) {
       throw new StoreError(
         "SESSION_NOT_DIRECT",
         `会话 ${normKey} 无法确认归属 mode="direct"（默认 Fail-Closed 拒绝未知来源会话）`,
+      )
+    }
+    const persistedOwner =
+      typeof getDirectSessionOwner === "function" ? await getDirectSessionOwner(normKey) : undefined
+    const ownerLead =
+      persistedOwner !== undefined
+        ? persistedOwner
+        : (expectedLeadConversationId ?? trackedInMem?.batch?.leadConversationId ?? null)
+    if (callerLeadConversationId && ((persistedOwner !== undefined && !ownerLead) || (ownerLead && callerLeadConversationId !== ownerLead))) {
+      throw new StoreError(
+        "FORBIDDEN_LEAD_MISMATCH",
+        `会话 ${normKey} 归属主对话 ${ownerLead || "(无主)"}，当前主对话 ${callerLeadConversationId} 无权操作`,
       )
     }
     return normKey
@@ -1837,15 +2141,99 @@ export function createOrchestrator({
     sessionKey,
     prompt,
     leadConversationId = null,
+    callerLeadConversationId = leadConversationId,
+    expectedLeadConversationId = null,
+    recoveredRecord = null,
     isManagedSession = null,
     isKnownDirectSession = null,
   } = {}) {
-    const normKey = await assertDirectSessionAccess(sessionKey, { isManagedSession, isKnownDirectSession })
+    const normKey = await assertDirectSessionAccess(sessionKey, {
+      isManagedSession,
+      isKnownDirectSession,
+      callerLeadConversationId,
+      expectedLeadConversationId: expectedLeadConversationId ?? recoveredRecord?.leadConversationId ?? null,
+    })
     if (typeof prompt !== "string" || !prompt.trim()) {
       throw new StoreError("INVALID_PARAMS", "followupDirectSession 需要非空 prompt")
     }
-    const tracked = directSessions.get(normKey)
-    const ref = tracked?.item?.sessionRef ?? {
+    let tracked = directSessions.get(normKey)
+    const wasColdRecovered = !tracked && Boolean(recoveredRecord)
+    if (wasColdRecovered) {
+      const recoveredLead = recoveredRecord.leadConversationId ?? null
+      if (!recoveredLead) {
+        throw new StoreError("DIRECT_SESSION_UNRECOVERABLE", `冷重启恢复 direct 会话 ${normKey} 缺少原 Lead 唤醒归属，禁止新对话接管`)
+      }
+      if (callerLeadConversationId && callerLeadConversationId !== recoveredLead) {
+        throw new StoreError("FORBIDDEN_LEAD_MISMATCH", `冷重启恢复会话 ${normKey} 归属 ${recoveredLead}，当前主对话 ${callerLeadConversationId} 无权接管`)
+      }
+      const platform = recoveredRecord.platform || parseSessionKeyPlatform(normKey)
+      const hostId = recoveredRecord.hostSessionId || (normKey.includes(":") ? normKey.slice(normKey.indexOf(":") + 1) : normKey)
+      const sessionRef = {
+        sessionKey: normKey,
+        platform,
+        hostSessionId: hostId,
+        ...(recoveredRecord.runnerId ? { runner: recoveredRecord.runnerId } : {}),
+      }
+      const batchId = recoveredRecord.batchId ? `${recoveredRecord.batchId}-re` : `dir-re-${crypto.randomUUID().slice(0, 8)}`
+      const modelSpec = recoveredRecord.model ? parseModelSpecifier(recoveredRecord.model) : { provider: platform, model: "recovered" }
+      const baseTurnSeq =
+        typeof recoveredRecord.turnSeq === "number" && Number.isFinite(recoveredRecord.turnSeq) && recoveredRecord.turnSeq >= 1
+          ? Math.floor(recoveredRecord.turnSeq)
+          : 1
+      const wasActive = recoveredRecord.active !== false
+      const coldRunner = findRunnerForSession(sessionRef)
+      const recoveredItem = {
+        idx: 0,
+        sessionKey: normKey,
+        sessionRef,
+        platform,
+        runnerId: recoveredRecord.runnerId ?? null,
+        model: modelSpec,
+        title: recoveredRecord.title ?? normKey,
+        status: wasActive ? "running" : "done",
+        error: null,
+        lastText: "",
+        explicitCancelled: false,
+        confirmedStopped: !wasActive,
+        activeProtection: wasActive,
+        needsResume: coldRunner?.id === "dsh-acp",
+        turnSeq: baseTurnSeq,
+        nextTurnSeq: baseTurnSeq,
+        stalledWarned: false,
+        lastProgressAt: Date.now(),
+        settledAt: null,
+      }
+      const existingBatch = directBatches.get(batchId)
+      if (existingBatch) {
+        if (existingBatch.leadConversationId && existingBatch.leadConversationId !== recoveredLead) {
+          throw new StoreError("FORBIDDEN_LEAD_MISMATCH", `冷恢复批次 ${batchId} 主对话归属冲突`)
+        }
+        const already = existingBatch.items.find((it) => it.sessionKey === normKey)
+        if (already) {
+          tracked = { batch: existingBatch, item: already }
+        } else {
+          recoveredItem.idx = existingBatch.items.length
+          existingBatch.items.push(recoveredItem)
+          tracked = { batch: existingBatch, item: recoveredItem }
+        }
+      } else {
+        const recoveredBatch = {
+          batchId,
+          projectRoot: recoveredRecord.projectRoot ?? null,
+          leadConversationId: recoveredLead,
+          createdAt: new Date().toISOString(),
+          finalized: !wasActive,
+          items: [recoveredItem],
+        }
+        directBatches.set(batchId, recoveredBatch)
+        tracked = { batch: recoveredBatch, item: recoveredItem }
+      }
+      directSessions.set(normKey, tracked)
+    }
+    if (!tracked) {
+      throw new StoreError("DIRECT_SESSION_UNRECOVERABLE", `会话 ${normKey} 缺少可恢复的运行追踪状态`)
+    }
+    const ref = tracked.item.sessionRef ?? {
       sessionKey: normKey,
       platform: parseSessionKeyPlatform(normKey),
       hostSessionId: normKey.includes(":") ? normKey.slice(normKey.indexOf(":") + 1) : normKey,
@@ -1881,6 +2269,11 @@ export function createOrchestrator({
       const currentSnapshot = {
         status: tracked.item.status,
         error: tracked.item.error,
+        confirmedStopped: tracked.item.confirmedStopped === true,
+        activeProtection:
+          typeof tracked.item.activeProtection === "boolean"
+            ? tracked.item.activeProtection
+            : tracked.item.status === "running" || tracked.item.status === "cancelling" || !tracked.item.confirmedStopped,
         turnSeq: oldTurnSeq,
         finalized: tracked.batch.finalized,
         hadActivePoller,
@@ -1911,13 +2304,16 @@ export function createOrchestrator({
       tracked.item.turnSeq = expectedTurnSeq
       tracked.item.status = "running"
       tracked.item.error = null
+      tracked.item.confirmedStopped = false
+      tracked.item.activeProtection = true
       tracked.item.stalledWarned = false
       tracked.item.lastProgressAt = Date.now()
       tracked.batch.finalized = false
       directBatches.set(tracked.batch.batchId, tracked.batch)
     }
 
-    async function restorePrevDirectStateIfCurrentTurn() {
+    let directBoundEmitted = false
+    async function restorePrevDirectStateIfCurrentTurn({ swallowBoundErr = false } = {}) {
       if (!tracked?.item || !prevItemSnapshot) return false
       if (tracked.item.turnSeq !== expectedTurnSeq) return false
       const buffered = tracked.item.pendingFollowupRollback?.bufferedSettlement ?? null
@@ -1926,8 +2322,37 @@ export function createOrchestrator({
       tracked.item.effectiveRollbackSnapshot = null
       tracked.item.status = prevItemSnapshot.status
       tracked.item.error = prevItemSnapshot.error
+      tracked.item.confirmedStopped = prevItemSnapshot.confirmedStopped === true
+      tracked.item.activeProtection = Boolean(prevItemSnapshot.activeProtection)
       tracked.item.turnSeq = prevItemSnapshot.turnSeq
       tracked.batch.finalized = prevItemSnapshot.finalized
+      if (directBoundEmitted && onSessionBound) {
+        const prevActive = Boolean(prevItemSnapshot.activeProtection)
+        const writeBack = Promise.resolve().then(() =>
+          onSessionBound({
+            mode: "direct",
+            active: prevActive,
+            status: prevItemSnapshot.status,
+            turnSeq: prevItemSnapshot.turnSeq,
+            batchId: tracked?.batch?.batchId,
+            projectRoot: tracked?.batch?.projectRoot,
+            runnerId: runner.id,
+            platform: ref.platform,
+            sessionKey: normKey,
+            hostSessionId: ref.hostSessionId,
+            model: distinctModelKey(tracked?.item?.model),
+            title: tracked?.item?.title,
+            leadConversationId: tracked?.batch?.leadConversationId ?? callerLeadConversationId ?? null,
+          }),
+        )
+        if (swallowBoundErr) {
+          await writeBack.catch((boundErr) => {
+            logger?.info?.("twr-direct-rollback-bound-failed", { sessionKey: normKey, detail: boundErr?.message ?? String(boundErr) })
+          })
+        } else {
+          await writeBack
+        }
+      }
       if (buffered) {
         await settleDirectItem(tracked.batch, tracked.item, buffered)
       } else if (
@@ -1958,8 +2383,28 @@ export function createOrchestrator({
 
     let receipt
     try {
+      if (onSessionBound) {
+        directBoundEmitted = true
+        await Promise.resolve().then(() =>
+          onSessionBound({
+            mode: "direct",
+            active: true,
+            status: "running",
+            turnSeq: expectedTurnSeq,
+            batchId: tracked?.batch?.batchId,
+            projectRoot: tracked?.batch?.projectRoot,
+            runnerId: runner.id,
+            platform: ref.platform,
+            sessionKey: normKey,
+            hostSessionId: ref.hostSessionId,
+            model: distinctModelKey(tracked?.item?.model),
+            title: tracked?.item?.title,
+            leadConversationId: tracked?.batch?.leadConversationId ?? callerLeadConversationId ?? null,
+          }),
+        )
+      }
       receipt = await runner.launch({
-        mode: "followup",
+        mode: (tracked?.item?.needsResume || wasColdRecovered) && runner.id === "dsh-acp" ? "resume" : "followup",
         attemptId: `fu-${crypto.randomUUID().slice(0, 8)}`,
         sessionRef: ref,
         projectRoot: tracked?.batch?.projectRoot,
@@ -1967,6 +2412,10 @@ export function createOrchestrator({
         title: tracked?.item?.title,
         prompt,
         onBound: async () => {},
+        onProgress: (ev) => {
+          if (tracked?.item) tracked.item.lastProgressAt = Date.now()
+          onProgress?.({ batchId: tracked?.batch?.batchId ?? null, sessionKey: normKey, hostSessionId: ref?.hostSessionId ?? null, ...ev })
+        },
         onSettled: async (outcome) => {
           if (!tracked) return
           if (outcome?.stillRunning === true) {
@@ -1996,11 +2445,12 @@ export function createOrchestrator({
             error: finalError,
             lastText: outcome?.lastText ?? "",
             explicitCancelled: finalStatus === "cancelled",
+            confirmedStopped: outcome?.confirmedStopped === true,
           })
         },
       })
     } catch (err) {
-      await restorePrevDirectStateIfCurrentTurn()
+      await restorePrevDirectStateIfCurrentTurn({ swallowBoundErr: true })
       throw err
     }
 
@@ -2011,7 +2461,7 @@ export function createOrchestrator({
 
     // 先消费回滚分支并完整利用 bufferedSettlement，仅在进入新轮或非回滚失败分支后再清理快照
     if (receipt?.outcome === "rejected" && receipt?.confirmedNotStarted === true) {
-      await restorePrevDirectStateIfCurrentTurn()
+      await restorePrevDirectStateIfCurrentTurn({ swallowBoundErr: false })
       return { ok: false, outcome: "rejected", confirmedNotStarted: true, sessionKey: normKey, error: receipt?.error }
     }
 
@@ -2029,6 +2479,10 @@ export function createOrchestrator({
         })
       }
       return { ok: false, outcome: receipt?.outcome ?? "unknown", sessionKey: normKey, error: receipt?.error }
+    }
+
+    if (tracked?.item) {
+      tracked.item.needsResume = false
     }
 
     if ((runner.platform === "agy" || receipt.needsPolling === true) && tracked && tracked.item.turnSeq === expectedTurnSeq) {
@@ -2050,6 +2504,8 @@ export function createOrchestrator({
     batchId = null,
     sessionKey = null,
     action = "status",
+    callerLeadConversationId = null,
+    expectedLeadConversationId = null,
     isManagedSession = null,
     isKnownDirectSession = null,
   } = {}) {
@@ -2058,7 +2514,11 @@ export function createOrchestrator({
       if (sessionKey) {
         targetKeys.push(sessionKey)
       } else if (batchId && directBatches.has(batchId)) {
-        for (const item of directBatches.get(batchId).items) {
+        const batch = directBatches.get(batchId)
+        if (callerLeadConversationId && batch.leadConversationId && callerLeadConversationId !== batch.leadConversationId) {
+          throw new StoreError("FORBIDDEN_LEAD_MISMATCH", `批次 ${batchId} 归属 ${batch.leadConversationId}，当前主对话 ${callerLeadConversationId} 无权操作`)
+        }
+        for (const item of batch.items) {
           if (item.sessionKey) targetKeys.push(item.sessionKey)
         }
       }
@@ -2067,7 +2527,12 @@ export function createOrchestrator({
       }
       const cancelled = []
       for (const rawSk of targetKeys) {
-        const normKey = await assertDirectSessionAccess(rawSk, { isManagedSession, isKnownDirectSession })
+        const normKey = await assertDirectSessionAccess(rawSk, {
+          isManagedSession,
+          isKnownDirectSession,
+          callerLeadConversationId,
+          expectedLeadConversationId,
+        })
         const tracked = directSessions.get(normKey)
         const ref = tracked?.item?.sessionRef ?? {
           sessionKey: normKey,
@@ -2089,6 +2554,7 @@ export function createOrchestrator({
               error: carriedError,
               lastText: carriedLastText,
               explicitCancelled: !carriedError,
+              confirmedStopped: true,
             })
           } else if (res?.state === "requested" && tracked.item.status === "running") {
             tracked.item.status = "cancelling"
@@ -2102,26 +2568,45 @@ export function createOrchestrator({
     }
 
     if (sessionKey) {
-      const normKey = normalizeSessionKey(sessionKey)
+      const normKey = await assertDirectSessionAccess(sessionKey, {
+        isManagedSession,
+        isKnownDirectSession,
+        callerLeadConversationId,
+        expectedLeadConversationId,
+      })
       const tracked = directSessions.get(normKey)
       const ref = tracked?.item?.sessionRef ?? {
         sessionKey: normKey,
         platform: parseSessionKeyPlatform(normKey),
         hostSessionId: normKey.includes(":") ? normKey.slice(normKey.indexOf(":") + 1) : normKey,
       }
-      const obs = await inspectSession(ref)
+      const includeLastReply = action === "result"
+      const obs = await inspectSession(ref, { includeLastReply })
       return {
         ok: true,
         action,
         sessionKey: normKey,
         status: tracked?.item?.status ?? obs.state,
         observation: obs,
-        ...(action === "result" ? { lastText: tracked?.item?.lastText || obs.lastReply || "" } : {}),
+        ...(includeLastReply ? { lastText: tracked?.item?.lastText || obs.lastReply || "" } : {}),
       }
     }
 
     if (batchId && directBatches.has(batchId)) {
       const batch = directBatches.get(batchId)
+      if (callerLeadConversationId && batch.leadConversationId && callerLeadConversationId !== batch.leadConversationId) {
+        throw new StoreError("FORBIDDEN_LEAD_MISMATCH", `批次 ${batchId} 归属 ${batch.leadConversationId}，当前主对话 ${callerLeadConversationId} 无权读取`)
+      }
+      for (const item of batch.items) {
+        if (item.sessionKey) {
+          await assertDirectSessionAccess(item.sessionKey, {
+            isManagedSession,
+            isKnownDirectSession,
+            callerLeadConversationId,
+            expectedLeadConversationId: batch.leadConversationId ?? null,
+          })
+        }
+      }
       return {
         ok: true,
         action,
@@ -2158,7 +2643,6 @@ export function createOrchestrator({
       clearTimeout(timer)
     }
     settlementRetryTimers.clear()
-    inFlightSettlements.clear()
     deferredSettlements.clear()
     finalizedLaunches.clear()
     wokeManagedAttempts.clear()
@@ -2171,6 +2655,28 @@ export function createOrchestrator({
     }
     for (const r of runnerById.values()) {
       try { r.close?.() } catch {}
+    }
+  }
+
+  async function drain() {
+    while (true) {
+      for (const r of runnerById.values()) {
+        if (typeof r.drain === "function") {
+          await r.drain().catch(() => {})
+        }
+      }
+      const pending = [...activePollerTicks, ...inFlightSettlements.values(), ...pendingAsyncEffects]
+      if (pending.length === 0) {
+        let more = false
+        for (const r of runnerById.values()) {
+          if (typeof r.hasPendingDrain === "function" && r.hasPendingDrain()) more = true
+        }
+        if (!more && activePollerTicks.size === 0 && inFlightSettlements.size === 0 && pendingAsyncEffects.size === 0) {
+          break
+        }
+        continue
+      }
+      await Promise.allSettled(pending)
     }
   }
 
@@ -2189,6 +2695,7 @@ export function createOrchestrator({
     followupDirectSession,
     queryDirectStatus,
     tickPollers,
+    drain,
     close,
   }
 }

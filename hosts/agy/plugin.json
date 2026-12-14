@@ -1,0 +1,11 @@
+{
+  "name": "team-work-runtime",
+  "displayName": "Team-Work Runtime",
+  "description": "v4 多智能体协作编排 Harness：按工位路由（stations）驱动 AGY 与 DSH 成员并行交付、非作者多席审查及成员结项自动唤醒原对话。",
+  "version": "1.1.7",
+  "suggestedPrompts": [
+    "开启一个 team-work v4 协作任务：先派探索和设计工位出方案，再并行实施与交叉审查",
+    "用 team-work 对当前模块变更发起交叉审查（cross review）或专家裁决（expert）",
+    "用 tw-board 查看当前任务拓扑看板、在途成员与阻塞状态"
+  ]
+}

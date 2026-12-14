@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { access, readdir, readFile } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
@@ -134,4 +136,84 @@ test("rules/ 出厂规则完整，hosts/dsh 零 MCP 耦合，hosts/mcp 工具数
   const twMcpBin = await readFile(path.join(projectRoot, "bin/tw-mcp.mjs"), "utf8")
   assert.match(twMcpBin, /from\s+["']\.\.\/hosts\/mcp\/server\.mjs["']/)
   assert.doesNotMatch(twMcpBin, /\.\.\/mcp\//)
+})
+
+test("package.json 与 docs/file-inventory.json 严格遵守 v4 发布白名单与库存闭环", async () => {
+  const pkg = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8"))
+  const inv = JSON.parse(await readFile(path.join(projectRoot, "docs/file-inventory.json"), "utf8"))
+
+  assert.equal(pkg.version, "1.1.7", "未经授权禁止修改包版本号")
+  assert.equal(pkg.main, "./hosts/dsh/index.mjs")
+  assert.equal(pkg.bin?.tw, undefined, "v4 package.json 不得继续声明旧 tw 命令")
+  assert.deepEqual(pkg.bin, { "tw-mcp": "bin/tw-mcp.mjs" })
+  assert.deepEqual(pkg.exports, {
+    ".": "./hosts/dsh/index.mjs",
+    "./client": "./hosts/dsh/client/badge.js",
+    "./mcp": "./hosts/mcp/server.mjs",
+    "./package.json": "./package.json",
+  })
+  assert.deepEqual([...(pkg.files ?? [])].sort(), [
+    "LICENSE",
+    "README.md",
+    "bin/",
+    "cordis.patch.yml",
+    "core/",
+    "hosts/",
+    "rules/",
+    "runtime/",
+    "transport/",
+  ])
+
+  assert.equal(inv.schemaVersion, "4.0")
+  assert.deepEqual(inv.sharedBuild, ["package.json"])
+  const all = [...(inv.newImplementation ?? []), ...(inv.sharedBuild ?? [])]
+  assert.equal(new Set(all).size, all.length, "docs/file-inventory.json 不得包含重复条目")
+  for (const protectedUntracked of [
+    "docs/mcp-error-hints-research.md",
+    "docs/twr-agy-config-and-dispatch-design-review.md",
+    "workspace.json",
+  ]) {
+    assert.equal(all.includes(protectedUntracked), false, `未跟踪参考文档不得写进正式库存清单：${protectedUntracked}`)
+  }
+  for (const rel of all) {
+    assert.equal(/^(?:dsh|mcp|agy|runtime-v3|workflow|team-work|policy|skills\/team-work-v3)\//.test(rel), false, `v4 库存不得保留已删目录：${rel}`)
+    await assert.doesNotReject(access(path.join(projectRoot, rel)), `库存条目在磁盘缺失：${rel}`)
+  }
+
+  // 双向校验受控实现目录文件与库存条目精确同步，避免新增代码或测试漏登
+  const controlledRoots = ["bin", "core", "runtime", "transport", "hosts", "rules", "scripts", "tests"]
+  const walkControlled = async (dirRel) => {
+    const entries = await readdir(path.join(projectRoot, dirRel), { withFileTypes: true })
+    const out = []
+    for (const ent of entries) {
+      if (ent.name === ".DS_Store") continue
+      const nextRel = path.posix.join(dirRel, ent.name)
+      if (ent.isDirectory()) out.push(...(await walkControlled(nextRel)))
+      else out.push(nextRel)
+    }
+    return out
+  }
+  const diskFiles = (await Promise.all(controlledRoots.map(walkControlled))).flat().sort()
+  const listedFiles = (inv.newImplementation ?? [])
+    .filter((rel) => controlledRoots.some((dir) => rel.startsWith(`${dir}/`)))
+    .sort()
+  assert.deepEqual(diskFiles, listedFiles, "受控实现目录磁盘文件与 docs/file-inventory.json 必须精确双向对齐")
+})
+
+test("test-layers.mjs --isolated 在未隔离环境下对 e2e 与 release 严格拒跑", () => {
+  const layersScript = path.join(projectRoot, "scripts/test-layers.mjs")
+  const unisolatedEnv = {
+    PATH: process.env.PATH ?? "",
+    HOME: os.userInfo().homedir,
+  }
+  for (const mode of ["e2e", "release"]) {
+    const res = spawnSync(process.execPath, [layersScript, mode, "--isolated"], {
+      cwd: projectRoot,
+      env: unisolatedEnv,
+      encoding: "utf8",
+      timeout: 15_000,
+    })
+    assert.notEqual(res.status, 0, `${mode} --isolated 在未隔离环境必须拒绝运行`)
+    assert.match(`${res.stderr ?? ""}${res.stdout ?? ""}`, /隔离|sandbox-exec|TWR_TEST_ISOLATION/)
+  }
 })

@@ -1321,3 +1321,62 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
     dispose()
   })
 })
+
+test("hosts/dsh resolveExecCwd 优先采用 workingDirectory 且在 header.cwd 为空串时回退至 header.meta.cwd", async () => {
+  await withTempProject(async (projectRoot) => {
+    const wdDir = path.join(projectRoot, "wd-target")
+    const metaDir = path.join(projectRoot, "meta-target")
+    const headerDir = path.join(projectRoot, "header-target")
+    await fsp.mkdir(wdDir, { recursive: true })
+    await fsp.mkdir(metaDir, { recursive: true })
+    await fsp.mkdir(headerDir, { recursive: true })
+
+    let currentWd = wdDir
+    const host = createFakeDshHost({
+      stations: {
+        builder: { provider: "openai", model: "gpt-5.3" },
+      },
+    })
+    host.ctx.workingDirectory = {
+      get(session) {
+        return session ? currentWd : undefined
+      },
+    }
+    const dispose = await apply(host.ctx, {}, {
+      userRulesDir: path.join(projectRoot, "empty-user-rules"),
+    })
+    try {
+      const twUnit = host.registeredTools.get("tw-unit")
+      const sessionObj = { id: "s-cwd", header: { cwd: headerDir, meta: { cwd: metaDir } } }
+      const exec = { agent: { id: "lead-cwd", parentSession: undefined, session: sessionObj } }
+
+      // 1) workingDirectory.get(session) 存在时优先采用它，而不是 header.cwd
+      const res1 = await twUnit.execute(
+        {
+          taskId: "t-wd-prio",
+          action: "add",
+          unit: { id: "u-wd", title: "wd", kind: "code", station: "builder", writeScope: ["src/"] },
+        },
+        exec,
+      )
+      assert.equal(res1.ok, true)
+      await readTask(wdDir, "t-wd-prio")
+
+      // 2) workingDirectory 返回空白串且 header.cwd 为空白串时，必须穿透回退到 header.meta.cwd
+      currentWd = ""
+      sessionObj.header.cwd = "   "
+      const res2 = await twUnit.execute(
+        {
+          taskId: "t-meta-fallback",
+          action: "add",
+          unit: { id: "u-meta", title: "meta", kind: "code", station: "builder", writeScope: ["src/"] },
+        },
+        exec,
+      )
+      assert.equal(res2.ok, true)
+      await readTask(metaDir, "t-meta-fallback")
+    } finally {
+      dispose()
+    }
+  })
+})

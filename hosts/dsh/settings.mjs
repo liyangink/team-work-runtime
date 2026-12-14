@@ -52,7 +52,13 @@ export const Config = z.object({
  * 读取并严格校验当前 DSH profile 的 stations 快照（不读取旧 tiers 或项目本地文件）。
  */
 export function readDshStationsSnapshot(ctx, config = {}) {
-  const ctxStations = ctx?.config?.stations
+  let ctxStations
+  try {
+    const cfgSvc = typeof ctx?.get === "function" ? ctx.get("config") : ctx?.config
+    ctxStations = cfgSvc?.stations
+  } catch {
+    ctxStations = undefined
+  }
   const rawStations =
     ctxStations !== undefined
       ? ctxStations

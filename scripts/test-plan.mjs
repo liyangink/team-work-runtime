@@ -18,7 +18,10 @@ export const layers = Object.freeze({
     "tests/transport-orchestrator.test.mjs",
     "tests/transport-runners.test.mjs",
   ]),
-  e2e: Object.freeze([]),
+  e2e: Object.freeze([
+    "tests/e2e/dsh-plugin-real-host.test.mjs",
+    "tests/e2e/pack-and-mcp-install.test.mjs",
+  ]),
 })
 
 export const productFiles = Object.freeze([...layers.unit, ...layers.e2e].sort())

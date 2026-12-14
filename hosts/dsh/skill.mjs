@@ -5,13 +5,22 @@ import { fileURLToPath } from "node:url"
 const DEFAULT_SKILL_PATH = fileURLToPath(new URL("../agy/skills/team-work/SKILL.md", import.meta.url))
 export const DSH_SKILL_NAME = "team-work"
 
+function resolveSafeService(ctx, svcName) {
+  try {
+    return typeof ctx?.get === "function" ? ctx.get(svcName) : ctx?.[svcName]
+  } catch {
+    return null
+  }
+}
+
 /**
  * 向 DSH 宿主注册内置 v4 team-work Skill（严格传入 DSH 宿主要求的 source 与 resourceBase 字段）。
  */
-export async function registerDshSkill(ctx, { skillPath = DEFAULT_SKILL_PATH, logger = ctx?.logger } = {}) {
-  const skills = typeof ctx?.get === "function" ? ctx.get("skills") : ctx?.skills
+export async function registerDshSkill(ctx, { skillPath = DEFAULT_SKILL_PATH, logger = undefined } = {}) {
+  const safeLogger = logger !== undefined ? logger : resolveSafeService(ctx, "logger")
+  const skills = resolveSafeService(ctx, "skills")
   if (!skills || (typeof skills.register !== "function" && typeof skills.add !== "function")) {
-    logger?.warn?.("team-work-dsh: skills 服务不可用，跳过内置 v4 skill 注册")
+    safeLogger?.warn?.("team-work-dsh: skills 服务不可用，跳过内置 v4 skill 注册")
     return () => {}
   }
 
@@ -19,7 +28,7 @@ export async function registerDshSkill(ctx, { skillPath = DEFAULT_SKILL_PATH, lo
   try {
     content = await readFile(skillPath, "utf8")
   } catch (err) {
-    logger?.warn?.(`team-work-dsh: 无法读取 v4 skill (${path.basename(skillPath)})：${String(err?.message ?? err)}`)
+    safeLogger?.warn?.(`team-work-dsh: 无法读取 v4 skill (${path.basename(skillPath)})：${String(err?.message ?? err)}`)
     return () => {}
   }
 

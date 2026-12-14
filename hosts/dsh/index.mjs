@@ -21,7 +21,7 @@ export const name = SETTINGS_NS
 export const inject = ["subagents", "skills", "tools"]
 
 const PACKAGE_RULES_DIR = fileURLToPath(new URL("../../rules", import.meta.url))
-const TOOLS_REQUIRING_PROJECT_ROOT = new Set(["tw-unit", "tw-dispatch", "tw-submit"])
+const TOOLS_REQUIRING_PROJECT_ROOT = new Set(["tw-board", "tw-unit", "tw-dispatch", "tw-submit"])
 const TOOL_OUTPUT_SCHEMA = Object.freeze({
   type: "object",
   additionalProperties: true,
@@ -33,9 +33,18 @@ const TOOL_OUTPUT_SCHEMA = Object.freeze({
   },
 })
 
-function resolveExecCwd(exec) {
-  const cwd = exec?.agent?.session?.header?.cwd
-  return typeof cwd === "string" && cwd.trim() ? path.resolve(cwd.trim()) : null
+function resolveExecCwd(exec, workingDirectory = null) {
+  if (workingDirectory && exec?.agent?.session && typeof workingDirectory.get === "function") {
+    try {
+      const wd = workingDirectory.get(exec.agent.session)
+      if (typeof wd === "string" && wd.trim()) return path.resolve(wd.trim())
+    } catch {}
+  }
+  const candidates = [exec?.agent?.session?.header?.cwd, exec?.agent?.session?.header?.meta?.cwd]
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) return path.resolve(candidate.trim())
+  }
+  return null
 }
 
 function normalizeStructuredError(error) {
@@ -60,7 +69,14 @@ function pickToolResultOutput(res) {
  */
 export async function apply(ctx, config = {}, deps = {}) {
   const disposers = []
-  const optional = (svcName) => (typeof ctx?.get === "function" ? ctx.get(svcName) : ctx?.[svcName])
+  const optional = (svcName) => {
+    try {
+      return typeof ctx?.get === "function" ? ctx.get(svcName) : ctx?.[svcName]
+    } catch {
+      return undefined
+    }
+  }
+  const logger = optional("logger") ?? null
   const managedSessionKeys = new Set()
   const activeAttemptBySessionKey = new Map()
   const parentAgentBySessionId = new Map()
@@ -72,7 +88,7 @@ export async function apply(ctx, config = {}, deps = {}) {
       disposers.push(settings.configure({ auto: false }))
     }
   } catch (err) {
-    ctx?.logger?.warn?.(`team-work-dsh: 配置页策略注册失败：${String(err?.message ?? err)}`)
+    logger?.warn?.(`team-work-dsh: 配置页策略注册失败：${String(err?.message ?? err)}`)
   }
 
   const userRulesDir = deps.userRulesDir ?? path.join(os.homedir(), ".team-work", "rules")
@@ -91,9 +107,10 @@ export async function apply(ctx, config = {}, deps = {}) {
     const llm = optional("llm")
     const agents = optional("agents")
     const sessionPersistence = optional("sessionPersistence")
+    const getLeadSessionId = optional("getLeadSessionId")
     const fallbackParent =
-      typeof ctx?.getLeadSessionId === "function"
-        ? ctx.getLeadSessionId()
+      typeof getLeadSessionId === "function"
+        ? getLeadSessionId()
         : (typeof sessions?.currentSessionId === "string" ? sessions.currentSessionId : null)
     const parentSessionId = activeExec?.parentSessionId || fallbackParent || null
 
@@ -214,7 +231,7 @@ export async function apply(ctx, config = {}, deps = {}) {
       }
     },
     onProgress: deps.onProgress ?? null,
-    logger: ctx?.logger ?? null,
+    logger,
   })
 
   const runtimeTools = createRuntimeTools({
@@ -231,7 +248,7 @@ export async function apply(ctx, config = {}, deps = {}) {
       timeoutMs: 120_000,
       async execute(params = {}, exec = {}) {
         const inputArgs = params && typeof params === "object" && !Array.isArray(params) ? { ...params } : {}
-        const execCwd = resolveExecCwd(exec)
+        const execCwd = resolveExecCwd(exec, optional("workingDirectory"))
         if (!inputArgs.projectRoot && TOOLS_REQUIRING_PROJECT_ROOT.has(def.name) && execCwd) {
           inputArgs.projectRoot = execCwd
         }
@@ -312,14 +329,14 @@ export async function apply(ctx, config = {}, deps = {}) {
       if (typeof offAgentStatus === "function") disposers.push(offAgentStatus)
     }
   } catch (err) {
-    ctx?.logger?.warn?.(`team-work-dsh: session/event 监听未启用：${String(err?.message ?? err)}`)
+    logger?.warn?.(`team-work-dsh: session/event 监听未启用：${String(err?.message ?? err)}`)
   }
 
   try {
-    const disposeSkill = await (deps.registerSkill ?? registerDshSkill)(ctx)
+    const disposeSkill = await (deps.registerSkill ?? registerDshSkill)(ctx, { logger })
     if (typeof disposeSkill === "function") disposers.push(disposeSkill)
   } catch (err) {
-    ctx?.logger?.warn?.(`team-work-dsh: 内置 skill 注册未启用：${String(err?.message ?? err)}`)
+    logger?.warn?.(`team-work-dsh: 内置 skill 注册未启用：${String(err?.message ?? err)}`)
   }
 
   try {
@@ -328,7 +345,7 @@ export async function apply(ctx, config = {}, deps = {}) {
       disposers.push(systemPrompt.section(renderDshSystemPromptSection()))
     }
   } catch (err) {
-    ctx?.logger?.warn?.(`team-work-dsh: 系统指引未启用：${String(err?.message ?? err)}`)
+    logger?.warn?.(`team-work-dsh: 系统指引未启用：${String(err?.message ?? err)}`)
   }
 
   let disposed = false
@@ -340,7 +357,7 @@ export async function apply(ctx, config = {}, deps = {}) {
         try {
           fn()
         } catch (err) {
-          ctx?.logger?.warn?.(`team-work-dsh: 释放资源失败：${String(err?.message ?? err)}`)
+          logger?.warn?.(`team-work-dsh: 释放资源失败：${String(err?.message ?? err)}`)
         }
       }
     }

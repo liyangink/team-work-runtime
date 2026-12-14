@@ -50,12 +50,19 @@ var factory = function (require) {
   var inject = {}
 
   function getService(ctx, name) {
-    if (ctx && typeof ctx.get === "function") return ctx.get(name)
-    return ctx && ctx[name]
+    try {
+      if (ctx && typeof ctx.get === "function") return ctx.get(name)
+      return ctx && ctx[name]
+    } catch (_err) {
+      return undefined
+    }
   }
 
   function warn(ctx, message) {
-    ctx.logger?.warn?.("team-work-dsh: " + message)
+    var logger = getService(ctx, "logger")
+    if (logger && typeof logger.warn === "function") {
+      logger.warn("team-work-dsh: " + message)
+    }
   }
 
   function apply(ctx) {

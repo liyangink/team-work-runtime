@@ -441,7 +441,6 @@ var factory = function (require) {
 
   async function readModelCatalog(ctx) {
     var llm = getService(ctx, "remote.llm")
-    var session = getService(ctx, "remote.session")
     if (!llm || typeof llm.listProviders !== "function") throw new Error("Provider 列表接口不可用")
     var providerValue = unwrapRpc(await llm.listProviders())
     var ready = {
@@ -452,8 +451,16 @@ var factory = function (require) {
       groups: [], failures: [], error: "", modelStatus: "error", modelError: "",
     }
     try {
-      if (!session || typeof session.modelCatalog !== "function") throw new Error("模型目录接口不可用")
-      var modelValue = unwrapRpc(await session.modelCatalog())
+      var models = getService(ctx, "remote.models")
+      var response
+      if (typeof models?.catalog === "function") {
+        response = await models.catalog()
+      } else {
+        var session = getService(ctx, "remote.session")
+        if (typeof session?.modelCatalog !== "function") throw new Error("模型目录接口不可用")
+        response = await session.modelCatalog()
+      }
+      var modelValue = unwrapRpc(response)
       return { ...ready, groups: Array.isArray(modelValue.groups) ? modelValue.groups : [], failures: Array.isArray(modelValue.failures) ? modelValue.failures : [], modelStatus: "ready" }
     } catch (error) {
       return { ...ready, modelError: String(error?.message ?? error) }

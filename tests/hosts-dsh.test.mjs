@@ -679,14 +679,24 @@ test("hosts/dsh 核心工具注册失败即中止清理 + 真实 Session 续派 
   })
 })
 
-test("hosts/dsh/client/badge.js 支持 6 工位 stations 表单序列化、@ 工位触发器与禁 agy 校验", async () => {
+test("hosts/dsh/client/badge.js 支持工位表单、@ 工位触发器与新旧宿主模型目录", async (t) => {
   const code = fs.readFileSync(BADGE_JS_PATH, "utf8")
   let loadedModule = null
 
   function makeReactStub() {
     let slotIdx = 0
+    let mounting = false
     const stateSlots = []
+    const effects = []
     return {
+      render(component, props, mount = false) {
+        slotIdx = 0
+        mounting = mount
+        if (mounting) stateSlots.length = 0
+        const tree = component(props)
+        effects.splice(0).forEach((effect) => effect())
+        return tree
+      },
       createElement(type, props, ...children) {
         return { type, props: props || {}, children: children.flat(Infinity).filter((c) => c != null) }
       },
@@ -702,7 +712,9 @@ test("hosts/dsh/client/badge.js 支持 6 工位 stations 表单序列化、@ 工
           },
         ]
       },
-      useEffect() {},
+      useEffect(effect) {
+        if (mounting) effects.push(effect)
+      },
     }
   }
 
@@ -715,7 +727,7 @@ test("hosts/dsh/client/badge.js 支持 6 工位 stations 表单序列化、@ 工
     revision: 1,
     value: {
       stations: {
-        builder: [{ provider: "deepseek", model: "deepseek-chat" }],
+        builder: [{ provider: "sample-provider", model: "sample-model" }],
       },
     },
   }
@@ -779,14 +791,9 @@ test("hosts/dsh/client/badge.js 支持 6 工位 stations 表单序列化、@ 工
       },
     },
     sessions: { subagentAddress: () => null },
+    get(name) { return this[name] },
     "remote.llm": {
-      listProviders: async () => [{ id: "deepseek", name: "DeepSeek" }],
-    },
-    "remote.session": {
-      modelCatalog: async () => ({
-        groups: [{ id: "deepseek", models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] }],
-        failures: [],
-      }),
+      listProviders: async () => [{ id: "sample-provider", name: "示例 Provider" }],
     },
   }
 
@@ -802,26 +809,98 @@ test("hosts/dsh/client/badge.js 支持 6 工位 stations 表单序列化、@ 工
   )
 
   const serializedBuilder = await trigger.codec.serialize("@builder")
-  assert.match(serializedBuilder, /"provider":"deepseek"/)
-  assert.match(serializedBuilder, /"model":"deepseek-chat"/)
+  assert.match(serializedBuilder, /"provider":"sample-provider"/)
+  assert.match(serializedBuilder, /"model":"sample-model"/)
 
   const picked = trigger.onPick({ candidate: { name: "builder" } })
   const matchedSource = registeredSources.find((s) => s.name === picked?.insert?.source)
   assert.equal(matchedSource, trigger, "insert.source 必须与 registerSource().name 精确一致")
   const serializedPicked = await matchedSource.codec.serialize(picked.insert.ref)
-  assert.match(serializedPicked, /"provider":"deepseek"/)
+  assert.match(serializedPicked, /"provider":"sample-provider"/)
 
   const serializedUnresolved = await trigger.codec.serialize("@reviewer")
   assert.match(serializedUnresolved, /unresolved/)
 
   const settingsSlot = registeredSlots.get("team-work-dsh-stations")
   assert.ok(settingsSlot)
-  const vdom = settingsSlot.component({ form: formStub })
-  const textDump = JSON.stringify(vdom)
+  const settingsProps = { form: formStub }
+  const textDump = JSON.stringify(reactStub.render(settingsSlot.component, settingsProps))
   assert.match(textDump, /station_coverage_weak/)
   assert.match(textDump, /scout/)
   assert.match(textDump, /expert/)
   assert.doesNotMatch(textDump, /tw open/)
+
+  const catalogValue = {
+    groups: [{ id: "sample-provider", models: [{ id: "sample-model", name: "示例模型" }] }],
+    failures: [],
+  }
+  let legacyReads = 0
+  const legacy = {
+    async modelCatalog() {
+      legacyReads += 1
+      return catalogValue
+    },
+  }
+  function findSaveButton(node) {
+    if (node?.type === "button" && node.children.includes("保存")) return node
+    for (const child of node?.children ?? []) {
+      const result = findSaveButton(child)
+      if (result) return result
+    }
+  }
+  async function loadSettings(models, session) {
+    legacyReads = 0
+    webCtx["remote.models"] = models
+    webCtx["remote.session"] = session
+    reactStub.render(settingsSlot.component, settingsProps, true)
+    await new Promise((resolve) => setImmediate(resolve))
+    const tree = reactStub.render(settingsSlot.component, settingsProps)
+    const saveButton = findSaveButton(tree)
+    assert.ok(saveButton)
+    return { text: JSON.stringify(tree), saveButton }
+  }
+
+  await t.test("新版目录生效，保存前使用同一接口复查", async () => {
+    let reads = 0
+    const models = {
+      async catalog() {
+        assert.equal(this, models)
+        reads += 1
+        return { ok: true, value: catalogValue }
+      },
+    }
+    const { text, saveButton } = await loadSettings(models, undefined)
+    assert.match(text, /示例模型/)
+    assert.doesNotMatch(text, /目录读取失败/)
+    assert.equal(saveButton.props.disabled, false)
+    webCtx["remote.session"] = legacy
+    await saveButton.props.onClick()
+    assert.equal(reads, 2)
+    assert.equal(legacyReads, 0)
+    assert.equal(mutations.length, 1)
+  })
+
+  await t.test("新版目录缺失时使用旧版目录", async () => {
+    const { text, saveButton } = await loadSettings(undefined, legacy)
+    assert.match(text, /示例模型/)
+    assert.equal(saveButton.props.disabled, false)
+    assert.equal(legacyReads, 1)
+  })
+
+  await t.test("新版目录拒绝时显示原错误并且不回退", async () => {
+    const { text, saveButton } = await loadSettings({
+      async catalog() { return { ok: false, error: { message: "示例目录错误" } } },
+    }, legacy)
+    assert.match(text, /目录读取失败：示例目录错误/)
+    assert.equal(saveButton.props.disabled, true)
+    assert.equal(legacyReads, 0)
+  })
+
+  await t.test("两种目录接口均缺失时报告接口不可用", async () => {
+    const { text, saveButton } = await loadSettings(undefined, undefined)
+    assert.match(text, /目录读取失败：模型目录接口不可用/)
+    assert.equal(saveButton.props.disabled, true)
+  })
 
   await cleanup()
 })

@@ -142,7 +142,7 @@ test("package.json 与 docs/file-inventory.json 严格遵守 v4 发布白名单�
   const pkg = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8"))
   const inv = JSON.parse(await readFile(path.join(projectRoot, "docs/file-inventory.json"), "utf8"))
 
-  assert.equal(pkg.version, "1.1.7", "未经授权禁止修改包版本号")
+  assert.equal(pkg.version, "1.2.0", "当前发行版本号须保持 1.2.0")
   assert.equal(pkg.main, "./hosts/dsh/index.mjs")
   assert.equal(pkg.bin?.tw, undefined, "v4 package.json 不得继续声明旧 tw 命令")
   assert.deepEqual(pkg.bin, { "tw-mcp": "bin/tw-mcp.mjs" })

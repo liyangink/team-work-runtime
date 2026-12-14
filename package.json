@@ -1,6 +1,6 @@
 {
   "name": "team-work-runtime",
-  "version": "1.1.7",
+  "version": "1.2.0",
   "description": "平台无关的多智能体协作 Harness（v4）：动态包拓扑、工位选模、非作者多席交叉审查与零 CLI 控制面",
   "repository": {
     "type": "git",

@@ -306,7 +306,10 @@ export class AgyConvRunner {
       if (!res || res.exists === false) return { state: "missing" }
       const rawRunState = typeof res.runState === "string" ? res.runState.trim() : ""
       let state = "unknown"
-      if (rawRunState) {
+      if (res.failed === true || res.status === "error") {
+        if (res.running === true) return { state: "unknown" }
+        state = "error"
+      } else if (rawRunState) {
         if (rawRunState === "RUN_STATE_RUNNING" || rawRunState === "RUN_STATE_CANCELLING") {
           if (res.running === false) return { state: "unknown" }
           state = "running"
@@ -324,6 +327,7 @@ export class AgyConvRunner {
       return {
         state,
         ...(rawRunState ? { runState: rawRunState } : {}),
+        ...(res.error !== undefined ? { error: res.error } : {}),
         ...(typeof res.stepCount === "number" && Number.isFinite(res.stepCount) ? { stepCount: res.stepCount } : {}),
         ...(typeof res.assistantCount === "number" && Number.isFinite(res.assistantCount)
           ? { assistantCount: res.assistantCount }

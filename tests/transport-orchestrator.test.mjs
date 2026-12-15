@@ -6,7 +6,7 @@ import test from "node:test"
 
 import { createRuntimeTools } from "../runtime/tools.mjs"
 import { readTask } from "../runtime/store.mjs"
-import { createOrchestrator } from "../transport/orchestrator.mjs"
+import { createOrchestrator, parseModelSpecifier } from "../transport/orchestrator.mjs"
 
 function makeStubRunner({
   id,
@@ -346,7 +346,7 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
     assert.equal(modelCatalog.ok, true)
     assert.equal(modelCatalog.coverageWarning?.code, "station_coverage_weak")
 
-    // 严禁 agent-followup 或 agent-status(cancel) 介入 mode="managed" 会话
+    // 严禁 agent-dispatch(followup/cancel) 介入 mode="managed" 会话
     await assert.rejects(
       () => orchestrator.followupDirectSession({ sessionKey: nosubRun.sessionKey, prompt: "偷写文件" }),
       (e) => e.code === "MANAGED_SESSION_FORBIDDEN",
@@ -2245,6 +2245,676 @@ test("收口反例：att-999跨att-1000、热轮询单飞、仅sessionKey不污�
     await fsp.rm(ws, { recursive: true, force: true })
   }
 })
+
+test("v4.1 收敛：parseModelSpecifier JSON 对象串优先解析与非法字符禁兜底 agy", () => {
+  assert.equal(parseModelSpecifier(null), null)
+  assert.equal(parseModelSpecifier("   "), null)
+
+  assert.deepEqual(parseModelSpecifier("openai/gpt-5.4@high"), {
+    provider: "openai",
+    model: "gpt-5.4",
+    family: "gpt",
+    effort: "high",
+  })
+  assert.deepEqual(parseModelSpecifier("claude-opus-4-6"), {
+    provider: "agy",
+    model: "claude-opus-4-6",
+    family: "claude",
+  })
+
+  // JSON 对象串优先解析（即使 model 内含 @ 也不被 @ 切分破坏）
+  assert.deepEqual(parseModelSpecifier('  {"provider":"openai","model":"gpt-5@preview","effort":"medium"}  '), {
+    provider: "openai",
+    model: "gpt-5@preview",
+    family: "gpt",
+    effort: "medium",
+  })
+  assert.deepEqual(parseModelSpecifier({ provider: "anthropic", model: "claude-sonnet-4", effort: "low" }), {
+    provider: "anthropic",
+    model: "claude-sonnet-4",
+    family: "claude",
+    effort: "low",
+  })
+
+  // 拒绝旧版 tier 与非法 JSON / 数组 / 标量 / 含空白引号括号的非法串
+  assert.throws(() => parseModelSpecifier({ tier: "high", provider: "openai", model: "gpt-5" }), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier('{"tier":"high","provider":"openai","model":"gpt-5"}'), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("tier:high"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("{invalid json"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier('["openai/gpt-5"]'), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier('{"a":1}'), (e) => e.code === "CONFIG_CORRUPT")
+  assert.throws(() => parseModelSpecifier(["openai/gpt-5"]), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("claude opus"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("foo'bar"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier('foo"bar'), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("foo]bar"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("openai/gpt 5"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("openai/gpt-5@"), (e) => e.code === "INVALID_PARAMS")
+  assert.throws(() => parseModelSpecifier("/gpt-5"), (e) => e.code === "INVALID_PARAMS")
+})
+
+test("v4.1 收敛：dispatchFocus 注入、charter.md 双端只读引用、缺失/目录/逃逸及近期审查报告索引", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-v41-charter-"))
+  const prompts = []
+  const runner = makeStubRunner({
+    id: "dsh-local",
+    platform: "dsh",
+    stations: {
+      builder: [{ provider: "provider-a", model: "gpt-5-codex", family: "gpt" }],
+      reviewer: [{ provider: "provider-b", model: "claude-opus-4", family: "claude" }],
+    },
+    onLaunch: async (req) => {
+      prompts.push({ title: req.title, prompt: req.prompt })
+      const hid = `ch-${prompts.length}`
+      const ref = { sessionKey: `dsh:${hid}`, runner: "dsh-local", platform: "dsh", hostSessionId: hid }
+      await req.onBound(ref)
+      return { outcome: "accepted", sessionKey: ref.sessionKey, session: ref, model: req.model }
+    },
+  })
+  const orch = createOrchestrator({ runners: [runner], watchdogIntervalMs: 0 })
+
+  try {
+    // 1. charter.md 缺失时正常启动，不包含 charter.md
+    await orch.launchOwner({
+      projectRoot: ws,
+      taskId: "t-ch",
+      attemptId: "att-1",
+      unit: { id: "u1", kind: "code", title: "编码包", focus: "默认目标", writeScope: ["src/a.mjs"], contextFiles: ["README.md"] },
+      dispatchFocus: "只修边界校验",
+      onBound: async () => {},
+    })
+    assert.equal(prompts[0].prompt.includes("charter.md"), false)
+    assert.ok(prompts[0].prompt.includes("- 本轮聚焦指令: 只修边界校验"))
+
+    // 2. charter.md 为目录（非普通文件）时静默忽略
+    await fsp.mkdir(path.join(ws, ".team-work", "tasks", "t-ch", "charter.md"), { recursive: true })
+    await orch.launchOwner({
+      projectRoot: ws,
+      taskId: "t-ch",
+      attemptId: "att-2",
+      unit: { id: "u1", kind: "code", title: "编码包", focus: "同焦点", writeScope: ["src/a.mjs"] },
+      dispatchFocus: "同焦点",
+      onBound: async () => {},
+    })
+    assert.equal(prompts[1].prompt.includes("charter.md"), false)
+    assert.equal(prompts[1].prompt.includes("本轮聚焦指令"), false, "dispatchFocus 与 unit.focus 一致时不重复追加")
+
+    // 3. charter.md 为普通文件时，Owner 与新开 Review 开头都注入只读路径，绝不展开正文；新开 Review 附近期报告索引，续派不附
+    await fsp.rm(path.join(ws, ".team-work", "tasks", "t-ch", "charter.md"), { recursive: true, force: true })
+    await fsp.writeFile(
+      path.join(ws, ".team-work", "tasks", "t-ch", "charter.md"),
+      "SECRET_CHARTER_BODY_DO_NOT_INLINE",
+      "utf8",
+    )
+    await orch.launchOwner({
+      projectRoot: ws,
+      taskId: "t-ch",
+      attemptId: "att-3",
+      unit: { id: "u1", kind: "code", title: "编码包", focus: "F", writeScope: ["src/a.mjs"], contextFiles: ["src/ref.mjs"] },
+      onBound: async () => {},
+    })
+    const ownerIdxCharter = prompts[2].prompt.indexOf("- .team-work/tasks/t-ch/charter.md")
+    const ownerIdxRef = prompts[2].prompt.indexOf("- src/ref.mjs")
+    assert.ok(ownerIdxCharter > 0 && ownerIdxRef > ownerIdxCharter, "charter.md 应插在参考文件段开头")
+    assert.equal(prompts[2].prompt.includes("SECRET_CHARTER_BODY_DO_NOT_INLINE"), false, "绝不展开 charter.md 全文")
+
+    await orch.launchReviewSeats({
+      projectRoot: ws,
+      taskId: "t-ch",
+      reviewId: "rev-1",
+      mode: "single",
+      targets: [{ unitId: "u1", deliveryId: "del-1" }],
+      targetUnits: [{ id: "u1", title: "编码包" }],
+      contextFiles: ["docs/design.md"],
+      recentReviewReports: [
+        { reviewId: "rev-0", seatId: "seat-1", verdict: "changes_requested", reportPath: ".team-work/tasks/t-ch/reports/rpt-att-0.md", unitIds: ["u1"] },
+      ],
+      seats: [
+        { seatId: "seat-1", attemptId: "att-r1" },
+        {
+          seatId: "seat-2",
+          attemptId: "att-r2",
+          followupSession: {
+            sessionKey: "dsh:old-r2",
+            hostSessionId: "old-r2",
+            runner: "dsh-local",
+            platform: "dsh",
+            model: "provider-b/claude-opus-4",
+          },
+        },
+      ],
+      onBound: async () => {},
+    })
+    const newSeatPrompt = prompts.find((p) => p.title.includes("seat-1")).prompt
+    const fuSeatPrompt = prompts.find((p) => p.title.includes("seat-2")).prompt
+    assert.ok(newSeatPrompt.indexOf("- .team-work/tasks/t-ch/charter.md") < newSeatPrompt.indexOf("- docs/design.md"))
+    assert.equal(newSeatPrompt.includes("SECRET_CHARTER_BODY_DO_NOT_INLINE"), false)
+    assert.ok(newSeatPrompt.includes("rpt-att-0.md") && newSeatPrompt.includes("changes_requested"))
+    assert.ok(fuSeatPrompt.includes("- .team-work/tasks/t-ch/charter.md"))
+    assert.equal(fuSeatPrompt.includes("近期历史审查报告路径索引"), false, "复审续派席位不附历史审查报告索引")
+
+    // 4. 符号链接逃逸拦截：双端均抛 ARTIFACT_PATH_ESCAPE 且不启动 Runner
+    const launchCountBeforeEscape = prompts.length
+    const outsideFile = path.join(ws, "outside.md")
+    await fsp.writeFile(outsideFile, "outside", "utf8")
+    await fsp.rm(path.join(ws, ".team-work", "tasks", "t-ch", "charter.md"))
+    await fsp.symlink(outsideFile, path.join(ws, ".team-work", "tasks", "t-ch", "charter.md"))
+
+    await assert.rejects(
+      () =>
+        orch.launchOwner({
+          projectRoot: ws,
+          taskId: "t-ch",
+          attemptId: "att-esc-1",
+          unit: { id: "u1", kind: "code", title: "逃逸", writeScope: ["src/a.mjs"] },
+          onBound: async () => {},
+        }),
+      (e) => e.code === "ARTIFACT_PATH_ESCAPE" && e.confirmedNotStarted === true,
+    )
+    await assert.rejects(
+      () =>
+        orch.launchReviewSeats({
+          projectRoot: ws,
+          taskId: "t-ch",
+          reviewId: "rev-esc",
+          mode: "single",
+          targets: [{ unitId: "u1", deliveryId: "del-1" }],
+          targetUnits: [{ id: "u1", title: "逃逸" }],
+          seats: [{ seatId: "seat-1", attemptId: "att-esc-2" }],
+          onBound: async () => {},
+        }),
+      (e) => e.code === "ARTIFACT_PATH_ESCAPE" && e.confirmedNotStarted === true,
+    )
+    assert.equal(prompts.length, launchCountBeforeEscape)
+  } finally {
+    orch.close()
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("v4.1 收敛：launchReviewSeats 复审续派、AGY 基线对齐、cross 纯净选模与 isFollowup:true 回滚铁律", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-v41-revfu-"))
+  const revokedEvents = []
+  const settledEvents = []
+  const launchedReqs = []
+  let agyObs = { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 10, assistantCount: 4 }
+  let dshLaunchBehavior = "accept"
+
+  // 注意：reviewer 故意留空，证明纯复审续派跳过 pickCrossReviewModels 不受影响；同时 builder 有别家模型验证 cross 不跨槽借模
+  const agyRunner = {
+    id: "agy-conv",
+    platform: "agy",
+    async readStations() {
+      return { runner: "agy-conv", platform: "agy", connected: true, profile: "agy", stations: {}, models: [] }
+    },
+    async launch(req) {
+      launchedReqs.push({ runner: "agy-conv", mode: req.mode, sessionRef: req.sessionRef })
+      await req.onBound(req.sessionRef)
+      return { outcome: "accepted", sessionKey: req.sessionRef.sessionKey, session: req.sessionRef, model: req.model }
+    },
+    async inspect() { return agyObs },
+    async cancel() { return { state: "unsupported", hostStopRequired: true } },
+  }
+  const dshRunner = {
+    id: "dsh-local",
+    platform: "dsh",
+    async readStations() {
+      return {
+        runner: "dsh-local",
+        platform: "dsh",
+        connected: true,
+        profile: "dsh",
+        stations: {
+          builder: [{ provider: "provider-a", model: "gpt-5", family: "gpt" }],
+          reviewer: [{ provider: "provider-b", model: "claude-opus-4", family: "claude" }],
+        },
+        models: [],
+      }
+    },
+    async launch(req) {
+      launchedReqs.push({ runner: "dsh-local", mode: req.mode, sessionRef: req.sessionRef })
+      if (dshLaunchBehavior === "reject") {
+        await req.onBound(req.sessionRef)
+        return { outcome: "rejected", confirmedNotStarted: true, session: req.sessionRef, error: "busy" }
+      }
+      if (dshLaunchBehavior === "throw-non-author") {
+        await req.onBound(req.sessionRef)
+        const err = new Error("non author")
+        err.code = "NON_AUTHOR_VIOLATION"
+        err.confirmedNotStarted = true
+        throw err
+      }
+      const hid = req.sessionRef?.hostSessionId ?? "new-dsh-r"
+      const ref = req.sessionRef ?? { sessionKey: `dsh:${hid}`, runner: "dsh-local", platform: "dsh", hostSessionId: hid }
+      await req.onBound(ref)
+      return { outcome: "accepted", sessionKey: ref.sessionKey, session: ref, model: req.model }
+    },
+    async inspect() { return { state: "stopped" } },
+    async cancel() { return { state: "requested", hostStopRequired: false } },
+  }
+
+  const orch = createOrchestrator({
+    runners: [agyRunner, dshRunner],
+    pollInitialMs: 60_000,
+    pollBackoffMs: 60_000,
+    agyNotStartedTimeoutMs: 60_000,
+    watchdogIntervalMs: 0,
+    onWakeLead: (ev) => settledEvents.push(ev),
+    onSessionRevoked: (ev) => revokedEvents.push(ev),
+  })
+
+  try {
+    // 1. cross 模式仅使用 reviewer 池，不跨槽借用 builder 的 gpt-5
+    const crossSeats = await orch.launchReviewSeats({
+      projectRoot: ws,
+      taskId: "t-rf",
+      reviewId: "rev-cross",
+      mode: "cross",
+      targets: [{ unitId: "u1", deliveryId: "del-1" }],
+      targetUnits: [{ id: "u1", title: "u1", authorModels: ["provider-b/claude-opus-4"] }],
+      seats: [{ seatId: "seat-1", attemptId: "att-c1" }, { seatId: "seat-2", attemptId: "att-c2" }],
+      onBound: async () => {},
+    })
+    assert.deepEqual(
+      crossSeats.map((s) => `${s.model.provider}/${s.model.model}`),
+      ["provider-b/claude-opus-4", "provider-b/claude-opus-4"],
+      "cross 模式即使同模也不得跨槽借用 builder 模型",
+    )
+
+    // 2. AGY 复审续派采集基线并在回执透传 inspectBaseline，旧 idle 不误结算，推进后才结算
+    orch.attachRuntime({
+      async markAttemptObservedRunning() { return { ok: true } },
+      async settleAttempt() { return { settled: true, submitted: true, verdict: "approved" } },
+    })
+    const fuPlans = await orch.launchReviewSeats({
+      projectRoot: ws,
+      taskId: "t-rf",
+      reviewId: "rev-fu-agy",
+      mode: "single",
+      targets: [{ unitId: "u1", deliveryId: "del-1" }],
+      targetUnits: [{ id: "u1", title: "u1" }],
+      seats: [
+        {
+          seatId: "seat-1",
+          attemptId: "att-ra2",
+          prevAttemptId: "att-ra1",
+          followupSession: {
+            sessionKey: "agy:rev-agy-1",
+            hostSessionId: "rev-agy-1",
+            runner: "agy-conv",
+            platform: "agy",
+            modelSpec: "agy/gemini-2.5-pro",
+          },
+        },
+      ],
+      onBound: async () => {},
+    })
+    assert.equal(fuPlans[0].outcome, "accepted")
+    assert.equal(launchedReqs.at(-1).mode, "followup")
+    assert.deepEqual(fuPlans[0].inspectBaseline, { stepCount: 10, assistantCount: 4, unknown: false, requireProgress: true })
+
+    // 尚未推进（旧 idle）：tickPollers 不得误判停止
+    await orch.tickPollers()
+    assert.equal(settledEvents.length, 0)
+    // 计数推进后再到 idle，应正常触发结算唤醒
+    agyObs = { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 11, assistantCount: 5 }
+    await orch.tickPollers()
+    await orch.drain()
+    assert.equal(settledEvents.length, 1)
+    assert.equal(settledEvents[0].event, "twr-attempt-settled")
+
+    // 3. 复审续派被拒与抛 NON_AUTHOR_VIOLATION 回滚铁律：必须传 isFollowup: true 与 prevAttemptId
+    dshLaunchBehavior = "reject"
+    const rejSeat = await orch.launchReviewSeats({
+      projectRoot: ws,
+      taskId: "t-rf",
+      reviewId: "rev-fu-rej",
+      mode: "single",
+      targets: [{ unitId: "u1", deliveryId: "del-1" }],
+      targetUnits: [{ id: "u1", title: "u1" }],
+      seats: [
+        {
+          seatId: "seat-1",
+          attemptId: "att-rd2",
+          prevAttemptId: "att-rd1",
+          followupSession: {
+            sessionKey: "dsh:rev-dsh-1",
+            hostSessionId: "rev-dsh-1",
+            runner: "dsh-local",
+            platform: "dsh",
+            model: "provider-b/claude-opus-4",
+          },
+        },
+      ],
+      onBound: async () => {},
+    })
+    assert.equal(rejSeat[0].outcome, "rejected")
+    assert.equal(rejSeat[0].confirmedNotStarted, true)
+    assert.equal(revokedEvents.at(-1).isFollowup, true)
+    assert.equal(revokedEvents.at(-1).prevAttemptId, "att-rd1")
+
+    dshLaunchBehavior = "throw-non-author"
+    const errSeat = await orch.launchReviewSeats({
+      projectRoot: ws,
+      taskId: "t-rf",
+      reviewId: "rev-fu-err",
+      mode: "single",
+      targets: [{ unitId: "u1", deliveryId: "del-1" }],
+      targetUnits: [{ id: "u1", title: "u1" }],
+      seats: [
+        {
+          seatId: "seat-1",
+          attemptId: "att-rd3",
+          prevAttemptId: "att-rd1",
+          followupSession: {
+            sessionKey: "dsh:rev-dsh-1",
+            hostSessionId: "rev-dsh-1",
+            runner: "dsh-local",
+            platform: "dsh",
+            model: "provider-b/claude-opus-4",
+          },
+        },
+      ],
+      onBound: async () => {},
+    })
+    assert.equal(errSeat[0].outcome, "rejected")
+    assert.equal(revokedEvents.at(-1).isFollowup, true)
+    assert.equal(revokedEvents.at(-1).prevAttemptId, "att-rd1")
+
+    // 4. 续派找不到匹配 runner 时返回 confirmedNotStarted: true 拒绝；显式换模抛 FOLLOWUP_MODEL_MISMATCH
+    dshLaunchBehavior = "accept"
+    const missRunnerRes = await orch.launchReviewSeats({
+      projectRoot: ws,
+      taskId: "t-rf",
+      reviewId: "rev-miss-runner",
+      mode: "single",
+      targets: [{ unitId: "u1", deliveryId: "del-1" }],
+      targetUnits: [{ id: "u1", title: "u1" }],
+      seats: [
+        {
+          seatId: "seat-1",
+          attemptId: "att-miss",
+          followupSession: {
+            sessionKey: "unknownplat:x1",
+            hostSessionId: "x1",
+            platform: "unknownplat",
+            model: "p/m",
+          },
+        },
+      ],
+      onBound: async () => {},
+    })
+    assert.equal(missRunnerRes[0].outcome, "rejected")
+    assert.equal(missRunnerRes[0].confirmedNotStarted, true)
+
+    await assert.rejects(
+      () =>
+        orch.launchReviewSeats({
+          projectRoot: ws,
+          taskId: "t-rf",
+          reviewId: "rev-mismatch",
+          mode: "single",
+          models: ["provider-a/gpt-5"],
+          targets: [{ unitId: "u1", deliveryId: "del-1" }],
+          targetUnits: [{ id: "u1", title: "u1" }],
+          seats: [
+            {
+              seatId: "seat-1",
+              attemptId: "att-mm",
+              followupSession: {
+                sessionKey: "dsh:rev-dsh-1",
+                hostSessionId: "rev-dsh-1",
+                runner: "dsh-local",
+                platform: "dsh",
+                model: "provider-b/claude-opus-4",
+              },
+            },
+          ],
+          onBound: async () => {},
+        }),
+      (e) => e.code === "FOLLOWUP_MODEL_MISMATCH",
+    )
+  } finally {
+    orch.close()
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("v4.1 收敛：dsh-acp 断连转原生探测（running/stopped/unknown、不波及 dsh-local、direct turnSeq 竞态）", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-v41-acp-probe-"))
+  const wakes = []
+  let acpSeq = 0
+  let acpInspectReply = { state: "unknown" }
+  let acpInspectGate = null
+  let localInspectCalls = 0
+  const acpSettledTriggers = new Map()
+  const localSettledTriggers = new Map()
+
+  const dshAcpStub = {
+    id: "dsh-acp",
+    platform: "dsh",
+    async readStations() {
+      return {
+        runner: "dsh-acp",
+        platform: "dsh",
+        connected: true,
+        profile: "acp",
+        stations: { builder: [{ provider: "provider-a", model: "gpt-5", family: "gpt" }] },
+        models: [],
+      }
+    },
+    async launch(req) {
+      const hid = req.sessionRef?.hostSessionId ?? `acp-${++acpSeq}`
+      const ref = { sessionKey: `dsh:${hid}`, runner: "dsh-acp", platform: "dsh", hostSessionId: hid }
+      await req.onBound(ref)
+      acpSettledTriggers.set(req.prompt.includes("turn2") ? "turn2" : hid, req.onSettled)
+      return { outcome: "accepted", sessionKey: ref.sessionKey, session: ref, model: req.model }
+    },
+    async inspect(ref) {
+      if (acpInspectGate) {
+        await acpInspectGate()
+      }
+      return typeof acpInspectReply === "function" ? acpInspectReply(ref) : acpInspectReply
+    },
+    async cancel() { return { state: "requested", hostStopRequired: false } },
+  }
+
+  const dshLocalStub = {
+    id: "dsh-local",
+    platform: "dsh",
+    async readStations() {
+      return {
+        runner: "dsh-local",
+        platform: "dsh",
+        connected: true,
+        profile: "local",
+        stations: { scout: [{ provider: "provider-l", model: "local-m", family: "gpt" }] },
+        models: [],
+      }
+    },
+    async launch(req) {
+      const ref = { sessionKey: "dsh:loc-1", runner: "dsh-local", platform: "dsh", hostSessionId: "loc-1" }
+      await req.onBound(ref)
+      localSettledTriggers.set("loc", req.onSettled)
+      return { outcome: "accepted", sessionKey: ref.sessionKey, session: ref, model: req.model }
+    },
+    async inspect() {
+      localInspectCalls += 1
+      return { state: "stopped" }
+    },
+    async cancel() { return { state: "requested", hostStopRequired: false } },
+  }
+
+  // 1. dsh-local 触发 transportLost 时绝不调用 inspect()
+  const localOnlyOrch = createOrchestrator({
+    runners: [dshLocalStub],
+    pollInitialMs: 60_000,
+    pollBackoffMs: 60_000,
+    watchdogIntervalMs: 0,
+  })
+  try {
+    const bLocal = await localOnlyOrch.spawnDirectBatch({ projectRoot: ws, leadConversationId: "lead-loc", members: [{ station: "scout", prompt: "loc-lost" }] })
+    await localSettledTriggers.get("loc")({ confirmedStopped: false, transportLost: true, error: "local lost" })
+    assert.equal(localInspectCalls, 0, "dsh-local 绝不能走 dsh-acp 的断连探测")
+    assert.equal((await localOnlyOrch.queryDirectStatus({ batchId: bLocal.batchId })).members[0].status, "failed")
+  } finally {
+    localOnlyOrch.close()
+  }
+
+  const orch = createOrchestrator({
+    runners: [dshAcpStub],
+    pollInitialMs: 60_000,
+    pollBackoffMs: 60_000,
+    watchdogIntervalMs: 0,
+    onWakeLead: (e) => wakes.push(e),
+  })
+  const rt = createRuntimeTools({ orchestrator: orch })
+  orch.attachRuntime(rt)
+
+  try {
+    // 2. dsh-acp 托管态：stopped 转 confirmedStopped:true 正常结案；running 转轮询；unknown 保持 unobserved
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-acp", action: "add", unit: { id: "u-stop", kind: "code", title: "已停", writeScope: ["src/s.mjs"] } })
+    const rStop = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-acp", action: "run", unitId: "u-stop" })
+    await rt.executeTool("tw-submit", { projectRoot: ws, taskId: "t-acp", unitId: "u-stop", status: "completed", summary: "ok", changedFiles: ["src/s.mjs"] }, { isMember: true, boundAttemptId: rStop.attemptId, callerSessionKey: rStop.sessionKey })
+    acpInspectReply = { state: "stopped", lastReply: "已停回复" }
+    await acpSettledTriggers.get("acp-1")({ confirmedStopped: false, transportLost: true, error: "socket eof" })
+    await orch.drain()
+    assert.equal(wakes.at(-1).event, "twr-attempt-settled")
+
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-acp", action: "add", unit: { id: "u-run", kind: "code", title: "在跑", writeScope: ["src/r.mjs"] } })
+    const rRun = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-acp", action: "run", unitId: "u-run" })
+    await rt.executeTool("tw-submit", { projectRoot: ws, taskId: "t-acp", unitId: "u-run", status: "completed", summary: "ok", changedFiles: ["src/r.mjs"] }, { isMember: true, boundAttemptId: rRun.attemptId, callerSessionKey: rRun.sessionKey })
+    acpInspectReply = { state: "running" }
+    const wakesBeforeRun = wakes.length
+    await acpSettledTriggers.get("acp-2")({ confirmedStopped: false, transportLost: true, error: "socket eof" })
+    assert.equal(wakes.length, wakesBeforeRun, "running 分支转轮询，不提前告警")
+    acpInspectReply = { state: "stopped", lastReply: "轮询结束" }
+    await orch.tickPollers()
+    await orch.drain()
+    assert.equal(wakes.at(-1).event, "twr-attempt-settled")
+    assert.equal(wakes.at(-1).status, "settled")
+    assert.equal(wakes.at(-1).error, undefined)
+
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-acp", action: "add", unit: { id: "u-unk", kind: "code", title: "未知", writeScope: ["src/u.mjs"] } })
+    await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-acp", action: "run", unitId: "u-unk" })
+    acpInspectReply = { state: "missing" }
+    await acpSettledTriggers.get("acp-3")({ confirmedStopped: false, transportLost: true, error: "socket eof" })
+    await orch.drain()
+    assert.equal(wakes.at(-1).event, "twr-attempt-unobserved")
+
+    // 3. direct 模式：stopped 转 done + lastReply；异步 inspect 期间切到新轮 turn2 绝不破坏新轮状态
+    acpInspectReply = { state: "stopped", lastReply: "direct 停写正文" }
+    const bDir1 = await orch.spawnDirectBatch({ projectRoot: ws, leadConversationId: "lead-d1", members: [{ station: "builder", prompt: "dir-1" }] })
+    await acpSettledTriggers.get("acp-4")({ confirmedStopped: false, transportLost: true, error: "eof" })
+    assert.equal((await orch.queryDirectStatus({ sessionKey: bDir1.members[0].sessionKey })).status, "done")
+    assert.equal((await orch.queryDirectStatus({ sessionKey: bDir1.members[0].sessionKey, action: "result" })).lastText, "direct 停写正文")
+
+    const bRace = await orch.spawnDirectBatch({ projectRoot: ws, leadConversationId: "lead-d2", members: [{ station: "builder", prompt: "dir-race" }] })
+    const raceKey = bRace.members[0].sessionKey
+    let releaseInspect
+    let inspectEnteredResolve
+    const inspectEntered = new Promise((r) => { inspectEnteredResolve = r })
+    acpInspectGate = () => new Promise((r) => {
+      inspectEnteredResolve()
+      releaseInspect = r
+    })
+    acpInspectReply = { state: "stopped", lastReply: "旧轮过期结果" }
+    const staleLostP = acpSettledTriggers.get("acp-5")({ confirmedStopped: false, transportLost: true, error: "eof" })
+    await inspectEntered
+    // 在旧轮 inspect 飞行期间，切到新轮 turn2
+    acpInspectGate = null
+    await orch.followupDirectSession({ sessionKey: raceKey, prompt: "turn2" })
+    releaseInspect()
+    await staleLostP
+    assert.equal((await orch.queryDirectStatus({ sessionKey: raceKey })).status, "running", "旧轮迟到探测绝不可将新轮 turn2 覆写为 done")
+    acpInspectReply = { state: "stopped", lastReply: "followup 断连探测恢复结果" }
+    await acpSettledTriggers.get("turn2")({ confirmedStopped: false, transportLost: true, error: "eof" })
+    assert.equal((await orch.queryDirectStatus({ sessionKey: raceKey })).status, "done")
+    assert.equal((await orch.queryDirectStatus({ sessionKey: raceKey, action: "result" })).lastText, "followup 断连探测恢复结果")
+
+    // direct 模式 dsh-acp 断连：running -> 轮询 -> stopped 应正常 done 且 error 为 null
+    const bDirRun = await orch.spawnDirectBatch({ projectRoot: ws, leadConversationId: "lead-d3", members: [{ station: "builder", prompt: "dir-run-stop" }] })
+    const dirRunKey = bDirRun.members[0].sessionKey
+    acpInspectReply = { state: "running" }
+    await acpSettledTriggers.get("acp-6")({ confirmedStopped: false, transportLost: true, error: "socket reset" })
+    assert.equal((await orch.queryDirectStatus({ sessionKey: dirRunKey })).status, "running")
+    acpInspectReply = { state: "stopped", lastReply: "direct 断连轮询完结" }
+    await orch.tickPollers()
+    const dirRunBatch = await orch.queryDirectStatus({ batchId: bDirRun.batchId, action: "result" })
+    assert.equal(dirRunBatch.members[0].status, "done")
+    assert.equal(dirRunBatch.members[0].error, undefined)
+    assert.equal(dirRunBatch.members[0].lastText, "direct 断连轮询完结")
+  } finally {
+    orch.close()
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("v4.1 收敛：agy-conv 动态/钳位超时与 error 态轮询快速退出", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-v41-agy-err-"))
+  const wakes = []
+  let dynamicTimeoutMs = 999_999
+  let agyObs = { state: "error", error: "model quota exceeded" }
+  const agyRunner = {
+    id: "agy-conv",
+    platform: "agy",
+    async readStations() {
+      return {
+        runner: "agy-conv",
+        platform: "agy",
+        connected: true,
+        profile: "agy",
+        stations: { architect: [{ provider: "agy", model: "gemini-2.5-pro", family: "gemini" }] },
+        models: [],
+      }
+    },
+    async launch(req) {
+      const ref = { sessionKey: "agy:err-1", runner: "agy-conv", platform: "agy", hostSessionId: "err-1" }
+      await req.onBound(ref)
+      return { outcome: "accepted", sessionKey: ref.sessionKey, session: ref, model: req.model }
+    },
+    async inspect() { return agyObs },
+    async cancel() { return { state: "unsupported", hostStopRequired: true } },
+  }
+
+  const orch = createOrchestrator({
+    runners: [agyRunner],
+    pollInitialMs: 60_000,
+    pollBackoffMs: 60_000,
+    agyNotStartedTimeoutMs: () => dynamicTimeoutMs,
+    watchdogIntervalMs: 0,
+    onWakeLead: (e) => wakes.push(e),
+  })
+  const rt = createRuntimeTools({ orchestrator: orch })
+  orch.attachRuntime(rt)
+
+  try {
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-ae", action: "add", unit: { id: "u1", kind: "design", title: "err", writeScope: ["src/a.mjs"] } })
+    await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-ae", action: "run", unitId: "u1" })
+    // 单次 tickPollers 遇到 state:"error" 应立即快速退出并触发 unobserved（无需等 5 次连续错或超时）
+    await orch.tickPollers()
+    await orch.drain()
+    assert.equal(wakes.length, 1)
+    assert.equal(wakes[0].event, "twr-attempt-unobserved")
+    assert.match(wakes[0].error, /AGY_TURN_ERROR.*quota exceeded/)
+
+    // 验证动态 agyNotStartedTimeoutMs 对小值钳位（100ms -> 5000ms，不立即超时），以及 null / "" 回落 180_000 不瞬时超时
+    for (const val of [100, null, ""]) {
+      dynamicTimeoutMs = val
+      agyObs = { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 0, assistantCount: 0 }
+      const uid = val === 100 ? "u2" : val === null ? "u3" : "u4"
+      await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-ae", action: "add", unit: { id: uid, kind: "design", title: `guard-${String(val)}`, writeScope: [`src/${uid}.mjs`] } })
+      await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-ae", action: "run", unitId: uid })
+      const wakesBeforeGuard = wakes.length
+      await orch.tickPollers()
+      assert.equal(wakes.length, wakesBeforeGuard, `agyNotStartedTimeoutMs=${JSON.stringify(val)} 绝不可退化为 0ms 瞬时超时`)
+    }
+  } finally {
+    orch.close()
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
 
 
 

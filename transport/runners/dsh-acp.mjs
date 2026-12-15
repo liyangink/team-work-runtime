@@ -65,6 +65,7 @@ export class DshAcpRunner {
   #client = null
   #retiredClients = new Set()
   #connecting = null
+  #closing = false
   #connectedSocketPath = null
   #clientInit = new WeakMap()
   #connectStream
@@ -116,6 +117,9 @@ export class DshAcpRunner {
   }
 
   async #ensureClient() {
+    if (this.#closing) {
+      throw new StoreError("DSH_OFFLINE", "DshAcpRunner 正在关闭，禁止建立新连接")
+    }
     if (this.#client && !this.#client.closed) return this.#client
     if (this.#connecting) return this.#connecting
 
@@ -144,6 +148,11 @@ export class DshAcpRunner {
         }
       }
 
+      if (this.#closing) {
+        try { stream.destroy?.() } catch {}
+        throw new StoreError("DSH_OFFLINE", "DshAcpRunner 在连接建立期间已关闭")
+      }
+
       const client = new AcpClient(stream)
       client.onClose(() => {
         if (client.hasPendingSettlements) {
@@ -154,6 +163,12 @@ export class DshAcpRunner {
           this.#connectedSocketPath = null
         }
       })
+
+      if (this.#closing) {
+        const closeErr = new StoreError("DSH_OFFLINE", "DshAcpRunner 在初始化前已关闭")
+        client.close(closeErr)
+        throw closeErr
+      }
 
       try {
         await client.request(
@@ -167,6 +182,12 @@ export class DshAcpRunner {
       } catch (err) {
         client.close(err)
         throw err
+      }
+
+      if (this.#closing) {
+        const closeErr = new StoreError("DSH_OFFLINE", "DshAcpRunner 在握手期间已关闭")
+        client.close(closeErr)
+        throw closeErr
       }
 
       this.#client = client
@@ -238,6 +259,7 @@ export class DshAcpRunner {
   }
 
   async readStations({ signal } = {}) {
+    this.#closing = false
     let client
     let res
     try {
@@ -293,6 +315,7 @@ export class DshAcpRunner {
   }
 
   async launch(req) {
+    this.#closing = false
     const mode = req?.mode ?? "new"
     const signal = req?.signal
 
@@ -501,9 +524,10 @@ export class DshAcpRunner {
 
   async inspect(sessionRef, { includeLastReply = true } = {}) {
     const hostSessionId = sessionRef?.hostSessionId ?? null
-    if (!hostSessionId) return { state: "unknown" }
+    if (!hostSessionId || this.#closing) return { state: "unknown" }
     try {
       const client = await this.#ensureClient()
+      if (this.#closing) return { state: "unknown" }
       const res = await client.request("dsh/session_status", { sessionId: hostSessionId }, { timeoutMs: this.#controlTimeoutMs })
       if (!res || res.exists === false) return { state: "missing" }
       let state = "unknown"
@@ -576,6 +600,7 @@ export class DshAcpRunner {
   }
 
   close() {
+    this.#closing = true
     const c = this.#client
     if (c) {
       this.#retiredClients.add(c)

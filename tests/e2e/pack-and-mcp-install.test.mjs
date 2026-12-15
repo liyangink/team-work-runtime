@@ -166,7 +166,7 @@ test("L2 发布清单入口契约、独立安装副本、真实 hooks.json 与 t
     const listRes = await rpc.request(2, "tools/list")
     const toolNames = listRes.tools.map((t) => t.name)
     assert.deepEqual(toolNames, installedToolNames)
-    assert.equal(toolNames.length, 10)
+    assert.equal(toolNames.length, 8)
 
     const resList = await rpc.request(3, "resources/list")
     assert.ok(Array.isArray(resList.resources) && resList.resources.length >= 1)
@@ -180,13 +180,30 @@ test("L2 发布清单入口契约、独立安装副本、真实 hooks.json 与 t
       action: "add",
       unit: { id: "u-mcp", title: "Stdio MCP 验证包", kind: "code", station: "builder", writeScope: ["src/"] },
     }
-    // 1) 未经过 Hook 写绑定时严格 Fail-Closed 拒绝
-    const unauthUnitRes = await rpc.request(5, "tools/call", {
-      name: "tw-unit",
-      arguments: unitArgs,
+    // 1) 未经过 Hook 写绑定时：tw-submit 仍严格拦截 MISSING_CALLER_SESSION；tw-unit 按轻量显式身份默认 Lead 放行
+    const unauthSubmitRes = await rpc.request(5, "tools/call", {
+      name: "tw-submit",
+      arguments: {
+        projectRoot: workProj,
+        taskId: "mcp-e2e-task",
+        unitId: "u-mcp",
+        status: "completed",
+        summary: "unauth",
+      },
     })
-    assert.equal(unauthUnitRes.isError, true, JSON.stringify(unauthUnitRes))
-    assert.equal(unauthUnitRes.structuredContent?.code, "CALLER_IDENTITY_REQUIRED")
+    assert.equal(unauthSubmitRes.isError, true, JSON.stringify(unauthSubmitRes))
+    assert.equal(unauthSubmitRes.structuredContent?.code, "MISSING_CALLER_SESSION")
+
+    const anonUnitRes = await rpc.request(6, "tools/call", {
+      name: "tw-unit",
+      arguments: {
+        projectRoot: workProj,
+        taskId: "mcp-e2e-anon-task",
+        action: "add",
+        unit: { id: "u-anon", title: "轻量默认放行验证包", kind: "code", station: "builder", writeScope: ["src/"] },
+      },
+    })
+    assert.equal(anonUnitRes.structuredContent?.ok, true, JSON.stringify(anonUnitRes))
 
     // 2) 严格按 installDir/hosts/agy/hooks.json 声明真实启动 PreToolUse Hook 子进程记录调用绑定
     const cmdTokens = preHookCmd.trim().split(/\s+/)
@@ -206,13 +223,13 @@ test("L2 发布清单入口契约、独立安装副本、真实 hooks.json 与 t
     const hookOut = JSON.parse(hookRes.stdout.trim())
     assert.equal(hookOut.decision, "allow", hookRes.stdout)
 
-    const unitRes = await rpc.request(6, "tools/call", {
+    const unitRes = await rpc.request(7, "tools/call", {
       name: "tw-unit",
       arguments: unitArgs,
     })
     assert.equal(unitRes.structuredContent.ok, true, JSON.stringify(unitRes))
 
-    const boardRes = await rpc.request(7, "tools/call", {
+    const boardRes = await rpc.request(8, "tools/call", {
       name: "tw-board",
       arguments: { projectRoot: workProj, taskId: "mcp-e2e-task" },
     })

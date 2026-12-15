@@ -43,6 +43,148 @@ const SUBMITTABLE_STATES = new Set(["prepared", "launching", "running", "unknown
 const UNOBSERVED_STATES = new Set(["missing", "unknown_no_session", "unknown", "error"])
 const ACTIVE_LAUNCH_KEYS = new Set()
 
+const ALLOWED_UNIT_FIELDS = Object.freeze([
+  "id",
+  "title",
+  "kind",
+  "focus",
+  "station",
+  "writeScope",
+  "dependsOn",
+  "fixesReviewIds",
+  "contextFiles",
+])
+const ALLOWED_UNIT_FIELD_SET = new Set(ALLOWED_UNIT_FIELDS)
+
+const UNIT_SPEC_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    id: { type: "string", description: "包唯一标识（如 pkg-1）" },
+    title: { type: "string", description: "包标题" },
+    kind: { type: "string", description: "包类型（research/design/code/integration/test/fix 等）" },
+    focus: { type: "string", description: "目标、验收重点与约束说明" },
+    station: { type: "string", description: "首选执行工位（如 scout/architect/builder）" },
+    writeScope: { type: "array", items: { type: "string" }, description: "允许修改的项目相对路径或目录前缀（空数组表示只读）" },
+    dependsOn: { type: "array", items: { type: "string" }, description: "前置依赖包 ID 列表" },
+    fixesReviewIds: { type: "array", items: { type: "string" }, description: "修复包所针对的历史 reviewId 列表" },
+    contextFiles: { type: "array", items: { type: "string" }, description: "附加只读参考文件路径列表" },
+  },
+})
+
+function assertValidUnitFields(spec) {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+    throw new StoreError("INVALID_PARAMS", "包定义必须是对象")
+  }
+  const unknownFields = Object.keys(spec).filter((k) => !ALLOWED_UNIT_FIELD_SET.has(k))
+  if (unknownFields.length > 0) {
+    throw new StoreError(
+      "INVALID_PARAMS",
+      `包定义包含未定义字段：${unknownFields.join(", ")}；合法字段仅限：${ALLOWED_UNIT_FIELDS.join(", ")}`,
+    )
+  }
+}
+
+function buildEmptyFocusNotice(task, unitIds) {
+  const emptyIds = unitIds.filter((id) => {
+    const u = task.units?.[id]
+    const focusText = typeof u?.focus === "string" ? u.focus.trim() : ""
+    return u && u.status !== "cancelled" && focusText === ""
+  })
+  if (emptyIds.length === 0) return null
+  const message = `包 ${emptyIds.join(", ")} 的 focus 为空，建议补充目标与验收约束（或在 tw-dispatch run 时传 focus）`
+  return {
+    warning: { code: "EMPTY_UNIT_FOCUS", unitIds: emptyIds, message },
+    markdownLine: `> 提醒：${message}`,
+  }
+}
+
+function normalizeModelOverrideInput(rawOverride) {
+  if (rawOverride === undefined || rawOverride === null) return null
+  if (typeof rawOverride === "object") {
+    if (Array.isArray(rawOverride)) {
+      throw new StoreError("INVALID_PARAMS", "modelOverride 不能是数组，请传模型字符串或对象")
+    }
+    return rawOverride
+  }
+  if (typeof rawOverride !== "string") {
+    throw new StoreError("INVALID_PARAMS", "modelOverride 必须是字符串或模型对象")
+  }
+  const trimmed = rawOverride.trim()
+  if (!trimmed) {
+    throw new StoreError("INVALID_PARAMS", "modelOverride 不能为空字符串")
+  }
+  if (trimmed.startsWith("{")) {
+    let parsed
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch (err) {
+      throw new StoreError("INVALID_PARAMS", `modelOverride JSON 解析失败：${err.message}`)
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new StoreError("INVALID_PARAMS", "modelOverride JSON 字符串必须解析为对象")
+    }
+    return parsed
+  }
+  if (trimmed.startsWith("[")) {
+    throw new StoreError("INVALID_PARAMS", "modelOverride 不能是 JSON 数组")
+  }
+  return trimmed
+}
+
+function normalizeReviewModelsInput(rawModels) {
+  if (rawModels === undefined || rawModels === null) return null
+  let list = rawModels
+  if (typeof rawModels === "string") {
+    const trimmed = rawModels.trim()
+    if (!trimmed) {
+      throw new StoreError("INVALID_PARAMS", "models 不能为空字符串")
+    }
+    if (!trimmed.startsWith("[")) {
+      throw new StoreError("INVALID_PARAMS", "models 为字符串时必须是 JSON 数组（以 [ 开头）")
+    }
+    try {
+      list = JSON.parse(trimmed)
+    } catch (err) {
+      throw new StoreError("INVALID_PARAMS", `models JSON 数组解析失败：${err.message}`)
+    }
+  }
+  if (!Array.isArray(list)) {
+    throw new StoreError("INVALID_PARAMS", "models 必须是数组或可解析为数组的 JSON 字符串")
+  }
+  const normalized = []
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i]
+    if (typeof item === "string") {
+      const s = item.trim()
+      if (!s) {
+        throw new StoreError("INVALID_PARAMS", `models 第 ${i + 1} 项不能为空字符串`)
+      }
+      if (s.startsWith("{")) {
+        let parsed
+        try {
+          parsed = JSON.parse(s)
+        } catch (err) {
+          throw new StoreError("INVALID_PARAMS", `models 第 ${i + 1} 项 JSON 对象解析失败：${err.message}`)
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new StoreError("INVALID_PARAMS", `models 第 ${i + 1} 项 JSON 字符串必须解析为对象`)
+        }
+        normalized.push(parsed)
+      } else if (s.startsWith("[")) {
+        throw new StoreError("INVALID_PARAMS", `models 第 ${i + 1} 项不能是嵌套数组`)
+      } else {
+        normalized.push(s)
+      }
+    } else if (item && typeof item === "object" && !Array.isArray(item)) {
+      normalized.push(item)
+    } else {
+      throw new StoreError("INVALID_PARAMS", `models 第 ${i + 1} 项必须是模型字符串或对象`)
+    }
+  }
+  return normalized.length > 0 ? normalized : null
+}
+
 function makeLaunchKey(projectRoot, taskId, attemptId) {
   return `${projectRoot}::${taskId}::${attemptId}`
 }
@@ -378,7 +520,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: "tw-board",
     description:
-      "只读查询：无参返回在线模型目录与合并工位花名册；传 projectRoot 返回活跃任务；传 taskId 返回拓扑分层 Markdown 看板与实时告警；传 reportId 分页读外置报告。",
+      "只读查询：无参（或传 refresh:true 强刷）返回在线模型目录与合并工位花名册；传 projectRoot 返回活跃任务；传 taskId 返回拓扑分层 Markdown 看板与实时告警；传 reportId 分页读外置报告。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -386,6 +528,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         projectRoot: { type: "string", description: "项目根目录绝对路径（查全局花名册时可省略）" },
         taskId: { type: "string", description: "任务 ID" },
         reportId: { type: "string", description: "外置报告 ID（如 rpt-xxx、attemptId 或 deliveryId）" },
+        refresh: { type: "boolean", description: "是否强制刷新在线模型列表与花名册缓存" },
         offset: { type: "integer", minimum: 0 },
         limit: { type: "integer", minimum: 1, maximum: 48000 },
       },
@@ -404,8 +547,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
         taskId: { type: "string" },
         taskTitle: { type: "string" },
         action: { type: "string", enum: ["add", "update", "finish", "cancel"] },
-        unit: { type: "object" },
-        units: { type: "array", items: { type: "object" } },
+        unit: UNIT_SPEC_SCHEMA,
+        units: { type: "array", items: UNIT_SPEC_SCHEMA },
         unitId: { type: "string" },
         reason: { type: "string" },
       },
@@ -414,7 +557,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: "tw-dispatch",
     description:
-      "调度、多席审查与租约控制：run（含 inlineUnit 一步直派）、review（single/cross/expert 排除全部历史作者）、stop（撤权设危险锁）、unlock（人工核验解锁）。",
+      "调度、多席审查与租约控制：run（含 inlineUnit 一步直派）、review（single/cross/expert 排除全部历史作者，支持 followup 复审续派）、stop（撤权设危险锁）、unlock（人工核验解锁）。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -424,16 +567,24 @@ export const TOOL_DEFINITIONS = Object.freeze([
         taskId: { type: "string" },
         action: { type: "string", enum: ["run", "review", "stop", "unlock"] },
         unitId: { type: "string" },
-        inlineUnit: { type: "object" },
+        inlineUnit: UNIT_SPEC_SCHEMA,
         station: { type: "string" },
-        modelOverride: { type: "object" },
+        modelOverride: { oneOf: [{ type: "object" }, { type: "string" }] },
         force: { type: "boolean" },
         reason: { type: "string" },
         followupToSessionId: { type: "string" },
         targetUnitIds: { type: "array", items: { type: "string" } },
         mode: { type: "string", enum: ["single", "cross", "expert"] },
         stations: { type: "array", items: { type: "string" } },
-        models: { type: "array", items: { type: "object" } },
+        models: {
+          oneOf: [
+            { type: "array", items: { oneOf: [{ type: "string" }, { type: "object" }] } },
+            { type: "string" },
+          ],
+        },
+        followup: { type: "boolean", description: "复审时续派既有非作者审查会话（不新开会话）" },
+        followupReviewId: { type: "string", description: "复审续派时指定参考的既有 reviewId" },
+        seatSessionIds: { type: "array", items: { type: "string" }, description: "复审续派时显式指定的既有审查席位 sessionKey 列表" },
         focus: { type: "string" },
         contextFiles: { type: "array", items: { type: "string" } },
         verificationNote: { type: "string" },
@@ -534,6 +685,263 @@ function compareAttemptOrder(aId, bId) {
     if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb
   }
   return aId < bId ? -1 : aId > bId ? 1 : 0
+}
+
+function isReviewStaleForReports(review, units) {
+  if (review?.stale) return true
+  for (const tg of review?.targets ?? []) {
+    const unit = units?.[tg.unitId]
+    if (!unit || unit.latestDeliveryId !== tg.deliveryId) return true
+  }
+  return false
+}
+
+function collectRecentReviewReports(t, targetIds, limit = 5) {
+  const targetIdSet = new Set(targetIds)
+  const reviews = Object.values(t.reviews ?? {}).sort((a, b) => {
+    const revDiff = (b.createdRevision ?? 0) - (a.createdRevision ?? 0)
+    if (revDiff !== 0) return revDiff
+    return compareAttemptOrder(b.reviewId, a.reviewId)
+  })
+  const reports = []
+  const seenPaths = new Set()
+  for (const rev of reviews) {
+    const revUnitIds = (rev.targets ?? []).map((tg) => tg.unitId)
+    if (!revUnitIds.some((uid) => targetIdSet.has(uid))) continue
+    if (isReviewStaleForReports(rev, t.units)) continue
+    for (const seat of rev.seats ?? []) {
+      if (seat.status !== "completed" || seat.invalidatedReason) continue
+      const att = seat.attemptId ? t.attempts?.[seat.attemptId] : null
+      if (att?.identityInvalidated) continue
+      const rp = typeof seat.reportPath === "string" ? seat.reportPath.trim() : ""
+      if (!rp || seenPaths.has(rp)) continue
+      seenPaths.add(rp)
+      reports.push({
+        reviewId: rev.reviewId,
+        seatId: seat.seatId,
+        verdict: seat.verdict ?? null,
+        reportPath: rp,
+        unitIds: revUnitIds,
+        stale: false,
+      })
+      if (reports.length >= limit) return reports
+    }
+  }
+  return reports
+}
+
+function findSessionSecurityIssuesInLock(t, sk) {
+  const relatedAttempts = Object.values(t.attempts ?? {})
+    .filter((a) => a && a.sessionKey === sk)
+    .sort((a, b) => compareAttemptOrder(a.attemptId, b.attemptId))
+  const conflictMentioned = Object.values(t.attempts ?? {}).some(
+    (a) => a && (a.lateConflictingSessionKey === sk || (a.conflictingSessionKeys ?? []).includes(sk)),
+  )
+  const hasAttemptRisk = relatedAttempts.some(
+    (a) =>
+      a.identityInvalidated === true ||
+      a.failureCode === "NON_AUTHOR_VIOLATION" ||
+      a.failureCode === "SESSION_IDENTITY_MISMATCH" ||
+      a.failureCode === "SESSION_BIND_CONFLICT" ||
+      a.transportState === "revoked" ||
+      a.transportState === "unlocked_abandoned" ||
+      (a.conflictingSessionKeys?.length ?? 0) > 0 ||
+      (a.unverifiedConflictingSessions?.length ?? 0) > 0,
+  )
+  const hasInvalidatedSeat = Object.values(t.reviews ?? {}).some((r) =>
+    (r.seats ?? []).some((s) => s.sessionKey === sk && Boolean(s.invalidatedReason)),
+  )
+  return {
+    relatedAttempts,
+    unsafe: conflictMentioned || hasAttemptRisk || hasInvalidatedSeat || relatedAttempts.length === 0,
+  }
+}
+
+function resolveReviewFollowupPlanInLock(
+  t,
+  { targetIds, excludedSessions, followupReviewId = null, seatSessionIds = null, parsedModels = null, stations = null },
+) {
+  const targetIdSet = new Set(targetIds)
+  const targetAuthorTokens = new Set()
+  for (const uid of targetIds) {
+    for (const tok of collectUnitAuthorIdentities(t, uid)) targetAuthorTokens.add(tok)
+  }
+  for (const sid of excludedSessions) {
+    for (const tok of extractScopedTokens(sid, t.sessions?.[sid])) targetAuthorTokens.add(tok)
+  }
+
+  let resolvedFromReviewId = null
+  let followupSessionKeys = []
+
+  if (Array.isArray(seatSessionIds) && seatSessionIds.length > 0) {
+    if (followupReviewId) {
+      if (!t.reviews?.[followupReviewId]) {
+        throw new StoreError("REVIEW_FOLLOWUP_NOT_FOUND", `指定的复审参考记录不存在：${followupReviewId}`)
+      }
+      resolvedFromReviewId = followupReviewId
+    }
+    followupSessionKeys = [...seatSessionIds]
+  } else if (followupReviewId) {
+    const refRev = t.reviews?.[followupReviewId]
+    if (!refRev) {
+      throw new StoreError("REVIEW_FOLLOWUP_NOT_FOUND", `指定的复审参考记录不存在：${followupReviewId}`)
+    }
+    const keys = []
+    for (const seat of refRev.seats ?? []) {
+      const sk = typeof seat.sessionKey === "string" ? seat.sessionKey.trim() : ""
+      if (sk && !keys.includes(sk)) keys.push(sk)
+    }
+    if (keys.length === 0) {
+      throw new StoreError("REVIEW_FOLLOWUP_NOT_FOUND", `审查 ${followupReviewId} 未绑定可用于续派的有效会话`)
+    }
+    resolvedFromReviewId = refRev.reviewId
+    followupSessionKeys = keys
+  } else {
+    const reviewsDesc = Object.values(t.reviews ?? {}).sort((a, b) => {
+      const revDiff = (b.createdRevision ?? 0) - (a.createdRevision ?? 0)
+      if (revDiff !== 0) return revDiff
+      return compareAttemptOrder(b.reviewId, a.reviewId)
+    })
+    for (const rev of reviewsDesc) {
+      const overlaps = (rev.targets ?? []).some((tg) => targetIdSet.has(tg.unitId))
+      if (!overlaps) continue
+      const keys = []
+      for (const seat of rev.seats ?? []) {
+        if (seat.invalidatedReason) continue
+        const sk = typeof seat.sessionKey === "string" ? seat.sessionKey.trim() : ""
+        if (!sk || keys.includes(sk)) continue
+        const sess = t.sessions?.[sk]
+        if (!sess || sess.mode !== "managed") continue
+        if (extractScopedTokens(sk, sess).some((tok) => targetAuthorTokens.has(tok))) continue
+        const sec = findSessionSecurityIssuesInLock(t, sk)
+        if (sec.unsafe) continue
+        keys.push(sk)
+      }
+      if (keys.length > 0) {
+        resolvedFromReviewId = rev.reviewId
+        followupSessionKeys = keys
+        break
+      }
+    }
+    if (followupSessionKeys.length === 0) {
+      throw new StoreError("REVIEW_FOLLOWUP_NOT_FOUND", "未找到与目标包重叠且包含有效受管审查会话的历史审查记录")
+    }
+  }
+
+  if (Array.isArray(parsedModels) && parsedModels.length > 0 && parsedModels.length !== followupSessionKeys.length) {
+    throw new StoreError(
+      "INVALID_PARAMS",
+      `复审续派席位数 (${followupSessionKeys.length}) 与 models 数量 (${parsedModels.length}) 不一致`,
+    )
+  }
+  if (Array.isArray(stations) && stations.length > 0 && stations.length !== followupSessionKeys.length) {
+    throw new StoreError(
+      "INVALID_PARAMS",
+      `复审续派席位数 (${followupSessionKeys.length}) 与 stations 数量 (${stations.length}) 不一致`,
+    )
+  }
+
+  const refSeats = resolvedFromReviewId ? (t.reviews?.[resolvedFromReviewId]?.seats ?? []) : []
+  const plans = []
+  for (const sk of followupSessionKeys) {
+    const sess = t.sessions?.[sk]
+    if (!sess) {
+      throw new StoreError("REVIEW_FOLLOWUP_NOT_FOUND", `待续派审查会话不存在：${sk}`)
+    }
+    const candidateTokens = extractScopedTokens(sk, sess)
+    if (candidateTokens.some((tok) => targetAuthorTokens.has(tok))) {
+      throw new StoreError("AUTHOR_REVIEW_FORBIDDEN", `非作者拦截：会话 ${sk} 匹配目标包历史作者身份，禁止复审续派`)
+    }
+    if (sess.status === "running") {
+      throw new StoreError("SESSION_BUSY", `审查会话 ${sk} 仍在运行中，禁止并发续派`)
+    }
+    const hasInFlightAttempt = Object.values(t.attempts ?? {}).some(
+      (a) => a && a.sessionKey === sk && IN_FLIGHT_STATES.has(a.transportState),
+    )
+    if (hasInFlightAttempt) {
+      throw new StoreError("SESSION_BUSY", `审查会话 ${sk} 尚有未结算轮次，禁止并发续派`)
+    }
+    if (sess.mode !== "managed") {
+      throw new StoreError("SESSION_MODE_INVALID", `会话 ${sk} 不是正式受管会话（mode=${sess.mode}），禁止复审续派`)
+    }
+    const { relatedAttempts, unsafe } = findSessionSecurityIssuesInLock(t, sk)
+    if (unsafe) {
+      throw new StoreError("REVIEW_FOLLOWUP_UNSAFE", `会话 ${sk} 存在历史安全风险或缺失合法受管审查历史，禁止复审续派`)
+    }
+    const matchedSeat = refSeats.find((s) => s.sessionKey === sk)
+    const prevAttemptId =
+      matchedSeat?.attemptId ??
+      relatedAttempts.filter((a) => a.transportState !== "rejected").at(-1)?.attemptId ??
+      relatedAttempts.at(-1)?.attemptId ??
+      sess.attemptId ??
+      null
+    plans.push({
+      sessionKey: sess.sessionKey ?? sk,
+      session: sess,
+      prevAttemptId,
+      prevSessionStatus: sess.status ?? "completed",
+    })
+  }
+
+  return { resolvedFromReviewId, plans }
+}
+
+function restoreFollowupSessionOnCancelInLock(t, att, seat, followupMeta) {
+  if (!att?.isFollowup || !followupMeta || att.identityInvalidated || seat?.invalidatedReason) {
+    resetRejectedSessionStatusInLock(t, att)
+    return
+  }
+  const sKey = att.sessionKey
+  if (!sKey || !t.sessions?.[sKey]) return
+  const hasOtherInFlight = Object.values(t.attempts ?? {}).some(
+    (other) => other && other.attemptId !== att.attemptId && other.sessionKey === sKey && IN_FLIGHT_STATES.has(other.transportState),
+  )
+  if (!hasOtherInFlight) {
+    t.sessions[sKey].status = followupMeta.prevSessionStatus ?? "completed"
+  }
+}
+
+function buildBoardTaskSummary(task, fallbackTaskId) {
+  const allUnits = Object.values(task.units ?? {})
+  const unitCounts = {
+    total: allUnits.length,
+    pending: 0,
+    running: 0,
+    reviewing: 0,
+    done: 0,
+    blocked: 0,
+    cancelled: 0,
+  }
+  for (const u of allUnits) {
+    if (u?.status && Object.hasOwn(unitCounts, u.status)) {
+      unitCounts[u.status] += 1
+    }
+  }
+  const activeUnits = allUnits.filter((u) => u?.status !== "cancelled")
+  const completed = activeUnits.length > 0 && activeUnits.every((u) => u.status === "done")
+  const activeAttemptCount = Object.values(task.attempts ?? {}).filter(
+    (a) => a && IN_FLIGHT_STATES.has(a.transportState),
+  ).length
+  const openReviewCount = Object.values(task.reviews ?? {}).filter(
+    (r) => r && r.resolved !== true,
+  ).length
+  const units = allUnits.map((u) => ({
+    unitId: u.id,
+    title: u.title ?? "",
+    kind: u.kind ?? "code",
+    status: u.status,
+    latestDeliveryId: u.latestDeliveryId ?? null,
+  }))
+  return {
+    taskId: task.taskId ?? fallbackTaskId,
+    title: task.title ?? "",
+    revision: task.revision ?? 0,
+    completed,
+    unitCounts,
+    units,
+    activeAttemptCount,
+    openReviewCount,
+  }
 }
 
 function appendUnique(arr, val) {
@@ -841,9 +1249,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     if (args.reportId && !args.taskId) {
       throw new StoreError("INVALID_PARAMS", "传 reportId 查询外置报告时必须同时传入 taskId")
     }
-    const roster = await orchestrator.readRoster()
-    const rosterAlert = computeRosterCoverageAlert(roster)
     if (!args.taskId) {
+      const roster = await orchestrator.readRoster({ forceRefresh: Boolean(args.refresh) })
+      const rosterAlert = computeRosterCoverageAlert(roster)
       const tasks = args.projectRoot ? await listTasks(requireAbsoluteProjectRoot(args.projectRoot)) : []
       return {
         ok: true,
@@ -859,9 +1267,15 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         offset: args.offset,
         limit: args.limit,
       })
-      return { ok: true, report: slice }
+      const { task } = await readTask(projectRoot, args.taskId)
+      return {
+        ok: true,
+        report: slice,
+        taskSummary: buildBoardTaskSummary(task, args.taskId),
+      }
     }
 
+    const roster = await orchestrator.readRoster({ forceRefresh: Boolean(args.refresh) })
     const { task } = await readTask(projectRoot, args.taskId)
     const liveObservations = []
     for (const att of Object.values(task.attempts ?? {})) {
@@ -918,6 +1332,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
   }
 
   async function applyUnitSpecPrecheck(projectRoot, spec) {
+    assertValidUnitFields(spec)
     assertIdentifier(spec?.id, "unit.id")
     const writeScope = await assertValidWriteScope(projectRoot, spec.writeScope ?? [])
     const dependsOn = spec.dependsOn === undefined ? [] : normalizeDependsOn(spec.dependsOn)
@@ -988,12 +1403,15 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       const projection = await projectBoard(task, { projectRoot, rosterSummary: roster })
       const affectedSet = new Set(changedIds)
       const affectedRows = projection.rows.filter((r) => affectedSet.has(r.unitId) || r.dependsOn.some((d) => affectedSet.has(d)))
+      const emptyFocusNotice = buildEmptyFocusNotice(task, changedIds)
+      const baseMarkdown = renderUnitDeltaMarkdown(projection, changedIds)
       return {
         ok: true,
         revision: task.revision,
         changedUnitIds: changedIds,
-        markdown: renderUnitDeltaMarkdown(projection, changedIds),
+        markdown: emptyFocusNotice ? `${baseMarkdown}\n\n${emptyFocusNotice.markdownLine}` : baseMarkdown,
         delta: { affectedRows, alerts: projection.alerts },
+        ...(emptyFocusNotice ? { warnings: [emptyFocusNotice.warning] } : {}),
       }
     }
 
@@ -1004,6 +1422,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       }
       const preparedUpdates = []
       for (const item of rawUnits) {
+        assertValidUnitFields(item)
         assertIdentifier(item?.id, "unit.id")
         const nextScope = item.writeScope !== undefined ? await assertValidWriteScope(projectRoot, item.writeScope) : undefined
         const nextDeps = item.dependsOn !== undefined ? normalizeDependsOn(item.dependsOn) : undefined
@@ -1056,12 +1475,15 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       const projection = await projectBoard(task, { projectRoot, rosterSummary: roster })
       const affectedSet = new Set(changedIds)
       const affectedRows = projection.rows.filter((r) => affectedSet.has(r.unitId) || r.dependsOn.some((d) => affectedSet.has(d)))
+      const emptyFocusNotice = buildEmptyFocusNotice(task, changedIds)
+      const baseMarkdown = renderUnitDeltaMarkdown(projection, changedIds)
       return {
         ok: true,
         revision: task.revision,
         changedUnitIds: changedIds,
-        markdown: renderUnitDeltaMarkdown(projection, changedIds),
+        markdown: emptyFocusNotice ? `${baseMarkdown}\n\n${emptyFocusNotice.markdownLine}` : baseMarkdown,
         delta: { affectedRows, alerts: projection.alerts },
+        ...(emptyFocusNotice ? { warnings: [emptyFocusNotice.warning] } : {}),
       }
     }
 
@@ -1121,6 +1543,12 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     const action = args.action
 
     if (action === "run") {
+      if (args.focus !== undefined && typeof args.focus !== "string") {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch run 的 focus 必须是字符串")
+      }
+      const dispatchFocus = typeof args.focus === "string" ? args.focus.trim() : ""
+      const modelOverride = normalizeModelOverrideInput(args.modelOverride)
+
       const hasInline = Boolean(args.inlineUnit)
       const hasUnitId = typeof args.unitId === "string" && args.unitId.length > 0
       if (hasInline === hasUnitId) {
@@ -1238,6 +1666,12 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             const needsProgressProof = Boolean(
               existingSession && (!hasProofCapability || orchestrator.needsProgressProofForSession(existingSession) === true),
             )
+            const unitFocus = typeof unit.focus === "string" ? unit.focus.trim() : ""
+            const effectiveFocus =
+              unitFocus && dispatchFocus && unitFocus !== dispatchFocus
+                ? `${unitFocus}\n${dispatchFocus}`
+                : (unitFocus || dispatchFocus)
+
             t.attempts[attemptId] = {
               attemptId,
               unitId: targetUnitId,
@@ -1258,7 +1692,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                   }
                 : {}),
               inputSnapshot: {
-                focus: unit.focus,
+                focus: effectiveFocus,
+                dispatchFocus: dispatchFocus || null,
                 writeScope: [...unit.writeScope],
                 contextFiles: [...unit.contextFiles],
                 contextDigest: attemptContextDigest,
@@ -1317,7 +1752,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             unit: prep.unitSnapshot,
             attemptId: prep.attemptId,
             station: prep.station,
-            modelOverride: args.modelOverride ?? null,
+            modelOverride,
+            ...(dispatchFocus ? { dispatchFocus } : {}),
             followupSession: prep.existingSession,
             ...(prep.prevSessionAttemptId ? { prevAttemptId: prep.prevSessionAttemptId } : {}),
             ...(leadContext ? { leadContext } : {}),
@@ -1725,11 +2161,45 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       if (!Array.isArray(args.targetUnitIds) || args.targetUnitIds.length === 0) {
         throw new StoreError("INVALID_PARAMS", "tw-dispatch review 必须提供非空 targetUnitIds 数组")
       }
+      if (args.focus !== undefined && typeof args.focus !== "string") {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 focus 必须是字符串")
+      }
+      if (args.followup !== undefined && typeof args.followup !== "boolean") {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 followup 必须是布尔值")
+      }
+      if (args.followupReviewId !== undefined && (typeof args.followupReviewId !== "string" || !args.followupReviewId.trim())) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 followupReviewId 必须是非空字符串")
+      }
+      let trimmedSeatSessionIds = null
+      if (args.seatSessionIds !== undefined) {
+        if (!Array.isArray(args.seatSessionIds) || args.seatSessionIds.some((s) => typeof s !== "string" || !s.trim())) {
+          throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 seatSessionIds 必须是非空字符串数组")
+        }
+        trimmedSeatSessionIds = args.seatSessionIds.map((s) => s.trim())
+        if (new Set(trimmedSeatSessionIds).size !== trimmedSeatSessionIds.length) {
+          throw new StoreError("INVALID_PARAMS", "seatSessionIds 不能包含重复的会话 ID")
+        }
+      }
+      if (
+        args.stations !== undefined &&
+        args.stations !== null &&
+        (!Array.isArray(args.stations) || args.stations.some((s) => typeof s !== "string" || !s.trim()))
+      ) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 stations 必须是非空字符串数组")
+      }
+
       const targetIds = [...new Set(args.targetUnitIds)]
       targetIds.forEach((id) => assertIdentifier(id, "targetUnitIds"))
       const mode = args.mode ?? "single"
-      const expectedSeatCount = Array.isArray(args.models) && args.models.length > 0
-        ? args.models.length
+      const parsedModels = normalizeReviewModelsInput(args.models)
+      const trimmedFollowupReviewId = typeof args.followupReviewId === "string" ? args.followupReviewId.trim() : null
+      const wantsFollowup =
+        args.followup === true ||
+        Boolean(trimmedFollowupReviewId) ||
+        (Array.isArray(trimmedSeatSessionIds) && trimmedSeatSessionIds.length > 0)
+
+      const defaultSeatCount = Array.isArray(parsedModels) && parsedModels.length > 0
+        ? parsedModels.length
         : Array.isArray(args.stations) && args.stations.length > 0
           ? args.stations.length
           : mode === "cross"
@@ -1753,28 +2223,57 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             targets.push({ unitId: uid, deliveryId: u.latestDeliveryId })
             for (const sid of u.authorSessionIds ?? []) excludedSessions.add(sid)
           }
+
+          const recentReviewReports = collectRecentReviewReports(t, targetIds, 5)
+          const followupResolution = wantsFollowup
+            ? resolveReviewFollowupPlanInLock(t, {
+                targetIds,
+                excludedSessions,
+                followupReviewId: trimmedFollowupReviewId,
+                seatSessionIds: trimmedSeatSessionIds,
+                parsedModels,
+                stations: args.stations ?? null,
+              })
+            : null
+
+          const effectiveSeatCount = followupResolution ? followupResolution.plans.length : defaultSeatCount
           const reviewId = nextSequenceId(t.reviews, "rev")
           const createdRevision = (t.revision ?? 0) + 1
+          const hasProofCapability = typeof orchestrator.needsProgressProofForSession === "function"
           const preSeats = []
-          for (let i = 0; i < expectedSeatCount; i += 1) {
+          const launchSeats = []
+          const followupSeatStateByAttempt = {}
+
+          for (let i = 0; i < effectiveSeatCount; i += 1) {
             const seatId = `seat-${i + 1}`
             const attemptId = nextSequenceId(t.attempts, "att")
+            const fp = followupResolution ? followupResolution.plans[i] : null
+            const needsProgressProof = Boolean(
+              fp && (!hasProofCapability || orchestrator.needsProgressProofForSession(fp.session) === true),
+            )
             t.attempts[attemptId] = {
               attemptId,
               unitId: null,
               reviewId,
               seatId,
-              sessionKey: null,
+              sessionKey: fp?.sessionKey ?? null,
               role: mode === "expert" ? "expert" : "reviewer",
               transportState: "prepared",
               launchPending: true,
               launchPid: process.pid,
               deliveryId: null,
+              ...(fp ? { isFollowup: true, prevAttemptId: fp.prevAttemptId } : {}),
+              ...(needsProgressProof
+                ? {
+                    inspectBaseline: { unknown: true, requireProgress: true },
+                    observedRunning: false,
+                  }
+                : {}),
             }
             preSeats.push({
               seatId,
               attemptId,
-              sessionKey: null,
+              sessionKey: fp?.sessionKey ?? null,
               status: "running",
               verdict: null,
               affectedUnitIds: [],
@@ -1782,6 +2281,26 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               reportId: null,
               reportPath: null,
             })
+            launchSeats.push({
+              seatId,
+              attemptId,
+              ...(fp
+                ? {
+                    isFollowup: true,
+                    prevAttemptId: fp.prevAttemptId,
+                    followupSession: {
+                      ...structuredClone(fp.session),
+                      ...(fp.prevAttemptId ? { prevAttemptId: fp.prevAttemptId } : {}),
+                    },
+                  }
+                : {}),
+            })
+            if (fp) {
+              followupSeatStateByAttempt[attemptId] = {
+                sessionKey: fp.sessionKey,
+                prevSessionStatus: fp.prevSessionStatus,
+              }
+            }
           }
           t.reviews[reviewId] = {
             reviewId,
@@ -1791,19 +2310,36 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             expectedSeats: preSeats.length,
             stale: false,
             resolved: false,
+            ...(followupResolution
+              ? {
+                  isFollowup: true,
+                  ...(followupResolution.resolvedFromReviewId
+                    ? { followupFromReviewId: followupResolution.resolvedFromReviewId }
+                    : {}),
+                }
+              : {}),
             seats: preSeats,
             createdAt: new Date().toISOString(),
           }
           registeredReviewLaunchKeys = preSeats.map((s) => makeLaunchKey(resolvedRoot, args.taskId, s.attemptId))
           for (const k of registeredReviewLaunchKeys) ACTIVE_LAUNCH_KEYS.add(k)
           return {
-            auditEvent: { type: "review-prepared", reviewId, mode, targets, expectedSeats: preSeats.length },
+            auditEvent: {
+              type: "review-prepared",
+              reviewId,
+              mode,
+              targets,
+              expectedSeats: preSeats.length,
+              ...(followupResolution ? { isFollowup: true } : {}),
+            },
             result: {
               reviewId,
               targets,
               excludedSessionIds: [...excludedSessions],
               targetUnits: targetIds.map((id) => structuredClone(t.units[id])),
-              preSeats: preSeats.map((s) => ({ seatId: s.seatId, attemptId: s.attemptId })),
+              recentReviewReports,
+              preSeats: launchSeats,
+              followupSeatStateByAttempt,
             },
           }
         })
@@ -1833,9 +2369,10 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             targetUnits: prep.targetUnits,
             excludedSessionIds: prep.excludedSessionIds,
             stations: args.stations ?? null,
-            models: args.models ?? null,
+            models: parsedModels,
             focus: args.focus ?? "",
             contextFiles: args.contextFiles ?? [],
+            recentReviewReports: prep.recentReviewReports,
             seats: prep.preSeats,
             ...(leadContext ? { leadContext } : {}),
             onBound: async ({ attemptId, sessionKey, session }) => {
@@ -1861,7 +2398,11 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           await mutateTask(projectRoot, args.taskId, async (t) => {
             const rev = t.reviews[prep.reviewId]
             for (const seat of rev?.seats ?? []) {
-              finalizeUnmatchedReviewSeatInLock(t.attempts[seat.attemptId], seat, t)
+              const att = t.attempts[seat.attemptId]
+              finalizeUnmatchedReviewSeatInLock(att, seat, t)
+              if (att?.transportState === "rejected") {
+                restoreFollowupSessionOnCancelInLock(t, att, seat, prep.followupSeatStateByAttempt?.[seat.attemptId])
+              }
             }
             if (rev && rev.seats.every((s) => s.status === "completed" || s.status === "failed")) {
               rev.resolved = true
@@ -2140,6 +2681,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                 seat.invalidatedReason = receiptValidationError.message
               } else {
                 finalizeUnmatchedReviewSeatInLock(seatAtt, seat, t)
+                if (seatAtt?.transportState === "rejected") {
+                  restoreFollowupSessionOnCancelInLock(t, seatAtt, seat, prep.followupSeatStateByAttempt?.[seat.attemptId])
+                }
               }
             }
             rev.resolved = rev.seats.every((s) => s.status === "completed" || s.status === "failed")
@@ -2208,6 +2752,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
 
             const att = t.attempts[attemptId]
             att.launchPending = false
+            if (sp?.inspectBaseline && typeof sp.inspectBaseline === "object") {
+              att.inspectBaseline = sp.inspectBaseline
+            }
 
             const seatEffectiveKey =
               (typeof sp.sessionKey === "string" && sp.sessionKey.trim() ? sp.sessionKey.trim() : null) ??
@@ -2231,7 +2778,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               bindOrVerifySessionInLock(t, att, { sessionKey: seatEffectiveKey, session: sp.session, seat })
             }
             if (att.submittedDigest) {
-              if ((att.transportState === "prepared" || att.transportState === "launching") && sp.outcome === "accepted" && sp.sessionKey) {
+              if ((att.transportState === "prepared" || att.transportState === "launching") && sp.outcome === "accepted" && (sp.sessionKey || att.sessionKey)) {
                 att.transportState = "running"
               }
               if (att.hostSettledPendingLaunch === true) {
@@ -2245,8 +2792,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               if (sp.outcome === "rejected") {
                 att.transportState = "rejected"
                 seat.status = "failed"
-                resetRejectedSessionStatusInLock(t, att)
-              } else if (sp.outcome === "unknown" || !sp.sessionKey) {
+                restoreFollowupSessionOnCancelInLock(t, att, seat, prep.followupSeatStateByAttempt?.[att.attemptId])
+              } else if (sp.outcome === "unknown" || (!sp.sessionKey && !att.sessionKey)) {
                 att.transportState = "unknown"
               } else {
                 att.transportState = "running"
@@ -2255,7 +2802,11 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           }
 
           for (const seat of rev.seats) {
-            finalizeUnmatchedReviewSeatInLock(t.attempts[seat.attemptId], seat, t)
+            const seatAtt = t.attempts[seat.attemptId]
+            finalizeUnmatchedReviewSeatInLock(seatAtt, seat, t)
+            if (seatAtt?.transportState === "rejected") {
+              restoreFollowupSessionOnCancelInLock(t, seatAtt, seat, prep.followupSeatStateByAttempt?.[seat.attemptId])
+            }
           }
           rev.expectedSeats = rev.seats.length
           rev.resolved = rev.seats.every((s) => s.status === "completed" || s.status === "failed")

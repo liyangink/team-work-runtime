@@ -22,7 +22,7 @@ v4 在保留上述“**工位分工 + 上下文隔离 + 非作者审查**”核�
 - 🛡️ **同任务写界互斥与可确认越界拒收**：同任务内所有写包通过 `writeLeases` 校验物理路径（含 macOS 大小写与软链解析）独占并行；`tw-submit` 强核 `changedFiles` 白名单，越界交付当场拦回。支持 `stop` 撤权并置 `retired_unsafe` 安全锁，核实停写后经 `unlock` 解锁恢复。
 - 👥 **非作者物理隔离与多席交叉审查**：系统持久化追踪每个包的 `authorSessionIds` 与 `authorModels`，硬性拦截任何历史作者自审；支持 `single / cross / expert` 三类审查，独立标出 `P0 / P1 / P2` 分级缺陷，并按 `affectedUnitIds` 仅唤醒受影响包原地返修。
 - 🪶 **内容双向零搬运**：输入通过 `contextFiles` 按路径引用与字节摘要（`contextDigest`）追踪漂移，不再跨工具反复拷贝整份方案正文；成员已落盘项目文件时，`tw-submit` 直接传 `reportPath` 校验证据摘要，只读报告传 `reportMarkdown` 外置落盘，省掉二次序列化开销。
-- 🔗 **DSH 原生 + AGY 跨平台混编**：全仓仅一套通用引擎 `runtime/ + transport/ + core/`。DSH 端同进程原生直调（零 MCP）；AGY 端经标准 Stdio `tw-mcp` 挂载 10 个精简工具，既可派发 AGY 原生会话，也可联动本机 DSH（ACP）并在右侧 `TWR 成员` 面板实时观战、结项自动唤醒原对话。
+- 🔗 **DSH 原生 + AGY 跨平台混编**：全仓仅一套通用引擎 `runtime/ + transport/ + core/`。DSH 端同进程原生直调（零 MCP）；AGY 端经标准 Stdio `tw-mcp` 挂载 8 个精简工具，既可派发 AGY 原生会话，也可联动本机 DSH（ACP）并在右侧 `TWR 成员` 面板实时观战、结项自动唤醒原对话。
 - 💤 **全量本地留痕，冷重启可对账**：所有任务态原子提交至 `<项目根>/.team-work/tasks/<taskId>/task.json`，附纯追加审计流 `history.jsonl` 与外置长文 `reports/*.md`；进程中断或重启后，`tw-board` 与冷对账逻辑自动核验在途会话并保护现场。
 
 ---
@@ -135,15 +135,15 @@ ln -sfn "$(npm root -g)/team-work-runtime/hosts/agy" ~/.gemini/config/plugins/te
 
 ## 工具全景与协作边界
 
-v4 彻底废除了复杂的旧 `tw` CLI 命令行控制面，所有核心能力收敛为面向 LLM 友好的 **`3 + 1` 原生协作工具**，外加自由探索与配置面板（AGY MCP 总计严格控制在 **10 个工具**内）：
+v4 彻底废除了复杂的旧 `tw` CLI 命令行控制面，所有核心能力收敛为面向 LLM 友好的 **`3 + 1` 原生协作工具**，外加自由探索与配置面板（AGY MCP 总计严格控制在 **8 个工具**内）：
 
 | 工具组 | 工具名 | 调用方 | 核心职责 |
 | --- | --- | --- | --- |
-| **协作看板** | `tw-board` | Lead / 观察者 | 只读查询在线模型与合并花名册（含软告警）、当前项目任务列表、单任务 GFM Markdown 拓扑看板及外置报告分段读取（不修改任务态）。 |
+| **协作看板** | `tw-board` | Lead / 观察者 | 只读查询在线模型与合并花名册（含软告警，支持 `refresh: true` 强刷）、当前项目任务列表、单任务 GFM Markdown 拓扑看板及外置报告分段读取（顺带返回任务状态摘要，不修改任务态）。 |
 | **动态拓扑** | `tw-unit` | Lead | `add` / `update` / `finish` / `cancel` 管理动态包与 `dependsOn`（硬检无环、批量返回增量视图、仅结案与作废推进终态）。 |
-| **调度控制** | `tw-dispatch` | Lead | `run`（支持 `inlineUnit` 一步建包起跑、`followupToSessionId` 原会话续派及 `modelOverride`）、`review`（`single \| cross \| expert` 多席隔离审查）、`stop`（撤权置 `retired_unsafe`）、`unlock`（核验停写后解锁）。 |
+| **调度控制** | `tw-dispatch` | Lead | `run`（支持 `inlineUnit` 一步建包起跑、`followupToSessionId` 原会话续派及 `modelOverride`）、`review`（`single \| cross \| expert` 多席隔离审查与原席复审续派）、`stop`（撤权置 `retired_unsafe`）、`unlock`（核验停写后解锁）。 |
 | **统一交卷** | `tw-submit` | 全部协作成员 | Owner 交付或阻塞回报、Reviewer/Expert 审查结论的**唯一交卷出口**；强绑定 `attemptId`，校验 `writeScope` 与 `changedFiles`，支持 `reportPath \| reportMarkdown` 零搬运。 |
-| **自由探索** | `agent-models` / `agent-spawn` / `agent-followup` / `agent-status` | Lead（仅 MCP 端） | 不建 TWR 任务的轻量单次异构派发与追问（支持 `station:<工位>` 或精确模型；严格隔离禁止操作已受 `tw-dispatch` 托管的 `managed` 会话）。 |
+| **自由探索** | `agent-dispatch` / `agent-status` | Lead（仅 MCP 端） | 不建 TWR 任务的轻量异构派发控制（`spawn` 支持顶层扁平单任务与批量 `tasks`、`followup` 追问、`cancel` 取消）与纯只读状态/结果查询（`status` / `result`；严格隔离禁止操作已受 `tw-dispatch` 托管的 `managed` 会话）。 |
 | **配置中心** | `tw-config-open` / `tw-app-config` | Lead（仅 MCP 端） | 打开 AGY 图形化工位配置 App（SEP-1865）及底层状态读写（DSH 侧直接在客户端插件设置页编辑，不额外占用工具槽位）。 |
 
 > **身份防作弊**：DSH 宿主通过 `exec.agent` 与 `parentSession`、AGY 宿主通过 `hosts/agy/hooks/record-conv.mjs` PreToolUse 守卫物理锁定调用方身份——成员会话被严格禁止调用 `tw-unit`、`tw-dispatch` 与全局配置工具，Lead 也不代理成员调用 `tw-submit`。
@@ -231,7 +231,7 @@ core/                 # 零业务通用原语：原子写/进程锁 (fs-atomic)�
 runtime/              # 唯一控制面引擎：3+1 工具逻辑 (tools)、包态存储 (store)、DAG 拓扑 (dag)、写租约互斥 (leases)、看板投影 (board)
 transport/            # 跨宿主执行抽象：调度与合模 (orchestrator)、DSH 同进程 (dsh-local)、DSH 跨进程 (dsh-acp)、AGY 会话 (agy-conv)
 hosts/dsh/            # DSH 原生插件壳（零 MCP 耦合）与 Web 端配置/徽标组件 (client/badge.js)
-hosts/mcp/            # 极薄 Stdio MCP Server（10 工具上限）与 SEP-1865 配置面板 (tw-config-open)
+hosts/mcp/            # 极薄 Stdio MCP Server（8 个精简工具）与 SEP-1865 配置面板 (tw-config-open)
 hosts/agy/            # AGY 原生配套包：hooks/record-conv.mjs、config-store、sidecars/twr-wakeup 面板、内置 skills/
 rules/                # 6 份 v4 出厂工位规则库
 bin/tw-mcp.mjs        # 全局唯一可执行入口（启动 hosts/mcp/server.mjs）

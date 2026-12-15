@@ -35,7 +35,7 @@ TWR v4 废弃旧三档 `tiers`，统一围绕 6 个工位槽配置路由（各�
    - 只有所有目标检查项均已通过审查（或非代码验证类包确认验收）后，对处于 `reviewing` 的包显式调用 `finish` 结案（`done`）。
 3. **`tw-dispatch`（派单、多席审查与租约安全）**：
    - `action: "run"`：按 `unitId`（或一次性 `inlineUnit`）派发实施；同一单位只允许单一在途实例，且非只读包的 `writeScope` 与任意未释放写租约互斥（天然按写界自动保护并行，先用设计产出的《改动面与模块依赖清单》拆包就不会撞锁）。若对同一包追改返工且已有原写者会话，优先传 `followupToSessionId` 续派以保留上下文。
-   - `action: "review"`：支持 `mode: "single" | "cross" | "expert"`。系统对目标包的**全部历史作者会话身份实施硬拦截**，并优先选用不同模型与不同家族进行异构交叉审查（候选不足时允许回退同模型非作者会话）；支持多包打包一次整体交叉审查，审查意见返回时通过 `affectedUnitIds` 仅定位真正受影响的包做返工修复。
+   - `action: "review"`：支持 `mode: "single" | "cross" | "expert"`。系统对目标包的**全部历史作者会话身份实施硬拦截**；`cross` 为多视角非作者并发审查（不跨槽硬凑异构也不发单模告警，候选不足时同模型独立会话同样有效）；支持多包整体交叉审查及传 `followupReviewId`/`seatSessionIds` 复审续派，返工按 `affectedUnitIds` 精准定位。
    - `action: "stop"`：对在途写者强行撤权；若无法证实宿主已完成停写，Runtime 自动加 `retired_unsafe` 危险写锁，防止双写并发改坏文件。
    - `action: "unlock"`：在人工或 Lead 按 `verificationNote` 核实原写者确已停止并确认工作区无残留污染后，显式解除危险锁以便重新派单。
 4. **`tw-submit`（全成员唯一交卷入口）**：
@@ -45,7 +45,8 @@ TWR v4 废弃旧三档 `tiers`，统一围绕 6 个工位槽配置路由（各�
 
 1. **讨论与探索期**：先和用户确认大方向与约束，需要摸底代码时轻量发起探索（或 `inlineUnit` 派 `scout`）。
 2. **方案与设计评审期**：派 `architect` 出具精炼方案（末尾必须带《改动面与模块依赖清单》），必要时经 `cross` 交叉审查拍板；只在此处与用户就功能边界、核心数据结构及高风险取舍做人机对齐（其余执行细节由 Lead 协调推进，不弹冗余印章门）。
-3. **分包并行实施与审查期**：依据《改动面清单》用 `tw-unit(add)` 建出前置基础包、并行模块包（`writeScope` 互斥）和集成包；逐波 `tw-dispatch(run)` 放飞后等待异步唤醒——**禁止轮询看板**；收到结项唤醒后用 `tw-board` 核验交付报告并立即按模块组发起 `tw-dispatch(review, mode:"cross")`；发现 `P0/P1` 则针对 `affectedUnitIds` 用 `followupToSessionId`（或新建修复包）精准修复与复审，仅对 `P2` 按投入产出比决定是否顺手采纳。
+3. **分包并行实施与审查期**：依据《改动面清单》用 `tw-unit(add)` 建出前置基础包、并行模块包（`writeScope` 互斥）和集成包（单模块改高扇入公共签名先定接缝或合包实施，不硬拆）；逐波 `tw-dispatch(run)` 放飞后等待异步唤醒——**禁止轮询看板**；收到结项唤醒后用 `tw-board` 核验交付报告并立即按模块组发起 `tw-dispatch(review, mode:"cross")`。
+   - 发现 `P0/P1` 时，Lead 拥有基于源码核验驳回越界或过度防御 `P1` 的最终裁判权；确认需改的按 `affectedUnitIds` 用 `followupToSessionId`（或新建修复包）修复并续派复审，非阻塞 `P2`/小问题先记案不打断用户，留待收尾统一汇报。
 4. **验证收尾与向用户汇报**：实施测试与端到端核验闭环、全部重要包 `finish` 为 `done` 后，直接用自然语言总结交付清单、验证输出与剩余观察项。
 
 ## 五、不可逾越的红线
@@ -53,3 +54,9 @@ TWR v4 废弃旧三档 `tiers`，统一围绕 6 个工位槽配置路由（各�
 - **严禁伪造或跳过非作者审查**：不要把同一作者调为审查者，也不要用未查实的外推替代实测结果。
 - **严禁在 `tw-dispatch` 发出后空转轮询**：放飞即停止等待或转向处理并行不冲突的事项，等唤醒事件到达再恢复推进。
 - **配置与路径安全**：`writeScope` 只写本任务必要路径，禁止填写空泛越界通配；所有文档与报告严禁泄露敏感凭据或真实内网标识。
+
+## 六、常用调用样例
+
+- 建包写实 `focus`：`tw-unit({ "projectRoot": "/abs/repo", "taskId": "fix-x", "action": "add", "unit": { "id": "u1", "title": "修复主逻辑", "focus": "只改A/B文件，禁动C", "writeScope": ["src/a.mjs"] } })`
+- 派单带对象覆盖：`tw-dispatch({ "projectRoot": "/abs/repo", "taskId": "fix-x", "action": "run", "unitId": "u1", "modelOverride": { "provider": "p", "model": "m", "effort": "medium" } })`
+- 复审原席续派：`tw-dispatch({ "projectRoot": "/abs/repo", "taskId": "fix-x", "action": "review", "targetUnitIds": ["u1"], "mode": "single", "followup": true, "followupReviewId": "rev-001" })`

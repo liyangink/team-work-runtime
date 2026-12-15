@@ -1393,4 +1393,102 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
   assert.equal(obsNull.assistantCount, undefined)
 })
 
+test("v4.1 收敛：DshAcpRunner close 后禁建新 Socket 与 AgyConvRunner error 态识别", async () => {
+  // 1. DshAcpRunner close() 置 #closing，阻止孤儿 inspect() 重连；readStations() 可恢复
+  let connectCount = 0
+  const acpRunner = new DshAcpRunner({
+    connectStream: async () => {
+      connectCount += 1
+      const pair = createMemoryAcpPair((msg, send) => {
+        if (!Object.hasOwn(msg, "id")) return
+        if (msg.method === "dsh/configure_connection" || msg.method === "initialize") {
+          send({ jsonrpc: "2.0", id: msg.id, result: { ok: true } })
+        } else if (msg.method === "dsh/session_status") {
+          send({ jsonrpc: "2.0", id: msg.id, result: { exists: true, running: true } })
+        } else if (msg.method === "dsh/get_plugin_config") {
+          send({ jsonrpc: "2.0", id: msg.id, result: { found: false, profile: "p" } })
+        } else if (msg.method === "dsh/list_models") {
+          send({ jsonrpc: "2.0", id: msg.id, result: { models: [] } })
+        }
+      })
+      return pair.stream
+    },
+  })
+
+  const beforeCloseObs = await acpRunner.inspect({ hostSessionId: "s-1" })
+  assert.equal(beforeCloseObs.state, "running")
+  assert.equal(connectCount, 1)
+
+  acpRunner.close()
+  const afterCloseObs = await acpRunner.inspect({ hostSessionId: "s-1" })
+  assert.deepEqual(afterCloseObs, { state: "unknown" })
+  assert.equal(connectCount, 1, "close() 期间 inspect() 严禁新建 Socket 重连")
+
+  await acpRunner.readStations()
+  assert.equal(connectCount, 2, "readStations() 应重置 #closing 并允许重新建连")
+  const afterReopenObs = await acpRunner.inspect({ hostSessionId: "s-1" })
+  assert.equal(afterReopenObs.state, "running")
+  acpRunner.close()
+
+  // 1b. DshAcpRunner 在连接建立/握手异步窗口并发 close()，必须立即销毁流与客户端且不残留受管连接
+  let releaseConnect
+  let connectEnteredResolve
+  const connectEntered = new Promise((r) => { connectEnteredResolve = r })
+  let createdPair = null
+  const raceRunner = new DshAcpRunner({
+    connectStream: async () => {
+      connectEnteredResolve()
+      await new Promise((r) => { releaseConnect = r })
+      createdPair = createMemoryAcpPair(() => {})
+      return createdPair.stream
+    },
+  })
+  const pendingRead = raceRunner.readStations()
+  await connectEntered
+  raceRunner.close()
+  releaseConnect()
+  await assert.rejects(() => pendingRead, (e) => e.code === "DSH_OFFLINE")
+  assert.equal(raceRunner.socketPath, null)
+  assert.equal(createdPair.stream.destroyed, true, "连接建立期间并发 close() 必须立即销毁底层流，绝不泄漏")
+
+  // 2. AgyConvRunner：failed:true / status:"error" 识别为 state:"error"，未知/缺失 runState 保持 unknown
+  let agyStatusPayload = { exists: true, failed: true, error: "quota exceeded" }
+  const agyErrClient = createSidecarRpcClient({
+    socketPath: "/tmp/agy-err-state.sock",
+    connectFn: async () => {
+      const sock = new EventEmitter()
+      sock.destroyed = false
+      sock.destroy = () => { sock.destroyed = true }
+      sock.write = (line) => {
+        const req = JSON.parse(line.trim())
+        sock.emit("data", JSON.stringify({ reqId: req.reqId, ok: true, result: agyStatusPayload }) + "\n")
+        return true
+      }
+      return sock
+    },
+  })
+  const agyRunner = new AgyConvRunner({ sidecarClient: agyErrClient })
+
+  const obsFailed = await agyRunner.inspect({ hostSessionId: "agy-e1" })
+  assert.equal(obsFailed.state, "error")
+  assert.equal(obsFailed.error, "quota exceeded")
+
+  agyStatusPayload = { exists: true, status: "error", error: "sidecar failure" }
+  const obsStatusErr = await agyRunner.inspect({ hostSessionId: "agy-e2" })
+  assert.equal(obsStatusErr.state, "error")
+  assert.equal(obsStatusErr.error, "sidecar failure")
+
+  agyStatusPayload = { exists: true, failed: true, running: true }
+  assert.equal((await agyRunner.inspect({ hostSessionId: "agy-e3" })).state, "unknown")
+
+  agyStatusPayload = { exists: true, runState: "RUN_STATE_UNSPECIFIED" }
+  const obsUnknownEnum = await agyRunner.inspect({ hostSessionId: "agy-e4" })
+  assert.equal(obsUnknownEnum.state, "unknown")
+  assert.equal(obsUnknownEnum.runState, "RUN_STATE_UNSPECIFIED")
+
+  agyStatusPayload = { exists: true }
+  assert.equal((await agyRunner.inspect({ hostSessionId: "agy-e5" })).state, "unknown")
+})
+
+
 

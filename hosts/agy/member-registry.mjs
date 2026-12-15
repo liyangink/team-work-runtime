@@ -3,7 +3,7 @@ import fsp from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 
-import { atomicJson, readJsonIfExists, StoreError, withOwnerLock } from "../../core/fs-atomic.mjs"
+import { atomicJson, atomicWrite, readJsonIfExists, StoreError, withOwnerLock } from "../../core/fs-atomic.mjs"
 import { redactSensitiveText, redactSensitiveValue } from "../../transport/runner.mjs"
 
 const MAX_MEMBER_CONVS = 256
@@ -120,7 +120,7 @@ function sanitizeStreamEvent(event) {
 
 /**
  * 统一构造 PreToolUse Hook 与 MCP Server 之间的调用身份匹配键：
- * 对完整载荷做排序归一化指纹计算，杜绝并发多席位 review / agent-spawn 键碰撞。
+ * 对完整载荷做排序归一化指纹计算，杜绝并发多席位 review / agent-dispatch 键碰撞。
  */
 export function computeCallerBindKey(toolName, args = {}) {
   const safe = args && typeof args === "object" && !Array.isArray(args) ? args : {}
@@ -144,20 +144,19 @@ export function computeCallerBindKey(toolName, args = {}) {
       ...(Array.isArray(safe.affectedUnitIds) ? { affectedUnitIds: safe.affectedUnitIds } : {}),
       ...(safe.severityCounts && typeof safe.severityCounts === "object" ? { severityCounts: safe.severityCounts } : {}),
     }
-  } else if (tool === "agent-spawn") {
+  } else if (tool === "agent-dispatch") {
     payload = {
       tool,
       ...(projectRoot !== undefined ? { projectRoot } : {}),
+      action: typeof safe.action === "string" && safe.action.trim() ? safe.action.trim() : "",
       ...(typeof safe.station === "string" && safe.station.trim() ? { station: safe.station.trim() } : {}),
-      ...(Array.isArray(safe.tasks) ? { tasks: safe.tasks } : {}),
-    }
-  } else if (tool === "agent-followup") {
-    payload = {
-      tool,
-      ...(projectRoot !== undefined ? { projectRoot } : {}),
+      ...(typeof safe.title === "string" && safe.title.trim() ? { title: safe.title.trim() } : {}),
+      ...(typeof safe.prompt === "string" ? { prompt: safe.prompt } : {}),
+      ...(safe.model !== undefined ? { model: safe.model } : {}),
+      ...(safe.tasks !== undefined ? { tasks: safe.tasks } : {}),
+      ...(typeof safe.batchId === "string" && safe.batchId.trim() ? { batchId: safe.batchId.trim() } : {}),
       ...(typeof safe.sessionKey === "string" && safe.sessionKey.trim() ? { sessionKey: safe.sessionKey.trim() } : {}),
       ...(typeof safe.sessionId === "string" && safe.sessionId.trim() ? { sessionId: safe.sessionId.trim() } : {}),
-      ...(typeof safe.prompt === "string" ? { prompt: safe.prompt } : {}),
     }
   } else if (tool === "agent-status") {
     payload = {
@@ -502,7 +501,18 @@ export function createMemberRegistry({
     return ""
   }
 
-  function validateMemberRecordIdentity(key, rec, errorCode = "MEMBER_REGISTRY_CORRUPT") {
+  async function backupCorruptFileRaw(targetPath, rawContent) {
+    const ts = Date.now()
+    let backupPath = `${targetPath}.corrupt-${ts}`
+    try {
+      await fsp.access(backupPath)
+      backupPath = `${targetPath}.corrupt-${ts}-${crypto.randomUUID().slice(0, 6)}`
+    } catch {}
+    await atomicWrite(backupPath, rawContent)
+    return backupPath
+  }
+
+  function validateMemberRecordIdentity(key, rec, errorCode = "INVALID_PARAMS") {
     if (typeof key !== "string" || !key.trim()) {
       throw new StoreError(errorCode, "成员安全登记表存在空白主键")
     }
@@ -553,27 +563,74 @@ export function createMemberRegistry({
     }
   }
 
-  async function readMembersMapStrict() {
+  function inspectMemberConvsRaw(raw) {
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return { status: "top_corrupt", members: {} }
+    }
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      !parsed.members ||
+      typeof parsed.members !== "object" ||
+      Array.isArray(parsed.members)
+    ) {
+      return { status: "top_corrupt", members: {} }
+    }
+    const healthy = {}
+    let hasBadEntries = false
+    for (const [key, rec] of Object.entries(parsed.members)) {
+      try {
+        validateMemberRecordIdentity(key, rec, "INVALID_MEMBER_ENTRY")
+        healthy[key] = rec
+      } catch {
+        hasBadEntries = true
+      }
+    }
+    return {
+      status: hasBadEntries ? "partial_corrupt" : "ok",
+      members: healthy,
+    }
+  }
+
+  async function readOrRepairMembersMapInLock() {
     let raw
     try {
       raw = await fsp.readFile(memberConvsPath, "utf8")
     } catch (err) {
       if (err?.code === "ENOENT") return {}
-      throw new StoreError("MEMBER_REGISTRY_CORRUPT", `读取成员安全登记表失败：${err?.message ?? String(err)}`)
+      throw err
     }
-    let parsed
+    const inspected = inspectMemberConvsRaw(raw)
+    if (inspected.status === "ok") {
+      return { ...inspected.members }
+    }
+    await backupCorruptFileRaw(memberConvsPath, raw)
+    const repairedMembers = inspected.status === "top_corrupt" ? {} : { ...inspected.members }
+    await atomicJson(memberConvsPath, {
+      schemaVersion: 2,
+      members: repairedMembers,
+    })
+    return repairedMembers
+  }
+
+  async function readMembersMapLocklessWithRepair() {
+    let raw
     try {
-      parsed = JSON.parse(raw)
+      raw = await fsp.readFile(memberConvsPath, "utf8")
     } catch (err) {
-      throw new StoreError("MEMBER_REGISTRY_CORRUPT", `成员安全登记表 JSON 已损坏：${err?.message ?? String(err)}`)
+      if (err?.code === "ENOENT") return {}
+      throw err
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !parsed.members || typeof parsed.members !== "object" || Array.isArray(parsed.members)) {
-      throw new StoreError("MEMBER_REGISTRY_CORRUPT", "成员安全登记表结构无效（缺少合法 members 对象）")
+    const inspected = inspectMemberConvsRaw(raw)
+    if (inspected.status === "ok") {
+      return { ...inspected.members }
     }
-    for (const [key, rec] of Object.entries(parsed.members)) {
-      validateMemberRecordIdentity(key, rec, "MEMBER_REGISTRY_CORRUPT")
-    }
-    return { ...parsed.members }
+    // 无锁读取发现损坏时，必须进入文件锁内做 double-check 后再备份隔离/重建，防并发写丢记录
+    return withOwnerLock(`${memberConvsPath}.lock`, () => readOrRepairMembersMapInLock())
   }
 
   function pruneMembersPreserveActive(membersObj) {
@@ -653,7 +710,7 @@ export function createMemberRegistry({
     validateMemberRecordIdentity(sessionKey, record, "INVALID_PARAMS")
 
     return withOwnerLock(`${memberConvsPath}.lock`, async () => {
-      const existing = await readMembersMapStrict()
+      const existing = await readOrRepairMembersMapInLock()
       const next = {
         ...existing,
         [sessionKey]: record,
@@ -673,7 +730,7 @@ export function createMemberRegistry({
     if (typeof sessionKeyOrId !== "string" || !sessionKeyOrId.trim()) return false
     const raw = sessionKeyOrId.trim()
     return withOwnerLock(`${memberConvsPath}.lock`, async () => {
-      const members = await readMembersMapStrict()
+      const members = await readOrRepairMembersMapInLock()
       const targetKeys = []
       if (members[raw]) {
         targetKeys.push(raw)
@@ -727,7 +784,7 @@ export function createMemberRegistry({
     const raw = sessionKeyOrId.trim()
     const expAtt = typeof expectedAttemptId === "string" && expectedAttemptId.trim() ? expectedAttemptId.trim() : null
     return withOwnerLock(`${memberConvsPath}.lock`, async () => {
-      const members = await readMembersMapStrict()
+      const members = await readOrRepairMembersMapInLock()
       let targetKey = null
       if (members[raw]) {
         targetKey = raw
@@ -760,7 +817,7 @@ export function createMemberRegistry({
     if (!expAtt) return false
     const raw = sessionKeyOrId.trim()
     return withOwnerLock(`${memberConvsPath}.lock`, async () => {
-      const members = await readMembersMapStrict()
+      const members = await readOrRepairMembersMapInLock()
       let targetKey = null
       if (members[raw]) {
         targetKey = raw
@@ -796,7 +853,7 @@ export function createMemberRegistry({
   async function lookupMemberByConvId(convId) {
     if (typeof convId !== "string" || !convId.trim()) return null
     const trimmed = convId.trim()
-    const members = await readMembersMapStrict()
+    const members = await readMembersMapLocklessWithRepair()
     if (members[trimmed]) return members[trimmed]
     const matches = Object.values(members).filter(
       (rec) => rec && typeof rec === "object" && (rec.sessionKey === trimmed || rec.conversationId === trimmed || rec.hostSessionId === trimmed),
@@ -811,7 +868,7 @@ export function createMemberRegistry({
   async function lookupSessionRecord(sessionKeyOrId) {
     if (typeof sessionKeyOrId !== "string" || !sessionKeyOrId.trim()) return null
     const raw = sessionKeyOrId.trim()
-    const members = await readMembersMapStrict()
+    const members = await readMembersMapLocklessWithRepair()
     const entries = Object.values(members).filter((rec) => rec && typeof rec === "object")
     if (raw.includes(":")) {
       const norm = normalizeMemberKeyStr(raw)
@@ -846,21 +903,12 @@ export function createMemberRegistry({
     return rec?.mode ?? null
   }
 
-  async function readDirectCallBindStrict() {
-    let raw
-    try {
-      raw = await fsp.readFile(directCallBindPath, "utf8")
-    } catch (err) {
-      if (err?.code === "ENOENT") {
-        return { queues: {}, taintedKeys: {}, recentIdentities: {} }
-      }
-      throw new StoreError("CALL_BIND_CORRUPT", `读取调用身份绑定表失败：${err?.message ?? String(err)}`)
-    }
+  function inspectDirectCallBindRaw(raw) {
     let parsed
     try {
       parsed = JSON.parse(raw)
-    } catch (err) {
-      throw new StoreError("CALL_BIND_CORRUPT", `调用身份绑定表 JSON 已损坏：${err?.message ?? String(err)}`)
+    } catch {
+      return { status: "top_corrupt", data: { queues: {}, taintedKeys: {}, recentIdentities: {} } }
     }
     if (
       !parsed ||
@@ -870,73 +918,120 @@ export function createMemberRegistry({
       typeof parsed.queues !== "object" ||
       Array.isArray(parsed.queues)
     ) {
-      throw new StoreError("CALL_BIND_CORRUPT", "调用身份绑定表结构无效（缺少合法 queues 对象）")
+      return { status: "top_corrupt", data: { queues: {}, taintedKeys: {}, recentIdentities: {} } }
     }
     if (
       parsed.taintedKeys !== undefined &&
       (!parsed.taintedKeys || typeof parsed.taintedKeys !== "object" || Array.isArray(parsed.taintedKeys))
     ) {
-      throw new StoreError("CALL_BIND_CORRUPT", "调用身份绑定表 taintedKeys 必须是对象")
+      return { status: "top_corrupt", data: { queues: {}, taintedKeys: {}, recentIdentities: {} } }
     }
     if (
       parsed.recentIdentities !== undefined &&
       (!parsed.recentIdentities || typeof parsed.recentIdentities !== "object" || Array.isArray(parsed.recentIdentities))
     ) {
-      throw new StoreError("CALL_BIND_CORRUPT", "调用身份绑定表 recentIdentities 必须是对象")
+      return { status: "top_corrupt", data: { queues: {}, taintedKeys: {}, recentIdentities: {} } }
     }
+
+    let hasBadEntries = false
+    const healthyQueues = {}
     for (const [k, list] of Object.entries(parsed.queues)) {
       if (!Array.isArray(list)) {
-        throw new StoreError("CALL_BIND_CORRUPT", `调用身份绑定队列 "${k}" 必须是数组`)
+        hasBadEntries = true
+        continue
       }
-      for (const item of list) {
-        if (
-          !item ||
-          typeof item !== "object" ||
-          Array.isArray(item) ||
-          typeof item.conversationId !== "string" ||
-          !item.conversationId.trim() ||
-          typeof item.ts !== "number" ||
-          !Number.isFinite(item.ts) ||
-          (item.attemptId !== undefined && (typeof item.attemptId !== "string" || !item.attemptId.trim()))
-        ) {
-          throw new StoreError("CALL_BIND_CORRUPT", `调用身份绑定队列 "${k}" 内含非法记录项`)
-        }
-      }
+      const validItems = list.filter(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          !Array.isArray(item) &&
+          typeof item.conversationId === "string" &&
+          item.conversationId.trim() &&
+          typeof item.ts === "number" &&
+          Number.isFinite(item.ts) &&
+          (item.attemptId === undefined || (typeof item.attemptId === "string" && item.attemptId.trim())),
+      )
+      if (validItems.length !== list.length) hasBadEntries = true
+      if (validItems.length > 0) healthyQueues[k] = validItems
     }
+
+    const healthyTainted = {}
     for (const [k, rec] of Object.entries(parsed.taintedKeys || {})) {
       if (
-        !rec ||
-        typeof rec !== "object" ||
-        Array.isArray(rec) ||
-        typeof rec.reason !== "string" ||
-        !rec.reason.trim() ||
-        typeof rec.ts !== "number" ||
-        !Number.isFinite(rec.ts)
+        rec &&
+        typeof rec === "object" &&
+        !Array.isArray(rec) &&
+        typeof rec.reason === "string" &&
+        rec.reason.trim() &&
+        typeof rec.ts === "number" &&
+        Number.isFinite(rec.ts)
       ) {
-        throw new StoreError("CALL_BIND_CORRUPT", `调用身份绑定歧义标记 "${k}" 格式非法`)
+        healthyTainted[k] = rec
+      } else {
+        hasBadEntries = true
       }
     }
+
+    const healthyRecent = {}
     for (const [k, rec] of Object.entries(parsed.recentIdentities || {})) {
       if (
-        !rec ||
-        typeof rec !== "object" ||
-        Array.isArray(rec) ||
-        typeof rec.identity !== "string" ||
-        !rec.identity.trim() ||
-        typeof rec.ts !== "number" ||
-        !Number.isFinite(rec.ts)
+        rec &&
+        typeof rec === "object" &&
+        !Array.isArray(rec) &&
+        typeof rec.identity === "string" &&
+        rec.identity.trim() &&
+        typeof rec.ts === "number" &&
+        Number.isFinite(rec.ts)
       ) {
-        throw new StoreError("CALL_BIND_CORRUPT", `调用身份绑定最近身份记录 "${k}" 格式非法`)
+        healthyRecent[k] = rec
+      } else {
+        hasBadEntries = true
       }
     }
-    return parsed
+
+    return {
+      status: hasBadEntries ? "partial_corrupt" : "ok",
+      data: {
+        queues: healthyQueues,
+        taintedKeys: healthyTainted,
+        recentIdentities: healthyRecent,
+      },
+    }
+  }
+
+  async function readOrRepairDirectCallBindInLock() {
+    let raw
+    try {
+      raw = await fsp.readFile(directCallBindPath, "utf8")
+    } catch (err) {
+      if (err?.code === "ENOENT") {
+        return { queues: {}, taintedKeys: {}, recentIdentities: {} }
+      }
+      throw err
+    }
+    const inspected = inspectDirectCallBindRaw(raw)
+    if (inspected.status === "ok") {
+      return inspected.data
+    }
+    await backupCorruptFileRaw(directCallBindPath, raw)
+    const repaired =
+      inspected.status === "top_corrupt"
+        ? { queues: {}, taintedKeys: {}, recentIdentities: {} }
+        : inspected.data
+    await atomicJson(directCallBindPath, {
+      schemaVersion: 2,
+      queues: repaired.queues,
+      taintedKeys: repaired.taintedKeys,
+      recentIdentities: repaired.recentIdentities,
+    })
+    return repaired
   }
 
   async function recordCallerBinding(conversationId, toolName, args = {}, { attemptId = null, now = Date.now(), ttlMs = CALL_BIND_TTL_MS } = {}) {
     if (typeof conversationId !== "string" || !conversationId.trim()) return false
     const callKey = computeCallerBindKey(toolName, args)
     return withOwnerLock(`${directCallBindPath}.lock`, async () => {
-      const parsed = await readDirectCallBindStrict()
+      const parsed = await readOrRepairDirectCallBindInLock()
       const pruned = pruneQueues(parsed.queues, now, ttlMs, parsed.taintedKeys, parsed.recentIdentities)
       const queues = pruned.queues
       const taintedKeys = pruned.taintedKeys
@@ -970,7 +1065,7 @@ export function createMemberRegistry({
   async function consumeCallerBindingRecord(toolName, args = {}, { now = Date.now(), ttlMs = CALL_BIND_TTL_MS } = {}) {
     const callKey = computeCallerBindKey(toolName, args)
     return withOwnerLock(`${directCallBindPath}.lock`, async () => {
-      const parsed = await readDirectCallBindStrict()
+      const parsed = await readOrRepairDirectCallBindInLock()
       const { queues, taintedKeys, recentIdentities } = pruneQueues(
         parsed.queues,
         now,

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 
 import { createAgyConfigStore, resolveRuntimeSettingsPath } from "../hosts/agy/config-store.mjs"
 import { readConversationId } from "../hosts/agy/conv-map.mjs"
-import { createMemberRegistry } from "../hosts/agy/member-registry.mjs"
+import { computeCallerBindKey, createMemberRegistry } from "../hosts/agy/member-registry.mjs"
 import {
   createAgyRpcHandlers,
   createBucketedSender,
@@ -104,9 +104,40 @@ test("hosts/agy/config-store 校验证明：禁非 agy、禁 effort、禁越界 
     })
     assert.equal(saved.ok, true)
     assert.equal(saved.config.stations.scout[0].provider, "agy")
+    assert.equal(store.getAgyNotStartedMs(), 180_000)
 
     const runtimeSettings = JSON.parse(await fsp.readFile(resolveRuntimeSettingsPath(env), "utf8"))
     assert.equal(runtimeSettings.logLevel, "debug")
+
+    // agyNotStartedTimeoutMs 校验区间 [15_000, 600_000] 有限整数及旧配置向后兼容
+    for (const badVal of [14_999, 600_001, 180_000.5, true, "not-num"]) {
+      await assert.rejects(
+        store.save({
+          schema: "twr/v4-host-config",
+          stations: {},
+          runtime: { agyNotStartedTimeoutMs: badVal },
+        }),
+        (err) => err?.code === "AGY_CONFIG_INVALID",
+      )
+    }
+    const savedNotStarted = await store.save({
+      schema: "twr/v4-host-config",
+      stations: {},
+      runtime: { agyNotStartedTimeoutMs: 45_000 },
+    })
+    assert.equal(savedNotStarted.ok, true)
+    assert.equal(store.getAgyNotStartedMs(), 45_000)
+    assert.equal(store.getRuntimeSettings().agyNotStartedTimeoutMs, 45_000)
+
+    // 缺失 agyNotStartedTimeoutMs 的旧配置文件加载完全兼容并回落 180_000
+    await fsp.writeFile(
+      store.configPath,
+      JSON.stringify({ schema: "twr/v4-host-config", stations: {}, runtime: { logLevel: "info", stallThresholdMs: 300_000 } }),
+      "utf8",
+    )
+    store.reload()
+    assert.equal(store.getState().corrupt, null)
+    assert.equal(store.getAgyNotStartedMs(), 180_000)
 
     // 破坏原配置后默认禁止覆盖，传 forceOverwrite: true 才允许覆盖
     await fsp.writeFile(store.configPath, "{ corrupt-json", "utf8")
@@ -144,7 +175,7 @@ test("hosts/agy/hooks/record-conv 子进程实测：Lead 写入映射与绑定�
     const mapped = await readConversationId({ projectRoot, taskId: "task-99", mapPath: env.TWR_CONV_MAP_PATH })
     assert.equal(mapped, "lead-conv-a")
 
-    // 2. 登记受控成员后，成员调 tw-unit / agent-spawn / tw-app-config 必须返回 decision: "deny"
+    // 2. 登记受控成员后，成员调 tw-unit / agent-dispatch / agent-status / tw-app-config 必须返回 decision: "deny"
     await registry.registerMemberSession({
       mode: "managed",
       sessionKey: "agy:member-conv-b",
@@ -153,7 +184,7 @@ test("hosts/agy/hooks/record-conv 子进程实测：Lead 写入映射与绑定�
       taskId: "task-99",
     })
 
-    for (const forbidden of ["tw-unit", "tw-dispatch", "agent-spawn", "tw-app-config"]) {
+    for (const forbidden of ["tw-unit", "tw-dispatch", "agent-dispatch", "agent-status", "tw-app-config"]) {
       const res = await runHookProcess(
         {
           conversationId: "member-conv-b",
@@ -194,17 +225,44 @@ test("hosts/agy/hooks/record-conv 子进程实测：Lead 写入映射与绑定�
     assert.equal(consumed?.conversationId, "member-conv-b")
     assert.equal(consumed?.attemptId, "att-99")
 
-    // 4. 成员调 tw-board 后绝不能覆写 agy-conv-map.json 中的 Lead 路由；缺 conversationId 调写工具被 deny
+    // 4. 成员调 tw-board 后绝不能覆写 agy-conv-map.json 中的 Lead 路由；缺 conversationId 时按轻量放行且不写入路由或绑定
     const stillLead = await readConversationId({ projectRoot, taskId: "task-99", mapPath: env.TWR_CONV_MAP_PATH })
     assert.equal(stillLead, "lead-conv-a")
 
     const noConvHook = await runHookProcess(
       {
-        toolCall: { name: "tw-dispatch", args: { projectRoot, taskId: "task-99", action: "run", unitId: "u1" } },
+        toolCall: { name: "tw-dispatch", args: { projectRoot, taskId: "task-no-conv", action: "run", unitId: "u1" } },
       },
       env,
     )
-    assert.equal(JSON.parse(noConvHook.out).decision, "deny")
+    assert.equal(JSON.parse(noConvHook.out).decision, "allow")
+    assert.equal(await readConversationId({ projectRoot, taskId: "task-no-conv", mapPath: env.TWR_CONV_MAP_PATH, env: {} }), undefined)
+
+    // 5. 受管成员缺少 attemptId 调 tw-submit 仍严格 deny；member-convs.json 损坏时读表 Fail-Open 放行
+    await registry.registerMemberSession({
+      mode: "managed",
+      sessionKey: "agy:member-no-att",
+      hostSessionId: "member-no-att",
+      taskId: "task-99",
+    })
+    const noAttSubmitHook = await runHookProcess(
+      {
+        conversationId: "member-no-att",
+        toolCall: { name: "tw-submit", args: submitArgs },
+      },
+      env,
+    )
+    assert.equal(JSON.parse(noAttSubmitHook.out).decision, "deny")
+
+    await fsp.writeFile(registry.memberConvsPath, "{ corrupt-hook-convs", "utf8")
+    const corruptHookAllow = await runHookProcess(
+      {
+        conversationId: "lead-conv-a",
+        toolCall: { name: "tw-unit", args: { projectRoot, taskId: "task-99", action: "add" } },
+      },
+      env,
+    )
+    assert.equal(JSON.parse(corruptHookAllow.out).decision, "allow")
   })
 })
 
@@ -446,16 +504,27 @@ test("member-registry 安全加固：跨 TTL 复用防错配、字节级流式�
     assert.match(rawInterleave, /\[REDACTED\]/)
     assert.doesNotMatch(rawInterleave, /tokA-|restA|thought-sec-111/)
 
-    // 3. member-convs.json 内部某条记录缺少 updatedAt 抛 MEMBER_REGISTRY_CORRUPT 不静默裁剪
+    // 3. member-convs.json 局部坏条目在锁内备份隔离并完整保留健康受管成员记录；顶层损坏备份重建
     const strictReg = createMemberRegistry({ env: { ...env, TWR_MEMBER_CONVS_PATH: path.join(root, "strict-members.json") } })
+    await strictReg.registerMemberSession({ mode: "managed", sessionKey: "agy:healthy-1", hostSessionId: "healthy-1", platform: "agy", attemptId: "att-h1" })
     await strictReg.registerMemberSession({ mode: "managed", sessionKey: "agy:ok-1", hostSessionId: "ok-1", platform: "agy" })
     const parsedStrict = JSON.parse(await fsp.readFile(strictReg.memberConvsPath, "utf8"))
     delete parsedStrict.members["agy:ok-1"].updatedAt
     await fsp.writeFile(strictReg.memberConvsPath, JSON.stringify(parsedStrict), "utf8")
-    await assert.rejects(
-      () => strictReg.registerMemberSession({ mode: "direct", sessionKey: "agy:ok-2", hostSessionId: "ok-2", platform: "agy" }),
-      (e) => e?.code === "MEMBER_REGISTRY_CORRUPT",
-    )
+    // 无锁读取触发锁内双检备份并仅隔离坏条目，保留健康成员
+    const [rLookupHealthy, rLookupBad, rRegNew] = await Promise.all([
+      strictReg.lookupMemberByConvId("healthy-1"),
+      strictReg.lookupMemberByConvId("ok-1"),
+      strictReg.registerMemberSession({ mode: "direct", sessionKey: "agy:ok-2", hostSessionId: "ok-2", platform: "agy" }),
+    ])
+    assert.equal(rLookupHealthy?.sessionKey, "agy:healthy-1")
+    assert.equal(rLookupHealthy?.attemptId, "att-h1")
+    assert.equal(rLookupBad, null)
+    assert.equal(rRegNew, true)
+    assert.equal((await strictReg.lookupMemberByConvId("healthy-1"))?.attemptId, "att-h1")
+    assert.equal((await strictReg.lookupMemberByConvId("ok-2"))?.sessionKey, "agy:ok-2")
+    const rootFiles = await fsp.readdir(root)
+    assert.ok(rootFiles.some((f) => f.startsWith("strict-members.json.corrupt-")))
 
     // 4. 两独立实例在文件剩余约 800B 临界点并发写入，严守 2 MiB 硬上限且恰有一方写入成功
     const edgeFile = path.join(registry.streamsDir, "edge-cap.jsonl")
@@ -540,27 +609,18 @@ test("member-registry 安全加固：跨 TTL 复用防错配、字节级流式�
 
     const corruptBindReg = createMemberRegistry({ env: { ...env, TWR_DIRECT_CALL_BIND_PATH: path.join(root, "corrupt-bind.json") } })
     await fsp.writeFile(corruptBindReg.directCallBindPath, "{ broken bind json", "utf8")
-    await assert.rejects(
-      () => corruptBindReg.recordCallerBinding("c-x", "tw-submit", { projectRoot: root, taskId: "t" }),
-      (e) => e?.code === "CALL_BIND_CORRUPT",
-    )
-    await assert.rejects(
-      () => corruptBindReg.consumeCallerBindingRecord("tw-submit", { projectRoot: root, taskId: "t" }),
-      (e) => e?.code === "CALL_BIND_CORRUPT",
-    )
-    // 内层 queues / taintedKeys 非法结构也必须按 CALL_BIND_CORRUPT 拒绝
+    assert.equal(await corruptBindReg.consumeCallerBindingRecord("tw-submit", { projectRoot: root, taskId: "t" }), null)
+    assert.ok((await fsp.readdir(root)).some((f) => f.startsWith("corrupt-bind.json.corrupt-")))
+    assert.equal(await corruptBindReg.recordCallerBinding("c-x", "tw-submit", { projectRoot: root, taskId: "t" }), true)
+    assert.equal((await corruptBindReg.consumeCallerBindingRecord("tw-submit", { projectRoot: root, taskId: "t" }))?.conversationId, "c-x")
+    // 内层 queues / taintedKeys 非法结构备份隔离后继续，不触发 CALL_BIND_CORRUPT 全局硬阻断
     await fsp.writeFile(corruptBindReg.directCallBindPath, JSON.stringify({ schemaVersion: 2, queues: { k1: [{ conversationId: "", ts: 1 }] } }), "utf8")
-    await assert.rejects(
-      () => corruptBindReg.consumeCallerBindingRecord("tw-submit", { projectRoot: root, taskId: "t" }),
-      (e) => e?.code === "CALL_BIND_CORRUPT",
-    )
+    assert.equal(await corruptBindReg.consumeCallerBindingRecord("tw-submit", { projectRoot: root, taskId: "t" }), null)
     await fsp.writeFile(corruptBindReg.directCallBindPath, JSON.stringify({ schemaVersion: 2, queues: {}, taintedKeys: { k1: { reason: "r", ts: "bad" } } }), "utf8")
-    await assert.rejects(
-      () => corruptBindReg.recordCallerBinding("c-x", "tw-submit", { projectRoot: root, taskId: "t" }),
-      (e) => e?.code === "CALL_BIND_CORRUPT",
-    )
+    assert.equal(await corruptBindReg.recordCallerBinding("c-x2", "tw-submit", { projectRoot: root, taskId: "t" }), true)
+    assert.equal((await corruptBindReg.consumeCallerBindingRecord("tw-submit", { projectRoot: root, taskId: "t" }))?.conversationId, "c-x2")
 
-    // P1-4 补强：非法 turnSeq（0 / 小数）、无冒号键与 sessionKey 冲突、非字符串 expectedAttemptId 全部显式拦截
+    // P1-4 补强：非法 turnSeq（0 / 小数）、无冒号键与 sessionKey 冲突、非字符串 expectedAttemptId 全部显式拦截（坏记录在读时备份隔离，写入仍严拦）
     const p14Reg = createMemberRegistry({ env: { ...env, TWR_MEMBER_CONVS_PATH: path.join(root, "p14-members.json") } })
     await assert.rejects(
       () => p14Reg.registerMemberSession({ mode: "direct", sessionKey: "agy:ts-bad0", hostSessionId: "ts-bad0", turnSeq: 0 }),
@@ -576,12 +636,12 @@ test("member-registry 安全加固：跨 TTL 复用防错配、字节级流式�
       JSON.stringify({ schemaVersion: 2, members: { "raw-a": { sessionKey: "raw-b", mode: "direct", active: true, updatedAt: Date.now() } } }),
       "utf8",
     )
-    await assert.rejects(() => noColonReg.lookupSessionRecord("raw-a"), (e) => e?.code === "MEMBER_REGISTRY_CORRUPT")
+    assert.equal(await noColonReg.lookupSessionRecord("raw-a"), null)
     await p14Reg.registerMemberSession({ mode: "managed", sessionKey: "dsh:exp-str", hostSessionId: "exp-str", platform: "dsh", attemptId: "att-exp" })
     assert.equal(await p14Reg.markMemberSessionSettled("dsh:exp-str", { expectedAttemptId: 123 }), false)
     assert.equal((await p14Reg.lookupSessionRecord("dsh:exp-str")).active, true)
 
-    // P1-4 补强（反例）：非法 sessionKey 类型、hostSessionId 跨身份、跨平台同名 ID 矛盾及写入同源拒写且不改磁盘原文件
+    // P1-4 补强（反例）：非法 sessionKey 类型、hostSessionId 跨身份、跨平台同名 ID 矛盾条目在读时被备份隔离（且保留同文件健康条目），写入仍同源拒写且不改磁盘原文件
     for (const [label, badRecord] of [
       ["non-str-sk", { sessionKey: 123, hostSessionId: "b", mode: "managed", updatedAt: Date.now() }],
       ["missing-sk-diff-host", { hostSessionId: "b", mode: "managed", updatedAt: Date.now() }],
@@ -592,10 +652,17 @@ test("member-registry 安全加固：跨 TTL 复用防错配、字节级流式�
       const badFileReg = createMemberRegistry({ env: { ...env, TWR_MEMBER_CONVS_PATH: path.join(root, `p14-bad-${label}.json`) } })
       await fsp.writeFile(
         badFileReg.memberConvsPath,
-        JSON.stringify({ schemaVersion: 2, members: { "dsh:a": badRecord } }),
+        JSON.stringify({
+          schemaVersion: 2,
+          members: {
+            "dsh:a": badRecord,
+            "agy:keep-ok": { sessionKey: "agy:keep-ok", hostSessionId: "keep-ok", platform: "agy", mode: "managed", active: true, updatedAt: Date.now() },
+          },
+        }),
         "utf8",
       )
-      await assert.rejects(() => badFileReg.lookupSessionRecord("dsh:a"), (e) => e?.code === "MEMBER_REGISTRY_CORRUPT")
+      assert.equal(await badFileReg.lookupSessionRecord("dsh:a"), null)
+      assert.equal((await badFileReg.lookupSessionRecord("agy:keep-ok"))?.sessionKey, "agy:keep-ok")
     }
     const beforeP14Bytes = await fsp.readFile(p14Reg.memberConvsPath, "utf8")
     for (const badWrite of [
@@ -623,16 +690,13 @@ test("member-registry 安全加固：跨 TTL 复用防错配、字节级流式�
     )
     assert.equal(await legacyNoPlatReg.lookupSessionRecord("agy:legacy-no-plat"), null)
 
-    // P2-1 补强：recentIdentities 空串拒绝 + 2048 键边界保留 / 第 2049 键 CALL_BIND_CAPACITY_OVERFLOW 且原文件不变 / 超 24h 保护窗恢复
+    // P2-1 补强：recentIdentities 空串条目隔离后保留有效记录 + 2048 键边界保留 / 第 2049 键 CALL_BIND_CAPACITY_OVERFLOW 且原文件不变 / 超 24h 保护窗恢复
     await fsp.writeFile(
       corruptBindReg.directCallBindPath,
       JSON.stringify({ schemaVersion: 2, queues: {}, recentIdentities: { k1: { identity: "   ", ts: Date.now() } } }),
       "utf8",
     )
-    await assert.rejects(
-      () => corruptBindReg.recordCallerBinding("c-x", "tw-submit", { projectRoot: root, taskId: "t" }),
-      (e) => e?.code === "CALL_BIND_CORRUPT",
-    )
+    assert.equal(await corruptBindReg.recordCallerBinding("c-x3", "tw-submit", { projectRoot: root, taskId: "t" }), true)
 
     const capReg = createMemberRegistry({ env: { ...env, TWR_DIRECT_CALL_BIND_PATH: path.join(root, "cap-2048-bind.json") } })
     const baseCapT = 1_700_000_000_000
@@ -691,6 +755,17 @@ test("member-registry 安全加固：跨 TTL 复用防错配、字节级流式�
     assert.equal(
       (await runHook({ conversationId: "mem-hook-1", toolCall: { name: "tw-app-config", args: { action: "save", stations: {} } } })).decision,
       "deny",
+    )
+
+    // 6. computeCallerBindKey 对 agent-dispatch 的扁平单任务、followup 与 cancel 生成互相区分的稳定指纹
+    const kSpawnFlat = computeCallerBindKey("agent-dispatch", { action: "spawn", station: "scout", prompt: "inspect" })
+    const kSpawnCancel = computeCallerBindKey("agent-dispatch", { action: "cancel", batchId: "b-1" })
+    const kFollow = computeCallerBindKey("agent-dispatch", { action: "followup", sessionKey: "agy:s-1", prompt: "next" })
+    assert.notEqual(kSpawnFlat, kSpawnCancel)
+    assert.notEqual(kSpawnFlat, kFollow)
+    assert.equal(
+      kSpawnFlat,
+      computeCallerBindKey("agent-dispatch", { prompt: "inspect", station: "scout", action: "spawn" }),
     )
   })
 })

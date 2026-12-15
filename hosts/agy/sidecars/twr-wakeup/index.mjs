@@ -293,7 +293,7 @@ export function formatWakeMessage(event = {}) {
     const action = event.currentAction ? `，最后动作：${cleanText(event.currentAction, 80)}` : "";
     const lines = [
       `[异构成员静默告警] 批次 ${batchId} [${platform}] ${label}（${cleanText(event.sessionKey || event.sessionId || "-", 48)}）已静默约 ${idleSec} 秒${action}。`,
-      `可调用一次只读 agent-status({ batchId: "${batchId}", action: "status"${projectRoot ? `, projectRoot: "${projectRoot}"` : ""} }) 核查状态或按需取消。`,
+      `可调用只读 agent-status({ batchId: "${batchId}", action: "status"${projectRoot ? `, projectRoot: "${projectRoot}"` : ""} }) 核查状态，或调用 agent-dispatch({ action: "cancel", batchId: "${batchId}"${projectRoot ? `, projectRoot: "${projectRoot}"` : ""} }) 取消。`,
     ];
     return {
       title: `异构成员静默告警 #${batchId}`,

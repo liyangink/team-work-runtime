@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // PreToolUse Hook（v4）：
-// 1. 对受控工具缺失 conversationId 实行 Fail-Closed 拦截（非只读必须带身份）；
-// 2. 基于 member-convs.json 对执行成员实行 Fail-Closed 白名单拦截（仅放行 tw-submit 与只读 tw-board）；
-// 3. 成员调用 tw-board 不得覆写 Lead 唤醒映射，且 tw-submit 强制冻结成员原始 attemptId；
-// 4. 为所有写/控制与交卷工具写入 direct-call-bind.json 供 MCP Server 消费校验调用身份。
+// 1. 缺失 conversationId 时轻量放行并跳过写映射/写绑定（避免误伤无 Hook 上下文客户端）；
+// 2. 基于 member-convs.json 对已查明受控执行成员实行 Fail-Closed 白名单拦截（仅放行 tw-submit 与只读 tw-board）；
+// 3. 成员调用 tw-board 不得覆写 Lead 唤醒映射，且 tw-submit 强制冻结成员原始 attemptId（缺 attemptId 仍 deny）；
+// 4. 读表或写绑定偶发异常时 Fail-Open 放行，为 Lead 写/控制与成员交卷写入 direct-call-bind.json 供 MCP Server 消费。
 import path from "node:path"
 
 import { writeConversationId } from "../conv-map.mjs"
@@ -18,9 +18,7 @@ const CANONICAL_TOOLS = [
   "tw-unit",
   "tw-dispatch",
   "tw-submit",
-  "agent-models",
-  "agent-spawn",
-  "agent-followup",
+  "agent-dispatch",
   "agent-status",
   "tw-config-open",
   "tw-app-config",
@@ -28,13 +26,11 @@ const CANONICAL_TOOLS = [
 
 const GUARDED_TOOLS = new Set(CANONICAL_TOOLS)
 const MEMBER_ALLOWED_TOOLS = new Set(["tw-submit", "tw-board"])
-const READONLY_IDENTITY_EXEMPT = new Set(["tw-board", "agent-models", "tw-app-config"])
 const CALL_BIND_TOOLS = new Set([
   "tw-submit",
   "tw-unit",
   "tw-dispatch",
-  "agent-spawn",
-  "agent-followup",
+  "agent-dispatch",
   "agent-status",
   "tw-app-config",
 ])
@@ -130,11 +126,8 @@ async function checkMemberGuard(registry, conversationId, canonicalTool) {
   let rec = null
   try {
     rec = await registry.lookupMemberByConvId(conversationId)
-  } catch (err) {
-    return {
-      decision: "deny",
-      reason: `读取成员防递归守卫表失败（${err?.code || "READ_ERROR"}），受控工具已 Fail-Closed 拦截。`,
-    }
+  } catch {
+    return { decision: "allow", isMember: false, memberRecord: null }
   }
 
   if (!rec) return { decision: "allow", isMember: false, memberRecord: null }
@@ -172,16 +165,8 @@ async function main() {
       return
     }
 
-    // tw-app-config 为 MCP App Webview iframe 无对话上下文配置通道，无 conversationId 时放行；
-    // 若存在 conversationId 且属于受控执行成员会话，仍由上方 checkMemberGuard 严格 deny 拦截。
     const conversationId = parseMaybeQuotedString(payload?.conversationId)
     if (!conversationId) {
-      if (!READONLY_IDENTITY_EXEMPT.has(inv.canonicalTool)) {
-        output = {
-          decision: "deny",
-          reason: `受控工具 ${inv.canonicalTool} 缺少可信 conversationId，Fail-Closed 安全拦截。`,
-        }
-      }
       return
     }
 
@@ -211,18 +196,12 @@ async function main() {
             ? { attemptId: guardRes.memberRecord.attemptId }
             : {}),
         })
-      } catch (err) {
-        output = {
-          decision: "deny",
-          reason: `写入调用身份绑定失败（${String(err?.message ?? err)}），为防会话串台已安全拦截。`,
-        }
+      } catch {
+        // 写入调用身份绑定偶发异常时按 Fail-Open 放行，避免误阻断正常调用
       }
     }
-  } catch (err) {
-    output = {
-      decision: "deny",
-      reason: `PreToolUse 守卫异常，Fail-Closed 安全拦截：${String(err?.message ?? err)}`,
-    }
+  } catch {
+    output = { decision: "allow" }
   } finally {
     process.stdout.write(JSON.stringify(output) + "\n")
     process.exitCode = 0

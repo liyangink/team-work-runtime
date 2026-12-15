@@ -234,13 +234,13 @@ export async function computeAlerts(
   // 4. rework_high & dependency_cancelled & dependency_missing
   for (const unit of Object.values(units)) {
     if (unit.status === "cancelled") continue
-    if ((unit.reworkCount ?? 0) >= 3) {
+    if ((unit.reworkCount ?? 0) >= 2) {
       alerts.push({
         code: "rework_high",
         severity: "warning",
         unitId: unit.id,
         reworkCount: unit.reworkCount,
-        message: `包 ${unit.id} 有效返工已达 ${unit.reworkCount} 次，建议反思拆包或设计约束`,
+        message: `包 ${unit.id} 有效返工已达 ${unit.reworkCount} 次，建议升级 mode="expert" 裁决或重新核对 charter.md / 拆包边界`,
       })
     }
     if (unit.status !== "done") {
@@ -348,13 +348,13 @@ export async function computeAlerts(
       const riskAccepted = stillOpenUnits.every((uid) => units[uid]?.status === "done")
       alerts.push({
         code: "open_critical_findings",
-        severity: riskAccepted ? "warning" : "error",
+        severity: riskAccepted ? "info" : "warning",
         reviewId: rev.reviewId,
         unitIds: stillOpenUnits,
         riskAccepted,
         message: riskAccepted
           ? `审查 ${rev.reviewId} 发现的 P0/P1 尚未复审修复（包 ${stillOpenUnits.join(", ")} 已由 Lead 接受风险结案）`
-          : `审查 ${rev.reviewId} 存在未闭环 P0/P1 问题（影响包：${stillOpenUnits.join(", ")}）`,
+          : `审查 ${rev.reviewId} 存在未闭环 P0/P1 问题（影响包：${stillOpenUnits.join(", ")}）；若 Lead 基于源码复核确认为误报或越界，可直接驳回后调用 tw-unit(finish) 结案`,
       })
     }
   }

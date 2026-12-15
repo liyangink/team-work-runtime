@@ -10,6 +10,9 @@ const MACOS_SUN_PATH_SAFE_MAX = 99
 const MIN_STALL_MS = 10_000
 const MAX_STALL_MS = 86_400_000
 const DEFAULT_STALL_MS = 600_000
+const MIN_AGY_NOT_STARTED_MS = 15_000
+const MAX_AGY_NOT_STARTED_MS = 600_000
+const DEFAULT_AGY_NOT_STARTED_MS = 180_000
 const VALID_LOG_LEVELS = new Set(["off", "info", "debug"])
 
 export const AGY_CONFIG_SCHEMA = "twr/v4-host-config"
@@ -112,6 +115,7 @@ function defaultConfigPayload() {
       logDir: "",
       logLevel: "info",
       stallThresholdMs: DEFAULT_STALL_MS,
+      agyNotStartedTimeoutMs: DEFAULT_AGY_NOT_STARTED_MS,
     },
   }
 }
@@ -144,7 +148,7 @@ function validateAgyHostConfig(input, { env = process.env } = {}) {
     throw makeConfigError("AGY_CONFIG_INVALID", "runtime 必须是 JSON 对象")
   }
   for (const k of Object.keys(rawRuntime)) {
-    if (!["dshSocketPath", "logDir", "logLevel", "stallThresholdMs"].includes(k)) {
+    if (!["dshSocketPath", "logDir", "logLevel", "stallThresholdMs", "agyNotStartedTimeoutMs"].includes(k)) {
       throw makeConfigError("AGY_CONFIG_INVALID", `runtime 包含未知字段：${k}`)
     }
   }
@@ -186,6 +190,28 @@ function validateAgyHostConfig(input, { env = process.env } = {}) {
     stallThresholdMs = parsed
   }
 
+  let agyNotStartedTimeoutMs = DEFAULT_AGY_NOT_STARTED_MS
+  if (
+    rawRuntime.agyNotStartedTimeoutMs !== undefined &&
+    rawRuntime.agyNotStartedTimeoutMs !== null &&
+    rawRuntime.agyNotStartedTimeoutMs !== ""
+  ) {
+    if (typeof rawRuntime.agyNotStartedTimeoutMs !== "number" && typeof rawRuntime.agyNotStartedTimeoutMs !== "string") {
+      throw makeConfigError(
+        "AGY_CONFIG_INVALID",
+        `runtime.agyNotStartedTimeoutMs 必须是 [${MIN_AGY_NOT_STARTED_MS}, ${MAX_AGY_NOT_STARTED_MS}] 区间内的整数`,
+      )
+    }
+    const parsed = Number(rawRuntime.agyNotStartedTimeoutMs)
+    if (!Number.isInteger(parsed) || parsed < MIN_AGY_NOT_STARTED_MS || parsed > MAX_AGY_NOT_STARTED_MS) {
+      throw makeConfigError(
+        "AGY_CONFIG_INVALID",
+        `runtime.agyNotStartedTimeoutMs 必须是 [${MIN_AGY_NOT_STARTED_MS}, ${MAX_AGY_NOT_STARTED_MS}] 区间内的整数`,
+      )
+    }
+    agyNotStartedTimeoutMs = parsed
+  }
+
   return {
     schema: AGY_CONFIG_SCHEMA,
     updatedAt: typeof input.updatedAt === "string" ? input.updatedAt : null,
@@ -195,6 +221,7 @@ function validateAgyHostConfig(input, { env = process.env } = {}) {
       logDir,
       logLevel: rawLevel,
       stallThresholdMs,
+      agyNotStartedTimeoutMs,
     },
   }
 }
@@ -260,12 +287,15 @@ export function createAgyConfigStore({
     const explicitLogDir = config.runtime.logDir?.trim()
     const effectiveLevel = exists && !corrupt ? config.runtime.logLevel : defaultLevel
     const effectiveStall = exists && !corrupt ? config.runtime.stallThresholdMs : defaultStall
+    const effectiveAgyNotStarted =
+      exists && !corrupt ? (config.runtime.agyNotStartedTimeoutMs ?? DEFAULT_AGY_NOT_STARTED_MS) : DEFAULT_AGY_NOT_STARTED_MS
 
     return {
       dshSocketPath: explicitSocket || env?.TWR_ACP_SOCKET?.trim() || "",
       logDir: explicitLogDir || defaultLogDir,
       logLevel: effectiveLevel,
       stallThresholdMs: effectiveStall,
+      agyNotStartedTimeoutMs: effectiveAgyNotStarted,
     }
   }
 
@@ -364,6 +394,7 @@ export function createAgyConfigStore({
     getStations: () => structuredClone(config.stations),
     getRuntimeSettings: resolveEffectiveRuntime,
     getStallMs: () => resolveEffectiveRuntime().stallThresholdMs,
+    getAgyNotStartedMs: () => resolveEffectiveRuntime().agyNotStartedTimeoutMs,
     resolveSocketCandidates,
     save,
     reload: loadInitialSync,

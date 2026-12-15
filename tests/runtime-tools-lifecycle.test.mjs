@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import test from "node:test"
 
+import { mutateTask, readTask } from "../runtime/store.mjs"
 import { createRuntimeTools } from "../runtime/tools.mjs"
 
 function createMockOrchestrator() {
@@ -24,7 +25,8 @@ function createMockOrchestrator() {
     setNextCancel(rec) {
       nextCancel = rec
     },
-    async readRoster() {
+    async readRoster(opts = {}) {
+      if (Array.isArray(this.readRosterCalls)) this.readRosterCalls.push(opts)
       return {
         stations: { builder: [{ provider: "p", model: "m1" }] },
         catalog: [],
@@ -33,6 +35,7 @@ function createMockOrchestrator() {
         hasExplicitExpert: false,
       }
     },
+    readRosterCalls: [],
     async inspectSession(ref) {
       if (typeof nextInspect === "function") return nextInspect(ref)
       return nextInspect
@@ -310,6 +313,609 @@ test("tools 异常恢复：撤权后同参重交拒收 retired_unsafe、missing 
     await rt.reconcileTask(ws, "t-rec")
     const afterStopped = await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-rec" })
     assert.equal(afterStopped.projection.rows[0].leaseState, null)
+  } finally {
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("tools v4.1 收敛：Schema 显式化、未定义字段拒收、空 focus 提醒与 run focus/model 预解析", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-rt-v41-1-"))
+  try {
+    await fsp.mkdir(path.join(ws, "src/core"), { recursive: true })
+    const orch = createMockOrchestrator()
+    const reviewReqs = []
+    const origLaunchReviewSeats = orch.launchReviewSeats.bind(orch)
+    orch.launchReviewSeats = async (req) => {
+      reviewReqs.push(req)
+      return origLaunchReviewSeats(req)
+    }
+
+    const rt = createRuntimeTools({ orchestrator: orch })
+
+    // 1. Schema 与 DSH 兼容校验：9 字段显式化、additionalProperties: false、无 type 数组
+    const unitTool = rt.definitions.find((d) => d.name === "tw-unit")
+    const dispatchTool = rt.definitions.find((d) => d.name === "tw-dispatch")
+    const expectedUnitFields = [
+      "contextFiles",
+      "dependsOn",
+      "fixesReviewIds",
+      "focus",
+      "id",
+      "kind",
+      "station",
+      "title",
+      "writeScope",
+    ]
+    for (const schema of [
+      unitTool.inputSchema.properties.unit,
+      unitTool.inputSchema.properties.units.items,
+      dispatchTool.inputSchema.properties.inlineUnit,
+    ]) {
+      assert.equal(schema.type, "object")
+      assert.equal(schema.additionalProperties, false)
+      assert.equal(schema.required, undefined)
+      assert.deepEqual(Object.keys(schema.properties).sort(), expectedUnitFields)
+    }
+    assert.equal(dispatchTool.inputSchema.properties.modelOverride.type, undefined)
+    assert.ok(Array.isArray(dispatchTool.inputSchema.properties.modelOverride.oneOf))
+    assert.equal(dispatchTool.inputSchema.properties.models.type, undefined)
+    assert.ok(Array.isArray(dispatchTool.inputSchema.properties.models.oneOf))
+    assert.equal(dispatchTool.inputSchema.properties.followup.type, "boolean")
+    assert.equal(dispatchTool.inputSchema.properties.followupReviewId.type, "string")
+    assert.equal(dispatchTool.inputSchema.properties.seatSessionIds.type, "array")
+
+    // 2. add / update / inlineUnit 未定义字段立即拒收 INVALID_PARAMS 且提示合法字段
+    await assert.rejects(
+      () => rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-v41", action: "add", unit: { id: "u1", description: "bad" } }),
+      (e) => e.code === "INVALID_PARAMS" && e.message.includes("description") && e.message.includes("writeScope"),
+    )
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-v41",
+          action: "run",
+          inlineUnit: { id: "u1", acceptance: "bad" },
+        }),
+      (e) => e.code === "INVALID_PARAMS" && e.message.includes("acceptance"),
+    )
+
+    // 3. 空 focus 轻提醒（仅提醒不阻断），补充后消除
+    const addEmpty = await rt.executeTool("tw-unit", {
+      projectRoot: ws,
+      taskId: "t-v41",
+      action: "add",
+      unit: { id: "u1", title: "模块一", writeScope: ["src/core/"] },
+    })
+    assert.equal(addEmpty.ok, true)
+    assert.deepEqual(addEmpty.warnings?.[0]?.code, "EMPTY_UNIT_FOCUS")
+    assert.deepEqual(addEmpty.warnings?.[0]?.unitIds, ["u1"])
+    assert.match(addEmpty.markdown, /focus 为空/)
+
+    await assert.rejects(
+      () => rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-v41", action: "update", unit: { id: "u1", extraField: 1 } }),
+      (e) => e.code === "INVALID_PARAMS" && e.message.includes("extraField"),
+    )
+
+    const updateFilled = await rt.executeTool("tw-unit", {
+      projectRoot: ws,
+      taskId: "t-v41",
+      action: "update",
+      unit: { id: "u1", focus: "完成核心实现" },
+    })
+    assert.equal(updateFilled.warnings, undefined)
+
+    // 4. tw-dispatch(run) 校验 focus、保留原 unit.focus 并写入 effectiveFocus / dispatchFocus + modelOverride 预解析
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-v41", action: "run", unitId: "u1", focus: 123 }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-v41", action: "run", unitId: "u1", modelOverride: "{bad-json" }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-v41", action: "run", unitId: "u1", modelOverride: "[1,2]" }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+
+    const runRes = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-v41",
+      action: "run",
+      unitId: "u1",
+      focus: "重点补充边界测试",
+      modelOverride: '{"provider":"openai","model":"gpt-5.3","effort":"high"}',
+    })
+    assert.equal(runRes.ok, true)
+    const lastLaunch = orch.launches.at(-1)
+    assert.equal(lastLaunch.dispatchFocus, "重点补充边界测试")
+    assert.deepEqual(lastLaunch.modelOverride, { provider: "openai", model: "gpt-5.3", effort: "high" })
+    const { task: afterRun } = await readTask(ws, "t-v41")
+    assert.equal(afterRun.units.u1.focus, "完成核心实现", "run 不得覆写 unit.focus")
+    assert.equal(afterRun.attempts[runRes.attemptId].inputSnapshot.dispatchFocus, "重点补充边界测试")
+    assert.equal(afterRun.attempts[runRes.attemptId].inputSnapshot.focus, "完成核心实现\n重点补充边界测试")
+
+    await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-v41", status: "completed", summary: "ok", changedFiles: [], reportMarkdown: "# R1" },
+      { isMember: true, boundAttemptId: runRes.attemptId, callerSessionKey: runRes.sessionKey, hostSettled: true },
+    )
+
+    // 5. models JSON 预拆防呆（字符串数组 / JSON 对象元素 / 坏 JSON 拒收）
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-v41", action: "review", targetUnitIds: ["u1"], models: "[bad" }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-v41", action: "review", targetUnitIds: ["u1"], models: "not-array" }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-v41", action: "review", targetUnitIds: ["u1"], models: ["{bad"] }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+
+    const revJson = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-v41",
+      action: "review",
+      targetUnitIds: ["u1"],
+      mode: "cross",
+      models: '["openai/gpt-5.3", "{\\"provider\\":\\"anthropic\\",\\"model\\":\\"claude-sonnet-4-6\\"}"]',
+    })
+    assert.equal(revJson.review.seats.length, 2)
+    assert.deepEqual(reviewReqs.at(-1).models, [
+      "openai/gpt-5.3",
+      { provider: "anthropic", model: "claude-sonnet-4-6" },
+    ])
+  } finally {
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("tools v4.1 收敛：tw-board(reportId) 附带只读 taskSummary 与 board 告警降噪", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-rt-v41-2-"))
+  try {
+    await fsp.mkdir(path.join(ws, "src/mod"), { recursive: true })
+    let inspectCalls = 0
+    let dirtyCalls = 0
+    const orch = createMockOrchestrator()
+    const origInspect = orch.inspectSession.bind(orch)
+    orch.inspectSession = async (ref) => {
+      inspectCalls += 1
+      return origInspect(ref)
+    }
+
+    const rt = createRuntimeTools({
+      orchestrator: orch,
+      inspectWorkspaceDirty: async () => {
+        dirtyCalls += 1
+        return []
+      },
+    })
+
+    await rt.executeTool("tw-unit", {
+      projectRoot: ws,
+      taskId: "t-sum",
+      taskTitle: "汇总与告警测试",
+      action: "add",
+      unit: { id: "u1", title: "包1", kind: "code", writeScope: ["src/mod/"], focus: "实施" },
+    })
+
+    // 3 轮 run 产生 reworkCount = 2（触发 rework_high）
+    for (let round = 1; round <= 3; round += 1) {
+      const r = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-sum", action: "run", unitId: "u1" })
+      await rt.executeTool(
+        "tw-submit",
+        {
+          projectRoot: ws,
+          taskId: "t-sum",
+          status: "completed",
+          summary: `第 ${round} 轮交付`,
+          changedFiles: [],
+          reportMarkdown: `# 第 ${round} 轮报告`,
+        },
+        { isMember: true, boundAttemptId: r.attemptId, callerSessionKey: r.sessionKey, hostSettled: true },
+      )
+      if (round === 2) {
+        const b1 = await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-sum" })
+        assert.equal(b1.projection.alerts.some((a) => a.code === "rework_high"), false, "reworkCount=1 时不应触发 rework_high")
+      }
+    }
+
+    // 开启审查提交 P0 -> 告警降噪为 warning 且提示驳回后 tw-unit(finish)
+    const rev = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-sum",
+      action: "review",
+      targetUnitIds: ["u1"],
+      mode: "single",
+    })
+    await rt.executeTool(
+      "tw-submit",
+      {
+        projectRoot: ws,
+        taskId: "t-sum",
+        reviewId: rev.review.reviewId,
+        status: "completed",
+        summary: "发现 P0",
+        verdict: "changes_requested",
+        affectedUnitIds: ["u1"],
+        severityCounts: { p0: 1, p1: 0, p2: 0 },
+        reportMarkdown: "# 审查报告 P0",
+      },
+      { isMember: true, boundAttemptId: rev.review.seats[0].attemptId, callerSessionKey: rev.review.seats[0].sessionKey, hostSettled: true },
+    )
+
+    const bOpen = await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-sum" })
+    const reworkAlert = bOpen.projection.alerts.find((a) => a.code === "rework_high")
+    assert.ok(reworkAlert, "reworkCount >= 2 必须触发 rework_high")
+    assert.equal(reworkAlert.severity, "warning")
+    assert.match(reworkAlert.message, /mode="expert"/)
+    assert.match(reworkAlert.message, /charter\.md/)
+
+    const critWarning = bOpen.projection.alerts.find((a) => a.code === "open_critical_findings")
+    assert.equal(critWarning.severity, "warning")
+    assert.equal(critWarning.riskAccepted, false)
+    assert.match(critWarning.message, /tw-unit\(finish\)/)
+
+    // 查 reportId 不调 inspectSession 与 inspectWorkspaceDirty，且附带准确 taskSummary
+    const inspectBefore = inspectCalls
+    const dirtyBefore = dirtyCalls
+    const rptRes = await rt.executeTool("tw-board", {
+      projectRoot: ws,
+      taskId: "t-sum",
+      reportId: `rpt-${rev.review.seats[0].attemptId}`,
+    })
+    assert.equal(inspectCalls, inspectBefore)
+    assert.equal(dirtyCalls, dirtyBefore)
+    assert.equal(rptRes.ok, true)
+    assert.match(rptRes.report.content, /审查报告 P0/)
+    assert.equal(rptRes.taskSummary.taskId, "t-sum")
+    assert.equal(rptRes.taskSummary.title, "汇总与告警测试")
+    assert.equal(rptRes.taskSummary.completed, false)
+    assert.equal(rptRes.taskSummary.unitCounts.reviewing, 1)
+    assert.equal(rptRes.taskSummary.activeAttemptCount, 0)
+    assert.equal(rptRes.taskSummary.openReviewCount, 0)
+
+    // Lead 结案后 riskAccepted 的 open_critical_findings 降为 info 且 taskSummary.completed = true
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-sum", action: "finish", unitId: "u1" })
+    const bDone = await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-sum" })
+    const critInfo = bDone.projection.alerts.find((a) => a.code === "open_critical_findings")
+    assert.equal(critInfo.severity, "info")
+    assert.equal(critInfo.riskAccepted, true)
+
+    const rptAfterFinish = await rt.executeTool("tw-board", {
+      projectRoot: ws,
+      taskId: "t-sum",
+      reportId: `rpt-${rev.review.seats[0].attemptId}`,
+    })
+    assert.equal(rptAfterFinish.taskSummary.completed, true)
+    assert.equal(rptAfterFinish.taskSummary.unitCounts.done, 1)
+  } finally {
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("tools v4.1 收敛：tw-dispatch(review) 复审 followup、近期报告索引、安全拦截与拒收恢复", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-rt-v41-3-"))
+  try {
+    await fsp.mkdir(path.join(ws, "src/app"), { recursive: true })
+    const capturedReviewReqs = []
+    let rejectNextFollowup = false
+    const orch = createMockOrchestrator()
+    orch.needsProgressProofForSession = (sess) => String(sess?.sessionKey ?? "").startsWith("agy:")
+    let revSeq = 100
+    orch.launchReviewSeats = async (req) => {
+      capturedReviewReqs.push(req)
+      if (rejectNextFollowup) {
+        rejectNextFollowup = false
+        return req.seats.map((s) => ({
+          seatId: s.seatId,
+          attemptId: s.attemptId,
+          outcome: "rejected",
+          confirmedNotStarted: true,
+          error: "模拟续派拒收",
+        }))
+      }
+      const plans = []
+      for (const s of req.seats ?? []) {
+        const sid = s.followupSession?.sessionKey ?? `agy:rev-${++revSeq}`
+        const session = s.followupSession
+          ? { ...s.followupSession, sessionKey: sid, status: "running" }
+          : { sessionKey: sid, runner: "agy-conv", hostSessionId: `rev-${revSeq}`, mode: "managed", station: "reviewer", status: "running" }
+        if (req.onBound) await req.onBound({ attemptId: s.attemptId, sessionKey: sid, session })
+        plans.push({
+          seatId: s.seatId,
+          attemptId: s.attemptId,
+          outcome: "accepted",
+          sessionKey: sid,
+          session,
+          ...(s.followupSession ? { inspectBaseline: { stepCount: 3, assistantCount: 2, requireProgress: true } } : {}),
+        })
+      }
+      return plans
+    }
+
+    const rt = createRuntimeTools({ orchestrator: orch })
+    await rt.executeTool("tw-unit", {
+      projectRoot: ws,
+      taskId: "t-fu",
+      action: "add",
+      unit: { id: "u1", title: "应用逻辑", kind: "code", writeScope: ["src/app/"], focus: "实现" },
+    })
+
+    // 1. 没有历史审查时传 followup=true 必抛 REVIEW_FOLLOWUP_NOT_FOUND
+    const run1 = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-fu", action: "run", unitId: "u1" })
+    await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-fu", status: "completed", summary: "v1", changedFiles: [], reportMarkdown: "# v1" },
+      { isMember: true, boundAttemptId: run1.attemptId, callerSessionKey: run1.sessionKey, hostSettled: true },
+    )
+    await assert.rejects(
+      () => rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-fu", action: "review", targetUnitIds: ["u1"], followup: true }),
+      (e) => e.code === "REVIEW_FOLLOWUP_NOT_FOUND",
+    )
+
+    // 2. 发起 rev-001 并交付报告，随后再次审查验证 recentReviewReports
+    const rev1 = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-fu",
+      action: "review",
+      targetUnitIds: ["u1"],
+      mode: "cross",
+    })
+    assert.deepEqual(capturedReviewReqs.at(-1).recentReviewReports, [])
+    await rt.executeTool(
+      "tw-submit",
+      {
+        projectRoot: ws,
+        taskId: "t-fu",
+        reviewId: rev1.review.reviewId,
+        status: "completed",
+        summary: "席位1建议修改",
+        verdict: "changes_requested",
+        affectedUnitIds: ["u1"],
+        severityCounts: { p0: 1, p1: 0, p2: 0 },
+        reportMarkdown: "# rev1-seat1",
+      },
+      { isMember: true, boundAttemptId: rev1.review.seats[0].attemptId, callerSessionKey: rev1.review.seats[0].sessionKey, hostSettled: true },
+    )
+    await rt.executeTool(
+      "tw-submit",
+      {
+        projectRoot: ws,
+        taskId: "t-fu",
+        reviewId: rev1.review.reviewId,
+        status: "completed",
+        summary: "席位2建议修改",
+        verdict: "changes_requested",
+        affectedUnitIds: ["u1"],
+        severityCounts: { p0: 0, p1: 1, p2: 0 },
+        reportMarkdown: "# rev1-seat2",
+      },
+      { isMember: true, boundAttemptId: rev1.review.seats[1].attemptId, callerSessionKey: rev1.review.seats[1].sessionKey, hostSettled: true },
+    )
+
+    // 3. 验证复审校验：长度冲突、作者冒充、运行中占用、非受管/安全风险
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-fu",
+          action: "review",
+          targetUnitIds: ["u1"],
+          seatSessionIds: [rev1.review.seats[0].sessionKey, rev1.review.seats[1].sessionKey],
+          models: ["openai/gpt-5"],
+        }),
+      (e) => e.code === "INVALID_PARAMS",
+    )
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-fu",
+          action: "review",
+          targetUnitIds: ["u1"],
+          seatSessionIds: [run1.sessionKey],
+        }),
+      (e) => e.code === "AUTHOR_REVIEW_FORBIDDEN",
+    )
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-fu",
+          action: "review",
+          targetUnitIds: ["u1"],
+          followupReviewId: "rev-999",
+        }),
+      (e) => e.code === "REVIEW_FOLLOWUP_NOT_FOUND",
+    )
+
+    // 4. 自动 followup:true 复审：透传 recentReviewReports（未失效）、followupSession 与 prevAttemptId、AGY inspectBaseline，且不篡改 rev1
+    const rev2 = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-fu",
+      action: "review",
+      targetUnitIds: ["u1"],
+      followup: true,
+    })
+    assert.equal(rev2.review.isFollowup, true)
+    assert.equal(rev2.review.followupFromReviewId, rev1.review.reviewId)
+    assert.equal(rev2.review.seats.length, 2)
+    const req2 = capturedReviewReqs.at(-1)
+    assert.equal(req2.recentReviewReports.length, 2)
+    assert.equal(req2.recentReviewReports[0].stale, false)
+    assert.equal(req2.recentReviewReports[0].reviewId, rev1.review.reviewId)
+    assert.equal(req2.seats[0].isFollowup, true)
+    assert.equal(req2.seats[0].prevAttemptId, rev1.review.seats[0].attemptId)
+    assert.equal(req2.seats[0].followupSession.prevAttemptId, rev1.review.seats[0].attemptId)
+    assert.equal(req2.seats[0].followupSession.sessionKey, rev1.review.seats[0].sessionKey)
+
+    const { task: midTask } = await readTask(ws, "t-fu")
+    assert.equal(midTask.reviews[rev1.review.reviewId].seats[0].attemptId, rev1.review.seats[0].attemptId, "绝不篡改旧 review 记录")
+    const att2 = midTask.attempts[rev2.review.seats[0].attemptId]
+    assert.equal(att2.isFollowup, true)
+    assert.equal(att2.prevAttemptId, rev1.review.seats[0].attemptId)
+    assert.deepEqual(att2.inspectBaseline, { stepCount: 3, assistantCount: 2, requireProgress: true })
+
+    // 5. 运行中并发续派同一会话必抛 SESSION_BUSY
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-fu",
+          action: "review",
+          targetUnitIds: ["u1"],
+          followupReviewId: rev1.review.reviewId,
+        }),
+      (e) => e.code === "SESSION_BUSY",
+    )
+
+    // 结算 rev2 后测试 rejected 回滚不把旧会话误标为 rejected
+    await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-fu", reviewId: rev2.review.reviewId, status: "completed", summary: "ok1", verdict: "approved" },
+      { isMember: true, boundAttemptId: rev2.review.seats[0].attemptId, callerSessionKey: rev2.review.seats[0].sessionKey, hostSettled: true },
+    )
+    await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-fu", reviewId: rev2.review.reviewId, status: "completed", summary: "ok2", verdict: "approved" },
+      { isMember: true, boundAttemptId: rev2.review.seats[1].attemptId, callerSessionKey: rev2.review.seats[1].sessionKey, hostSettled: true },
+    )
+
+    rejectNextFollowup = true
+    const revRejected = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-fu",
+      action: "review",
+      targetUnitIds: ["u1"],
+      seatSessionIds: [rev1.review.seats[0].sessionKey],
+    })
+    assert.equal(revRejected.review.seats[0].status, "failed")
+    const { task: afterRejected } = await readTask(ws, "t-fu")
+    assert.equal(afterRejected.sessions[rev1.review.seats[0].sessionKey].status, "completed", "续派未启动拒收必须恢复原会话状态")
+
+    // 6. 非受管态与存在安全风险的历史会话必被拒绝
+    await mutateTask(ws, "t-fu", async (t) => {
+      t.sessions["direct:bad-1"] = { sessionKey: "direct:bad-1", mode: "direct", status: "completed" }
+      t.sessions["agy:unsafe-1"] = { sessionKey: "agy:unsafe-1", mode: "managed", status: "completed" }
+      t.attempts["att-unsafe"] = {
+        attemptId: "att-unsafe",
+        reviewId: rev1.review.reviewId,
+        sessionKey: "agy:unsafe-1",
+        role: "reviewer",
+        transportState: "rejected",
+        identityInvalidated: true,
+      }
+      return { auditEvent: { type: "test-inject" }, result: t }
+    })
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-fu",
+          action: "review",
+          targetUnitIds: ["u1"],
+          seatSessionIds: ["direct:bad-1"],
+        }),
+      (e) => e.code === "SESSION_MODE_INVALID",
+    )
+    await assert.rejects(
+      () =>
+        rt.executeTool("tw-dispatch", {
+          projectRoot: ws,
+          taskId: "t-fu",
+          action: "review",
+          targetUnitIds: ["u1"],
+          seatSessionIds: ["agy:unsafe-1"],
+        }),
+      (e) => e.code === "REVIEW_FOLLOWUP_UNSAFE",
+    )
+
+    // 7. 包交付更新后，旧 rev1/rev2 变 stale，新开审查的 recentReviewReports 不再包含已失效报告
+    const run2 = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-fu", action: "run", unitId: "u1" })
+    await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-fu", status: "completed", summary: "v2", changedFiles: [], reportMarkdown: "# v2" },
+      { isMember: true, boundAttemptId: run2.attemptId, callerSessionKey: run2.sessionKey, hostSettled: true },
+    )
+    await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-fu",
+      action: "review",
+      targetUnitIds: ["u1"],
+      mode: "single",
+    })
+    assert.deepEqual(capturedReviewReqs.at(-1).recentReviewReports, [], "delivery 变更后旧审查报告已 stale，不得再带入")
+
+    // 8. 验证同一未失效交付下超过 5 份报告时，按倒序去重截断最多 5 份
+    for (let i = 1; i <= 6; i += 1) {
+      const rExtra = await rt.executeTool("tw-dispatch", {
+        projectRoot: ws,
+        taskId: "t-fu",
+        action: "review",
+        targetUnitIds: ["u1"],
+        mode: "single",
+      })
+      await rt.executeTool(
+        "tw-submit",
+        {
+          projectRoot: ws,
+          taskId: "t-fu",
+          reviewId: rExtra.review.reviewId,
+          status: "completed",
+          summary: `extra-${i}`,
+          verdict: "approved",
+          reportMarkdown: `# extra-${i}`,
+        },
+        {
+          isMember: true,
+          boundAttemptId: rExtra.review.seats[0].attemptId,
+          callerSessionKey: rExtra.review.seats[0].sessionKey,
+          hostSettled: true,
+        },
+      )
+    }
+    await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-fu",
+      action: "review",
+      targetUnitIds: ["u1"],
+      mode: "single",
+    })
+    const cappedReports = capturedReviewReqs.at(-1).recentReviewReports
+    assert.equal(cappedReports.length, 5)
+    assert.ok(cappedReports.every((r) => r.stale === false && r.reportPath.endsWith(".md")))
+    assert.equal(new Set(cappedReports.map((r) => r.reportPath)).size, 5)
+  } finally {
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("tw-board 支持 refresh 参数向 orchestrator.readRoster 透传 forceRefresh", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-board-refresh-"))
+  const orch = createMockOrchestrator()
+  const rt = createRuntimeTools({ orchestrator: orch })
+  try {
+    await rt.executeTool("tw-board", {})
+    await rt.executeTool("tw-board", { refresh: true })
+    await rt.executeTool("tw-unit", {
+      projectRoot: ws,
+      taskId: "t-refresh",
+      action: "add",
+      unit: { id: "u1", title: "刷新测试", focus: "验证 refresh" },
+    })
+    orch.readRosterCalls.length = 2
+    await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-refresh" })
+    await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-refresh", refresh: true })
+
+    assert.deepEqual(
+      orch.readRosterCalls.map((c) => c.forceRefresh),
+      [false, true, false, true],
+    )
   } finally {
     await fsp.rm(ws, { recursive: true, force: true })
   }

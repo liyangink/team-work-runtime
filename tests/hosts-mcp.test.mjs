@@ -105,7 +105,7 @@ function createFakeDshAcpRunner() {
   }
 }
 
-test("hosts/mcp JSON-RPC 暴露严格 10 个工具与 App 资源，端到端闭环 tw-unit -> tw-dispatch -> tw-submit -> 唤醒", async () => {
+test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭环 tw-unit -> tw-dispatch -> tw-submit -> 唤醒", async () => {
   await withTempEnv(async ({ projectRoot, env }) => {
     const configStore = createAgyConfigStore({ env })
     await configStore.save({
@@ -152,7 +152,7 @@ test("hosts/mcp JSON-RPC 暴露严格 10 个工具与 App 资源，端到端闭�
       readLeadConvIdFn: () => "lead-conv-1",
     })
 
-    // 1. 协议握手与工具清单断言（严格 10 个）
+    // 1. 协议握手与工具清单断言（严格 8 个）
     const initRes = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
     assert.equal(initRes.result.serverInfo.name, "team-work-runtime")
 
@@ -161,7 +161,7 @@ test("hosts/mcp JSON-RPC 暴露严格 10 个工具与 App 资源，端到端闭�
 
     const listRes = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 3, method: "tools/list" })
     const listedNames = listRes.result.tools.map((t) => t.name)
-    assert.equal(listedNames.length, 10)
+    assert.equal(listedNames.length, 8)
     assert.deepEqual(listedNames, [...MCP_TOOL_NAMES])
 
     const resList = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 4, method: "resources/list" })
@@ -222,27 +222,27 @@ test("hosts/mcp JSON-RPC 暴露严格 10 个工具与 App 资源，端到端闭�
     assert.equal(memberTryDispatch.result.isError, true)
     assert.equal(memberTryDispatch.result.structuredContent.code, "FORBIDDEN_FOR_MEMBER")
 
-    // 4. 成员调用 agent-followup / agent-spawn 亦被拦
+    // 4. 成员调用 agent-dispatch 亦被拦
     const memberTrySpawn = await srv.handleJsonRpcMessage({
       jsonrpc: "2.0",
       id: 9,
       method: "tools/call",
       params: {
-        name: "agent-spawn",
-        arguments: { tasks: [{ prompt: "test", station: "scout" }] },
+        name: "agent-dispatch",
+        arguments: { action: "spawn", tasks: [{ prompt: "test", station: "scout" }] },
       },
     })
     assert.equal(memberTrySpawn.result.structuredContent.code, "FORBIDDEN_FOR_MEMBER")
 
-    // 5. Lead 用 agent-followup 试图介入 mode="managed" 会话，必须 Fail-Closed 拒绝 MANAGED_SESSION_FORBIDDEN
+    // 5. Lead 用 agent-dispatch(followup) 试图介入 mode="managed" 会话，必须 Fail-Closed 拒绝 MANAGED_SESSION_FORBIDDEN
     currentCallerConv = "lead-conv-1"
     const leadTryFollowManaged = await srv.handleJsonRpcMessage({
       jsonrpc: "2.0",
       id: 10,
       method: "tools/call",
       params: {
-        name: "agent-followup",
-        arguments: { sessionId: childSessionKey, prompt: "hi" },
+        name: "agent-dispatch",
+        arguments: { action: "followup", sessionId: childSessionKey, prompt: "hi" },
       },
     })
     assert.equal(leadTryFollowManaged.result.isError, true)
@@ -342,14 +342,15 @@ test("hosts/mcp 自由探索（拒绝旧 tier、冷重启拦截 managed 与未�
       resolveCallerConvId: () => "lead-conv-2",
     })
 
-    // 1. agent-spawn 携带废弃的 tier 参数被明确拒绝
+    // 1. agent-dispatch(spawn) 携带废弃的 tier 参数被明确拒绝
     const tierReject = await srv.handleJsonRpcMessage({
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
       params: {
-        name: "agent-spawn",
+        name: "agent-dispatch",
         arguments: {
+          action: "spawn",
           projectRoot,
           tasks: [{ prompt: "look", tier: "junior" }],
         },
@@ -364,8 +365,8 @@ test("hosts/mcp 自由探索（拒绝旧 tier、冷重启拦截 managed 与未�
       id: 2,
       method: "tools/call",
       params: {
-        name: "agent-followup",
-        arguments: { sessionId: "agy:legacy-managed-9", prompt: "poke" },
+        name: "agent-dispatch",
+        arguments: { action: "followup", sessionId: "agy:legacy-managed-9", prompt: "poke" },
       },
     })
     assert.equal(coldManagedReject.result.structuredContent.code, "MANAGED_SESSION_FORBIDDEN")
@@ -375,22 +376,22 @@ test("hosts/mcp 自由探索（拒绝旧 tier、冷重启拦截 managed 与未�
       id: 3,
       method: "tools/call",
       params: {
-        name: "agent-followup",
-        arguments: { sessionId: "agy:unknown-77", prompt: "poke" },
+        name: "agent-dispatch",
+        arguments: { action: "followup", sessionId: "agy:unknown-77", prompt: "poke" },
       },
     })
     assert.equal(unknownReject.result.structuredContent.code, "SESSION_NOT_DIRECT")
 
-    // 3. agent-models 正常返回全部在线模型（含未配进 stations 的 claude-sonnet-4-6）与覆盖警告
+    // 3. tw-board({ refresh: true }) 正常返回全部在线模型（含未配进 stations 的 claude-sonnet-4-6）与覆盖警告
     const modelsRes = await srv.handleJsonRpcMessage({
       jsonrpc: "2.0",
       id: 4,
       method: "tools/call",
-      params: { name: "agent-models", arguments: {} },
+      params: { name: "tw-board", arguments: { refresh: true } },
     })
     assert.equal(modelsRes.result.structuredContent.ok, true)
-    assert.ok(modelsRes.result.structuredContent.models.some((m) => m.model === "claude-sonnet-4-6"))
-    assert.equal(modelsRes.result.structuredContent.coverageWarning.code, "station_coverage_weak")
+    assert.ok(modelsRes.result.structuredContent.roster.models.some((m) => m.model === "claude-sonnet-4-6"))
+    assert.equal(modelsRes.result.structuredContent.alerts[0]?.code, "station_coverage_weak")
 
     // 4. tw-app-config action=get 正常读取且包含全部在线模型；action=save 在 TWR_DISABLE_APP_WRITE_TOOLS=1 下被拒 APP_WRITE_DISABLED
     const appGet = await srv.handleJsonRpcMessage({
@@ -444,8 +445,8 @@ test("hosts/mcp 自由探索（拒绝旧 tier、冷重启拦截 managed 与未�
       id: 9,
       method: "tools/call",
       params: {
-        name: "agent-spawn",
-        arguments: { projectRoot, tasks: [{ prompt: "demo", model: "tier:junior" }] },
+        name: "agent-dispatch",
+        arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "demo", model: "tier:junior" }] },
       },
     })
     assert.equal(legacyTierModel.result.isError, true)
@@ -560,7 +561,7 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
       jsonrpc: "2.0",
       id: 5,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionId: "dir-cold-1", prompt: "继续检查" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionId: "dir-cold-1", prompt: "继续检查" } },
     })
     assert.equal(fuRes.result.structuredContent.ok, true)
     assert.equal(fuRes.result.structuredContent.sessionKey, "agy:dir-cold-1")
@@ -596,7 +597,7 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
       jsonrpc: "2.0",
       id: 6,
       method: "tools/call",
-      params: { name: "agent-spawn", arguments: { projectRoot, tasks: [{ prompt: "hello", station: "scout" }] } },
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "hello", station: "scout" }] } },
     })
     assert.equal(sendTurnCalledAfterFail, false)
     assert.equal(failedSpawn.result.structuredContent.members[0].status, "failed")
@@ -606,7 +607,7 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
       jsonrpc: "2.0",
       id: 61,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: `agy:${createdOnFailReg}`, prompt: "绕过续派" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: `agy:${createdOnFailReg}`, prompt: "绕过续派" } },
     })
     assert.equal(followFailedSpawn.result.isError, true)
     assert.equal(followFailedSpawn.result.structuredContent.code, "SESSION_NOT_DIRECT")
@@ -659,7 +660,7 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
     assert.match(outText, /"id":1/)
     assert.match(outText, /-32600/)
 
-    // F. 同载荷并发调用拒绝猜测消费（AMBIGUOUS_CALL_BINDING）；缺失调用身份调敏感工具 Fail-Closed CALLER_IDENTITY_REQUIRED
+    // F. 同载荷并发调用拒绝猜测消费（AMBIGUOUS_CALL_BINDING）；无身份默认按 Lead 放行，tw-submit 仍拦 MISSING_CALLER_SESSION，已知成员仍拦 FORBIDDEN_FOR_MEMBER
     const samePayload = { projectRoot, taskId: "t-race", reviewId: revObj.reviewId, status: "completed", verdict: "approved", summary: "同结论" }
     await memberRegistry.recordCallerBinding("same-conv-1", "tw-submit", samePayload, { attemptId: seats[0].attemptId })
     await memberRegistry.recordCallerBinding("same-conv-2", "tw-submit", samePayload, { attemptId: seats[1].attemptId })
@@ -675,14 +676,108 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
       sidecarClient,
       runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
     })
-    const anonTry = await anonSrv.handleJsonRpcMessage({
+    const anonUnitTry = await anonSrv.handleJsonRpcMessage({
       jsonrpc: "2.0",
       id: 90,
       method: "tools/call",
       params: { name: "tw-unit", arguments: { projectRoot, taskId: "t-anon", action: "add", unit: { id: "u1", title: "q", writeScope: [] } } },
     })
-    assert.equal(anonTry.result.isError, true)
-    assert.equal(anonTry.result.structuredContent.code, "CALLER_IDENTITY_REQUIRED")
+    assert.equal(anonUnitTry.result.structuredContent.ok, true)
+
+    const anonSubmitTry = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 91,
+      method: "tools/call",
+      params: { name: "tw-submit", arguments: { projectRoot, taskId: "t-anon", unitId: "u1", status: "completed", summary: "unauth" } },
+    })
+    assert.equal(anonSubmitTry.result.isError, true)
+    assert.equal(anonSubmitTry.result.structuredContent.code, "MISSING_CALLER_SESSION")
+
+    // 非 tw-submit 工具在消费绑定遇到 AMBIGUOUS_CALL_BINDING 时降级放行（不阻断 Lead），tw-submit 仍严格拒绝
+    const ambigUnitArgs = { projectRoot, taskId: "t-anon", action: "add", unit: { id: "u2", title: "q2", writeScope: [] } }
+    await memberRegistry.recordCallerBinding("lead-amb-1", "tw-unit", ambigUnitArgs)
+    await memberRegistry.recordCallerBinding("lead-amb-2", "tw-unit", ambigUnitArgs)
+    const ambigUnitRes = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 92,
+      method: "tools/call",
+      params: { name: "tw-unit", arguments: ambigUnitArgs },
+    })
+    assert.equal(ambigUnitRes.result.structuredContent.ok, true)
+
+    await memberRegistry.recordCallerBinding("same-conv-1", "tw-submit", samePayload, { attemptId: seats[0].attemptId })
+    await memberRegistry.recordCallerBinding("same-conv-2", "tw-submit", samePayload, { attemptId: seats[1].attemptId })
+    const ambigSubmitRes = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 93,
+      method: "tools/call",
+      params: { name: "tw-submit", arguments: samePayload },
+    })
+    assert.equal(ambigSubmitRes.result.isError, true)
+    assert.equal(ambigSubmitRes.result.structuredContent.code, "AMBIGUOUS_CALL_BINDING")
+
+    // agent-dispatch(spawn) 校验 JSON 字符串透传 tier / 非法 JSON / 含空格字符串禁兜底 agy，并支持合法 JSON 对象串
+    const spawnJsonTier = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 94,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "bad", model: '{"tier":"high","provider":"openai","model":"gpt-5"}' }] } },
+    })
+    assert.equal(spawnJsonTier.result.isError, true)
+    assert.equal(spawnJsonTier.result.structuredContent.code, "INVALID_PARAMS")
+
+    const spawnBadJson = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 95,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "bad", model: "{broken json" }] } },
+    })
+    assert.equal(spawnBadJson.result.isError, true)
+    assert.equal(spawnBadJson.result.structuredContent.code, "INVALID_PARAMS")
+
+    const spawnSpaceStr = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 96,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "bad", model: "claude opus" }] } },
+    })
+    assert.equal(spawnSpaceStr.result.isError, true)
+    assert.equal(spawnSpaceStr.result.structuredContent.code, "INVALID_PARAMS")
+
+    await configStore.save(
+      {
+        schema: "twr/v4-host-config",
+        stations: { scout: { provider: "agy", model: "gemini-3.1-pro-high" } },
+        runtime: { logLevel: "off" },
+      },
+      { forceOverwrite: true },
+    )
+    const spawnValidJson = await anonSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 97,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "ok", model: '{"provider":"agy","model":"gemini-3.1-pro-high"}' }] } },
+    })
+    assert.equal(spawnValidJson.result.structuredContent.ok, true, JSON.stringify(spawnValidJson.result.structuredContent))
+
+    // 已知受管成员（经环境变量身份）调用 tw-unit 仍严格拦截 FORBIDDEN_FOR_MEMBER
+    const memberUnitSrv = createMcpServer({
+      env: { ...env, ANTIGRAVITY_CONVERSATION_ID: ownerConv },
+      configStore,
+      memberRegistry,
+      sidecarClient,
+      runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
+    })
+    const memberUnitTry = await memberUnitSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 98,
+      method: "tools/call",
+      params: { name: "tw-unit", arguments: { projectRoot, taskId: "t-anon", action: "add", unit: { id: "u3", title: "q3", writeScope: [] } } },
+    })
+    assert.equal(memberUnitTry.result.isError, true)
+    assert.equal(memberUnitTry.result.structuredContent.code, "FORBIDDEN_FOR_MEMBER")
+    await memberUnitSrv.close()
+
     await anonSrv.close()
 
     await srv.close()
@@ -724,7 +819,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "agent-spawn", arguments: { projectRoot, tasks: [{ prompt: "hi", model: { provider: "agy", model: "tier:junior" } }] } },
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "hi", model: { provider: "agy", model: "tier:junior" } }] } },
     })
     assert.equal(objTier.result.isError, true)
     assert.match(objTier.result.structuredContent.message, /废除|INVALID_MODEL/i)
@@ -761,8 +856,8 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
     assert.equal(betaReadAlpha.result.structuredContent.code, "FORBIDDEN_LEAD_MISMATCH")
 
     activeLead = "lead-alpha"
-    await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "agent-followup", arguments: { sessionId: "c-m1", prompt: "r1" } } })
-    await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "agent-followup", arguments: { sessionId: "c-m2", prompt: "r2" } } })
+    await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "agent-dispatch", arguments: { action: "followup", sessionId: "c-m1", prompt: "r1" } } })
+    await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "agent-dispatch", arguments: { action: "followup", sessionId: "c-m2", prompt: "r2" } } })
     const mergedBatch = await srv.handleJsonRpcMessage({
       jsonrpc: "2.0",
       id: 5,
@@ -814,14 +909,23 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
     assert.equal(revWake.status, "failed")
     assert.equal(revWake.submitted, false)
 
-    // 4. 活跃成员 260 条不被淘汰，损坏 member-convs.json 直接拒写
+    // 4. 活跃成员 260 条不被淘汰；损坏 member-convs.json 在锁内备份重建且局部坏条目不丢健康成员
     const reg2 = createMemberRegistry({ env: { ...env, TWR_MEMBER_CONVS_PATH: path.join(projectRoot, "m-260.json") } })
     for (let i = 0; i < 260; i += 1) {
       await reg2.registerMemberSession({ mode: "managed", sessionKey: `agy:act-${i}`, hostSessionId: `act-${i}`, platform: "agy" })
     }
     assert.ok(await reg2.lookupMemberByConvId("act-0"))
+    const partialObj = JSON.parse(await fsp.readFile(reg2.memberConvsPath, "utf8"))
+    partialObj.members["agy:corrupt-entry"] = { mode: "managed", sessionKey: "agy:corrupt-entry" }
+    await fsp.writeFile(reg2.memberConvsPath, JSON.stringify(partialObj), "utf8")
+    assert.ok(await reg2.lookupMemberByConvId("act-0"))
+    assert.equal(await reg2.lookupMemberByConvId("corrupt-entry"), null)
+    const dirAfterPartial = await fsp.readdir(projectRoot)
+    assert.ok(dirAfterPartial.some((f) => f.startsWith("m-260.json.corrupt-")))
+
     await fsp.writeFile(reg2.memberConvsPath, "{ corrupt-json", "utf8")
-    await assert.rejects(() => reg2.registerMemberSession({ mode: "direct", sessionKey: "agy:new-1", hostSessionId: "new-1" }), (e) => e?.code === "MEMBER_REGISTRY_CORRUPT")
+    assert.equal(await reg2.registerMemberSession({ mode: "direct", sessionKey: "agy:new-1", hostSessionId: "new-1" }), true)
+    assert.equal((await reg2.lookupMemberByConvId("new-1"))?.sessionKey, "agy:new-1")
 
     // 5. 端到端真实 ACP -> Orchestrator -> MCP -> appendStreamEvent 脱敏观测流链路
     const { DshAcpRunner } = await import("../transport/runners/dsh-acp.mjs")
@@ -872,7 +976,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
       jsonrpc: "2.0",
       id: 20,
       method: "tools/call",
-      params: { name: "agent-spawn", arguments: { projectRoot, tasks: [{ prompt: "build", model: "deepseek/deepseek-chat" }] } },
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "build", model: "deepseek/deepseek-chat" }] } },
     })
     assert.equal(acpSpawnRes.result.structuredContent.ok, true)
     await acpSrv.close()
@@ -975,7 +1079,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
       jsonrpc: "2.0",
       id: 40,
       method: "tools/call",
-      params: { name: "agent-spawn", arguments: { projectRoot, tasks: [{ prompt: "reject me", station: "scout" }] } },
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "reject me", station: "scout" }] } },
     })
     assert.equal(rejSpawn.result.structuredContent.members[0].sessionKey, null)
     assert.ok(rejCreatedId)
@@ -983,7 +1087,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
       jsonrpc: "2.0",
       id: 401,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: `agy:${rejCreatedId}`, prompt: "follow rejected" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: `agy:${rejCreatedId}`, prompt: "follow rejected" } },
     })
     assert.equal(followRejTry.result.isError, true)
     assert.equal(followRejTry.result.structuredContent.code, "SESSION_NOT_DIRECT")
@@ -991,7 +1095,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
       jsonrpc: "2.0",
       id: 41,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "agy:orphan-1", prompt: "hijack" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "agy:orphan-1", prompt: "hijack" } },
     })
     assert.equal(orphanTry.result.isError, true)
     assert.equal(orphanTry.result.structuredContent.code, "FORBIDDEN_LEAD_MISMATCH")
@@ -1019,7 +1123,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
     // 直派续聊重新激活 active: true，且持久化归属篡改后批次查询立刻拒绝
     await memberRegistry.markMemberSessionSettled("agy:c-m1")
     assert.equal((await memberRegistry.lookupMemberByConvId("c-m1")).active, false)
-    await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 50, method: "tools/call", params: { name: "agent-followup", arguments: { sessionId: "c-m1", prompt: "reactivate" } } })
+    await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 50, method: "tools/call", params: { name: "agent-dispatch", arguments: { action: "followup", sessionId: "c-m1", prompt: "reactivate" } } })
     assert.equal((await memberRegistry.lookupMemberByConvId("c-m1")).active, true)
     await memberRegistry.registerMemberSession({
       mode: "direct",
@@ -1112,6 +1216,8 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
           }
         } else if (msg.method === "session/prompt") {
           pendingPromptId = msg.id
+        } else if (msg.method === "dsh/session_status") {
+          s2c.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "session_status unavailable" } }) + "\n")
         }
       }
     })
@@ -1158,7 +1264,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-high-1", prompt: "continue cold" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-high-1", prompt: "continue cold" } },
     })
     assert.equal(coldFu.result.structuredContent.ok, true)
     assert.ok(seenMethods.includes("session/resume"), "dsh-acp 冷恢复直派必须发送 session/resume")
@@ -1181,7 +1287,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-high-1", prompt: "reject me" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-high-1", prompt: "reject me" } },
     })
     assert.equal(rejFu.result.structuredContent.ok, false)
     assert.equal(rejFu.result.structuredContent.confirmedNotStarted, true)
@@ -1217,7 +1323,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 201,
       method: "tools/call",
-      params: { name: "agent-spawn", arguments: { projectRoot, tasks: [{ prompt: "direct turn1", station: "scout" }] } },
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "direct turn1", station: "scout" }] } },
     })
     assert.equal(spawnTurn1.result.structuredContent.ok, true)
     const spawnedSk1 = spawnTurn1.result.structuredContent.members[0].sessionKey
@@ -1257,7 +1363,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 21,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-active-1", prompt: "reject first resume" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-active-1", prompt: "reject first resume" } },
     })
     assert.equal(coldActRej.result.structuredContent.confirmedNotStarted, true)
     const afterActRej = await memberRegistry.lookupSessionRecord("dsh:cold-active-1")
@@ -1271,7 +1377,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 22,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-active-1", prompt: "retry resume" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-active-1", prompt: "retry resume" } },
     })
     assert.equal(retryResumeOk.result.structuredContent.ok, true)
     assert.ok(seenMethods.includes("session/resume"), "首次 resume 被拒后下次重试仍必须走 session/resume")
@@ -1296,7 +1402,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 23,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-inactive-panel", prompt: "reject" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-inactive-panel", prompt: "reject" } },
     })
     const panelSaved = JSON.parse(await fsp.readFile(memberRegistry.panelStatePath, "utf8"))
     assert.equal(panelSaved.sessions["cold-inactive-panel"]?.status, "done", "回滚非活跃会话时面板状态必须保持 done")
@@ -1373,7 +1479,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 3,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-high-1", prompt: "in flight on passive disconnect" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-high-1", prompt: "in flight on passive disconnect" } },
     })
     assert.equal(thirdFu.result.structuredContent.ok, true)
     activeAcpDuplex.emit("close")
@@ -1388,7 +1494,7 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
       jsonrpc: "2.0",
       id: 28,
       method: "tools/call",
-      params: { name: "agent-followup", arguments: { sessionKey: "dsh:cold-high-1", prompt: "reject while protected" } },
+      params: { name: "agent-dispatch", arguments: { action: "followup", sessionKey: "dsh:cold-high-1", prompt: "reject while protected" } },
     })
     assert.equal(failProtectedRej.result.structuredContent.outcome, "rejected")
     assert.equal(failProtectedRej.result.structuredContent.confirmedNotStarted, true)
@@ -1469,5 +1575,198 @@ test("MCP/Orchestrator 恢复与排空加固：直派冷恢复继承高代次与
     await drainPromise
     assert.equal(pollerSideEffectDone, true, "阻塞中的 poller.tick() 及其异步唤醒副作用必须被 orchestrator.drain() 等完")
     tickOrch.close()
+
+    // 5. configStore.getAgyNotStartedMs() 动态配置透传至 createOrchestrator
+    const cfgPassStore = createAgyConfigStore({ env: { ...env, TWR_AGY_STATIONS_PATH: path.join(projectRoot, "cfg-pass.json") } })
+    await cfgPassStore.save({
+      schema: "twr/v4-host-config",
+      stations: { scout: { provider: "agy", model: "gemini-3.1-pro-high" } },
+      runtime: { logLevel: "off", agyNotStartedTimeoutMs: 25_000 },
+    })
+    assert.equal(cfgPassStore.getAgyNotStartedMs(), 25_000)
+    const observedTimeouts = []
+    const origGetNotStarted = cfgPassStore.getAgyNotStartedMs
+    cfgPassStore.getAgyNotStartedMs = () => {
+      const val = origGetNotStarted()
+      observedTimeouts.push(val)
+      return val
+    }
+    const cfgPassSidecar = createFakeSidecarClient()
+    const cfgPassSrv = createMcpServer({
+      env,
+      configStore: cfgPassStore,
+      memberRegistry,
+      sidecarClient: cfgPassSidecar,
+      runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient: cfgPassSidecar, stationsPath: () => cfgPassStore.configPath })],
+      resolveCallerConvId: () => "lead-cfg-pass",
+    })
+    const cfgSpawn = await cfgPassSrv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 301,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "spawn", projectRoot, tasks: [{ prompt: "check timeout config", station: "scout" }] } },
+    })
+    assert.equal(cfgSpawn.result.structuredContent.ok, true)
+    const cfgHostId = cfgSpawn.result.structuredContent.members[0].sessionKey.split(":")[1]
+    cfgPassSidecar.stateBySession.set(cfgHostId, { exists: true, runState: "RUN_STATE_IDLE", running: false, stepCount: 0, assistantCount: 0 })
+    await cfgPassSrv.orchestrator.tickPollers()
+    assert.ok(observedTimeouts.includes(25_000), `Orchestrator 必须实时读取 configStore.getAgyNotStartedMs()，实际=${JSON.stringify(observedTimeouts)}`)
+    await cfgPassStore.save({
+      schema: "twr/v4-host-config",
+      stations: { scout: { provider: "agy", model: "gemini-3.1-pro-high" } },
+      runtime: { logLevel: "off", agyNotStartedTimeoutMs: 42_000 },
+    })
+    await cfgPassSrv.orchestrator.tickPollers()
+    assert.ok(observedTimeouts.includes(42_000), `动态保存后 Orchestrator 必须读到最新 42_000，实际=${JSON.stringify(observedTimeouts)}`)
+    await cfgPassSrv.close()
+  })
+})
+
+test("直派合并回归：agent-dispatch 扁平单任务/字符串容错/cancel、纯只读 agent-status 拒 cancel 与废弃旧工具拒收", async () => {
+  await withTempEnv(async ({ projectRoot, env }) => {
+    const configStore = createAgyConfigStore({ env })
+    await configStore.save({
+      schema: "twr/v4-host-config",
+      stations: {
+        scout: { provider: "agy", model: "gemini-3.1-pro-high" },
+        reviewer: [
+          { provider: "agy", model: "gemini-3.1-pro-high" },
+          { provider: "agy", model: "claude-sonnet-4-6" },
+        ],
+        expert: { provider: "agy", model: "claude-sonnet-4-6" },
+      },
+      runtime: { logLevel: "off" },
+    })
+    const memberRegistry = createMemberRegistry({ env })
+    const sidecarClient = createFakeSidecarClient()
+    const { AgyConvRunner } = await import("../transport/runners/agy-conv.mjs")
+    let activeLead = "lead-direct-1"
+    const srv = createMcpServer({
+      env,
+      configStore,
+      memberRegistry,
+      sidecarClient,
+      runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
+      resolveCallerConvId: () => activeLead,
+    })
+
+    // 1. 扁平单任务 spawn 成功
+    const flatRes = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "agent-dispatch",
+        arguments: {
+          action: "spawn",
+          projectRoot,
+          station: "scout",
+          title: "扁平单测",
+          prompt: "检查状态流转",
+        },
+      },
+    })
+    assert.equal(flatRes.result.structuredContent.ok, true)
+    assert.equal(flatRes.result.structuredContent.members.length, 1)
+    const flatSessionKey = flatRes.result.structuredContent.members[0].sessionKey
+    assert.ok(flatSessionKey)
+
+    // 2. tasks 支持序列化 JSON 数组字符串（容错绕过数组嵌对象序列化限制）
+    const jsonTasksRes = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: {
+        name: "agent-dispatch",
+        arguments: {
+          action: "spawn",
+          projectRoot,
+          tasks: JSON.stringify([{ prompt: "字符串数组项1", station: "scout", title: "j1" }]),
+        },
+      },
+    })
+    assert.equal(jsonTasksRes.result.structuredContent.ok, true)
+    assert.equal(jsonTasksRes.result.structuredContent.members.length, 1)
+
+    // 3. 参数冲突与坏参数拦截（同时传 prompt 与 tasks / 坏 JSON / 空入参 / 未知 action）
+    for (const [idx, badArgs] of [
+      { action: "spawn", prompt: "p", tasks: [{ prompt: "q" }] },
+      { action: "spawn", tasks: [{ prompt: "q", station: "tier:junior" }] },
+      { action: "spawn", tasks: "{bad json" },
+      { action: "spawn" },
+      { action: "unknown-act" },
+    ].entries()) {
+      const badRes = await srv.handleJsonRpcMessage({
+        jsonrpc: "2.0",
+        id: 10 + idx,
+        method: "tools/call",
+        params: { name: "agent-dispatch", arguments: badArgs },
+      })
+      assert.equal(badRes.result.isError, true)
+      assert.equal(badRes.result.structuredContent.code, "INVALID_PARAMS")
+    }
+
+    // 4. agent-status 严守纯只读：传 action="cancel" 必须直接拒收且零副作用
+    const statusCancelReject = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 20,
+      method: "tools/call",
+      params: { name: "agent-status", arguments: { sessionKey: flatSessionKey, action: "cancel" } },
+    })
+    assert.equal(statusCancelReject.result.isError, true)
+    assert.equal(statusCancelReject.result.structuredContent.code, "INVALID_PARAMS")
+    assert.equal((await memberRegistry.lookupMemberByConvId(flatSessionKey.split(":")[1])).active, true)
+
+    // 5. 跨 Lead 调用 agent-dispatch(cancel) 必须拦截 FORBIDDEN_LEAD_MISMATCH
+    activeLead = "lead-direct-other"
+    const crossCancelReject = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 21,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "cancel", sessionKey: flatSessionKey } },
+    })
+    assert.equal(crossCancelReject.result.isError, true)
+    assert.equal(crossCancelReject.result.structuredContent.code, "FORBIDDEN_LEAD_MISMATCH")
+
+    // 6. 原 Lead 调用 agent-dispatch(cancel) 正常取消，随后仅剩 status/result 可读
+    activeLead = "lead-direct-1"
+    const okCancel = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 22,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "cancel", sessionKey: flatSessionKey } },
+    })
+    assert.equal(okCancel.result.structuredContent.ok, true)
+
+    // 7. 尝试介入 managed 会话拦截 MANAGED_SESSION_FORBIDDEN
+    await memberRegistry.registerMemberSession({
+      mode: "managed",
+      sessionKey: "agy:managed-cancel-1",
+      hostSessionId: "managed-cancel-1",
+      platform: "agy",
+      attemptId: "att-m-1",
+      taskId: "t-m-1",
+    })
+    const managedCancel = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 23,
+      method: "tools/call",
+      params: { name: "agent-dispatch", arguments: { action: "cancel", sessionKey: "agy:managed-cancel-1" } },
+    })
+    assert.equal(managedCancel.result.isError, true)
+    assert.equal(managedCancel.result.structuredContent.code, "MANAGED_SESSION_FORBIDDEN")
+
+    // 8. 已删除的旧工具名（agent-models / agent-spawn / agent-followup）必须返回 -32602 未知工具错误
+    for (const [idx, legacyTool] of ["agent-models", "agent-spawn", "agent-followup"].entries()) {
+      const legacyRes = await srv.handleJsonRpcMessage({
+        jsonrpc: "2.0",
+        id: 30 + idx,
+        method: "tools/call",
+        params: { name: legacyTool, arguments: {} },
+      })
+      assert.equal(legacyRes.error?.code, -32602, `${legacyTool} 必须返回 -32602 未知工具错误`)
+    }
+
+    await srv.close()
   })
 })

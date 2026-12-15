@@ -131,7 +131,7 @@ test("rules/ 出厂规则完整，hosts/dsh 零 MCP 耦合，hosts/mcp 工具数
   }
 
   assert.equal(MCP_TOOL_NAMES.length <= 10, true)
-  assert.equal(MCP_TOOL_NAMES.length, 10)
+  assert.equal(MCP_TOOL_NAMES.length, 8)
 
   const twMcpBin = await readFile(path.join(projectRoot, "bin/tw-mcp.mjs"), "utf8")
   assert.match(twMcpBin, /from\s+["']\.\.\/hosts\/mcp\/server\.mjs["']/)

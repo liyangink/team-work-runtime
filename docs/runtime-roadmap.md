@@ -1,6 +1,16 @@
 # team-work-runtime Roadmap
 
-状态：**v3 工具中心重写进行中**（规约：[`runtime-v3-charter.md`](runtime-v3-charter.md)）。v2 未发布即冻结：V2-8 E2E 台账（20 项）的根因分析结论是 v2 契约设计（MemberReport 回显、EvidenceVerifier 职责、state.json 权威模型）制造了三层不可见校验与平行状态宇宙；继续修补的成本高于重写。**OpenCode PlatformPlugin（plugins/opencode/，约 2.6k 行）自 2026-08-21 冻结**：停止投入、不在 v3 打包清单，OpenCode 支持待 v3 核心稳定后按规约 §4 seam 另起薄适配器。首个 v3 平台绑定为 DSH。不可变规则见 [`AGENTS.md`](../AGENTS.md)，v2 历史设计文档已随实现清理（Git 历史可查；其 §7.3/§8.6/§11 已被 v3 规约替代），真实问题台账见 [`v2-e2e-findings.md`](v2-e2e-findings.md)。
+状态：**v4 跨宿主极简编排已落地，v4.1 收敛迭代进行中**（架构：[`twr-v4-architecture-design.md`](twr-v4-architecture-design.md)）。v2 未发布即冻结：V2-8 E2E 台账（20 项）的根因分析结论是 v2 契约设计（MemberReport 回显、EvidenceVerifier 职责、state.json 权威模型）制造了三层不可见校验与平行状态宇宙；继续修补的成本高于重写。**OpenCode PlatformPlugin（plugins/opencode/，约 2.6k 行）自 2026-08-21 冻结**：停止投入、不在 v3 打包清单，OpenCode 支持待核心稳定后按规约 §4 seam 另起薄适配器。首个平台绑定为 DSH。不可变规则见 [`AGENTS.md`](../AGENTS.md)，v2 历史设计文档已随实现清理（Git 历史可查；其 §7.3/§8.6/§11 已被 v3 规约替代），真实问题台账见 [`v2-e2e-findings.md`](v2-e2e-findings.md)。
+
+## v4 里程碑（跨宿主极简编排与 3+1 工具工作法）
+
+- **架构落地与分层隔离**：完成 `core/`、`runtime/`、`transport/`、`hosts/` 彻底分层；MCP Server 现已进一步收敛至 **8 个工具**（Lead `tw-board` / `tw-unit` / `tw-dispatch` + 成员 `tw-submit` + 自由探索 `agent-dispatch` / 纯只读 `agent-status` + 配置 `tw-config-open` / `tw-app-config`）；统一 6 工位花名册路由（`scout` / `architect` / `builder` / `reviewer` / `expert` / `default`）、非作者强制审查、DAG 写租约互斥与危险锁恢复、PreToolUse 成员防递归守卫及 Sidecar 实时观测流与异步唤醒。
+
+### v4.1 收敛迭代
+
+- **工具面与参数解析收敛**：将直派四工具合并精简为 `agent-dispatch`（`spawn`/`followup`/`cancel`，并支持顶层扁平单任务入参及序列化 JSON `tasks` 容错解析）与纯只读 `agent-status`（`status`/`result`），原查模能力并入 `tw-board({ refresh? })`；`tw-unit` 对 9 个单元字段实施显式 Schema（`additionalProperties: false`）与未定义字段拒绝，并在缺失 `focus` 时给出引导提示；`tw-dispatch(run)` 消费本轮 `focus` 快照注入 Owner 提示词；`modelOverride` / `models` / `agent-dispatch` 统一经 `parseModelSpecifier` 解析 JSON 对象串并封堵含非法字符串兜底；`tw-board(reportId)` 附带轻量只读 `taskSummary`。
+- **边界对齐与复审续派**：支持可选 `.team-work/tasks/<taskId>/charter.md` 边界文件在 Owner 与 Review 提示词双端只读路径注入；`tw-dispatch(review)` 支持按 `followupReviewId` / `seatSessionIds` 发起原席复审续派与近期外置报告索引；`cross` 定位为多视角非作者并发审查，不跨工位硬凑异构也不发单模告警；`board.mjs` 对在途关键发现与返工计数告警降噪。
+- **轻量显式身份与传输/配置加固**：废除 `CALLER_IDENTITY_REQUIRED`、`MEMBER_REGISTRY_CORRUPT` 与 `CALL_BIND_CORRUPT` 全局硬阻断，Lead 缺失调用身份按默认放行，已知受管成员与 `tw-submit`（`callerSessionKey` + `boundAttemptId`）保持严格拦截；`member-registry.mjs` 在 `withOwnerLock` 内双检备份并隔离坏条目，保留健康受管成员与 `AMBIGUOUS_CALL_BINDING` / `CALL_BIND_CAPACITY_OVERFLOW` 防护；`dsh-acp` 断连触发前精准探测 `dsh/session_status` 区分在跑/停写/未知态并防护关闭重连；AGY 启动保护默认窗口调整为 `180_000` ms 并经 `config-store.mjs` 的 `runtime.agyNotStartedTimeoutMs`（`[15_000, 600_000]`）动态透传；同步微调 `SKILL.md` 与 `rules/roles/expert.md` 协作准则。
 
 ## v3 里程碑（工具中心重写）
 

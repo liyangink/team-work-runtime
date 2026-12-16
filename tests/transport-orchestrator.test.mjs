@@ -2343,7 +2343,7 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
       return runner.readStations(ctx)
     },
     launch(req) {
-      launches.set(req.attemptId, { platform: runner.platform, prompt: req.prompt })
+      launches.set(req.attemptId, { platform: runner.platform, model: req.model, prompt: req.prompt })
       return runner.launch(req)
     },
   }))
@@ -2386,18 +2386,35 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
       { model: "agy/direct-test", prompt: " 原始 AGY 提示\n" },
       { model: "provider-a/direct-test", prompt: "原始 DSH 提示" },
       { station: "scout", prompt: "scout 原文" },
-      { station: " Station:scout ", model: "agy/direct-test", prompt: "显式工位优先" },
+      { station: " Station:scout ", model: "agy/direct-test", prompt: "精确模型覆盖且保留 scout 工位" },
+      { station: "builder", model: "agy/direct-test", prompt: "精确模型覆盖且保留 builder 工位" },
       { model: " Station: scout ", prompt: "模型串工位" },
       { station: "builder", model: "station:scout", prompt: "显式 builder 优先" },
     ].map(Object.freeze))
     const batch = await orch.spawnDirectBatch({ projectRoot: ws, members })
     assert.equal(batch.ok, true)
     assert.deepEqual(rosterReads, { dsh: 4, agy: 4 })
-    const hints = [agyHint, dshHint, "", "", "", dshHint]
+    const hints = [agyHint, dshHint, "", "", agyHint, "", dshHint]
+    const expectedSelection = [
+      ["agy", "direct-test"],
+      ["dsh", "direct-test"],
+      ["dsh", "fast-test"],
+      ["agy", "direct-test"],
+      ["agy", "direct-test"],
+      ["dsh", "fast-test"],
+      ["dsh", "build-test"],
+    ]
     for (const [i, member] of members.entries()) {
       const hint = hints[i]
-      assert.equal(launches.get(`${batch.batchId}-m${i + 1}`).prompt, hint ? `${member.prompt}\n\n${hint}` : member.prompt)
+      const launch = launches.get(`${batch.batchId}-m${i + 1}`)
+      assert.equal(launch.prompt, hint ? `${member.prompt}\n\n${hint}` : member.prompt)
+      assert.equal(launch.platform, expectedSelection[i][0])
+      assert.equal(launch.model?.model, expectedSelection[i][1])
     }
+    await assert.rejects(
+      () => orch.spawnDirectBatch({ projectRoot: ws, members: [{ station: "builder", model: "bad model", prompt: "坏模型不得静默回落" }] }),
+      (err) => err?.code === "INVALID_PARAMS",
+    )
   } finally {
     orch.close()
     await fsp.rm(ws, { recursive: true, force: true })

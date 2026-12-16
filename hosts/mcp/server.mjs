@@ -683,7 +683,7 @@ export function createMcpServer({
         const station =
           typeof t.station === "string" && t.station.trim()
             ? t.station.trim()
-            : (!normalizedModel ? defaultStation : null)
+            : (!isStationModel ? defaultStation : null)
         return {
           prompt: t.prompt,
           ...(t.title ? { title: t.title } : {}),

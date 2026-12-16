@@ -1832,7 +1832,18 @@ test("直派合并回归：agent-dispatch 扁平单任务/字符串容错/cancel
       runtime: { logLevel: "off" },
     })
     const memberRegistry = createMemberRegistry({ env })
-    const sidecarClient = createFakeSidecarClient()
+    const rawSidecarClient = createFakeSidecarClient()
+    const createdAgyPrompts = []
+    const sidecarClient = {
+      ...rawSidecarClient,
+      async request(method, params = {}) {
+        const res = await rawSidecarClient.request(method, params)
+        if (method === "agy/create_session") {
+          createdAgyPrompts.push({ sessionId: res.sessionId, model: params.model, prompt: params.prompt })
+        }
+        return res
+      },
+    }
     const { AgyConvRunner } = await import("../transport/runners/agy-conv.mjs")
     let activeLead = "lead-direct-1"
     const srv = createMcpServer({
@@ -1881,6 +1892,52 @@ test("直派合并回归：agent-dispatch 扁平单任务/字符串容错/cancel
     })
     assert.equal(jsonTasksRes.result.structuredContent.ok, true)
     assert.equal(jsonTasksRes.result.structuredContent.members.length, 1)
+
+    // 2.1 扁平单任务同时传 station: "builder" 与精确 model 时，按精确 model 派发并保留 builder 工位注入同平台 scout 提示
+    const overrideBuilderRes = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: {
+        name: "agent-dispatch",
+        arguments: {
+          action: "spawn",
+          projectRoot,
+          station: "builder",
+          model: "agy/claude-sonnet-4-6",
+          title: "精确模型覆盖builder",
+          prompt: "用指定模型执行builder任务",
+        },
+      },
+    })
+    assert.equal(overrideBuilderRes.result.structuredContent.ok, true)
+    const overrideBuilderMember = overrideBuilderRes.result.structuredContent.members[0]
+    assert.equal(overrideBuilderMember.platform, "agy")
+    assert.equal(overrideBuilderMember.model, "agy/claude-sonnet-4-6")
+    const builderCaptured = createdAgyPrompts.at(-1)
+    assert.match(builderCaptured.prompt, /优先选用同平台 scout 配置模型 agy\/gemini-3\.1-pro-high/)
+
+    // 2.2 批量任务带顶层 station: "scout" 且子任务指定精确 model 时，按精确 model 派发且保留 scout 工位（不注入二级 scout 提示）
+    const batchOverrideScoutRes = await srv.handleJsonRpcMessage({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: {
+        name: "agent-dispatch",
+        arguments: {
+          action: "spawn",
+          projectRoot,
+          station: "scout",
+          tasks: [{ title: "精确模型覆盖scout", model: "agy/claude-sonnet-4-6", prompt: "用指定模型执行scout任务" }],
+        },
+      },
+    })
+    assert.equal(batchOverrideScoutRes.result.structuredContent.ok, true)
+    const batchOverrideScoutMember = batchOverrideScoutRes.result.structuredContent.members[0]
+    assert.equal(batchOverrideScoutMember.platform, "agy")
+    assert.equal(batchOverrideScoutMember.model, "agy/claude-sonnet-4-6")
+    const scoutCaptured = createdAgyPrompts.at(-1)
+    assert.equal(scoutCaptured.prompt, "用指定模型执行scout任务")
 
     // 3. 参数冲突与坏参数拦截（同时传 prompt 与 tasks / 坏 JSON / 空入参 / 未知 action）
     for (const [idx, badArgs] of [

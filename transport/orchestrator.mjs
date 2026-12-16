@@ -2005,8 +2005,35 @@ export function createOrchestrator({
   }
 
   function resolveDirectMemberModel(spec, roster) {
-    if (typeof spec?.station === "string" && spec.station.trim()) {
-      const stationName = spec.station.trim().replace(/^station:/i, "")
+    const explicitStation =
+      typeof spec?.station === "string" && spec.station.trim()
+        ? spec.station.trim().replace(/^station:/i, "")
+        : null
+    const isStationModel = typeof spec?.model === "string" && spec.model.trim().toLowerCase().startsWith("station:")
+    const modelStation = isStationModel ? spec.model.trim().slice("station:".length).trim() : null
+    const hasExplicitModel =
+      !isStationModel &&
+      (Boolean(spec?.provider) ||
+        (spec?.model !== undefined && spec?.model !== null && !(typeof spec.model === "string" && !spec.model.trim())))
+
+    if (hasExplicitModel) {
+      const modelObj =
+        spec?.provider || (spec?.model && typeof spec.model === "object")
+          ? normalizeModelEntry(
+              spec.model && typeof spec.model === "object"
+                ? spec.model
+                : { provider: spec.provider, model: spec.model, effort: spec.effort },
+              { runnerId: "direct" },
+            )
+          : parseModelSpecifier(spec?.model)
+      if (!modelObj) {
+        throw new StoreError("INVALID_PARAMS", "agent-dispatch 成员必须提供 station 或有效 model")
+      }
+      return { model: modelObj, effectiveStation: explicitStation }
+    }
+
+    const stationName = explicitStation || modelStation
+    if (stationName) {
       let pool = roster.stations?.[stationName] ?? []
       if (pool.length === 0 && FALLBACK_ELIGIBLE_STATIONS.has(stationName)) {
         pool = roster.stations?.default ?? []
@@ -2018,22 +2045,8 @@ export function createOrchestrator({
       }
       return { model: pool[0], effectiveStation: stationName }
     }
-    if (typeof spec?.model === "string" && spec.model.trim().toLowerCase().startsWith("station:")) {
-      const stationName = spec.model.trim().slice("station:".length).trim()
-      return resolveDirectMemberModel({ station: stationName }, roster)
-    }
-    const modelObj = spec?.provider || (spec?.model && typeof spec.model === "object")
-      ? normalizeModelEntry(
-          spec.model && typeof spec.model === "object"
-            ? spec.model
-            : { provider: spec.provider, model: spec.model, effort: spec.effort },
-          { runnerId: "direct" },
-        )
-      : parseModelSpecifier(spec?.model)
-    if (!modelObj) {
-      throw new StoreError("INVALID_PARAMS", "agent-dispatch 成员必须提供 station 或有效 model")
-    }
-    return { model: modelObj, effectiveStation: null }
+
+    throw new StoreError("INVALID_PARAMS", "agent-dispatch 成员必须提供 station 或有效 model")
   }
 
   function pruneRetainedBatches() {

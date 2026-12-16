@@ -176,6 +176,9 @@ export class AgyConvRunner {
       if (!normalizedModel?.model) {
         return { outcome: "rejected", confirmedNotStarted: true, error: "AGY 新建会话缺少有效 model" }
       }
+      if (typeof req?.prompt !== "string" || !req.prompt.trim()) {
+        return { outcome: "rejected", confirmedNotStarted: true, error: "AGY 新建会话缺少非空 prompt" }
+      }
       const leadConversationId = req?.leadContext?.conversationId
       if (typeof leadConversationId !== "string" || !leadConversationId.trim()) {
         return {
@@ -188,14 +191,14 @@ export class AgyConvRunner {
 
       let created
       try {
-        // 先仅创建空白对话拿到 sessionId，严格完成 onBound 绑定校验后再投递业务正文（P0-06）
+        // 一步创建对话并直接投递首轮 prompt，确保 AGY 立即启动执行（随后登记防递归绑定）
         created = await this.#client.request(
           "agy/create_session",
           {
             leadConversationId: leadConversationId.trim(),
             title: req.title,
             model: normalizedModel.model,
-            createOnly: true,
+            prompt: req.prompt,
             ...(req.tags ? { tags: req.tags } : {}),
           },
           { timeoutMs: this.#createTimeoutMs, timeoutCode: "AGY_CREATE_UNKNOWN" },
@@ -227,28 +230,6 @@ export class AgyConvRunner {
         hostSessionId,
       }
       await req.onBound?.(sessionRef)
-      try {
-        await this.#client.request(
-          "agy/send_turn",
-          { sessionId: hostSessionId, prompt: req.prompt },
-          { timeoutMs: this.#sendTimeoutMs, timeoutCode: "AGY_SEND_UNKNOWN" },
-        )
-      } catch (err) {
-        if (err?.confirmedNotStarted === true || EXPLICIT_REJECT_CODES.has(err?.code)) {
-          return {
-            outcome: "rejected",
-            confirmedNotStarted: true,
-            ...(err?.code ? { code: err.code } : {}),
-            error: err.message,
-          }
-        }
-        return {
-          outcome: "unknown",
-          sessionKey,
-          session: sessionRef,
-          error: `AGY 会话已绑定但首轮正文投递状态未知：${err.message}`,
-        }
-      }
       this.#logger?.info?.("agy-session-created", { hostSessionId, model: normalizedModel.model })
       return { outcome: "accepted", sessionKey, session: sessionRef, model: normalizedModel }
     }
@@ -269,7 +250,11 @@ export class AgyConvRunner {
       try {
         await this.#client.request(
           "agy/send_turn",
-          { sessionId: hostSessionId, prompt: req.prompt },
+          {
+            sessionId: hostSessionId,
+            prompt: req.prompt,
+            ...(normalizedModel?.model ? { model: normalizedModel.model } : {}),
+          },
           { timeoutMs: this.#sendTimeoutMs, timeoutCode: "AGY_SEND_UNKNOWN" },
         )
       } catch (err) {

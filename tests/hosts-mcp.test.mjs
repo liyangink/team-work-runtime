@@ -1,12 +1,15 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import fsp from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 
 import { createAgyConfigStore } from "../hosts/agy/config-store.mjs"
 import { writeConversationId } from "../hosts/agy/conv-map.mjs"
 import { createMemberRegistry } from "../hosts/agy/member-registry.mjs"
+import { buildWatchUrl, createAgyMcpAdapter, decorateAgyToolResult, extractHostSessionId } from "../hosts/agy/mcp-adapter.mjs"
 import { createMcpServer, MCP_TOOL_NAMES } from "../hosts/mcp/server.mjs"
 import { readTask } from "../runtime/store.mjs"
 
@@ -50,10 +53,11 @@ function createFakeSidecarClient() {
       }
       if (method === "agy/create_session") {
         const sessionId = `agy-conv-${++seq}`
+        const hasPrompt = typeof params?.prompt === "string" && params.prompt.trim().length > 0
         stateBySession.set(sessionId, {
           exists: true,
-          runState: "RUN_STATE_IDLE",
-          running: false,
+          runState: hasPrompt ? "RUN_STATE_RUNNING" : "RUN_STATE_IDLE",
+          running: hasPrompt,
           stepCount: 0,
           assistantCount: 0,
           lastReply: "",
@@ -104,6 +108,192 @@ function createFakeDshAcpRunner() {
     close() {},
   }
 }
+
+function callMcpTool(server, name, args = {}) {
+  return server.handleJsonRpcMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
+}
+
+test("hosts/mcp 通用模式只读、复用 DSH runner、不写宿主配置且无身份不能交卷", async () => {
+  await withTempEnv(async ({ env, home, projectRoot }) => {
+    Object.assign(env, {
+      TWR_ACP_SOCKET: ` ${path.join(home, "custom.sock")} `,
+      TWR_STALL_MS: "10000",
+      ANTIGRAVITY_CONVERSATION_ID: "ignored-host-id",
+    })
+    const srv = createMcpServer({ env, runners: [createFakeDshAcpRunner()] })
+    try {
+      const init = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 1, method: "initialize" })
+      assert.match(init.result.instructions, /无主动唤醒推送/)
+      assert.match(init.result.instructions, /严禁循环轮询/)
+      assert.match(init.result.instructions, /手动调用 tw-board 或 agent-status 查询一次/)
+      const listed = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 2, method: "resources/list" })
+      const read = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: listed.result.resources[0].uri } })
+      assert.match(read.result.contents[0].text, /tw-app-config/)
+
+      for (const [name, args] of [["tw-config-open", {}], ["tw-app-config", { action: "get" }]]) {
+        const { result: { structuredContent: state } } = await callMcpTool(srv, name, args)
+        assert.equal(state.ok, true)
+        assert.equal(state.readOnlyMode, true)
+        assert.equal(state.exists, false)
+        assert.equal(state.configPath, "")
+        assert.equal(state.runtimeSettingsPath, "")
+        assert.equal(state.corrupt, null)
+        assert.equal(state.updatedAt, null)
+        assert.deepEqual(state.config, {
+          schema: "twr/v4-host-config", updatedAt: null, stations: {},
+          runtime: { dshSocketPath: "", logDir: "", logLevel: "info", stallThresholdMs: 10_000, agyNotStartedTimeoutMs: 180_000 },
+        })
+        assert.equal(state.effectiveRuntime.dshSocketPath, path.join(home, "custom.sock"))
+        assert.equal(state.dsh.connected, true)
+        assert.equal(state.dsh.stations.builder[0].model, "deepseek-reasoner")
+        assert.deepEqual(state.agy.stations, {})
+        assert.equal(state.agy.connected, false)
+      }
+      assert.deepEqual(srv.configStore.resolveSocketCandidates(), [
+        path.join(home, "custom.sock"), path.join(home, ".dsh", "acp-desktop.sock"), path.join(home, ".dsh", "acp-web.sock"),
+      ])
+      assert.equal(srv.configStore.getStallMs(), 10_000)
+      assert.equal(srv.configStore.getAgyNotStartedMs(), 180_000)
+      await assert.rejects(srv.configStore.save({}), { code: "HOST_CONFIG_UNSUPPORTED" })
+      assert.equal((await callMcpTool(srv, "tw-app-config", { action: "save", config: {} })).result.structuredContent.code, "HOST_CONFIG_UNSUPPORTED")
+      env.TWR_DISABLE_APP_WRITE_TOOLS = "1"
+      assert.equal((await callMcpTool(srv, "tw-app-config", { action: "save", config: {} })).result.structuredContent.code, "APP_WRITE_DISABLED")
+
+      const submit = { projectRoot, taskId: "generic", unitId: "unit", status: "completed", summary: "fixture" }
+      assert.equal((await callMcpTool(srv, "tw-submit", submit)).result.structuredContent.code, "MISSING_CALLER_SESSION")
+      env.TWR_CALLER_SESSION_ID = " fixture-managed "
+      assert.equal((await callMcpTool(srv, "tw-submit", submit)).result.structuredContent.code, "MISSING_ATTEMPT_BINDING")
+      const reg = srv.memberRegistry
+      await reg.registerMemberSession({ sessionKey: "dsh:fixture-managed", mode: "managed", attemptId: "att-2" })
+      await reg.registerMemberSession({ sessionKey: "dsh:fixture-direct", mode: "direct", turnSeq: 2 })
+      assert.equal(await reg.lookupSessionMode("fixture-managed"), "managed")
+      assert.equal(await reg.lookupSessionMode("fixture-direct"), "direct")
+      assert.equal((await reg.lookupMemberByConvId("fixture-managed")).sessionKey, "dsh:fixture-managed")
+      assert.equal((await callMcpTool(srv, "tw-unit")).result.structuredContent.code, "FORBIDDEN_FOR_MEMBER")
+      assert.equal(await reg.markMemberSessionSettled("fixture-direct", { expectedTurnSeq: 1 }), false)
+      assert.equal(await reg.markMemberSessionSettled("fixture-direct", { expectedTurnSeq: 2 }), true)
+      assert.equal(await reg.rollbackManagedAttempt("fixture-managed", { expectedAttemptId: "att-2", restoreAttemptId: "att-1" }), true)
+      assert.equal((await reg.lookupSessionRecord("fixture-managed")).attemptId, "att-1")
+      assert.equal(await reg.revokeMemberSession("fixture-managed", { expectedAttemptId: "att-2" }), false)
+      assert.equal(await reg.revokeMemberSession("fixture-managed", { expectedAttemptId: "att-1" }), true)
+      assert.equal(await reg.consumeCallerBindingRecord(), null)
+    } finally {
+      await srv.close()
+    }
+    assert.deepEqual(await fsp.readdir(home), [])
+  })
+})
+
+test("hosts/mcp stdio CLI 支持两种宿主参数，拒绝未知或缺失宿主", async () => {
+  await withTempEnv(async ({ env }) => {
+    const cli = fileURLToPath(new URL("../bin/tw-mcp.mjs", import.meta.url))
+    const run = (args) => spawnSync(process.execPath, [cli, ...args], {
+      env, encoding: "utf8", timeout: 10_000,
+      input: JSON.stringify({ jsonrpc: "2.0", method: "initialize", id: 1 }) + "\n",
+    })
+    for (const [args, instructions] of [[[], /通用模式无主动唤醒/], [["--host", "agy"], /Sidecar.*watchUrl/], [["--host=agy"], /Sidecar.*watchUrl/]]) {
+      const result = run(args)
+      assert.ifError(result.error)
+      assert.equal(result.status, 0, result.stderr)
+      const message = JSON.parse(result.stdout)
+      assert.match(message.result.instructions, instructions)
+      if (args.length) assert.doesNotMatch(message.result.instructions, /通用模式无主动唤醒/)
+    }
+    for (const [args, diagnostic] of [[[], /缺少宿主名/], [[""], /缺少宿主名/], [["unknown"], /未知宿主/]]) {
+      const result = run(["--host", ...args])
+      assert.ifError(result.error)
+      assert.equal(result.status, 1)
+      assert.equal(result.stdout, "")
+      assert.match(result.stderr, diagnostic)
+    }
+  })
+})
+
+test("hosts/agy watchUrl 在 5 条通路投影，兼容双宿主、不可变且拒绝不安全会话 ID", () => {
+  const url = (id) => `sidecar://team-work-runtime/twr-wakeup/?sessionId=${encodeURIComponent(id)}`
+  assert.equal(extractHostSessionId(" DSH: session&one "), "session&one")
+  assert.equal(extractHostSessionId(" aGy:session-two "), "session-two")
+  assert.equal(buildWatchUrl(" bare id "), url("bare id"))
+  for (const invalid of [null, 12, "", " ", "other:id", "dsh:", "dsh:other:id", "../id", "dsh:a/b", "agy:a\\b", "a..b", "a\x00b", "\nagy:id", "agy:id\x7f"]) {
+    assert.equal(extractHostSessionId(invalid), null, JSON.stringify(invalid))
+    assert.equal(buildWatchUrl(invalid), null)
+  }
+  assert.equal(buildWatchUrl("\ud800"), null)
+
+  const decorate = (toolName, toolArgs, result) => decorateAgyToolResult({ toolName, toolArgs, result })
+  const seats = Object.freeze([
+    Object.freeze({ sessionKey: "dsh:seat-one", extra: Object.freeze({ status: "running" }) }),
+    Object.freeze({ sessionKey: "agy:seat-two" }),
+    Object.freeze({ sessionKey: null, status: "failed" }),
+    Object.freeze({ sessionKey: "dsh:failed", status: "failed" }),
+  ])
+  const review = Object.freeze({ ok: true, review: Object.freeze({ reviewId: "rev-fixture", seats }) })
+  const decoratedReview = decorate("tw-dispatch", { action: "review" }, review)
+  assert.notEqual(decoratedReview.review, review.review)
+  assert.notEqual(decoratedReview.review.seats, seats)
+  assert.deepEqual(decoratedReview.review.seats.map((seat) => seat.watchUrl), [url("seat-one"), url("seat-two"), undefined, undefined])
+  assert.equal(decoratedReview.review.seats[0].extra, seats[0].extra)
+  assert.equal(decoratedReview.review.seats[2], seats[2])
+  assert.equal(decoratedReview.review.seats[3], seats[3])
+
+  const members = Object.freeze([
+    Object.freeze({ sessionKey: "agy:member-one" }),
+    Object.freeze({ sessionKey: "dsh:member-two" }),
+    Object.freeze({ sessionKey: null, status: "failed" }),
+    Object.freeze({ sessionKey: "unknown:member-three" }),
+  ])
+  const batch = Object.freeze({ ok: true, batchId: "batch-fixture", members })
+  for (const [name, args] of [["agent-dispatch", { action: "spawn" }], ["agent-status", { action: "result" }], ["agent-status", {}]]) {
+    const out = decorate(name, args, batch)
+    assert.notEqual(out.members, members)
+    assert.deepEqual(out.members.map((member) => member.watchUrl), [url("member-one"), url("member-two"), undefined, undefined])
+    assert.equal(out.members[2], members[2])
+    assert.equal(out.members[3], members[3])
+  }
+  for (const [name, args] of [["tw-dispatch", { action: "run" }], ["agent-dispatch", { action: "followup" }], ["agent-status", {}], ["agent-status", { action: "status" }]]) {
+    for (const sessionKey of ["dsh:member one", "agy:member one"]) {
+      const single = Object.freeze({ ok: true, sessionKey })
+      assert.deepEqual(decorate(name, args, single), { ...single, watchUrl: url("member one") })
+    }
+  }
+  const untouched = Object.freeze({ ok: true, sessionKey: "agy:fixture", members })
+  for (const [name, action] of [["tw-dispatch", "stop"], ["tw-dispatch", "unlock"], ["agent-dispatch", "cancel"], ["tw-board", undefined]]) {
+    assert.equal(decorate(name, { action }, untouched), untouched)
+  }
+  const failed = Object.freeze({ ok: false, sessionKey: "agy:fixture" })
+  assert.equal(decorate("tw-dispatch", { action: "run" }, failed), failed)
+})
+
+test("hosts/mcp 将装饰结果同时写入 JSON 和结构化内容，装饰失败保留原结果", async () => {
+  const payload = Object.freeze({ ok: true, sessionKey: "dsh:fixture" })
+  const logs = []
+  let shouldThrow = false
+  const srv = createMcpServer({
+    env: {},
+    runners: [],
+    logger: { info: (event) => logs.push(event) },
+    orchestrator: { queryDirectStatus: async () => payload },
+    hostAdapter: {
+      decorateToolResult(ctx) {
+        if (shouldThrow) throw new Error("test decorator failure")
+        return decorateAgyToolResult(ctx)
+      },
+    },
+  })
+  try {
+    const args = { sessionKey: "dsh:fixture" }
+    const decorated = (await callMcpTool(srv, "agent-status", args)).result
+    assert.equal(decorated.structuredContent.watchUrl, "sidecar://team-work-runtime/twr-wakeup/?sessionId=fixture")
+    assert.deepEqual(JSON.parse(decorated.content[0].text), decorated.structuredContent)
+    shouldThrow = true
+    const fallback = (await callMcpTool(srv, "agent-status", args)).result
+    assert.equal(fallback.structuredContent, payload)
+    assert.deepEqual(JSON.parse(fallback.content[0].text), payload)
+    assert.deepEqual(logs, ["mcp-result-decoration-failed"])
+  } finally {
+    await srv.close()
+  }
+})
 
 test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭环 tw-unit -> tw-dispatch -> tw-submit -> 唤醒", async () => {
   await withTempEnv(async ({ projectRoot, env }) => {
@@ -767,6 +957,7 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
       memberRegistry,
       sidecarClient,
       runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
+      hostAdapter: createAgyMcpAdapter(),
     })
     const memberUnitTry = await memberUnitSrv.handleJsonRpcMessage({
       jsonrpc: "2.0",
@@ -1050,6 +1241,7 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
     const reg3 = createMemberRegistry({ env: { ...env, TWR_MEMBER_CONVS_PATH: path.join(projectRoot, "m-p1.json") } })
     await reg3.registerMemberSession({ mode: "direct", sessionKey: "agy:orphan-1", hostSessionId: "orphan-1", platform: "agy", model: "agy/gemini-3.1-pro-high" })
     let rejCreatedId = null
+    const baseAgyRunner = new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })
     const p1Srv = createMcpServer({
       env,
       configStore,
@@ -1057,21 +1249,23 @@ test("hosts/mcp & safety: 跨 Lead 隔离、同批冷恢复合并不覆盖、对
       sidecarClient,
       runners: [
         createFakeDshAcpRunner(),
-        new AgyConvRunner({
-          sidecarClient: {
-            async request(method, params) {
-              if (method === "agy/send_turn") {
-                const e = new Error("turn rejected")
-                e.code = "INVALID_PARAMS"
-                throw e
-              }
-              const out = await sidecarClient.request(method, params)
-              if (method === "agy/create_session" && out?.sessionId) rejCreatedId = out.sessionId
-              return out
-            },
+        {
+          id: "agy-conv",
+          platform: "agy",
+          readStations: (opts) => baseAgyRunner.readStations(opts),
+          inspect: (ref, opts) => baseAgyRunner.inspect(ref, opts),
+          cancel: (ref) => baseAgyRunner.cancel(ref),
+          async launch(req) {
+            const res = await baseAgyRunner.launch(req)
+            if (res?.session?.hostSessionId) rejCreatedId = res.session.hostSessionId
+            return {
+              outcome: "rejected",
+              confirmedNotStarted: true,
+              code: "INVALID_PARAMS",
+              error: "turn rejected",
+            }
           },
-          stationsPath: () => configStore.configPath,
-        }),
+        },
       ],
       resolveCallerConvId: () => "lead-p1",
     })

@@ -37,6 +37,7 @@
       <header class="watch-header">
         <div class="watch-header-top">
           <button id="btn-back" type="button" class="btn-refresh">← 返回列表</button>
+          <select id="watch-switcher" class="watch-switcher" aria-label="切换同对话成员" hidden></select>
           <div class="header-actions">
             <span id="watch-token-badge" class="summary-badge" hidden></span>
             <button id="btn-watch-refresh" type="button" class="btn-refresh">刷新</button>
@@ -49,6 +50,7 @@
       </header>
 
       <div id="watch-error" class="status-bar" hidden></div>
+      <button id="btn-watch-fallback-list" type="button" class="btn-refresh watch-fallback" hidden>返回成员列表</button>
 
       <div id="watch-scroll" class="watch-scroll">
         <div id="watch-timeline" class="watch-timeline" aria-live="polite"></div>

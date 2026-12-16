@@ -7,14 +7,7 @@ import { fileURLToPath } from "node:url"
 import { StoreError } from "../../core/fs-atomic.mjs"
 import { createRuntimeTools } from "../../runtime/tools.mjs"
 import { createOrchestrator, parseModelSpecifier } from "../../transport/orchestrator.mjs"
-import { AgyConvRunner } from "../../transport/runners/agy-conv.mjs"
 import { DshAcpRunner } from "../../transport/runners/dsh-acp.mjs"
-import { createSidecarRpcClient } from "../../transport/runners/sidecar-client.mjs"
-import { createAgyConfigStore } from "../agy/config-store.mjs"
-import { readConversationId } from "../agy/conv-map.mjs"
-import { createMcpLogger } from "../agy/logger.mjs"
-import { createMemberRegistry } from "../agy/member-registry.mjs"
-import { createWakeNotifier } from "../agy/notifier.mjs"
 import {
   clearHostAttemptBinding,
   recordHostAttemptBinding,
@@ -42,7 +35,7 @@ export const DIRECT_TOOL_DEFINITIONS = Object.freeze([
   {
     name: "agent-dispatch",
     description:
-      "轻量异构直派控制（mode=\"direct\"，不建 TWR 任务）：action=\"spawn\" 支持顶层扁平单任务（prompt/title/station/model）或批量 tasks 放飞（等待唤醒，严禁轮询）；\"followup\" 原会话追问；\"cancel\" 中止探索（严格禁止介入 managed 会话）。",
+      "轻量异构直派控制（mode=\"direct\"，不建 TWR 任务）：action=\"spawn\" 支持顶层扁平单任务（prompt/title/station/model）或批量 tasks 放飞（严禁循环轮询）；\"followup\" 原会话追问；\"cancel\" 中止探索（严格禁止介入 managed 会话）。",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -93,7 +86,7 @@ export const DIRECT_TOOL_DEFINITIONS = Object.freeze([
   {
     name: "agent-status",
     description:
-      "纯只读查询自由探索直派批次或会话：仅支持 action=\"status\" | \"result\"（收到唤醒后拉取结果，严禁循环轮询）；取消探索请改用 agent-dispatch({ action: \"cancel\" })。",
+      "纯只读查询自由探索直派批次或会话：仅支持 action=\"status\" | \"result\"（严禁循环轮询）；取消探索请改用 agent-dispatch({ action: \"cancel\" })。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -108,8 +101,9 @@ export const DIRECT_TOOL_DEFINITIONS = Object.freeze([
   },
 ])
 
-export const MCP_INSTRUCTIONS =
-  "Team-Work Runtime v4 MCP Server：共暴露 8 个工具（tw-board/tw-unit/tw-dispatch/tw-submit 控制工作流，agent-dispatch/agent-status 做只读自由探索与纯只读状态查询，tw-config-open/tw-app-config 配置管理）。派发后严禁轮询，等待唤醒事件后再继续推进。"
+const BASE_INSTRUCTIONS =
+  "Team-Work Runtime v4 MCP Server：共暴露 8 个工具（tw-board/tw-unit/tw-dispatch/tw-submit 控制工作流，agent-dispatch/agent-status 做只读自由探索与纯只读状态查询，tw-config-open/tw-app-config 查看或管理配置）。派发后严禁循环轮询。"
+export const MCP_INSTRUCTIONS = `${BASE_INSTRUCTIONS}通用模式无主动唤醒推送，放飞后可在必要时手动调用 tw-board 或 agent-status 查询一次状态。`
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -136,14 +130,127 @@ function toSessionKeyRef(rawId) {
   return rawId.trim()
 }
 
-function normalizeCallerConvKey(convId) {
-  if (typeof convId !== "string" || !convId.trim()) return ""
-  const trimmed = convId.trim()
-  return trimmed.includes(":") ? trimmed : `agy:${trimmed}`
+/** 通用配置仅提供默认值与只读状态，不读取或写入任何宿主配置。 */
+function createGenericConfigStore({ env }) {
+  const configPath = ""
+  const runtimeSettingsPath = ""
+  const stallMs = Number(env?.TWR_STALL_MS)
+  const stallThresholdMs = stallMs >= 10_000 && stallMs <= 86_400_000 ? Math.trunc(stallMs) : 600_000
+  const agyNotStartedTimeoutMs = 180_000
+  const runtime = { dshSocketPath: "", logDir: "", logLevel: "info", stallThresholdMs, agyNotStartedTimeoutMs }
+  const getRuntimeSettings = () => ({ ...runtime, dshSocketPath: env?.TWR_ACP_SOCKET?.trim() || "" })
+  return {
+    readOnly: true,
+    configPath,
+    runtimeSettingsPath,
+    getState: () => ({
+      exists: false,
+      corrupt: null,
+      configPath,
+      runtimeSettingsPath,
+      updatedAt: null,
+      config: { schema: "twr/v4-host-config", updatedAt: null, stations: {}, runtime: { ...runtime } },
+      effectiveRuntime: getRuntimeSettings(),
+    }),
+    getRuntimeSettings,
+    getStallMs: () => stallThresholdMs,
+    getAgyNotStartedMs: () => agyNotStartedTimeoutMs,
+    resolveSocketCandidates() {
+      const dshHome = env?.DSH_HOME?.trim() || path.join(env?.HOME?.trim() || os.homedir(), ".dsh")
+      return [...new Set([
+        getRuntimeSettings().dshSocketPath,
+        path.join(dshHome, "acp-desktop.sock"),
+        path.join(dshHome, "acp-web.sock"),
+      ].filter(Boolean))]
+    },
+    async save() {
+      throw new StoreError("HOST_CONFIG_UNSUPPORTED", "当前通用模式不支持保存宿主配置")
+    },
+  }
+}
+
+/** 同进程保留会话归属与模式；写操作不跨 await，迟到的旧回执不会覆盖新登记。 */
+function createInMemoryMemberRegistry() {
+  const members = new Map()
+  function findRecords(keyOrId) {
+    const key = toSessionKeyRef(keyOrId)
+    if (!key) return []
+    if (members.has(key)) return [members.get(key)]
+    if (key.includes(":")) return []
+    return [...members.values()].filter((rec) => rec.hostSessionId === key || rec.conversationId === key)
+  }
+  function findUniqueRecord(keyOrId) {
+    const matches = findRecords(keyOrId)
+    if (matches.length > 1) {
+      throw new StoreError("AMBIGUOUS_SESSION_ID", "裸会话 ID 命中多个会话，请传入带平台前缀的完整 sessionKey")
+    }
+    return matches[0] ?? null
+  }
+  return {
+    async registerMemberSession(info = {}) {
+      const sessionKey = toSessionKeyRef(info.sessionKey)
+      if (!sessionKey) throw new StoreError("INVALID_PARAMS", "registerMemberSession 的 sessionKey 必须是非空字符串")
+      const hostSessionId = toSessionKeyRef(info.hostSessionId) ?? sessionKey.slice(sessionKey.indexOf(":") + 1)
+      members.set(sessionKey, { ...info, sessionKey, hostSessionId, mode: info.mode === "managed" ? "managed" : "direct", active: info.active !== false })
+      return true
+    },
+    async markMemberSessionSettled(key, { expectedAttemptId = null, expectedTurnSeq = null } = {}) {
+      const rec = findUniqueRecord(key)
+      if (!rec || (expectedAttemptId !== null && rec.attemptId !== expectedAttemptId) ||
+          (expectedTurnSeq !== null && rec.turnSeq !== expectedTurnSeq)) return false
+      rec.active = false
+      return true
+    },
+    async revokeMemberSession(key, { expectedAttemptId = null } = {}) {
+      const rec = findUniqueRecord(key)
+      if (!rec || (expectedAttemptId !== null && rec.attemptId !== expectedAttemptId)) return false
+      return members.delete(rec.sessionKey)
+    },
+    async rollbackManagedAttempt(key, { expectedAttemptId, restoreAttemptId = null } = {}) {
+      const rec = findUniqueRecord(key)
+      if (rec?.mode !== "managed" || !expectedAttemptId || rec.attemptId !== expectedAttemptId) return false
+      rec.active = false
+      if (restoreAttemptId) rec.attemptId = restoreAttemptId
+      else delete rec.attemptId
+      return true
+    },
+    async lookupMemberByConvId(key) {
+      const matches = findRecords(key)
+      const rec = matches.find((entry) => entry.active) ?? matches[0]
+      return rec ? { ...rec } : null
+    },
+    async lookupSessionRecord(key) {
+      const rec = findUniqueRecord(key)
+      return rec ? { ...rec } : null
+    },
+    async lookupSessionMode(key) { return findUniqueRecord(key)?.mode ?? null },
+    async consumeCallerBindingRecord() { return null },
+    async upsertPanelSession() {},
+    async appendStreamEvent() {},
+    async flushStreams() {},
+  }
+}
+
+function createNoopLogger() {
+  return { info() {}, debug() {}, warn() {}, async flush() {} }
+}
+
+function createNoopNotifier() {
+  return { enabled: false, socketPath: null, async notify() { return { ok: false, skipped: true } } }
 }
 
 /**
- * 构建 MCP Server 核心实例：组装 AGY/DSH 双 Runner、Orchestrator 与 8 个精简工具面，支持直接协议测试注入。
+ * @typedef {Object} McpHostAdapter 宿主按需提供装配、身份解析和同步结果装饰。
+ * @property {string} [id] 宿主标识
+ * @property {string} [defaultPlatform] 裸调用会话 ID 的回落前缀
+ * @property {(env: object) => string | null} [resolveEnvCallerConvId] 从宿主环境解析调用身份
+ * @property {(ctx: {env: object, injected: object}) => object} [createRuntimeDeps] 装配依赖和可选的 readLeadConvId；不得重复构造显式注入项
+ * @property {string | (() => string)} [instructionsAppendix] 初始化宿主说明
+ * @property {(ctx: {toolName: string, toolArgs: object, result: any}) => any} [decorateToolResult] 成功结果的同步装饰
+ */
+
+/**
+ * 构建 MCP Server：组装最终 Runner、Orchestrator 与 8 个工具；无适配器时使用通用依赖。
  */
 export function createMcpServer({
   input = null,
@@ -165,11 +272,20 @@ export function createMcpServer({
   readLeadConvIdFn = null,
   userRulesDir = null,
   packageRulesDir = PACKAGE_RULES_DIR,
+  /** @type {McpHostAdapter | null} */
+  hostAdapter = null,
 } = {}) {
-  const configStore = injectedConfigStore ?? createAgyConfigStore({ env })
-  const memberRegistry = injectedMemberRegistry ?? createMemberRegistry({ env })
-  const logger = injectedLogger ?? createMcpLogger({ getConfig: () => configStore.getRuntimeSettings() })
-  const notifier = injectedNotifier ?? createWakeNotifier({ env, logger })
+  const adapterDeps = hostAdapter?.createRuntimeDeps?.({
+    env,
+    injected: {
+      configStore: injectedConfigStore, memberRegistry: injectedMemberRegistry, logger: injectedLogger,
+      notifier: injectedNotifier, sidecarClient: injectedSidecarClient, runners: injectedRunners,
+    },
+  }) ?? {}
+  const configStore = injectedConfigStore ?? adapterDeps.configStore ?? createGenericConfigStore({ env })
+  const memberRegistry = injectedMemberRegistry ?? adapterDeps.memberRegistry ?? createInMemoryMemberRegistry()
+  const logger = injectedLogger ?? adapterDeps.logger ?? createNoopLogger()
+  const notifier = injectedNotifier ?? adapterDeps.notifier ?? createNoopNotifier()
 
   let inputStopping = false
   let outputClosed = false
@@ -183,36 +299,23 @@ export function createMcpServer({
       pendingSideEffects.delete(promise)
     })
   }
-  const sidecarClient = injectedSidecarClient ?? createSidecarRpcClient({ env, logger })
-  const dshAcpRunner =
-    Array.isArray(injectedRunners)
-      ? injectedRunners.find((r) => r && r.platform === "dsh") ?? null
-      : new DshAcpRunner({
-          requireTwCli: false,
-          resolveSocketCandidates: () => configStore.resolveSocketCandidates(),
-          logger,
-        })
+  const sidecarClient = injectedSidecarClient ?? adapterDeps.sidecarClient ?? null
+  const runners = injectedRunners ?? adapterDeps.runners ?? [new DshAcpRunner({
+    requireTwCli: false,
+    resolveSocketCandidates: () => configStore.resolveSocketCandidates(),
+    logger,
+  })]
+  const dshAcpRunner = runners.find((r) => r?.platform === "dsh") ?? null
 
   async function resolveLeadConvId(projectRoot, taskId) {
     if (typeof readLeadConvIdFn === "function") {
       return readLeadConvIdFn({ projectRoot, taskId, env })
     }
-    return readConversationId({ projectRoot, taskId, env })
+    return adapterDeps.readLeadConvId?.({ projectRoot, taskId, env })
   }
 
   let orchestrator = injectedOrchestrator
   if (!orchestrator) {
-    const runners = Array.isArray(injectedRunners)
-      ? injectedRunners
-      : [
-          dshAcpRunner,
-          new AgyConvRunner({
-            sidecarClient,
-            stationsPath: () => configStore.configPath,
-            logger,
-          }),
-        ]
-
     const effectiveUserRules =
       userRulesDir ?? path.join(env?.HOME?.trim() || os.homedir(), ".team-work", "rules")
 
@@ -381,6 +484,17 @@ export function createMcpServer({
   const RUNTIME_TOOL_SET = new Set(runtimeTools.definitions.map((d) => d.name))
   const MEMBER_ALLOWED_SET = new Set(["tw-submit", "tw-board"])
 
+  function resolveEnvCallerId() {
+    return toSessionKeyRef(hostAdapter?.resolveEnvCallerConvId?.(env)) || toSessionKeyRef(env?.TWR_CALLER_SESSION_ID)
+  }
+
+  async function resolveCallerSessionKey(convId, knownRecord = null) {
+    const trimmed = toSessionKeyRef(convId)
+    if (!trimmed || trimmed.includes(":")) return trimmed
+    const rec = knownRecord ?? await memberRegistry.lookupMemberByConvId(trimmed)
+    return rec?.sessionKey || (hostAdapter?.defaultPlatform ? `${hostAdapter.defaultPlatform}:${trimmed}` : trimmed)
+  }
+
   async function resolveInvocationBinding(toolName, args) {
     if (typeof resolveCallerConvId === "function") {
       const custom = await resolveCallerConvId(toolName, args)
@@ -407,7 +521,7 @@ export function createMcpServer({
       }
     }
     if (consumed?.conversationId) return consumed
-    const envConv = env?.ANTIGRAVITY_CONVERSATION_ID?.trim()
+    const envConv = resolveEnvCallerId()
     return envConv ? { conversationId: envConv, attemptId: null } : null
   }
 
@@ -439,7 +553,7 @@ export function createMcpServer({
     if (toolName === "tw-submit") {
       const binding = await resolveInvocationBinding(toolName, toolArgs)
       const convId = binding?.conversationId ?? null
-      const callerSessionKey = normalizeCallerConvKey(convId)
+      const callerSessionKey = await resolveCallerSessionKey(convId)
       if (!callerSessionKey) {
         throw new StoreError("MISSING_CALLER_SESSION", "tw-submit 缺少真实绑定调用会话 callerSessionKey，拒绝无身份交卷")
       }
@@ -473,13 +587,13 @@ export function createMcpServer({
           const rec = await memberRegistry.lookupMemberByConvId(conv)
           if (rec) {
             isMember = true
-            callerSessionKey = normalizeCallerConvKey(conv)
+            callerSessionKey = await resolveCallerSessionKey(conv, rec)
           }
         }
       } else if (toolName === "tw-dispatch") {
         const leadConv = callerConvId ?? (await resolveLeadConvId(toolArgs.projectRoot, toolArgs.taskId))
         if (leadConv) {
-          callerSessionKey = normalizeCallerConvKey(leadConv)
+          callerSessionKey = await resolveCallerSessionKey(leadConv)
           leadConversationId = leadConv
         }
       }
@@ -585,7 +699,7 @@ export function createMcpServer({
       return {
         resolvedKey: recovered?.sessionKey ?? rawTarget,
         recovered,
-        callerLeadConversationId: callerConvId ?? env?.ANTIGRAVITY_CONVERSATION_ID?.trim() ?? null,
+        callerLeadConversationId: callerConvId ?? resolveEnvCallerId(),
       }
     }
 
@@ -593,7 +707,7 @@ export function createMcpServer({
       const action = typeof toolArgs.action === "string" ? toolArgs.action.trim() : ""
       if (action === "spawn") {
         const members = parseDirectSpawnMembers(toolArgs)
-        const leadConversationId = callerConvId ?? env?.ANTIGRAVITY_CONVERSATION_ID?.trim() ?? null
+        const leadConversationId = callerConvId ?? resolveEnvCallerId()
         return orchestrator.spawnDirectBatch({
           projectRoot: toolArgs.projectRoot,
           leadConversationId,
@@ -684,6 +798,9 @@ export function createMcpServer({
         const negotiatedVersion = SUPPORTED_PROTOCOL_VERSIONS.has(reqVersion)
           ? reqVersion
           : SUPPORTED_PROTOCOL_VERSION
+        const appendix = typeof hostAdapter?.instructionsAppendix === "function"
+          ? hostAdapter.instructionsAppendix()
+          : hostAdapter?.instructionsAppendix
         result = {
           protocolVersion: negotiatedVersion,
           capabilities: {
@@ -694,7 +811,7 @@ export function createMcpServer({
             name: "team-work-runtime",
             version,
           },
-          instructions: MCP_INSTRUCTIONS,
+          instructions: appendix ? `${BASE_INSTRUCTIONS}\n${appendix}` : MCP_INSTRUCTIONS,
         }
       } else if (method === "ping") {
         result = {}
@@ -728,6 +845,15 @@ export function createMcpServer({
           payload = { ok: false, code: errCode, message: String(toolErr?.message ?? toolErr) }
         }
         const isError = payload?.ok === false
+        if (!isError && hostAdapter?.decorateToolResult) {
+          try {
+            payload = hostAdapter.decorateToolResult({ toolName, toolArgs, result: payload }) ?? payload
+          } catch (err) {
+            logger?.info?.("mcp-result-decoration-failed", {
+              detail: { toolName, error: String(err?.message ?? err) },
+            })
+          }
+        }
         const textOut =
           payload && typeof payload === "object" && typeof payload.markdown === "string"
             ? payload.markdown

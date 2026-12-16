@@ -55,6 +55,25 @@ function defaultStationForKind(kind) {
   }
 }
 
+function platformForProvider(provider) {
+  return provider === "agy" ? "agy" : "dsh"
+}
+
+/** 只从本次花名册取同平台的首条 scout 配置，不向 scout 自身提示，也不借用 default。 */
+export function buildScoutSubagentHint({ roster, platform, station } = {}) {
+  if (String(station ?? "").trim().toLowerCase() === "scout") return ""
+  if (platform !== "agy" && platform !== "dsh") return ""
+  const candidates = roster?.stations?.scout
+  if (!Array.isArray(candidates)) return ""
+  const entry = candidates.find((item) => item?.provider && platformForProvider(item.provider) === platform)
+  if (!entry) return ""
+
+  // 转义配置值内的换行符，保证提示始终只有一行。
+  const display = `${entry.provider}/${entry.model}${entry.effort ? `（effort: ${entry.effort}）` : ""}`
+    .replace(/[\r\n\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`)
+  return `只读探索提示：如需派生二级只读子代理辅助检索，优先选用同平台 scout 配置模型 ${display}；二级子代理仅限只读探索，禁止修改文件、禁止代为交卷，其结果须由你自行核验后再整合。`
+}
+
 const MODEL_FORMAT_HINT = '请使用 "provider/model"、"provider/model@effort" 或 JSON 对象 {"provider":"...","model":"..."}'
 
 export function parseModelSpecifier(spec) {
@@ -328,7 +347,7 @@ export function createOrchestrator({
   }
 
   function pickRunnerForModel(modelEntry) {
-    if (modelEntry.provider === "agy") {
+    if (platformForProvider(modelEntry.provider) === "agy") {
       const agy = runnerById.get("agy-conv") ?? [...runnerById.values()].find((r) => r.platform === "agy")
       if (!agy) {
         throw markConfirmedNotStarted(
@@ -444,7 +463,7 @@ export function createOrchestrator({
     return blocks.filter(Boolean).join("\n\n")
   }
 
-  async function buildOwnerPrompt(req, station, modelEntry) {
+  async function buildOwnerPrompt(req, station, modelEntry, scoutHint) {
     const unit = req.unit
     const scopeStr = unit.writeScope.length > 0 ? unit.writeScope.join(", ") : "（只读，禁止修改文件）"
     const charterRel = await resolveOptionalCharterRelPath(req.projectRoot, req.taskId)
@@ -464,13 +483,14 @@ export function createOrchestrator({
       focusLine,
       `参考文件（按需自行读取，不在派单内全量展开）:\n${ctxStr}`,
       ruleText ? `执行规范:\n${ruleText}` : "",
+      scoutHint,
       `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit。`,
     ]
       .filter(Boolean)
       .join("\n\n")
   }
 
-  async function buildReviewPrompt(req, seat, modelEntry) {
+  async function buildReviewPrompt(req, seat, modelEntry, scoutHint) {
     const ruleKey = req.mode === "expert" ? "expert" : "reviewer"
     const ruleText = await loadOptionalRoleRuleText(req.projectRoot, ruleKey)
     const charterRel = await resolveOptionalCharterRelPath(req.projectRoot, req.taskId)
@@ -499,6 +519,7 @@ export function createOrchestrator({
       `附加参考文档:\n${ctxStr}`,
       recentReportsSection,
       ruleText ? `审查规范:\n${ruleText}` : "",
+      scoutHint,
       `交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", status="completed"|"blocked", verdict="approved"|"changes_requested", affectedUnitIds, severityCounts: { p0, p1, p2 }, summary, reportPath 或 reportMarkdown）。禁止改动业务源码，禁止不调 tw-submit 直接退出。`,
     ]
       .filter(Boolean)
@@ -1068,7 +1089,8 @@ export function createOrchestrator({
             const isIdle = obs.state === "stopped"
             const hasAssistantAdvance =
               !baselineUnknown && obs.assistantCount !== undefined && Number(obs.assistantCount) > baselineAssistantCount
-            const hasStepAdvance = !baselineUnknown && obs.stepCount !== undefined && Number(obs.stepCount) > baselineStepCount
+            // 首轮 USER_INPUT 本身会让 stepCount 变为 baseline + 1，单独 +1 不能代表模型已运行并产出
+            const hasStepAdvance = !baselineUnknown && obs.stepCount !== undefined && Number(obs.stepCount) >= baselineStepCount + 2
 
             if (isIdle && (state.sawRunning || hasAssistantAdvance || hasStepAdvance)) {
               stopSessionPoller(normKey, { expectedOwnerToken: state.ownerToken })
@@ -1286,7 +1308,8 @@ export function createOrchestrator({
         ? runnerById.get(req.followupSession.runner)
         : pickRunnerForModel(model)
       leadContext = await resolveLeadContext(req)
-      prompt = await buildOwnerPrompt(req, station, model)
+      const scoutHint = buildScoutSubagentHint({ roster, platform: runner.platform, station })
+      prompt = await buildOwnerPrompt(req, station, model, scoutHint)
     } catch (err) {
       throw markConfirmedNotStarted(err)
     }
@@ -1663,7 +1686,8 @@ export function createOrchestrator({
 
       let prompt
       try {
-        prompt = await buildReviewPrompt(req, seat, model)
+        const scoutHint = buildScoutSubagentHint({ roster, platform: runner.platform, station: stationName })
+        prompt = await buildReviewPrompt(req, seat, model, scoutHint)
       } catch (err) {
         throw markConfirmedNotStarted(err)
       }
@@ -1992,7 +2016,7 @@ export function createOrchestrator({
           { station: stationName, availableModels: roster.models },
         ])
       }
-      return pool[0]
+      return { model: pool[0], effectiveStation: stationName }
     }
     if (typeof spec?.model === "string" && spec.model.trim().toLowerCase().startsWith("station:")) {
       const stationName = spec.model.trim().slice("station:".length).trim()
@@ -2009,7 +2033,7 @@ export function createOrchestrator({
     if (!modelObj) {
       throw new StoreError("INVALID_PARAMS", "agent-dispatch 成员必须提供 station 或有效 model")
     }
-    return modelObj
+    return { model: modelObj, effectiveStation: null }
   }
 
   function pruneRetainedBatches() {
@@ -2167,9 +2191,12 @@ export function createOrchestrator({
       if (typeof member?.prompt !== "string" || !member.prompt.trim()) {
         throw new StoreError("INVALID_PARAMS", `第 ${idx + 1} 位成员缺少非空 prompt`)
       }
-      const model = resolveDirectMemberModel(member, roster)
+      // 一次解析同时用于选模和判断当前工位，不改写成员原始提示。
+      const { model, effectiveStation } = resolveDirectMemberModel(member, roster)
       const runner = pickRunnerForModel(model)
-      return { member, model, runner, idx }
+      const scoutHint = buildScoutSubagentHint({ roster, platform: runner.platform, station: effectiveStation })
+      const prompt = scoutHint ? `${member.prompt}\n\n${scoutHint}` : member.prompt
+      return { member, model, runner, idx, prompt }
     })
 
     const resolvedLead = leadConversationId
@@ -2210,7 +2237,7 @@ export function createOrchestrator({
     directBatches.set(batchId, batch)
     ensureWatchdogStarted()
 
-    await runWithConcurrency(planned, launchConcurrency, async ({ member, model, runner, idx }) => {
+    await runWithConcurrency(planned, launchConcurrency, async ({ model, runner, idx, prompt }) => {
       const item = items[idx]
       const myTurnSeq = item.turnSeq
       let emittedDirectBoundKey = null
@@ -2245,7 +2272,7 @@ export function createOrchestrator({
           leadContext: resolvedLead,
           model,
           title: item.title,
-          prompt: member.prompt,
+          prompt,
           onBound: async (sessionRef) => {
             const normKey = normalizeSessionKey(sessionRef.sessionKey)
             const pendingRef = { ...sessionRef, sessionKey: normKey }

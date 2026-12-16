@@ -314,7 +314,9 @@ test("hosts/dsh apply 注册精确 4 工具、拦截成员控制权、自动绑�
     assert.deepEqual([...host.registeredTools.keys()].sort(), ["tw-board", "tw-dispatch", "tw-submit", "tw-unit"])
     assert.equal(host.registeredSkills.length, 1)
     assert.equal(host.registeredSkills[0].source, "team-work-runtime")
-    assert.ok(host.registeredSkills[0].resourceBase?.path)
+    const sharedSkillDir = path.resolve(__dirname, "../skills/team-work")
+    assert.deepEqual(host.registeredSkills[0].resourceBase, { kind: "directory", path: sharedSkillDir })
+    assert.equal(host.registeredSkills[0].content, await fsp.readFile(path.join(sharedSkillDir, "SKILL.md"), "utf8"))
     assert.equal(host.promptSections.length, 1)
 
     const twBoard = host.registeredTools.get("tw-board")

@@ -211,7 +211,7 @@ export function createAppUiHandlers({
 
     return {
       ok: true,
-      readOnlyMode: isWriteDisabled(),
+      readOnlyMode: isWriteDisabled() || configStore.readOnly === true,
       exists: storeState.exists,
       corrupt: storeState.corrupt,
       configPath: storeState.configPath,
@@ -241,8 +241,12 @@ export function createAppUiHandlers({
         return {
           ok: false,
           code: "APP_WRITE_DISABLED",
-          message: `当前处于只读降级模式（TWR_DISABLE_APP_WRITE_TOOLS=1），禁止通过 MCP 工具保存配置；请手动编辑 ${configStore.configPath}`,
+          message: "当前处于只读降级模式（TWR_DISABLE_APP_WRITE_TOOLS=1），禁止通过 MCP 工具保存配置" +
+            (configStore.configPath ? `；请手动编辑 ${configStore.configPath}` : ""),
         }
+      }
+      if (configStore.readOnly === true) {
+        return { ok: false, code: "HOST_CONFIG_UNSUPPORTED", message: "当前宿主模式不支持保存配置" }
       }
       if (!isPlainObject(args?.config)) {
         return {

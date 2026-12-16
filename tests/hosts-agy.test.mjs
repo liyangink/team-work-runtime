@@ -5,11 +5,14 @@ import os from "node:os"
 import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
+import { runInNewContext } from "node:vm"
 
 import { createAgyConfigStore, resolveRuntimeSettingsPath } from "../hosts/agy/config-store.mjs"
 import { readConversationId } from "../hosts/agy/conv-map.mjs"
 import { computeCallerBindKey, createMemberRegistry } from "../hosts/agy/member-registry.mjs"
 import {
+  archiveSettledAgySessions,
+  buildAgentApiInvocation,
   createAgyRpcHandlers,
   createBucketedSender,
   createMembersApiHandler,
@@ -22,6 +25,280 @@ import { mutateTask } from "../runtime/store.mjs"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const HOOK_SCRIPT_PATH = path.resolve(__dirname, "../hosts/agy/hooks/record-conv.mjs")
+
+// 运行真实面板脚本；手动驱动定时器与响应，且故意让 mock fetch 忽略 abort。
+async function openWatchPanel(search, conversationId = "", { restrictHistory = false } = {}) {
+  const panelDir = new URL("../hosts/agy/sidecars/twr-wakeup/", import.meta.url)
+  const [html, script] = await Promise.all(["panel.html", "panel.js"].map((file) =>
+    fsp.readFile(new URL(file, panelDir), "utf8")))
+  function node(tag, hidden = false) {
+    const listeners = new Map()
+    return {
+      tag, hidden, value: "", textContent: "", children: [], scrollTop: 0, scrollHeight: 0, clientHeight: 0,
+      appendChild(child) { this.children.push(...(child.tag === "fragment" ? child.children : [child])) },
+      replaceChildren(...children) { this.children = []; children.forEach((child) => this.appendChild(child)) },
+      addEventListener(type, fn) { listeners.set(type, fn) },
+      fire(type) {
+        assert.ok(listeners.has(type), `${tag} 未绑定 ${type}`)
+        listeners.get(type)()
+      },
+    }
+  }
+  const nodes = new Map(Array.from(html.matchAll(/<(\w+)\b[^>]*\bid="([^"]+)"([^>]*)>/g),
+    ([, tag, id, attributes]) => [id, node(tag, /\bhidden\b/.test(attributes))]))
+  const document = {
+    getElementById: (id) => nodes.get(id),
+    createElement: node,
+    createDocumentFragment: () => node("fragment"),
+  }
+  const window = node("window")
+  const history = []
+  const timers = new Map()
+  const requests = []
+  const titles = []
+  const warnings = []
+  const origin = "https://panel.example.invalid"
+  window.location = new URL(search, origin)
+  window.history = {
+    replaceState(state, title, url) {
+      history.push([state, title, url])
+      if (restrictHistory) throw new DOMException("不允许修改 URL", "SecurityError")
+      window.location = new URL(url, window.location)
+    },
+  }
+  window.sidecar = {
+    conversationId,
+    ui: { setTabTitle: (title) => titles.push(title) },
+    fetch(url, { signal }) {
+      return new Promise((resolve, reject) => {
+        const { pathname, searchParams } = new URL(url, origin)
+        requests.push({
+          pathname, query: searchParams, signal, reject,
+          reply: (data) => resolve({ ok: true, json: async () => data }),
+        })
+      })
+    },
+  }
+  runInNewContext(script, {
+    window, document, URLSearchParams, AbortController,
+    console: { warn: (...args) => warnings.push(args) },
+    setInterval: (fn, ms) => timers.set(ms, fn),
+  }, { filename: "panel.js" })
+  return {
+    window, history, titles, requests, warnings, el: document.getElementById,
+    tick: (ms) => timers.get(ms)(),
+    flush: () => new Promise((resolve) => setImmediate(resolve)),
+  }
+}
+
+const watchMember = (sessionId, title = sessionId, platform = "agy", status = "running") =>
+  ({ sessionId, title, platform, status })
+const listReply = (members, etag = "list-v1") => ({ ok: true, members, etag })
+const streamReply = (member, text = member.title) => ({
+  ok: true, member, etag: "stream-v1", events: [{ kind: "assistant", text }],
+})
+
+test("观战冷开并发读取，快切器兜底选中当前成员并按 etag 低频刷新", async () => {
+  const { el, history, requests, titles, tick, flush } = await openWatchPanel(
+    "/pane/?conversationId=lead-a&sessionId=deep-a&display=compact#tail",
+  )
+  assert.deepEqual(history, [[null, "", "/pane/?conversationId=lead-a&display=compact#tail"]])
+  assert.equal(el("view-watch").hidden, false)
+  assert.equal(el("watch-title").textContent, "deep-a")
+  assert.deepEqual(requests.map((r) => [r.pathname, r.query.get("conversationId"), r.signal.aborted]), [
+    ["/api/twr/member-stream", "lead-a", false], ["/api/twr/members", "lead-a", false],
+  ])
+  assert.equal(requests[0].query.get("sessionId"), "deep-a")
+  const peer = watchMember("peer-a", "同聊成员", "dsh", "done")
+  requests[1].reply(listReply([peer]))
+  await flush()
+  const switcher = el("watch-switcher")
+  assert.equal(switcher.tag, "select")
+  assert.equal(switcher.hidden, false)
+  assert.deepEqual(switcher.children.map((option) => [option.value, option.textContent]), [
+    ["peer-a", "[已完成] 同聊成员 (DSH)"], ["deep-a", "deep-a（当前观战）"],
+  ])
+  assert.equal(switcher.value, "deep-a")
+  assert.equal(el("view-list").hidden, true)
+  assert.equal(el("member-list").children.length, 0)
+  tick(1500)
+  tick(1500)
+  assert.equal(requests.length, 2)
+  tick(1500)
+  assert.equal(requests[2].query.get("etag"), "list-v1")
+  const firstOption = switcher.children[0]
+  requests[2].reply({ ok: true, unchanged: true, etag: "list-v1" })
+  await flush()
+  assert.equal(switcher.children[0], firstOption)
+
+  switcher.value = "not-in-list"
+  switcher.fire("change")
+  assert.equal(requests.length, 3)
+  assert.equal(switcher.value, "deep-a")
+  switcher.value = "peer-a"
+  switcher.fire("change")
+  assert.equal(requests[0].signal.aborted, true)
+  assert.equal(requests[3].query.get("sessionId"), "peer-a")
+  requests[0].reply(streamReply(watchMember("deep-a", "迟到的旧成员")))
+  requests[3].reply(streamReply(peer))
+  await flush()
+  assert.equal(el("watch-title").textContent, "同聊成员")
+  assert.doesNotMatch(titles.join(), /迟到的旧成员/)
+  for (let i = 0; i < 3; i++) tick(1500)
+  requests[4].reply(listReply([{ ...peer, status: "running" }, watchMember("new-peer")], "list-v2"))
+  await flush()
+  assert.deepEqual(switcher.children.map((option) => option.value), ["peer-a", "new-peer"])
+  assert.match(switcher.children[0].textContent, /^\[运行中\]/)
+  assert.equal(switcher.value, "peer-a")
+})
+
+test("观战深链等待宿主主会话就绪，仅消费一次", async () => {
+  const { el, history, requests, window, tick, flush } = await openWatchPanel("/?sessionId=deep-a#tail")
+  assert.deepEqual(history, [[null, "", "/#tail"]])
+  tick(1500)
+  assert.equal(requests.length, 0)
+  assert.equal(el("view-watch").hidden, true)
+  window.sidecar.conversationId = "lead-a"
+  tick(1500)
+  assert.equal(el("view-watch").hidden, false)
+  assert.deepEqual(requests.map((r) => r.signal.aborted), [false, false])
+  assert.equal(requests[0].query.get("sessionId"), "deep-a")
+  el("btn-back").fire("click")
+  assert.deepEqual(requests.map((r) => r.signal.aborted), [true, true, false])
+  requests[2].reply(listReply([]))
+  await flush()
+  window.sidecar.conversationId = "lead-b"
+  tick(1500)
+  assert.equal(requests[3].query.get("conversationId"), "lead-b")
+  assert.equal(requests.filter((r) => r.pathname.endsWith("member-stream")).length, 1)
+  assert.equal(el("view-watch").hidden, true)
+})
+
+test("观战非法深链只清参数，不发送观测流请求", async () => {
+  for (const sid of ["", "  ", "../x", "x/y", "x\\y", "x\0y", "\tx", "x\x7f", "other:x", "agy:x", "dsh:x"]) {
+    const panel = await openWatchPanel(`/?sessionId=${encodeURIComponent(sid)}&sessionId=duplicate&display=compact#tail`, "lead-a")
+    assert.deepEqual(panel.history, [[null, "", "/?display=compact#tail"]], JSON.stringify(sid))
+    assert.equal(panel.el("view-watch").hidden, true)
+    assert.deepEqual(panel.requests.map((r) => r.pathname), ["/api/twr/members"])
+  }
+})
+
+test("宿主若拒绝改写地址栏，观战深链仍能打开且不在同页重复消费", async () => {
+  const { el, requests, history, warnings } = await openWatchPanel("/?sessionId=deep-a", "lead-a", { restrictHistory: true })
+  assert.deepEqual(history, [[null, "", "/"]])
+  assert.deepEqual(warnings, [["观战面板无法清理地址栏参数", "SecurityError"]])
+  assert.equal(el("view-watch").hidden, false)
+  el("btn-back").fire("click")
+  assert.equal(el("view-watch").hidden, true)
+  assert.equal(requests.filter((r) => r.pathname.endsWith("member-stream")).length, 1)
+})
+
+test("切窗下一拍前，旧会话成功、业务失败及异常回执都不会串台", async (t) => {
+  for (const result of ["成功", "业务错误", "异常"]) {
+    await t.test(result, async () => {
+      const { el, requests, window, tick, flush, titles } = await openWatchPanel("/?sessionId=deep-a", "lead-a")
+      requests[1].reply(listReply([watchMember("peer-a")]))
+      await flush()
+      const switcher = el("watch-switcher")
+      const optionA = switcher.children[0]
+      for (let i = 0; i < 3; i++) tick(1500)
+      assert.equal(requests.length, 3)
+      window.sidecar.conversationId = "lead-b"
+      assert.deepEqual([requests[0].signal.aborted, requests[2].signal.aborted], [false, false])
+      if (result === "成功") {
+        requests[0].reply(streamReply(watchMember("deep-a", "旧会话的迟到输出")))
+        requests[2].reply(listReply([watchMember("late-peer-a")]))
+      } else if (result === "业务错误") {
+        requests[0].reply({ ok: false, code: "FORBIDDEN", message: "旧会话错误" })
+        requests[2].reply({ ok: false, message: "旧会话错误" })
+      } else {
+        requests[0].reject(new Error("旧会话网络异常"))
+        requests[2].reject(new Error("旧会话网络异常"))
+      }
+      await flush()
+      assert.equal(el("watch-title").textContent, "deep-a")
+      assert.deepEqual(titles, ["deep-a"])
+      assert.equal(el("watch-timeline").children.length, 0)
+      assert.equal(el("watch-error").hidden, true)
+      assert.equal(el("btn-watch-fallback-list").hidden, true)
+      assert.equal(el("status-bar").hidden, true)
+      assert.equal(switcher.children[0], optionA)
+      tick(1000)
+      assert.equal(el("view-list").hidden, false)
+      assert.equal(switcher.children.length, 0)
+      tick(1500)
+      assert.equal(requests[3].query.get("conversationId"), "lead-b")
+      assert.equal(requests[3].query.has("etag"), false)
+      requests[3].reply(listReply([watchMember("peer-b")]))
+      await flush()
+      assert.equal(el("member-list").children.length, 1)
+    })
+  }
+})
+
+test("无权或无效观战停止流轮询，允许手动刷新、快切和返回列表", async (t) => {
+  for (const code of ["FORBIDDEN", "INVALID_PARAMS"]) {
+    await t.test(code, async () => {
+      const { el, requests, tick, flush } = await openWatchPanel("/?sessionId=deep-a", "lead-a")
+      const peer = watchMember("peer-a")
+      requests[1].reply(listReply([peer]))
+      const denied = { ok: false, code, message: "后端原始文案" }
+      requests[0].reply(denied)
+      await flush()
+      const fallback = el("btn-watch-fallback-list")
+      assert.equal(fallback.hidden, false)
+      assert.match(el("watch-error").textContent, code === "FORBIDDEN" ? /不属于当前主对话/ : /会话标识无效/)
+      tick(1000)
+      tick(1000)
+      assert.equal(requests.length, 2)
+      el("btn-watch-refresh").fire("click")
+      assert.equal(requests[2].query.get("sessionId"), "deep-a")
+      requests[2].reply(denied)
+      await flush()
+      const switcher = el("watch-switcher")
+      switcher.value = "peer-a"
+      switcher.fire("change")
+      assert.equal(fallback.hidden, true)
+      assert.equal(requests[3].query.get("sessionId"), "peer-a")
+      requests[3].reply(streamReply(peer))
+      await flush()
+      tick(1000)
+      assert.equal(requests[4].query.get("etag"), "stream-v1")
+      requests[4].reply(denied)
+      await flush()
+      fallback.fire("click")
+      assert.equal(el("view-list").hidden, false)
+      assert.equal(el("view-watch").hidden, true)
+      assert.equal(fallback.hidden, true)
+      assert.equal(el("watch-timeline").children.length, 0)
+      assert.equal(requests[5].pathname, "/api/twr/members")
+      assert.equal(requests[5].query.has("etag"), false)
+    })
+  }
+})
+
+test("真实切窗或卸载取消两条在途请求，忽略撤销后送达的回执", async (t) => {
+  for (const event of ["切窗", "pagehide", "beforeunload"]) {
+    await t.test(event, async () => {
+      const { el, requests, window, tick, flush } = await openWatchPanel("/?sessionId=deep-a", "lead-a")
+      if (event === "切窗") {
+        window.sidecar.conversationId = "lead-b"
+        tick(1000)
+        assert.equal(el("view-list").hidden, false)
+      } else {
+        window.fire(event)
+        for (let i = 0; i < 3; i++) { tick(1000); tick(1500) }
+      }
+      assert.equal(requests.length, 2)
+      assert.deepEqual(requests.map((r) => r.signal.aborted), [true, true])
+      requests[0].reply(streamReply(watchMember("deep-a", "迟到的输出")))
+      requests[1].reply(listReply([watchMember("peer-a")]))
+      await flush()
+      assert.equal(el("watch-timeline").children.length, 0)
+      assert.equal(el("watch-switcher").children.length, 0)
+    })
+  }
+})
 
 async function withTempHome(fn) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-hosts-agy-"))
@@ -294,6 +571,8 @@ test("hosts/agy Sidecar: createOnly=true、5 种 v4 唤醒事件格式化及面�
       title: "scout-1",
     })
     assert.equal(createdEmpty.sessionId, "new-conv-1")
+    assert.equal(createdEmpty.archived, false)
+    assert.equal(capturedRequests.some((r) => r.method === "UpdateConversation"), false)
     const createBody = capturedRequests.find((r) => r.method === "CreateConversation").body
     assert.equal(Object.hasOwn(createBody, "prompt"), false)
 
@@ -304,6 +583,105 @@ test("hosts/agy Sidecar: createOnly=true、5 种 v4 唤醒事件格式化及面�
       }),
       (err) => err?.code === "INVALID_PARAMS",
     )
+
+    // 1.5 buildAgentApiInvocation 与 agy/send_turn 必须携带 --as-user 及可选 --model=<model>
+    const invAsUser = buildAgentApiInvocation({
+      conversationId: "conv-u1",
+      content: "start task",
+      model: "demo-model",
+      env: { TWR_WAKE_AS_USER: "1" },
+    })
+    assert.equal(invAsUser.command, "agentapi")
+    assert.deepEqual(invAsUser.args, ["send-message", "--as-user", "--model=demo-model", "conv-u1", "start task"])
+
+    const invAsAgent = buildAgentApiInvocation({
+      conversationId: "conv-u2",
+      content: "notify",
+      model: "demo-model",
+      env: { TWR_WAKE_AS_USER: "0" },
+    })
+    assert.deepEqual(invAsAgent.args, ["send-message", "conv-u2", "notify"])
+
+    const sendTurnInvocations = []
+    const sendTurnSequence = []
+    const sendTurnRpc = createAgyRpcHandlers({
+      env: { ...env, ANTIGRAVITY_AGENTAPI_EXE: "/fake/agentapi" },
+      execFileFn: async (cmd, args) => {
+        sendTurnSequence.push({ kind: "send", args })
+        sendTurnInvocations.push({ cmd, args })
+        return { stdout: "", stderr: "" }
+      },
+      convRpcFn: async (method, body) => {
+        sendTurnSequence.push({ kind: "rpc", method, body })
+        return { ok: true, json: {} }
+      },
+    })
+    const sendTurnRes = await sendTurnRpc["agy/send_turn"]({
+      sessionId: "new-conv-1",
+      prompt: "run first turn",
+      model: "demo-model",
+    })
+    assert.equal(sendTurnRes.archived, false)
+    assert.equal(sendTurnInvocations.length, 1)
+    assert.deepEqual(sendTurnInvocations[0].args, [
+      "agentapi",
+      "send-message",
+      "--as-user",
+      "--model=demo-model",
+      "new-conv-1",
+      "run first turn",
+    ])
+    assert.equal(sendTurnSequence.length, 2)
+    assert.deepEqual(sendTurnSequence[0], {
+      kind: "rpc",
+      method: "UpdateConversation",
+      body: { conversationId: "new-conv-1", annotations: { archived: false } },
+    })
+    assert.equal(sendTurnSequence[1].kind, "send")
+
+    // 1.6 archiveSettledAgySessions：仅归档确认停写的 agy 成员，不碰 dsh/unobserved/stalled 或主 Lead 会话
+    const archivedSids = []
+    const archiveWrap = async (sid) => {
+      archivedSids.push(sid)
+      return true
+    }
+    await archiveSettledAgySessions(
+      { event: "twr-attempt-settled", conversationId: "lead-main", sessionKey: "agy:mem-1", settlement: { unobserved: false } },
+      { archiveFn: archiveWrap },
+    )
+    await archiveSettledAgySessions(
+      { event: "twr-attempt-settled", conversationId: "lead-main", sessionKey: "agy:lead-main", settlement: { unobserved: false } },
+      { archiveFn: archiveWrap },
+    )
+    await archiveSettledAgySessions(
+      { event: "twr-attempt-settled", conversationId: "lead-main", sessionKey: "dsh:dsh-1", settlement: { unobserved: false } },
+      { archiveFn: archiveWrap },
+    )
+    await archiveSettledAgySessions(
+      { event: "twr-attempt-settled", conversationId: "lead-main", sessionKey: "agy:mem-unobs", settlement: { unobserved: true } },
+      { archiveFn: archiveWrap },
+    )
+    await archiveSettledAgySessions(
+      { event: "twr-attempt-unobserved", conversationId: "lead-main", sessionKey: "agy:mem-lost" },
+      { archiveFn: archiveWrap },
+    )
+    await archiveSettledAgySessions(
+      { event: "twr-attempt-stalled", conversationId: "lead-main", sessionKey: "agy:mem-stall" },
+      { archiveFn: archiveWrap },
+    )
+    await archiveSettledAgySessions(
+      {
+        event: "agent-batch-settled",
+        conversationId: "lead-main",
+        results: [
+          { platform: "agy", sessionKey: "agy:dir-1", status: "done", confirmedStopped: true },
+          { platform: "agy", sessionKey: "agy:dir-unproven", status: "failed", confirmedStopped: false },
+          { platform: "dsh", sessionKey: "dsh:dir-dsh", status: "done", confirmedStopped: true },
+        ],
+      },
+      { archiveFn: archiveWrap },
+    )
+    assert.deepEqual(archivedSids, ["mem-1", "dir-1"])
 
     // 2. formatWakeMessage 覆盖 5 种 v4 事件且无旧 tw status / tw-progress 残留
     for (const ev of [

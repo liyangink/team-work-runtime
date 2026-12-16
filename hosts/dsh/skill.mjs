@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-const DEFAULT_SKILL_PATH = fileURLToPath(new URL("../agy/skills/team-work/SKILL.md", import.meta.url))
+const DEFAULT_SKILL_PATH = fileURLToPath(new URL("../../skills/team-work/SKILL.md", import.meta.url))
 export const DSH_SKILL_NAME = "team-work"
 
 function resolveSafeService(ctx, svcName) {

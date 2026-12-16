@@ -240,6 +240,12 @@ bin/
   - `agent-*` 全面废除 `tier:<tier>`，同步改用 `station:<station>` 或精确模型标识。
   - 所有受 `tw-dispatch` 派发的会话在注册表标记 `mode: "managed"`，自由探索会话标记 `mode: "direct"`；**严禁通过 `agent-followup` 或 `agent-status(cancel)` 介入 `managed` 会话**，杜绝绕过写界锁偷改工作区。
 
+### 4.6 hosts/mcp 多宿主 Adapter 边界
+
+[`hosts/mcp/server.mjs`](../hosts/mcp/server.mjs) 只负责通用 MCP 协议、工具注册和调度，不引用 AGY 或 DSH 宿主目录。宿主差异通过 `hostAdapter` 注入：选择默认平台、解析宿主会话身份、构造运行依赖、补充握手说明和装饰工具回执；不在 MCP 层复制控制面业务。
+
+[`bin/tw-mcp.mjs`](../bin/tw-mcp.mjs) 在 `--host agy` 时才懒加载 [AGY Adapter](../hosts/agy/mcp-adapter.mjs)，接入配置、Hook 会话绑定、Sidecar 唤醒和观战链接。不带 `--host` 时仍暴露同一组 8 个工具，但没有宿主主动唤醒，配置只读且禁止保存；成员交卷仍要求可验证的会话身份和绑定。
+
 ---
 
 ## 5. 工具面设计（`3 + 1` 工具）

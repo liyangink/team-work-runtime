@@ -311,13 +311,16 @@ export function formatWakeMessage(event = {}) {
  * 构造 agentapi send-message 精确命令行：
  * M0.1 实测固化：ANTIGRAVITY_AGENTAPI_EXE 指向 language_server 本体，首参必须为 "agentapi"。
  */
-export function buildAgentApiInvocation({ conversationId, title, content, env = process.env }) {
+export function buildAgentApiInvocation({ conversationId, title, content, model, env = process.env }) {
   const flags = [];
   if (typeof title === "string" && title.trim()) {
     flags.push(`--title=${title.trim()}`);
   }
   if (env?.TWR_WAKE_AS_USER === "1") {
     flags.push("--as-user");
+    if (typeof model === "string" && model.trim()) {
+      flags.push(`--model=${model.trim()}`);
+    }
   }
   const subArgs = ["send-message", ...flags, conversationId, content];
   const exe = env?.ANTIGRAVITY_AGENTAPI_EXE?.trim();
@@ -654,7 +657,7 @@ export function createBucketedSender({
     if (next) next();
   }
 
-  function send({ conversationId, title, content, envOverride, timeoutMs = defaultTimeoutMs }) {
+  function send({ conversationId, title, content, model, envOverride, timeoutMs = defaultTimeoutMs }) {
     const convId = typeof conversationId === "string" ? conversationId.trim() : "";
     if (!convId) return Promise.reject(new Error("缺少有效 conversationId"));
     const prev = buckets.get(convId) ?? Promise.resolve();
@@ -667,6 +670,7 @@ export function createBucketedSender({
             conversationId: convId,
             title,
             content,
+            model,
             env: envOverride ?? env,
           });
           return await execFileFn(command, args, { timeout: timeoutMs });
@@ -882,26 +886,14 @@ export function createAgyRpcHandlers({
       throw makeRpcError("AGY_AUTH_OR_LS_ERROR", "AGY CreateConversation 未返回有效的 conversation.id");
     }
 
-    let archived = false;
-    try {
-      const updRes = await callConvRpc("UpdateConversation", {
-        conversationId: sessionId,
-        annotations: { archived: true },
-      });
-      archived = Boolean(updRes?.ok);
-      if (!archived) {
-        logger?.warn?.("agy-archive-failed", { sessionId, status: updRes?.status });
-      }
-    } catch (err) {
-      logger?.warn?.("agy-archive-error", { sessionId, error: String(err?.message ?? err) });
-    }
-
-    return { sessionId, projectId, archived };
+    // 运行期不立即归档（避免触发 AGY cancel 执行），待确认结算后再由宿主唤醒入口自动归档
+    return { sessionId, projectId, archived: false };
   }
 
   async function sendTurn(params = {}) {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
     const prompt = typeof params.prompt === "string" ? params.prompt : "";
+    const model = typeof params.model === "string" ? params.model.trim() : "";
     if (!sessionId) throw makeRpcError("INVALID_PARAMS", "agy/send_turn 缺少 sessionId");
     if (!prompt.trim()) throw makeRpcError("INVALID_PARAMS", "agy/send_turn 缺少非空 prompt");
     const promptBytes = Buffer.byteLength(prompt, "utf8");
@@ -912,26 +904,45 @@ export function createAgyRpcHandlers({
       );
     }
 
+    // 续聊前先解除已归档状态（确保宿主演进模型推理不被归档拦截），不阻塞后续发送
+    try {
+      const unarchRes = await callConvRpc("UpdateConversation", {
+        conversationId: sessionId,
+        annotations: { archived: false },
+      });
+      if (!unarchRes?.ok) {
+        logger?.warn?.("agy-unarchive-failed", { sessionId, status: unarchRes?.status });
+      }
+    } catch (err) {
+      logger?.warn?.("agy-unarchive-error", { sessionId, error: String(err?.message ?? err) });
+    }
+
     try {
       await bucketSender.send({
         conversationId: sessionId,
         content: prompt,
-        envOverride: { ...effectiveEnv, TWR_WAKE_AS_USER: "0" },
+        ...(model ? { model } : {}),
+        envOverride: { ...effectiveEnv, TWR_WAKE_AS_USER: "1" },
       });
     } catch (err) {
       throw makeRpcError("AGY_SEND_FAILED", `AGY agentapi send-message 续聊失败：${String(err?.message ?? err)}`);
     }
 
-    let archived = false;
-    try {
-      const updRes = await callConvRpc("UpdateConversation", {
-        conversationId: sessionId,
-        annotations: { archived: true },
-      });
-      archived = Boolean(updRes?.ok);
-    } catch {}
+    return { sessionId, archived: false };
+  }
 
-    return { sessionId, archived };
+  async function archiveSession(params = {}) {
+    const sessionId = typeof params === "string" ? params.trim() : (typeof params?.sessionId === "string" ? params.sessionId.trim() : "");
+    if (!sessionId) throw makeRpcError("INVALID_PARAMS", "agy/archive_session 缺少 sessionId");
+    const updRes = await callConvRpc("UpdateConversation", {
+      conversationId: sessionId,
+      annotations: { archived: true },
+    });
+    if (!updRes?.ok) {
+      logger?.warn?.("agy-archive-failed", { sessionId, status: updRes?.status });
+      return { sessionId, archived: false };
+    }
+    return { sessionId, archived: true };
   }
 
   async function readTranscriptSummary(sessionId, includeLastReply) {
@@ -1056,7 +1067,56 @@ export function createAgyRpcHandlers({
     "agy/create_session": createSession,
     "agy/send_turn": sendTurn,
     "agy/session_status": sessionStatus,
+    "agy/archive_session": archiveSession,
   };
+}
+
+function extractAgySessionId(rawKey) {
+  if (typeof rawKey !== "string") return "";
+  const trimmed = rawKey.trim();
+  if (!trimmed.startsWith("agy:")) return "";
+  return trimmed.slice(4).trim();
+}
+
+/**
+ * 成员确认结算后自动归档对应的 AGY 成员会话；绝不触碰非停写事件或主 Lead 对话，异常仅打日志不阻塞唤醒。
+ */
+export async function archiveSettledAgySessions(event = {}, { archiveFn, logger } = {}) {
+  if (!event || typeof event !== "object" || typeof archiveFn !== "function") return [];
+  const leadConvId = typeof event.conversationId === "string" ? event.conversationId.trim() : "";
+  const candidates = new Set();
+
+  if (event.event === "twr-attempt-settled" && event.settlement?.unobserved !== true) {
+    const sid = extractAgySessionId(event.sessionKey);
+    if (sid) candidates.add(sid);
+  } else if (event.event === "agent-batch-settled" && Array.isArray(event.results)) {
+    for (const r of event.results) {
+      if (!r || typeof r !== "object") continue;
+      if (r.confirmedStopped === false) continue;
+      if (r.status !== "done" && r.status !== "failed" && r.status !== "cancelled") continue;
+      let sid = extractAgySessionId(r.sessionKey);
+      if (!sid && r.platform === "agy" && typeof r.hostSessionId === "string" && r.hostSessionId.trim()) {
+        sid = r.hostSessionId.trim();
+      }
+      if (sid) candidates.add(sid);
+    }
+  } else {
+    return [];
+  }
+
+  if (leadConvId) candidates.delete(leadConvId);
+  const archived = [];
+  for (const sid of candidates) {
+    try {
+      const res = await archiveFn(sid);
+      if (res === true || res?.archived === true || res?.ok === true) {
+        archived.push(sid);
+      }
+    } catch (err) {
+      logger?.warn?.("agy-settled-archive-error", { sessionId: sid, error: String(err?.message ?? err) });
+    }
+  }
+  return archived;
 }
 
 /**
@@ -1850,6 +1910,10 @@ async function runDaemon() {
   const panelUi = await startPanelWebUi({ membersHandler, memberStreamHandler, logger, env: process.env });
 
   const dispatchWake = (event) => {
+    void archiveSettledAgySessions(event, {
+      archiveFn: (sid) => rpcHandlers["agy/archive_session"]({ sessionId: sid }),
+      logger,
+    });
     const convId = typeof event?.conversationId === "string" ? event.conversationId.trim() : "";
     const taskId = event?.taskId ?? event?.task;
     if (!convId) {

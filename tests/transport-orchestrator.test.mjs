@@ -6,7 +6,7 @@ import test from "node:test"
 
 import { createRuntimeTools } from "../runtime/tools.mjs"
 import { readTask } from "../runtime/store.mjs"
-import { createOrchestrator, parseModelSpecifier } from "../transport/orchestrator.mjs"
+import { buildScoutSubagentHint, createOrchestrator, parseModelSpecifier } from "../transport/orchestrator.mjs"
 
 function makeStubRunner({
   id,
@@ -531,6 +531,7 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
           sock.emit("data", JSON.stringify({ reqId: msg.reqId, ok: true, result: { models: ["gemini-2.5-pro"] } }) + "\n")
         } else if (msg.method === "agy/create_session") {
           createLeadId = msg.params.leadConversationId
+          if (typeof msg.params?.prompt === "string") capturedPrompts.push(msg.params.prompt)
           sock.emit("data", JSON.stringify({ reqId: msg.reqId, ok: true, result: { sessionId: `agy-real-${capturedPrompts.length + 1}` } }) + "\n")
         } else if (msg.method === "agy/send_turn") {
           capturedPrompts.push(msg.params.prompt)
@@ -2293,6 +2294,116 @@ test("v4.1 收敛：parseModelSpecifier JSON 对象串优先解析与非法字�
   assert.throws(() => parseModelSpecifier("/gpt-5"), (e) => e.code === "INVALID_PARAMS")
 })
 
+function expectedScoutHint(modelLabel) {
+  return `只读探索提示：如需派生二级只读子代理辅助检索，优先选用同平台 scout 配置模型 ${modelLabel}；二级子代理仅限只读探索，禁止修改文件、禁止代为交卷，其结果须由你自行核验后再整合。`
+}
+
+test("scout 提示：只使用同平台首条配置，且不回落、无工具名、单行", () => {
+  const agy = { provider: "agy", model: "flash-test" }
+  const dsh = { provider: "provider-a", model: "fast-test", effort: "low" }
+  const roster = { stations: { scout: [undefined, {}, agy, dsh, { ...agy, model: "later-agy" }, { ...dsh, model: "later-dsh" }] } }
+  for (const [platform, label] of [["agy", "agy/flash-test"], ["dsh", "provider-a/fast-test（effort: low）"]]) {
+    const hint = buildScoutSubagentHint({ roster, platform, station: "builder" })
+    assert.equal(hint, expectedScoutHint(label))
+    assert.doesNotMatch(hint, /[\r\n\u2028\u2029]|invoke_subagent|subagent(?:_fork)?|agent-dispatch/)
+    for (const station of ["scout", " ScOuT "]) {
+      assert.equal(buildScoutSubagentHint({ roster, platform, station }), "")
+    }
+  }
+
+  assert.equal(buildScoutSubagentHint(), "")
+  assert.equal(buildScoutSubagentHint({ roster, platform: "other", station: "builder" }), "")
+  for (const scout of [undefined, [], dsh, [agy]]) {
+    assert.equal(buildScoutSubagentHint({
+      roster: { stations: { scout, default: [dsh] } }, platform: "dsh",
+    }), "", "DSH 不得回落 default 或借用 AGY 配置")
+  }
+  assert.equal(buildScoutSubagentHint({ roster: { stations: { scout: [dsh] } }, platform: "agy" }), "")
+  assert.equal(buildScoutSubagentHint({
+    roster: { stations: { scout: [{ ...dsh, model: "fast\ntest" }] } }, platform: "dsh",
+  }), expectedScoutHint("provider-a/fast\\u000atest（effort: low）"))
+})
+
+test("scout 提示：Owner、审查席和直派复用各自花名册，直派不改写原始请求", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-scout-hint-"))
+  const launches = new Map()
+  const rosterReads = { dsh: 0, agy: 0 }
+  const runners = [
+    makeStubRunner({ id: "dsh-local", platform: "dsh", stations: {
+      scout: [{ provider: "provider-a", model: "fast-test", effort: "low" }],
+      builder: [{ provider: "provider-a", model: "build-test" }],
+    } }),
+    makeStubRunner({ id: "agy-conv", platform: "agy", stations: {
+      scout: [{ provider: "agy", model: "flash-test" }],
+    } }),
+  ].map((runner) => ({
+    ...runner,
+    readStations(ctx) {
+      rosterReads[runner.platform] += 1
+      return runner.readStations(ctx)
+    },
+    launch(req) {
+      launches.set(req.attemptId, { platform: runner.platform, prompt: req.prompt })
+      return runner.launch(req)
+    },
+  }))
+  const orch = createOrchestrator({ runners, watchdogIntervalMs: 0 })
+  const dshHint = expectedScoutHint("provider-a/fast-test（effort: low）")
+  const agyHint = expectedScoutHint("agy/flash-test")
+  try {
+    const common = { projectRoot: ws, taskId: "t-scout", onBound: async () => {} }
+    const rulesRoot = path.join(ws, ".team-work", "rules", "common")
+    await fsp.mkdir(rulesRoot, { recursive: true })
+    await fsp.writeFile(path.join(rulesRoot, "index.md"), "## 规范\n使用测试规则\n")
+
+    const unit = { id: "u1", kind: "code", title: "测试包", writeScope: ["src/a.mjs"] }
+    await orch.launchOwner({ ...common, unit, attemptId: "att-owner" })
+    assert.deepEqual(rosterReads, { dsh: 1, agy: 1 })
+    const ownerPrompt = launches.get("att-owner").prompt
+    assert.deepEqual(ownerPrompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [dshHint])
+    assert.ok(ownerPrompt.includes(`执行规范:\n### 规范\n使用测试规则\n\n${dshHint}\n\n交付约定：`))
+
+    await orch.launchOwner({
+      ...common, unit: { ...unit, kind: "research", writeScope: [] }, attemptId: "att-scout",
+    })
+    assert.doesNotMatch(launches.get("att-scout").prompt, /只读探索提示：/)
+
+    const seats = await orch.launchReviewSeats({
+      ...common, reviewId: "rev-1", mode: "cross", models: ["provider-b/review-test", "agy/review-other"],
+      seats: [{ seatId: "seat-1", attemptId: "att-r1" }, { seatId: "seat-2", attemptId: "att-r2" }],
+      targetUnits: [unit],
+    })
+    assert.deepEqual(rosterReads, { dsh: 3, agy: 3 })
+    assert.deepEqual(seats.map((seat) => seat.outcome), ["accepted", "accepted"])
+    for (const [id, platform, hint] of [["att-r1", "dsh", dshHint], ["att-r2", "agy", agyHint]]) {
+      const launch = launches.get(id)
+      assert.equal(launch.platform, platform)
+      assert.deepEqual(launch.prompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [hint])
+      assert.ok(launch.prompt.includes(`审查规范:\n### 规范\n使用测试规则\n\n${hint}\n\n交卷要求：`))
+    }
+
+    const members = Object.freeze([
+      { model: "agy/direct-test", prompt: " 原始 AGY 提示\n" },
+      { model: "provider-a/direct-test", prompt: "原始 DSH 提示" },
+      { station: "scout", prompt: "scout 原文" },
+      { station: " Station:scout ", model: "agy/direct-test", prompt: "显式工位优先" },
+      { model: " Station: scout ", prompt: "模型串工位" },
+      { station: "builder", model: "station:scout", prompt: "显式 builder 优先" },
+    ].map(Object.freeze))
+    const batch = await orch.spawnDirectBatch({ projectRoot: ws, members })
+    assert.equal(batch.ok, true)
+    assert.deepEqual(rosterReads, { dsh: 4, agy: 4 })
+    const hints = [agyHint, dshHint, "", "", "", dshHint]
+    for (const [i, member] of members.entries()) {
+      const hint = hints[i]
+      assert.equal(launches.get(`${batch.batchId}-m${i + 1}`).prompt, hint ? `${member.prompt}\n\n${hint}` : member.prompt)
+    }
+  } finally {
+    orch.close()
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
 test("v4.1 收敛：dispatchFocus 注入、charter.md 双端只读引用、缺失/目录/逃逸及近期审查报告索引", async () => {
   const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-v41-charter-"))
   const prompts = []
@@ -2909,6 +3020,21 @@ test("v4.1 收敛：agy-conv 动态/钳位超时与 error 态轮询快速退出"
       await orch.tickPollers()
       assert.equal(wakes.length, wakesBeforeGuard, `agyNotStartedTimeoutMs=${JSON.stringify(val)} 绝不可退化为 0ms 瞬时超时`)
     }
+
+    // 验证 AGY 新建会话仅因 USER_INPUT 使 stepCount=1（assistantCount=0 且未见 sawRunning）停留 IDLE 时，绝不误判为已完成结案
+    dynamicTimeoutMs = 180_000
+    agyObs = { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 1, assistantCount: 0 }
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-ae", action: "add", unit: { id: "u-step1", kind: "design", title: "step1-idle", writeScope: ["src/step1.mjs"] } })
+    await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-ae", action: "run", unitId: "u-step1" })
+    const wakesBeforeStep1 = wakes.length
+    await orch.tickPollers()
+    assert.equal(wakes.length, wakesBeforeStep1, "仅 USER_INPUT 的 stepCount=1 + IDLE 不得提前误判未交卷结案")
+
+    agyObs = { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 2, assistantCount: 1, lastReply: "实际完成但忘交卷" }
+    await orch.tickPollers()
+    await orch.drain()
+    assert.equal(wakes.length, wakesBeforeStep1 + 1)
+    assert.equal(wakes[wakesBeforeStep1].event, "twr-attempt-settled")
   } finally {
     orch.close()
     await fsp.rm(ws, { recursive: true, force: true })

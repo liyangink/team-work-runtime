@@ -97,6 +97,23 @@ body {
   flex-shrink: 0;
 }
 
+.watch-switcher {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 220px;
+  border: 1px solid var(--twr-bd);
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: var(--twr-card-bg);
+  color: var(--twr-fg);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.watch-fallback {
+  align-self: flex-start;
+}
+
 .watch-title-row {
   display: flex;
   flex-direction: column;

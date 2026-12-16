@@ -38,10 +38,14 @@ const REQUIRED_PACK_FILES = Object.freeze([
   "hosts/agy/hooks.json",
   "hosts/agy/mcp_config.json",
   "hosts/agy/sidecars/twr-wakeup/sidecar.json",
+  "skills/team-work/SKILL.md",
+  "hosts/agy/mcp-adapter.mjs",
+  "hosts/agy/install.mjs",
+  "hosts/agy/install.sh",
 ])
 
-const FORBIDDEN_PACK_PREFIX_RE =
-  /^(?:scripts|tests|docs|evals|review|research|\.team-work|runtime-v3|workflow|team-work|policy|dsh|mcp|agy|skills|spec-providers)\//
+export const FORBIDDEN_PACK_PREFIX_RE =
+  /^(?:(?:scripts|tests|docs|evals|review|research|\.team-work|runtime-v3|workflow|team-work|policy|dsh|mcp|agy|spec-providers)\/|skills\/(?!team-work\/))/
 
 export function validatePack(root, pack, before = tarballs(root)) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
@@ -172,10 +176,10 @@ export function verifyPollutedPackRejected(root, env = process.env) {
   }
 }
 
-export function packForTest(root) {
+export function packForTest(root, env = process.env) {
   const { TWR_TEST_RUN_ID: runId, TWR_TEST_INPUT_DIGEST: inputDigest, TWR_TEST_PACK_RECEIPT: file } = process.env
   if (!runId && !inputDigest && !file) {
-    return collectPack(root).pack
+    return collectPack(root, env).pack
   }
   assert.ok(runId && inputDigest && file, "正式验收上下文缺失本轮普通 pack 回执")
   const envelope = JSON.parse(fs.readFileSync(file, "utf8"))

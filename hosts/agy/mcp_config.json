@@ -2,7 +2,7 @@
   "mcpServers": {
     "team-work-runtime": {
       "command": "tw-mcp",
-      "args": []
+      "args": ["--host", "agy"]
     }
   }
 }

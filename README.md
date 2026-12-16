@@ -70,37 +70,27 @@ dsh plugin --profile web add ./team-work-runtime-<版本>.tgz
 
 ### 二、平台 B：Antigravity（AGY）安装与配置
 
-AGY 通过标准 Stdio MCP Server（`tw-mcp`）、PreToolUse 防递归 Hook、内置 Skills 与常驻 `twr-wakeup` Sidecar 观战/唤醒面板接入 v4 运行时。详细集成契约见 [AGY 宿主集成指南](<hosts/agy/README.md>)。
+AGY 通过标准 Stdio MCP Server（`tw-mcp`）、PreToolUse 防递归 Hook、内置 Skills 与常驻 `twr-wakeup` Sidecar 观战/唤醒面板接入 v4 运行时。AGY 侧全栈仅依赖 Node.js `>=18` 内置模块，**无需 `npm install -g` 或全局 `tw-mcp`**。详细集成契约见 [AGY 宿主集成指南](<hosts/agy/README.md>)。
 
-#### 1. 全局安装提供 `tw-mcp` 可执行入口
+#### 1. 一步安装 / 升级（AGY 专用）
 
-确保包中的 `bin/tw-mcp.mjs` 作为全局命令 `tw-mcp` 注册到系统 `PATH`：
+在终端执行一行命令即可完成 Git 源码同步、AGY 插件软链挂载与自包含 `mcp_config.json` 生成（日后升级重跑同一命令即可）：
 
 ```bash
-# 方式 A：从 npm 全局安装正式发布包
-npm install -g team-work-runtime
-
-# 方式 B：从本机源码仓库开发安装（在仓库根目录执行）
-npm link
+curl -fsSL https://raw.githubusercontent.com/liyangink/team-work-runtime/main/hosts/agy/install.sh | bash
 ```
 
-安装后可执行 `which tw-mcp` 确认命令已就绪（由 `hosts/agy/mcp_config.json` 自动拉起）。
-
-#### 2. 挂载 AGY 原生插件包（推荐使用目录符号链接）
-
-v4 的 `hosts/agy/` 复用了包内根目录下的 `core/`、`runtime/` 与 `transport/` 模块（不再拷贝多份冗余副本）。请将 AGY 全局插件目录通过**符号链接**指向已安装 npm 包内的 `hosts/agy`：
+- 默认将仓库 `main` 分支浅克隆到 `~/.team-work/runtime`，并在 `~/.gemini/config/plugins/team-work-runtime` 挂载受管软链与写入指向该运行时目录的自包含 `mcp_config.json`。
+- 如需指定自定义镜像源、分支/标签或目录，可追加参数（可用环境变量 `TWR_REPO`、`TWR_REF`、`TWR_RUNTIME_DIR`、`TWR_AGY_TARGET` 覆盖）：
 
 ```bash
-mkdir -p ~/.gemini/config/plugins
-
-# 指向全局包内的 hosts/agy 目录（Node ESM 将沿 realpath 自动解析 shared 模块）
-ln -sfn "$(npm root -g)/team-work-runtime/hosts/agy" ~/.gemini/config/plugins/team-work-runtime
+curl -fsSL https://raw.githubusercontent.com/liyangink/team-work-runtime/main/hosts/agy/install.sh | bash -s -- --repo <git-url> --ref <branch|tag> --runtime-dir <dir> --target <dir>
 ```
 
 > [!TIP]
-> **切勿只孤立复制 `hosts/agy/` 目录内容到 `~/.gemini/config/plugins/`**。脱离原包根会导致 `hooks/record-conv.mjs` 与 `sidecars/twr-wakeup/index.mjs` 解析上级 `../../core/`、`../../../../runtime/` 时找不到模块。使用上述 `ln -sfn` 符号链接即可在升级包版本后自动同步全部 Hook、Sidecar、MCP 清单与内置 Skills（`team-work`、`agent-dispatch`）。
+> **本地源码开发调试**：若要在开发仓库内直接联调改动，在仓库根目录执行 `node hosts/agy/install.mjs`，即可把 AGY 插件直接挂载到当前开发目录并生成自包含 `mcp_config.json`（不经过 `~/.team-work/runtime`），改完重启 AGY 生效。不要单独复制 `hosts/agy/`：Hook 和 Sidecar 需要从原包根解析共享模块。
 
-#### 3. 启用插件与配置 AGY 工位（支持与 DSH 混编）
+#### 2. 启用插件与配置 AGY 工位（支持与 DSH 混编）
 
 1. 在 Antigravity 客户端的 **Plugins / Customizations** 面板启用 `team-work-runtime` 插件（包含 `mcp_config.json`、`hooks.json` 与 `twr-wakeup` Sidecar）。
 2. 在对话中调用 `tw-config-open` 打开图形化配置面板（配置原子保存在 `~/.team-work/agy-stations.json`，AGY 侧模型固定 `provider: "agy"` 且不携带独立 `effort` 字段）。
@@ -231,10 +221,11 @@ core/                 # 零业务通用原语：原子写/进程锁 (fs-atomic)�
 runtime/              # 唯一控制面引擎：3+1 工具逻辑 (tools)、包态存储 (store)、DAG 拓扑 (dag)、写租约互斥 (leases)、看板投影 (board)
 transport/            # 跨宿主执行抽象：调度与合模 (orchestrator)、DSH 同进程 (dsh-local)、DSH 跨进程 (dsh-acp)、AGY 会话 (agy-conv)
 hosts/dsh/            # DSH 原生插件壳（零 MCP 耦合）与 Web 端配置/徽标组件 (client/badge.js)
-hosts/mcp/            # 极薄 Stdio MCP Server（8 个精简工具）与 SEP-1865 配置面板 (tw-config-open)
-hosts/agy/            # AGY 原生配套包：hooks/record-conv.mjs、config-store、sidecars/twr-wakeup 面板、内置 skills/
+hosts/mcp/            # 通用 Stdio MCP Server（8 个工具）与 SEP-1865 配置面板，通过 hostAdapter 注入宿主差异
+hosts/agy/            # AGY Hook、Sidecar、专属 agent-dispatch Skill、install.mjs 和 mcp-adapter.mjs
+skills/team-work/     # DSH 与 AGY 共用的主 Skill 唯一源码
 rules/                # 6 份 v4 出厂工位规则库
-bin/tw-mcp.mjs        # 全局唯一可执行入口（启动 hosts/mcp/server.mjs）
+bin/tw-mcp.mjs        # 全局唯一可执行入口（可用 --host agy 装配 AGY 适配器）
 ```
 
 ---

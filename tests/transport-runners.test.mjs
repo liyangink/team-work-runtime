@@ -202,6 +202,8 @@ test("DshAcpRunner：屏蔽 Lead 3 工具放行 tw-submit、读 stations、模�
 test("AgyConvRunner：stations 校验、AGY_EFFORT_UNSUPPORTED、创建超时返回无键 unknown 及状态探查", async () => {
   let mockCreateDelay = false
   let mockSendTimeout = false
+  let lastCreateParams = null
+  let lastSendTurnParams = null
   const socketClient = createSidecarRpcClient({
     socketPath: "/tmp/fake.sock",
     connectFn: async () => {
@@ -213,9 +215,11 @@ test("AgyConvRunner：stations 校验、AGY_EFFORT_UNSUPPORTED、创建超时返
         if (msg.method === "agy/list_models") {
           sock.emit("data", JSON.stringify({ reqId: msg.reqId, ok: true, result: { models: ["gemini-2.5-pro", "claude-sonnet-4"] } }) + "\n")
         } else if (msg.method === "agy/create_session") {
+          lastCreateParams = msg.params
           if (mockCreateDelay) return true // 触发请求超时 AGY_CREATE_UNKNOWN
           sock.emit("data", JSON.stringify({ reqId: msg.reqId, ok: true, result: { sessionId: "agy-conv-1" } }) + "\n")
         } else if (msg.method === "agy/send_turn") {
+          lastSendTurnParams = msg.params
           if (mockSendTimeout) return true // 触发 AGY_SEND_UNKNOWN
           sock.emit("data", JSON.stringify({ reqId: msg.reqId, ok: true, result: { sessionId: msg.params.sessionId } }) + "\n")
         } else if (msg.method === "agy/session_status") {
@@ -273,7 +277,7 @@ test("AgyConvRunner：stations 校验、AGY_EFFORT_UNSUPPORTED、创建超时返
   assert.equal(unkNew.outcome, "unknown")
   assert.equal(unkNew.sessionKey, undefined)
 
-  // 正常建会话并续派超时（带原 sessionKey 返回 unknown）
+  // 正常一步建会话并绑定回调（prompt/model 直传 create_session）；followup 续派超时返回原 sessionKey unknown
   mockCreateDelay = false
   let bound = null
   const accNew = await agyRunner.launch({
@@ -288,6 +292,9 @@ test("AgyConvRunner：stations 校验、AGY_EFFORT_UNSUPPORTED、创建超时返
   assert.equal(accNew.outcome, "accepted")
   assert.equal(accNew.sessionKey, "agy:agy-conv-1")
   assert.equal(bound.sessionKey, "agy:agy-conv-1")
+  assert.equal(lastCreateParams?.prompt, "inspect code")
+  assert.equal(lastCreateParams?.model, "gemini-2.5-pro")
+  assert.equal(lastSendTurnParams, null)
 
   mockSendTimeout = true
   const unkFu = await agyRunner.launch({
@@ -295,10 +302,12 @@ test("AgyConvRunner：stations 校验、AGY_EFFORT_UNSUPPORTED、创建超时返
     attemptId: "att-agy-4",
     sessionRef: bound,
     projectRoot: "/tmp/p",
+    model: { provider: "agy", model: "gemini-2.5-pro" },
     prompt: "followup",
   })
   assert.equal(unkFu.outcome, "unknown")
   assert.equal(unkFu.sessionKey, "agy:agy-conv-1")
+  assert.equal(lastSendTurnParams?.model, "gemini-2.5-pro")
 
   const obs = await agyRunner.inspect(bound)
   assert.equal(obs.state, "running")
@@ -843,7 +852,7 @@ test("二轮边界反例：ACP 缺 result/永久授权/列表断连、AGY 两段
   dshAcp.close()
   dshAcpTimeout.close()
 
-  // 3. AgyConv: 两段式 create(createOnly, 无 prompt) -> onBound -> send_turn；onBound 拒绝绝不调用 send_turn；矛盾状态判 unknown
+  // 3. AgyConv: 一步 create_session 携带 prompt（不传 createOnly）并随后调 onBound，绝不冗余调 send_turn；矛盾状态判 unknown
   const agyTrace = []
   const agyClient = createSidecarRpcClient({
     socketPath: "/tmp/agy-2p.sock",
@@ -881,7 +890,9 @@ test("二轮边界反例：ACP 缺 result/永久授权/列表断连、AGY 两段
       },
     }),
   )
-  assert.equal(agyTrace.find((x) => x.method === "agy/create_session").params.prompt, undefined)
+  const createCall = agyTrace.find((x) => x.method === "agy/create_session")
+  assert.equal(createCall.params.prompt, "secret task")
+  assert.equal(Object.hasOwn(createCall.params, "createOnly"), false)
   assert.equal(agyTrace.some((x) => x.method === "agy/send_turn"), false)
   assert.equal((await agy2p.inspect({ hostSessionId: "agy-2p-1" })).state, "unknown")
 

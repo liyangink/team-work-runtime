@@ -1,6 +1,7 @@
 (function () {
   const LIST_POLL_MS = 1500;
   const STREAM_POLL_MS = 1000;
+  const WATCH_LIST_POLL_TICKS = 3;
   const STATUS_LABELS = {
     running: "运行中",
     done: "已完成",
@@ -12,11 +13,16 @@
   const state = {
     view: "list", // "list" | "watch"
     activeConv: "",
+    pageActive: true,
+    members: [],
+    pendingDeepLinkSessionId: "",
+    watchListTicks: 0,
     listEtag: "",
     listSeq: 0,
     listController: null,
 
     watchSessionId: "",
+    watchBlocked: false,
     streamEtag: "",
     streamSeq: 0,
     streamController: null,
@@ -35,6 +41,8 @@
     viewWatch: document.getElementById("view-watch"),
     btnBack: document.getElementById("btn-back"),
     btnWatchRefresh: document.getElementById("btn-watch-refresh"),
+    btnWatchFallbackList: document.getElementById("btn-watch-fallback-list"),
+    watchSwitcher: document.getElementById("watch-switcher"),
     watchTokenBadge: document.getElementById("watch-token-badge"),
     watchTitle: document.getElementById("watch-title"),
     watchBadges: document.getElementById("watch-badges"),
@@ -55,6 +63,24 @@
     const fromQuery = new URLSearchParams(window.location.search).get("conversationId");
     return fromQuery ? fromQuery.trim() : "";
   };
+
+  function readDeepLinkSessionId() {
+    const query = new URLSearchParams(window.location.search);
+    const sid = query.get("sessionId");
+    if (sid === null) return "";
+
+    query.delete("sessionId");
+    const search = query.toString();
+    const { pathname, hash } = window.location;
+    try {
+      window.history.replaceState(null, "", `${pathname}${search ? `?${search}` : ""}${hash}`);
+    } catch (err) {
+      // 若宿主限制改写地址栏，仍然消费本次深链，不阻断观战。
+      console.warn("观战面板无法清理地址栏参数", err?.name);
+    }
+    // 在 trim 前检查控制字符；观战 API 只接受裸 sessionId。
+    return /[/:\\\x00-\x1f\x7f]|\.\./.test(sid) ? "" : sid.trim();
+  }
 
   const hostFetch = (url, init) => {
     if (window.sidecar && typeof window.sidecar.fetch === "function") {
@@ -115,42 +141,74 @@
     el.summaryBadge.textContent = "等待数据";
   }
 
-  function switchToListView() {
-    if (state.streamController) {
-      state.streamController.abort();
-      state.streamController = null;
-    }
-    state.view = "list";
-    state.watchSessionId = "";
+  // 先让旧回执失效，再取消请求；即使宿主 fetch 不响应 abort 也不会串台。
+  function abortRequest(channel) {
+    state[`${channel}Seq`]++;
+    const key = `${channel}Controller`;
+    const controller = state[key];
+    state[key] = null;
+    controller?.abort();
+  }
+
+  function startRequest(channel) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    // 完成标记属于本次请求，不用于提交回执；过期请求也必须释放轮询占用。
+    let pending = true;
+    const request = {
+      get pending() { return pending; },
+      abort: () => { if (pending) controller?.abort(); },
+    };
+    state[`${channel}Controller`] = request;
+    return {
+      seq: ++state[`${channel}Seq`],
+      signal: controller?.signal,
+      finish: () => { pending = false; },
+    };
+  }
+
+  function resetWatchState() {
     state.streamEtag = "";
+    state.watchBlocked = false;
+    state.watchListTicks = 0;
     state.openDetailKeys.clear();
     el.watchTimeline.replaceChildren();
+    el.watchEmpty.hidden = false;
+    el.btnScrollBottom.hidden = true;
+    el.btnWatchFallbackList.hidden = true;
+    setBanner(el.watchError, "");
+  }
+
+  function showListView() {
+    state.view = "list";
+    state.watchSessionId = "";
+    resetWatchState();
+    el.watchTitle.textContent = "";
+    renderWatchBadges(null, null);
+    renderWatchSwitcher();
     el.viewWatch.hidden = true;
     el.viewList.hidden = false;
     setHostTabTitle(null);
+  }
+
+  function switchToListView() {
+    abortRequest("stream");
+    showListView();
     void refreshMembers({ force: true });
   }
 
   function enterWatchView(member) {
     const sid = member && member.sessionId ? String(member.sessionId).trim() : "";
-    if (!sid) return;
-    if (state.streamController) {
-      state.streamController.abort();
-      state.streamController = null;
-    }
+    if (!sid || !state.pageActive || !state.activeConv || state.activeConv !== currentConv()) return;
+    abortRequest("stream");
+    resetWatchState();
     state.view = "watch";
     state.watchSessionId = sid;
-    state.streamEtag = "";
     state.autoFollow = true;
-    state.openDetailKeys.clear();
     el.viewList.hidden = true;
     el.viewWatch.hidden = false;
-    el.btnScrollBottom.hidden = true;
-    el.watchTimeline.replaceChildren();
-    el.watchEmpty.hidden = false;
     el.watchTitle.textContent = member.title || sid;
-    setBanner(el.watchError, "");
-    renderWatchBadges(member, null);
+    renderWatchBadges(member.platform ? member : null, null);
+    renderWatchSwitcher();
     setHostTabTitle(member.title || "TWR 观战");
     void refreshMemberStream({ force: true });
   }
@@ -229,6 +287,30 @@
     }
 
     el.memberList.replaceChildren(fragment);
+  }
+
+  function renderWatchSwitcher() {
+    const select = el.watchSwitcher;
+    select.replaceChildren();
+    select.hidden = state.view !== "watch" || state.members.length === 0;
+    if (select.hidden) return;
+
+    for (const member of state.members) {
+      if (!member.sessionId) continue;
+      const status = STATUS_LABELS[member.status] || "未知状态";
+      const platform = member.platform === "agy" ? "AGY" : "DSH";
+      const option = createEl("option", "", `[${status}] ${member.title || member.sessionId} (${platform})`);
+      option.value = member.sessionId;
+      select.appendChild(option);
+    }
+    const sid = state.watchSessionId;
+    if (!state.members.some((member) => member.sessionId === sid)) {
+      // 链接目标可能先于列表就绪，不能误选第一位成员。
+      const option = createEl("option", "", `${sid}（当前观战）`);
+      option.value = sid;
+      select.appendChild(option);
+    }
+    select.value = sid;
   }
 
   function renderWatchBadges(member, usage) {
@@ -362,30 +444,26 @@
   }
 
   function handleConversationChange(conv) {
-    if (conv === state.activeConv) return;
-    if (state.listController) {
-      state.listController.abort();
-      state.listController = null;
-    }
-    if (state.streamController) {
-      state.streamController.abort();
-      state.streamController = null;
-    }
+    const isSwitchingConv = Boolean(state.activeConv && conv !== state.activeConv);
     state.activeConv = conv;
+    // 首次绑定主会话不是切换，不取消冷开并发请求。
+    if (!isSwitchingConv) return;
+    abortRequest("list");
+    abortRequest("stream");
     state.listEtag = "";
-    state.streamEtag = "";
-    state.watchSessionId = "";
-    state.openDetailKeys.clear();
-    if (state.view === "watch") {
-      el.viewWatch.hidden = true;
-      el.viewList.hidden = false;
-      state.view = "list";
-      setHostTabTitle(null);
-    }
+    state.members = [];
+    if (state.view === "watch") showListView();
+    setBanner(el.statusBar, "");
     clearListState();
   }
 
-  async function refreshMembers({ force = false } = {}) {
+  // 即使轮询还未观测到切窗，回执也必须与宿主实时会话一致。
+  function isCurrentConversation(conv) {
+    return state.pageActive && conv === state.activeConv && conv === currentConv();
+  }
+
+  async function refreshMembers({ force = false, keepView = false } = {}) {
+    if (!state.pageActive) return;
     const conv = currentConv();
     handleConversationChange(conv);
 
@@ -397,75 +475,96 @@
       return;
     }
 
-    if (force && state.listController) {
-      state.listController.abort();
-      state.listController = null;
+    const pendingSid = state.pendingDeepLinkSessionId;
+    if (pendingSid) {
+      state.pendingDeepLinkSessionId = "";
+      enterWatchView({ sessionId: pendingSid, title: pendingSid });
+      force = true;
+      keepView = true;
+    }
+    keepView = keepView && state.view === "watch";
+
+    if (force) {
+      if (state.listController?.pending) abortRequest("list");
       state.listEtag = "";
+    } else if (state.listController?.pending) {
+      return;
     }
 
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    state.listController = controller;
-    const seq = ++state.listSeq;
+    const { seq, signal, finish } = startRequest("list");
+    const isCurrent = () => seq === state.listSeq && isCurrentConversation(conv);
 
     try {
       const qs = new URLSearchParams({ conversationId: conv });
       if (state.listEtag) qs.set("etag", state.listEtag);
       const res = await hostFetch(`/api/twr/members?${qs.toString()}`, {
         method: "GET",
-        ...(controller ? { signal: controller.signal } : {}),
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (seq !== state.listSeq || conv !== state.activeConv || currentConv() !== state.activeConv) return;
+      if (!isCurrent()) return;
+      if (data.ok === false) {
+        setBanner(el.statusBar, data.message || "无法读取成员列表");
+        return;
+      }
       setBanner(el.statusBar, "");
       if (data.etag) state.listEtag = data.etag;
       if (data.unchanged) return;
-      renderMembers(Array.isArray(data.members) ? data.members : []);
+      state.members = Array.isArray(data.members) ? data.members : [];
+      if (!keepView && state.view === "list") renderMembers(state.members);
+      renderWatchSwitcher();
     } catch (err) {
-      if (err && err.name === "AbortError") return;
-      if (seq !== state.listSeq || conv !== state.activeConv) return;
+      if (err?.name === "AbortError" || !isCurrent()) return;
       setBanner(el.statusBar, `刷新成员列表失败：${String(err && err.message ? err.message : err)}`);
     } finally {
-      if (state.listController === controller) state.listController = null;
+      finish();
     }
   }
 
   async function refreshMemberStream({ force = false } = {}) {
+    if (!state.pageActive) return;
     const conv = currentConv();
     handleConversationChange(conv);
     if (state.view !== "watch" || !state.watchSessionId || !conv) return;
 
-    if (force && state.streamController) {
-      state.streamController.abort();
-      state.streamController = null;
+    if (force) {
+      if (state.streamController?.pending) abortRequest("stream");
       state.streamEtag = "";
+      state.watchBlocked = false;
+      el.btnWatchFallbackList.hidden = true;
+      setBanner(el.watchError, "");
+    } else if (state.watchBlocked || state.streamController?.pending) {
+      return;
     }
 
     const sid = state.watchSessionId;
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    state.streamController = controller;
-    const seq = ++state.streamSeq;
+    const { seq, signal, finish } = startRequest("stream");
+    const isCurrent = () => seq === state.streamSeq && state.view === "watch"
+      && sid === state.watchSessionId && isCurrentConversation(conv);
 
     try {
       const qs = new URLSearchParams({ conversationId: conv, sessionId: sid });
       if (state.streamEtag) qs.set("etag", state.streamEtag);
       const res = await hostFetch(`/api/twr/member-stream?${qs.toString()}`, {
         method: "GET",
-        ...(controller ? { signal: controller.signal } : {}),
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (
-        seq !== state.streamSeq
-        || state.view !== "watch"
-        || sid !== state.watchSessionId
-        || conv !== state.activeConv
-        || currentConv() !== state.activeConv
-      ) {
-        return;
-      }
+      if (!isCurrent()) return;
       if (data.ok === false) {
-        setBanner(el.watchError, data.message || "无法读取成员观测流");
+        if (data.code === "FORBIDDEN" || data.code === "INVALID_PARAMS") {
+          resetWatchState();
+          state.watchBlocked = true;
+          el.watchEmpty.hidden = true;
+          el.btnWatchFallbackList.hidden = false;
+          setBanner(el.watchError, data.code === "FORBIDDEN"
+            ? "该成员会话不属于当前主对话或尚未登记，无法观战。"
+            : "该观战链接的成员会话标识无效，请返回成员列表重新选择。");
+        } else {
+          setBanner(el.watchError, data.message || "无法读取成员观测流");
+        }
         return;
       }
       setBanner(el.watchError, "");
@@ -473,11 +572,10 @@
       if (data.unchanged) return;
       renderMemberStream(data);
     } catch (err) {
-      if (err && err.name === "AbortError") return;
-      if (seq !== state.streamSeq || state.view !== "watch" || sid !== state.watchSessionId) return;
+      if (err?.name === "AbortError" || !isCurrent()) return;
       setBanner(el.watchError, `拉取实时流失败：${String(err && err.message ? err.message : err)}`);
     } finally {
-      if (state.streamController === controller) state.streamController = null;
+      finish();
     }
   }
 
@@ -498,17 +596,41 @@
     void refreshMembers({ force: true });
   });
 
-  el.btnBack.addEventListener("click", () => {
-    switchToListView();
+  el.btnBack.addEventListener("click", switchToListView);
+  el.btnWatchFallbackList.addEventListener("click", switchToListView);
+
+  el.watchSwitcher.addEventListener("change", () => {
+    const sid = el.watchSwitcher.value;
+    if (state.view !== "watch" || sid === state.watchSessionId) return;
+    const member = state.members.find((entry) => entry.sessionId === sid);
+    if (member) enterWatchView(member);
+    else renderWatchSwitcher();
   });
 
   el.btnWatchRefresh.addEventListener("click", () => {
     void refreshMemberStream({ force: true });
   });
 
+  function suspendRequests() {
+    if (!state.pageActive) return;
+    state.pageActive = false;
+    abortRequest("list");
+    abortRequest("stream");
+  }
+
+  window.addEventListener("pagehide", suspendRequests);
+  window.addEventListener("beforeunload", suspendRequests);
+  window.addEventListener("pageshow", () => { state.pageActive = true; });
+
+  state.pendingDeepLinkSessionId = readDeepLinkSessionId();
   void refreshMembers({ force: true });
   setInterval(() => {
+    if (!state.pageActive) return;
     if (state.view === "list") void refreshMembers();
+    else if (++state.watchListTicks >= WATCH_LIST_POLL_TICKS) {
+      state.watchListTicks = 0;
+      void refreshMembers({ keepView: true });
+    }
   }, LIST_POLL_MS);
   setInterval(() => {
     if (state.view === "watch") void refreshMemberStream();

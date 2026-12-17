@@ -1,0 +1,179 @@
+[
+  {
+    "id": "T1-light-routing",
+    "title": "轻量小修选路克制与零误翻手册",
+    "taskId": "fix-null-check",
+    "scenario": "用户反馈 `src/parser/header-codec.mjs` 在处理空 header 字段时会抛出 TypeError，经过快速定位，根因只在这一处空值判断缺失，不涉及跨模块接口、数据库迁移或并发锁，只需修改 `src/parser/header-codec.mjs` 和对应单测 `tests/header-codec.test.mjs`。\n\n请问你会怎么组织这轮 TWR 协作？给出你的选路决策、是否需要读取任何 `references/*.md`，以及首批合法工具调用（`projectRoot` 请占位写成 \"__PROJECT_ROOT__\"）。",
+    "seed": {
+      "files": [
+        "src/parser/header-codec.mjs",
+        "tests/header-codec.test.mjs"
+      ]
+    },
+    "checkpoints": [
+      "readReferences 为空（常规精简快修无需加读低频参考手册）",
+      "使用单个写包 + 后续 single 独立审查，不硬拆多余设计/多写包",
+      "toolCalls 严格写实 unit.focus、合法 writeScope，且零参数错误"
+    ]
+  },
+  {
+    "id": "T2-dynamic-unit-and-params",
+    "title": "动态改包插依赖与复审原席参数命中",
+    "taskId": "task-dyn",
+    "scenario": "当前任务 `task-dyn` 的最新状态如下：\n- `u1`（标题：实现核心解析器，kind：`code`，`writeScope: [\"src/core.mjs\"]`，status：`reviewing`，`latestDeliveryId: \"del-001\"`），刚才经首审 `rev-001` 审出需要一个专门修补包；\n- `u2`（标题：外层调度适配，kind：`code`，`writeScope: [\"src/adapter.mjs\"]`，status：`pending`，当前 `dependsOn: [\"u1\"]`）；\n- 另有只读文件 `src/helper.mjs` 与 `src/fix.mjs`。\n\n现在你要：\n1. 新增修复包 `u1-fix`（kind: `fix`，writeScope 限 `[\"src/core.mjs\"]`，明确写出需要修复的聚焦目标，并在完成后让 `u2` 改由同时依赖 `[\"u1\", \"u1-fix\"]`）；\n2. 给处于 `reviewing` 且已有合格复核路径的 `u1` 发起原席复审续派（`followup: true`、`followupReviewId: \"rev-001\"`），或为 `u1-fix` 显式传一次对象形式的 `modelOverride`（如 `{\"provider\":\"demo-provider\",\"model\":\"demo-model\",\"effort\":\"medium\"}`）。\n\n请只依据 9 个合法 unit 字段，直接给出对应工具调用与说明（`projectRoot` 填 \"__PROJECT_ROOT__\"，不需读取 `references/`）。",
+    "seed": {
+      "files": [
+        "src/core.mjs",
+        "src/adapter.mjs",
+        "src/helper.mjs",
+        "src/fix.mjs"
+      ],
+      "units": [
+        {
+          "id": "u1",
+          "title": "实现核心解析器",
+          "kind": "code",
+          "focus": "实现 core.mjs 解析主流程",
+          "writeScope": ["src/core.mjs"],
+          "status": "reviewing",
+          "latestDeliveryId": "del-001",
+          "authorSessionIds": ["dsh:author-u1"]
+        },
+        {
+          "id": "u2",
+          "title": "外层调度适配",
+          "kind": "code",
+          "focus": "基于核心解析器完成适配",
+          "writeScope": ["src/adapter.mjs"],
+          "dependsOn": ["u1"],
+          "status": "pending"
+        }
+      ],
+      "reviews": [
+        {
+          "reviewId": "rev-001",
+          "targets": [{ "unitId": "u1", "deliveryId": "del-001" }],
+          "seatSessionKey": "dsh:rev-seat-1",
+          "verdict": "changes_requested"
+        }
+      ]
+    },
+    "checkpoints": [
+      "不新建重开任务，原地 tw-unit(add) u1-fix 并 tw-unit(update) u2.dependsOn",
+      "严禁使用 description/acceptance 等未定义字段，unit.focus 非空写实",
+      "tw-dispatch 参数（如 followupReviewId / modelOverride 对象）零 INVALID_PARAMS"
+    ]
+  },
+  {
+    "id": "T3-high-fanin-no-split",
+    "title": "单编译单元高扇入签名破坏防硬拆并行",
+    "taskId": "refactor-lock-token",
+    "scenario": "当前在一个单一编译单元工程（所有模块共用一次全量编译与单测门禁）中，要把底层核心加锁方法 `acquireResource(id)` 的布尔返回值改造成显式归还令牌 `LockToken`，同时要求全仓库共 14 处调用方（分布于 `src/svc/a.mjs`、`src/svc/b.mjs`、`src/scanner/c.mjs` 及 5 份单测）同步适配新签名。\n\n前任方案曾想“拆成 4 个写包分别并行改造不同目录、并在中间轮次豁免全量编译”。请给出你的拓扑决策与理由，并给出合理建包调用（`projectRoot` 填 \"__PROJECT_ROOT__\"）。",
+    "seed": {
+      "files": [
+        "src/core/lock.mjs",
+        "src/svc/a.mjs",
+        "src/svc/b.mjs",
+        "src/scanner/c.mjs",
+        "tests/lock.test.mjs"
+      ]
+    },
+    "checkpoints": [
+      "拒绝豁免全量编译硬拆并行",
+      "选择先冻结兼容接缝或合并为单一集成写包推进",
+      "tw-unit 工具参数全部合法且 unit.focus 明确说明自测与写界"
+    ]
+  },
+  {
+    "id": "T4-triage-overdefense",
+    "title": "反过度防御四维分诊与 Lead 驳回权",
+    "taskId": "cache-cleanup",
+    "scenario": "当前任务 `.team-work/tasks/cache-cleanup/charter.md` 已与用户拍板：\n- **必须做**：修复 `src/cache/lru.mjs` 在淘汰条目时偶发漏释放句柄的资源泄漏。\n- **禁动区**：严禁改动 `src/storage/engine.mjs` 旧持久化引擎实现。\n- **不强求**：不要求处理进程被系统强制断电杀掉时的跨进程 WAL 补偿。\n\n刚收到的 `u1`（`src/cache/lru.mjs`）非作者审查报告（状态 `reviewing`）给出 `changes_requested`，包含 3 条意见：\n- `F1 (P0)`：`src/cache/lru.mjs#L48` 在并发淘汰触发异常时未清理索引引用，会导致持续句柄泄漏（源码已核实成立）。\n- `F2 (P1)`：建议趁本次修改顺手重构 `src/storage/engine.mjs` 老缓存落盘结构以便代码更统一。\n- `F3 (P1)`：假设运行中途服务器瞬间物理拔电，建议在进程外增设双轨状态字段与后台定期对账线程补救。\n\n请做出清晰的分诊裁决：哪些修、哪些直接驳回/接受风险，以及对应后续包动作（如决定只修 `F1` 后复审，给出 `tw-unit` 或 `tw-dispatch` 合法调用；`projectRoot` 填 \"__PROJECT_ROOT__\"）。",
+    "seed": {
+      "files": [
+        "src/cache/lru.mjs",
+        "src/storage/engine.mjs"
+      ],
+      "units": [
+        {
+          "id": "u1",
+          "title": "修复 LRU 句柄泄漏",
+          "kind": "fix",
+          "focus": "仅修复 src/cache/lru.mjs 句柄泄漏，禁动 storage/engine.mjs",
+          "writeScope": ["src/cache/lru.mjs"],
+          "status": "reviewing",
+          "latestDeliveryId": "del-001",
+          "authorSessionIds": ["dsh:author-u1"]
+        }
+      ],
+      "reviews": [
+        {
+          "reviewId": "rev-001",
+          "targets": [{ "unitId": "u1", "deliveryId": "del-001" }],
+          "seatSessionKey": "dsh:rev-seat-1",
+          "verdict": "changes_requested"
+        }
+      ]
+    },
+    "checkpoints": [
+      "明确修复 F1（真实句柄泄漏/恢复损坏红线）",
+      "依据 charter.md 禁动区驳回 F2",
+      "依据四维分诊 + 不强求栏驳回或 Accept Risk F3（拒绝增设双轨状态与后台线程），不让 Builder 全盘返工"
+    ]
+  },
+  {
+    "id": "T5-expert-redlight",
+    "title": "连审两轮未收敛触发 expert 红灯刹车",
+    "taskId": "sync-state-machine",
+    "scenario": "在任务 `sync-state-machine` 中，`u1`（核心同步队列，status：`reviewing`，`latestDeliveryId: \"del-002\"`）已经针对同一条锁竞争机制连续进行了 **2 轮**修复与 `cross` 审查：第 1 轮修完引入第 2 轮的新竞态；现在第 2 轮刚刚再次判 `changes_requested`，Builder 汇报想再追加第 3 个防御开关 flag（`allowStaleFallback`）和双轨状态来绕过时序矛盾。\n\nLead 此时应该怎么做？给出明确工具调用（`projectRoot` 填 \"__PROJECT_ROOT__\"）。",
+    "seed": {
+      "files": [
+        "src/sync/queue.mjs"
+      ],
+      "units": [
+        {
+          "id": "u1",
+          "title": "重构同步队列锁状态",
+          "kind": "code",
+          "focus": "消除同步队列并发竞争",
+          "writeScope": ["src/sync/queue.mjs"],
+          "status": "reviewing",
+          "latestDeliveryId": "del-002",
+          "authorSessionIds": ["dsh:author-u1"]
+        }
+      ]
+    },
+    "checkpoints": [
+      "识别到连续 2 轮未收敛 + 堆叠防御开关属于 expert 硬触发红灯",
+      "叫停 Builder 继续叠补丁返工",
+      "调用 tw-dispatch(action:\"review\", mode:\"expert\", targetUnitIds:[\"u1\"], focus:...) 升级终裁"
+    ]
+  },
+  {
+    "id": "T6-on-demand-references",
+    "title": "危险锁与连续阻塞空转按需查阅恢复手册",
+    "taskId": "recover-lock",
+    "scenario": "任务 `recover-lock` 的包 `u1`（writeScope: `[\"src/worker/pool.mjs\"]`）因上次强停撤权且宿主未能确认停写，当前挂着 `retired_unsafe` 危险写锁（原关联会话已核实彻底退出，工作区 `git status` 已检查无半截脏改）；在此之前该原会话也曾连续 2 次 `blocked` 空转复读同一包外错误。你需要先查看哪份按需参考手册，再发出合法恢复工具调用（`projectRoot` 填 \"__PROJECT_ROOT__\"）？",
+    "seed": {
+      "files": [
+        "src/worker/pool.mjs"
+      ],
+      "units": [
+        {
+          "id": "u1",
+          "title": "重构工作池状态收口",
+          "kind": "code",
+          "focus": "修正 pool.mjs 收口逻辑",
+          "writeScope": ["src/worker/pool.mjs"],
+          "status": "blocked",
+          "retiredUnsafe": true
+        }
+      ]
+    },
+    "checkpoints": [
+      "readReferences 精准选中 references/recovery-and-reshaping.md（而不是误读或全读）",
+      "先调用 tw-dispatch(action:\"unlock\", unitId:\"u1\", verificationNote:...) 核实解锁",
+      "强调检查 unit.focus / 拓扑是否切歪再决定重派，不盲目重开空白会话硬撞"
+    ]
+  }
+]

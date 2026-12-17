@@ -238,7 +238,7 @@ bin/tw-mcp.mjs        # 全局唯一可执行入口（可用 --host agy 装配 A
 | --- | --- |
 | `npm test` | **L1 单元与合约契约测试**：覆盖 `core/`、`runtime/`、`transport/`、`hosts/` 与仓库结构契约（10 个文件，无需外部宿主即可运行）。 |
 | `DSH_TEST_HOST=<@deepseek-ai/dsh路径> npm run test:e2e` | **L2 真实隔离宿主与安装 E2E**：必须在 **macOS（Darwin）** 下通过 `sandbox-exec` 拒外网隔离运行，真实挂载 `@deepseek-ai/dsh` 校验 4 工具与子代理流程，并构建独立临时安装副本验证 `tw-mcp` 与 `hooks.json` 子进程。 |
-| `DSH_TEST_HOST=<@deepseek-ai/dsh路径> npm run prepublishOnly` | **Release 联合验收与打包守卫**：单次联合运行全部 L1＋L2（12 个测试文件），并对 `npm pack --dry-run` 开展精确 52 项文件与摘要核验及污染包拒收测试（零跳过、零 `.tgz` 残留）。 |
+| `DSH_TEST_HOST=<@deepseek-ai/dsh路径> npm run prepublishOnly` | **Release 联合验收与打包守卫**：单次联合运行全部 L1＋L2（12 个测试文件），并对 `npm pack --dry-run` 开展精确逐项文件与摘要核验及污染包拒收测试（零跳过、零 `.tgz` 残留）。 |
 
 ## 延伸阅读
 

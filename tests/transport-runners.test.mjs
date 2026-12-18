@@ -315,11 +315,12 @@ test("AgyConvRunner：stations 校验、AGY_EFFORT_UNSUPPORTED、创建超时返
   assert.deepEqual(cancelRes, { state: "unsupported", hostStopRequired: true })
 })
 
-test("DshLocalRunner：精确模型解析防降级、startActivation 兼容签名、flush 校验与归属拦截", async () => {
+test("DshLocalRunner：精确模型解析防降级、provider 续聊标记预检、flush 校验与归属拦截", async () => {
   const liveSessions = new Map()
   let resolveMismatch = false
   let flushOk = true
   let activationPayload = null
+  let providerOverride = null
 
   const runner = new DshLocalRunner({
     idGenerator: () => "sub-fixed-1",
@@ -345,7 +346,7 @@ test("DshLocalRunner：精确模型解析防降级、startActivation 兼容签�
       },
       subagents: {
         resolveMaxDepth: () => 2,
-        getProvider: () => ({ prepareContinuable: () => ({}) }),
+        getProvider: () => (providerOverride === null ? { name: "spawn", continuable: true } : providerOverride),
         startActivation: async (payload) => {
           activationPayload = payload
           liveSessions.set(payload.childId, { header: { id: payload.childId, parentSession: "lead-parent" }, active: true })
@@ -371,6 +372,49 @@ test("DshLocalRunner：精确模型解析防降级、startActivation 兼容签�
   assert.equal(rejModel.outcome, "rejected")
   assert.equal(rejModel.confirmedNotStarted, true)
   assert.equal(liveSessions.size, 0)
+
+  // provider 声明缺失 continuable 标记 -> 创建前拒绝（zero-side-effect）
+  resolveMismatch = false
+  providerOverride = { name: "spawn" }
+  const rejProvider = await runner.launch({
+    mode: "new",
+    attemptId: "att-l1b",
+    projectRoot: "/tmp/p",
+    model: { provider: "provider-a", model: "gpt-5-codex", effort: "high" },
+    prompt: "build it",
+  })
+  assert.equal(rejProvider.outcome, "rejected")
+  assert.equal(rejProvider.confirmedNotStarted, true)
+  assert.equal(rejProvider.error, "spawn 子代理 provider 不可用或不支持续聊")
+  assert.equal(liveSessions.size, 0)
+
+  // 仅保留旧 prepareContinuable 方法但 continuable: false -> 同口径拒绝（防契约回退）
+  providerOverride = { name: "spawn", continuable: false, prepareContinuable: () => ({}) }
+  const rejLegacyProvider = await runner.launch({
+    mode: "new",
+    attemptId: "att-l1d",
+    projectRoot: "/tmp/p",
+    model: { provider: "provider-a", model: "gpt-5-codex", effort: "high" },
+    prompt: "build it",
+  })
+  assert.equal(rejLegacyProvider.outcome, "rejected")
+  assert.equal(rejLegacyProvider.confirmedNotStarted, true)
+  assert.equal(rejLegacyProvider.error, "spawn 子代理 provider 不可用或不支持续聊")
+  assert.equal(liveSessions.size, 0)
+
+  // provider 未注册（getProvider 返回 undefined）-> 同口径拒绝
+  providerOverride = undefined
+  const rejNoProvider = await runner.launch({
+    mode: "new",
+    attemptId: "att-l1c",
+    projectRoot: "/tmp/p",
+    model: { provider: "provider-a", model: "gpt-5-codex", effort: "high" },
+    prompt: "build it",
+  })
+  assert.equal(rejNoProvider.outcome, "rejected")
+  assert.equal(rejNoProvider.confirmedNotStarted, true)
+  assert.equal(liveSessions.size, 0)
+  providerOverride = null
 
   // flush 失败 -> unknown（不谎报 rejected）
   resolveMismatch = false
@@ -401,6 +445,7 @@ test("DshLocalRunner：精确模型解析防降级、startActivation 兼容签�
   assert.equal(acc.outcome, "accepted")
   assert.equal(activationPayload.delivery, "parent")
   assert.equal(activationPayload.agentOptions.reasoningEffort, "high")
+  assert.equal("request" in activationPayload, false)
   assert.equal(bound.sessionKey, "dsh:sub-fixed-1")
 
   // 归属其他父会话的续派直接拒绝
@@ -659,7 +704,7 @@ test("加固回归：DshAcp/AgyConv/DshLocal 断连未知、顺序预绑定、�
       llm: { resolveCallConfig: async (t) => t },
       subagents: {
         resolveMaxDepth: () => 1,
-        getProvider: () => ({ prepareContinuable: () => ({}) }),
+        getProvider: () => ({ name: "spawn", continuable: true }),
         startActivation: async (payload) => {
           order.push("start")
           if (throwOnStart) {
@@ -925,7 +970,7 @@ test("二轮边界反例：ACP 缺 result/永久授权/列表断连、AGY 两段
         llm: { resolveCallConfig: async (t) => t },
         subagents: {
           resolveMaxDepth: () => 1,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           startActivation: async (payload) => {
             locMap.set(payload.childId, { header: { id: payload.childId, parentSession: "lead-t" }, active: true })
             return {
@@ -1143,7 +1188,7 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
       llm: { resolveCallConfig: async (t) => t },
       subagents: {
         resolveMaxDepth: () => 1,
-        getProvider: () => ({ prepareContinuable: () => ({}) }),
+        getProvider: () => ({ name: "spawn", continuable: true }),
         startActivation: async (payload) => {
           await new Promise((r) => { startGateResolve = r })
           subMidCreated = true
@@ -1196,7 +1241,7 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
         llm: { resolveCallConfig: async (t) => t },
         subagents: {
           resolveMaxDepth: () => 1,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           startActivation: async (payload) => {
             await new Promise((r) => { misStartGateResolve = r })
             if (misMode === "mismatch") {
@@ -1325,7 +1370,7 @@ test("三轮清零反例：ACP stopReason 白名单、permission kind 优先级�
       llm: { resolveCallConfig: async (t) => t },
       subagents: {
         resolveMaxDepth: () => 1,
-        getProvider: () => ({ prepareContinuable: () => ({}) }),
+        getProvider: () => ({ name: "spawn", continuable: true }),
         startActivation: async (payload) => {
           if (JSON.stringify(payload.prompt).includes("resolve-unknown")) {
             dshLiveMap.set(payload.childId, { header: { id: payload.childId, parentSession: "lead-p15" }, active: true, status: "completed" })
@@ -1500,6 +1545,5 @@ test("v4.1 收敛：DshAcpRunner close 后禁建新 Socket 与 AgyConvRunner err
   agyStatusPayload = { exists: true }
   assert.equal((await agyRunner.inspect({ hostSessionId: "agy-e5" })).state, "unknown")
 })
-
 
 

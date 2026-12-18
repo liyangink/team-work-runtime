@@ -141,7 +141,7 @@ function evaluateDshSettlement(hostCtx, childId, { isError = false, errorMsg = n
  * 清理后的 v4 DSH 同进程子代理 Runner：
  * - 不使用任何 v3 `# 派单（key: ...）` 正则解析正文；
  * - 严格前置校验与精确模型配置，失败 zero-side-effect 返回 rejected(confirmedNotStarted=true)；
- * - startActivation / startContinuable 后强制 flush 持久化确认，未确认时返回 unknown 保留映射。
+ * - startActivation 后强制 flush 持久化确认，未确认时返回 unknown 保留映射。
  */
 export class DshLocalRunner {
   id = "dsh-local"
@@ -492,17 +492,15 @@ export class DshLocalRunner {
         }
       }
 
-      if (
-        (typeof subagents?.startActivation !== "function" && typeof subagents?.startContinuable !== "function") ||
-        typeof subagents?.resolveMaxDepth !== "function"
-      ) {
+      if (typeof subagents?.startActivation !== "function" || typeof subagents?.resolveMaxDepth !== "function") {
         return { outcome: "rejected", confirmedNotStarted: true, error: "subagents 启动能力不可用" }
       }
       let provider
       let maxDepth
       try {
         provider = subagents.getProvider?.(this.#subagentProviderName)
-        if (!provider || typeof provider.prepareContinuable !== "function") {
+        // 宿主契约：续聊能力以 provider.continuable === true 标记声明，与宿主 startActivation 同口径
+        if (!provider || provider.continuable !== true) {
           return { outcome: "rejected", confirmedNotStarted: true, error: "spawn 子代理 provider 不可用或不支持续聊" }
         }
         maxDepth = subagents.resolveMaxDepth()
@@ -546,25 +544,16 @@ export class DshLocalRunner {
           model: resolved.model,
           ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}),
         }
-        const activation = typeof subagents.startActivation === "function"
-        const createFn = activation ? subagents.startActivation : subagents.startContinuable
-        const request = { parent: effectiveParent, prompt: memberMessage(req.prompt), agentOptions, maxDepth }
-
         try {
-          startRes = await createFn.call(subagents, {
+          startRes = await subagents.startActivation({
             provider: this.#subagentProviderName,
             label: req.title || req.attemptId,
             childId,
-            request,
-            ...(activation
-              ? {
-                  parent: request.parent,
-                  prompt: request.prompt,
-                  agentOptions: request.agentOptions,
-                  maxDepth: request.maxDepth,
-                  delivery: "parent",
-                }
-              : {}),
+            parent: effectiveParent,
+            prompt: memberMessage(req.prompt),
+            agentOptions,
+            maxDepth,
+            delivery: "parent",
             signal: signal ?? new AbortController().signal,
           })
         } catch (err) {

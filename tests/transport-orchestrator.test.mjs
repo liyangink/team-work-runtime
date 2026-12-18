@@ -580,7 +580,7 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
       llm: { resolveCallConfig: async (t) => t },
       subagents: {
         resolveMaxDepth: () => 2,
-        getProvider: () => ({ prepareContinuable: () => ({}) }),
+        getProvider: () => ({ name: "spawn", continuable: true }),
         startActivation: async (payload) => {
           localSess.set(payload.childId, { header: { id: payload.childId, parentSession: "lead-local" }, active: true })
           return { childId: payload.childId, messageId: `m-${payload.childId}` }

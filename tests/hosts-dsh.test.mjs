@@ -97,9 +97,8 @@ function createFakeDshHost({ stations = {}, models = [] } = {}) {
     getProvider: (name) =>
       name === "spawn"
         ? {
-            prepareContinuable() {
-              return {}
-            },
+            name: "spawn",
+            continuable: true,
           }
         : null,
     startActivation(opts) {
@@ -930,7 +929,7 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
         },
         subagents: {
           resolveMaxDepth: () => 2,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           startActivation() {
             multiRec = { id: "c-multi", header: { id: "c-multi", parentSession: "lead-m" } }
             const p = new Promise((r) => { settleFn = r })
@@ -1109,7 +1108,7 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
         llm: { resolveCallConfig: async (o) => ({ provider: o.provider, model: o.model }) },
         subagents: {
           resolveMaxDepth: () => 2,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           async sendMessage() { return { messageId: "msg-poll-1" } },
         },
       }),
@@ -1153,7 +1152,7 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
         llm: { resolveCallConfig: async (o) => ({ provider: o.provider, model: o.model }) },
         subagents: {
           resolveMaxDepth: () => 2,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           startActivation: () => {
             compSessionExists = true
             return { childId: "c-comp", result: compPromise }
@@ -1196,7 +1195,7 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
         llm: { resolveCallConfig: async (o) => ({ provider: o.provider, model: o.model }) },
         subagents: {
           resolveMaxDepth: () => 2,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           startActivation: () => {
             missSessionAlive = true
             return { childId: "c-miss-live" }
@@ -1237,7 +1236,7 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
         llm: { resolveCallConfig: async (o) => ({ provider: o.provider, model: o.model }) },
         subagents: {
           resolveMaxDepth: () => 2,
-          getProvider: () => ({ prepareContinuable: () => ({}) }),
+          getProvider: () => ({ name: "spawn", continuable: true }),
           startActivation: () => {
             r3SessionAlive = true
             return { childId: "c-r3" }
@@ -1310,7 +1309,7 @@ test("DSH 安全边界：多回合禁早释锁/无回合拒收/切窗 unlock 防
           llm: { resolveCallConfig: async (o) => ({ provider: o.provider, model: o.model }) },
           subagents: {
             resolveMaxDepth: () => 2,
-            getProvider: () => ({ prepareContinuable: () => ({}) }),
+            getProvider: () => ({ name: "spawn", continuable: true }),
             startActivation: () => ({ childId: "c-miss" }),
           },
         }),

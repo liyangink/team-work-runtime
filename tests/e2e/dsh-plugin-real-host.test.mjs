@@ -84,7 +84,7 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
   const { SystemPrompt } = await load("dsh-system-prompt")
   const { SkillRegistry } = await load("dsh-skill")
   const { ToolsService } = await load("dsh-tools")
-  const { SessionStore } = await load("dsh-session")
+  const { SessionStore } = await load("dsh-session-store")
   const { SessionProjectionRegistry } = await load("dsh-session-projection")
   const { AgentRegistry } = await load("dsh-agent")
   const { AgentLoop } = await load("dsh-agent-loop")
@@ -92,14 +92,16 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
   const { SandboxedFileSystem } = await load("dsh-fs-sandbox")
   const { WorkingDirectoryService } = await load("dsh-working-directory")
   const { SubagentRuntime } = await load("dsh-subagent")
+  const { PersistedSessionDataService } = await load("dsh-session-data-persisted")
   const persistence = await load("dsh-session-persistence-jsonl")
   const { SandboxPolicyService } = await load("dsh-sandbox-policy")
 
   await mount(SystemPrompt)
   await mount(SkillRegistry)
   await mount(ToolsService)
-  await mount(await load("dsh-tool-executor-native"))
+  await mount(await load("dsh-tool-registry-native"))
   await mount(SessionStore)
+  await mount(PersistedSessionDataService)
   await mount(SessionProjectionRegistry)
   await mount(SandboxPolicyService, { mode: "read-only", workspaceRoot: cwd })
   await mount(persistence, { root: path.join(tmpRoot, "sessions"), compression: "none" })
@@ -151,7 +153,7 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
   })
 
   // 1. 验证精确注册 4 个 v4 工具、内置 Skill 与 SystemPrompt 段落
-  const registeredNames = ctx.tools.definitions().map((d) => d.name).sort()
+  const registeredNames = ctx.tools.getAll().map((d) => d.name).sort()
   assert.deepEqual(registeredNames, ["tw-board", "tw-dispatch", "tw-submit", "tw-unit"])
 
   const loadedSkill = await ctx.skills.get("team-work")
@@ -288,7 +290,7 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
   // 6. 卸载插件后工具、Skill 与 SystemPrompt 均清理干净
   await pluginFiber.dispose()
   fibers.pop()
-  assert.deepEqual(ctx.tools.definitions().map((d) => d.name), [])
+  assert.deepEqual(ctx.tools.getAll().map((d) => d.name), [])
   assert.equal(await ctx.skills.get("team-work"), undefined)
   const assembledAfter = promptToText(await ctx.systemPrompt.assemble())
   assert.doesNotMatch(assembledAfter, /已加载 Team-Work Runtime v4 原生工作流工具/)

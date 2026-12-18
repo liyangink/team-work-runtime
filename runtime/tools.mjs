@@ -13,6 +13,8 @@ import {
   computeRosterCoverageAlert,
   projectBoard,
   renderBoardMarkdown,
+  renderBoardRosterMarkdown,
+  renderReportSliceMarkdown,
   renderUnitDeltaMarkdown,
   stableHostIdentity,
 } from "./board.mjs"
@@ -572,7 +574,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
         modelOverride: { oneOf: [{ type: "object" }, { type: "string" }] },
         force: { type: "boolean" },
         reason: { type: "string" },
-        followupToSessionId: { type: "string" },
+        followupToSessionId: { type: "string", description: "run 时显式指定要续派的受管会话 sessionKey；不可与 fresh: true 同传" },
+        fresh: { type: "boolean", description: "run 返工时强制新开干净会话，不自动续派原写者" },
         targetUnitIds: { type: "array", items: { type: "string" } },
         mode: { type: "string", enum: ["single", "cross", "expert"] },
         stations: { type: "array", items: { type: "string" } },
@@ -582,7 +585,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
             { type: "string" },
           ],
         },
-        followup: { type: "boolean", description: "复审时续派既有非作者审查会话（不新开会话）" },
+        followup: { type: "boolean", description: "true 时要求续派：run 未指定 sessionKey 时查找同包原写者，找不到则报错；review 时续派既有非作者审查席位" },
         followupReviewId: { type: "string", description: "复审续派时指定参考的既有 reviewId" },
         seatSessionIds: { type: "array", items: { type: "string" }, description: "复审续派时显式指定的既有审查席位 sessionKey 列表" },
         focus: { type: "string" },
@@ -755,6 +758,23 @@ function findSessionSecurityIssuesInLock(t, sk) {
     relatedAttempts,
     unsafe: conflictMentioned || hasAttemptRisk || hasInvalidatedSeat || relatedAttempts.length === 0,
   }
+}
+
+// 只复用本包最近一次已结算的原写者；最近会话不健康时不回退到更早的写者。
+function resolveOwnerFollowupInLock(t, unitId, { station, modelOverride }) {
+  if (modelOverride) return null
+  const latest = Object.values(t.attempts ?? {})
+    .filter((a) => a.role === "owner" && a.unitId === unitId && a.transportState === "settled" && a.sessionKey)
+    .sort((a, b) => compareAttemptOrder(a.attemptId, b.attemptId))
+    .at(-1)
+  if (!latest) return null
+  const session = t.sessions?.[latest.sessionKey]
+  if (session?.mode !== "managed" || session.status !== "completed" ||
+      session.sessionKey !== latest.sessionKey || !stableHostIdentity(session, latest.sessionKey) ||
+      (station && (typeof station !== "string" || station.trim() !== session.station))) return null
+  const { relatedAttempts, unsafe } = findSessionSecurityIssuesInLock(t, latest.sessionKey)
+  if (unsafe || relatedAttempts.some((a) => a.launchPending === true || IN_FLIGHT_STATES.has(a.transportState))) return null
+  return session
 }
 
 function resolveReviewFollowupPlanInLock(
@@ -1252,12 +1272,15 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     if (!args.taskId) {
       const roster = await orchestrator.readRoster({ forceRefresh: Boolean(args.refresh) })
       const rosterAlert = computeRosterCoverageAlert(roster)
-      const tasks = args.projectRoot ? await listTasks(requireAbsoluteProjectRoot(args.projectRoot)) : []
+      const projectRoot = args.projectRoot ? requireAbsoluteProjectRoot(args.projectRoot) : null
+      const tasks = projectRoot ? await listTasks(projectRoot) : []
+      const alerts = rosterAlert ? [rosterAlert] : []
       return {
         ok: true,
         roster,
         tasks,
-        alerts: rosterAlert ? [rosterAlert] : [],
+        alerts,
+        markdown: renderBoardRosterMarkdown({ roster, tasks, alerts, projectRoot }),
       }
     }
     const projectRoot = requireAbsoluteProjectRoot(args.projectRoot)
@@ -1268,10 +1291,12 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         limit: args.limit,
       })
       const { task } = await readTask(projectRoot, args.taskId)
+      const taskSummary = buildBoardTaskSummary(task, args.taskId)
       return {
         ok: true,
         report: slice,
-        taskSummary: buildBoardTaskSummary(task, args.taskId),
+        taskSummary,
+        markdown: renderReportSliceMarkdown({ report: slice, taskSummary }),
       }
     }
 
@@ -1541,6 +1566,14 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     const resolvedRoot = await resolveProjectRoot(projectRoot)
     assertIdentifier(args.taskId, "taskId")
     const action = args.action
+    for (const field of ["fresh", "followup"]) {
+      if (args[field] !== undefined && typeof args[field] !== "boolean") {
+        throw new StoreError("INVALID_PARAMS", `tw-dispatch 的 ${field} 必须是布尔值`)
+      }
+    }
+    if (args.fresh === true && (args.followupToSessionId !== undefined || args.followup === true)) {
+      throw new StoreError("INVALID_PARAMS", "fresh: true 不可与 followupToSessionId 或 followup: true 同传")
+    }
 
     if (action === "run") {
       if (args.focus !== undefined && typeof args.focus !== "string") {
@@ -1621,7 +1654,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               }
             }
 
+            const isRework = Boolean(unit.latestDeliveryId)
             let existingSession = null
+            let autoFollowup = false
             if (args.followupToSessionId) {
               existingSession = t.sessions?.[args.followupToSessionId]
               if (!existingSession) {
@@ -1639,6 +1674,12 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               if (hasActiveAttempt) {
                 throw new StoreError("SESSION_BUSY", `原会话 ${args.followupToSessionId} 尚有未结算轮次，禁止复用`)
               }
+            } else if (args.fresh !== true && (isRework || args.followup === true)) {
+              existingSession = resolveOwnerFollowupInLock(t, targetUnitId, { station: args.station, modelOverride })
+              if (!existingSession && args.followup === true) {
+                throw new StoreError("OWNER_FOLLOWUP_NOT_FOUND", `包 ${targetUnitId} 没有可复用且匹配本轮派单条件的原写者会话`)
+              }
+              autoFollowup = Boolean(existingSession)
             }
 
             const prevAttemptId = unit.currentAttemptId ?? null
@@ -1660,8 +1701,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                  null)
               : null
             const attemptId = nextSequenceId(t.attempts, "att")
-            const station = args.station || unit.preferredStation || DEFAULT_KIND_TO_STATION[unit.kind] || "builder"
-            const isRework = Boolean(unit.latestDeliveryId)
+            const station = args.station || (autoFollowup ? existingSession.station : null) ||
+              unit.preferredStation || DEFAULT_KIND_TO_STATION[unit.kind] || "builder"
             const hasProofCapability = typeof orchestrator.needsProgressProofForSession === "function"
             const needsProgressProof = Boolean(
               existingSession && (!hasProofCapability || orchestrator.needsProgressProofForSession(existingSession) === true),
@@ -1720,6 +1761,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                 prevSessionAttemptId,
                 station,
                 isRework,
+                autoFollowup,
                 unitSnapshot: structuredClone(unit),
                 existingSession: existingSession ? structuredClone(existingSession) : null,
                 prevSessionStatus: existingSession?.status ?? null,
@@ -2154,7 +2196,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             : "已撤权轮次迟到启动成功但宿主未确认停写，请核查宿主或手动停止该会话后再调 unlock"
         }
       }
-      return finalOut
+      return prep.autoFollowup ? { ...finalOut, autoFollowup: true } : finalOut
     }
 
     if (action === "review") {
@@ -2163,9 +2205,6 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       }
       if (args.focus !== undefined && typeof args.focus !== "string") {
         throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 focus 必须是字符串")
-      }
-      if (args.followup !== undefined && typeof args.followup !== "boolean") {
-        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 followup 必须是布尔值")
       }
       if (args.followupReviewId !== undefined && (typeof args.followupReviewId !== "string" || !args.followupReviewId.trim())) {
         throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 followupReviewId 必须是非空字符串")

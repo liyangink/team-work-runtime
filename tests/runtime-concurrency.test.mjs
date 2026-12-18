@@ -1551,7 +1551,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       { projectRoot: ws, taskId: "race-t", status: "completed", summary: "第一版交付", changedFiles: ["src-p13/r.mjs"] },
       { isMember: true, boundAttemptId: p13R1.attemptId, callerSessionKey: "dsh:p13-1", hostSettled: true },
     )
-    await rtP13.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "run", unitId: "p13-rework" })
+    await rtP13.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "run", unitId: "p13-rework", fresh: true })
     await mutateTask(ws, "race-t", async (t) => { t.writeLeases["p13-rework"].state = "retired_unsafe"; return { auditEvent: { type: "sim-p13-retired" }, result: null } })
     await rtP13.reconcileTask(ws, "race-t")
     p13S2State = "stopped"
@@ -1559,7 +1559,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
     const { task: p13Mid } = await readTask(ws, "race-t")
     assert.equal(p13Mid.units["p13-rework"].latestDeliveryId, p13Sub1.deliveryId, "历史已交付版本不得被清除")
     assert.equal(p13Mid.units["p13-rework"].status, "blocked", "未产生新交付的返工轮次解锁后必须回退 blocked")
-    const p13R3 = await rtP13.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "run", unitId: "p13-rework" })
+    const p13R3 = await rtP13.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "run", unitId: "p13-rework", fresh: true })
     assert.equal(p13R3.outcome, "accepted", "返工解锁后必须能够正常重新派发")
 
     // 12.6 P1-4: 不同 Runner 命名空间使用相同局部 hostSessionId 不互相碰撞为历史作者

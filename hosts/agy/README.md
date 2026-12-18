@@ -12,7 +12,9 @@
 - **一键安装 / 升级（推荐，无需 npm 全局安装）**：运行 `curl -fsSL https://raw.githubusercontent.com/liyangink/team-work-runtime/main/hosts/agy/install.sh | bash`，由 [`install.sh`](install.sh) 将源码同步到 `~/.team-work/runtime` 后调用 [`install.mjs`](install.mjs)（支持 `--repo`、`--ref`、`--runtime-dir`、`--target` 与对应环境变量）。
 - **本地源码挂载（开发调试）**：从仓库根目录运行 `node hosts/agy/install.mjs`（支持 `--target <dir>` 与 `--node <path>`）。
 
-[`install.mjs`](install.mjs) 会在 `~/.gemini/config/plugins/team-work-runtime` 拼装六处符号链接，并原子写入受管自包含 `mcp_config.json`。重复运行可刷新受管链接与受管 `mcp_config.json`；旧整目录软链与旧 `mcp_config.json` 软链（含悬空链接）会升级为真实插件目录与自包含配置，未受管内容保留，受管位上的非受管文件或真实目录不会被覆盖。
+[`install.mjs`](install.mjs) 会在 `~/.gemini/config/plugins/team-work-runtime` 创建 4 处受管软链（`plugin.json`、`hooks.json`、`hooks`、`sidecars`）、2 处受管实体技能目录拷贝（`skills/team-work`、`skills/agent-dispatch`），并原子写入受管自包含 `mcp_config.json`。技能入口与参考资料位于插件自身的 `skills/` 内，不再沿软链读取工作区外的源码。
+
+重跑安装会刷新链接与配置、同步技能文件并删除源目录已移除的文件。旧插件目录、技能目录和配置软链（含悬空链接）会升级为对应的实体目录或文件。实体技能目录用 `.twr-managed-skill.json` 标记；受管位已有非受管文件或目录时拒绝覆盖，其它自建内容不受影响。
 
 ## 配置文件说明
 

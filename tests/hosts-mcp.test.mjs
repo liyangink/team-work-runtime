@@ -11,7 +11,7 @@ import { writeConversationId } from "../hosts/agy/conv-map.mjs"
 import { createMemberRegistry } from "../hosts/agy/member-registry.mjs"
 import { buildWatchUrl, createAgyMcpAdapter, decorateAgyToolResult, extractHostSessionId } from "../hosts/agy/mcp-adapter.mjs"
 import { createMcpServer, MCP_TOOL_NAMES } from "../hosts/mcp/server.mjs"
-import { readTask } from "../runtime/store.mjs"
+import { mutateTask, readTask } from "../runtime/store.mjs"
 
 async function withTempEnv(fn) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-hosts-mcp-"))
@@ -112,6 +112,363 @@ function createFakeDshAcpRunner() {
 function callMcpTool(server, name, args = {}) {
   return server.handleJsonRpcMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
 }
+
+function deferred() {
+  let resolve
+  const promise = new Promise((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+for (const mode of ["A", "B", "A/B 并发"]) {
+  test(`重启接管 ${mode}：确认停写后结算并仅唤醒一次`, async () => {
+    await withTempEnv(async ({ root, projectRoot, env }) => {
+      const configStore = createAgyConfigStore({ env })
+      await configStore.save({ stations: { builder: { provider: "agy", model: "gemini-3.1-pro-high" } } })
+      const sidecarClient = createFakeSidecarClient()
+      const request = sidecarClient.request
+      const inspections = []
+      sidecarClient.request = async (method, params) => {
+        if (method === "agy/session_status") inspections.push(params.sessionId)
+        return request(method, params)
+      }
+      const { AgyConvRunner } = await import("../transport/runners/agy-conv.mjs")
+      let caller = "lead-recovery"
+      const wakes = []
+      const open = (options) => createMcpServer({
+        env, configStore, memberRegistry: createMemberRegistry({ env }),
+        runners: [new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
+        resolveCallerConvId: () => caller,
+        notifier: { async notify(event) { wakes.push(event) } },
+        ...options,
+      })
+      const scope = { projectRoot, taskId: "restart-task" }
+      const submitRoot = mode === "A/B 并发" ? path.join(root, "submit-alias") : projectRoot
+      if (submitRoot !== projectRoot) await fsp.symlink(projectRoot, submitRoot, "dir")
+      const call = async (srv, tool, args) => {
+        const { result } = await callMcpTool(srv, tool, args)
+        assert.equal(result.structuredContent.ok, true, JSON.stringify(result.structuredContent))
+        return result.structuredContent
+      }
+      const old = open({ autoRecoverRunningSessions: false })
+      let fresh
+      try {
+        await call(old, "tw-unit", {
+          ...scope, action: "add", unit: { id: "u1", kind: "fix", title: "修复", focus: "修复回归", writeScope: ["sample.mjs"] },
+        })
+        const { attemptId, sessionKey } = await call(old, "tw-dispatch", { ...scope, action: "run", unitId: "u1" })
+        const hostId = sessionKey.split(":")[1]
+        const submit = (srv) => call(srv, "tw-submit", {
+          ...scope, projectRoot: submitRoot, unitId: "u1", status: "completed", summary: "已完成", changedFiles: [], reportMarkdown: "已验证",
+        })
+        const taskSnapshot = async () => (await readTask(projectRoot, scope.taskId)).task
+        const transportState = async () => (await taskSnapshot()).attempts[attemptId].transportState
+        const panel = async () => JSON.parse(await fsp.readFile(env.TWR_PANEL_STATE_PATH, "utf8")).sessions
+        let directHostId
+        if (mode === "B") {
+          await call(old, "agent-dispatch", { projectRoot, action: "spawn", prompt: "只读探索", station: "builder" })
+          directHostId = Object.values(await panel()).find((entry) => entry.mode === "direct").sessionId
+          caller = hostId
+          await submit(old)
+        }
+        assert.equal((await panel())[hostId].status, "running")
+        assert.equal(await transportState(), "running")
+        await old.close()
+        inspections.length = 0
+        const stop = (id) => Object.assign(sidecarClient.stateBySession.get(id), { runState: "RUN_STATE_IDLE", running: false })
+
+        caller = hostId
+        if (mode === "B") {
+          stop(hostId)
+          stop(directHostId)
+          const memberRegistry = createMemberRegistry({ env })
+          const list = memberRegistry.listRunningPanelSessions
+          let startupScans = 0
+          memberRegistry.listRunningPanelSessions = async () => {
+            startupScans += 1
+            return list()
+          }
+          fresh = open({ memberRegistry })
+          await Promise.resolve()
+          assert.equal(startupScans, 1, "默认启动须主动扫描，无需显式调用")
+          await fresh.recoverRunningSessions()
+          assert.equal(startupScans, 1, "显式等待应共享本次启动扫描")
+        } else {
+          const memberRegistry = createMemberRegistry({ env })
+          fresh = open({ memberRegistry, autoRecoverRunningSessions: false })
+          if (mode === "A") {
+            memberRegistry.listRunningPanelSessions = async () => assert.fail("防线 A 不应依赖冷启动扫描")
+            await submit(fresh)
+          } else {
+            const readingMember = deferred()
+            const release = deferred()
+            const lookup = memberRegistry.lookupSessionRecord
+            let lookups = 0
+            memberRegistry.lookupSessionRecord = async (key) => {
+              if (key === sessionKey && ++lookups === 1) {
+                readingMember.resolve()
+                await release.promise
+              }
+              return lookup(key)
+            }
+            const submitting = submit(fresh)
+            try {
+              await Promise.race([readingMember.promise, submitting])
+              assert.equal(lookups, 1)
+              await fresh.recoverRunningSessions()
+              assert.equal(lookups, 1, "冷启动扫描不能绕过交卷路径已占用的恢复入口")
+            } finally {
+              release.resolve()
+              await submitting
+            }
+          }
+          await fresh.orchestrator.tickPollers()
+          assert.equal(await transportState(), "running")
+          assert.equal((await taskSnapshot()).writeLeases.u1.state, "active")
+          assert.deepEqual(wakes, [])
+          stop(hostId)
+        }
+        await fresh.orchestrator.tickPollers()
+        await fresh.orchestrator.tickPollers()
+        assert.equal(await transportState(), "settled")
+        assert.equal((await taskSnapshot()).writeLeases.u1, undefined)
+        assert.equal((await panel())[hostId].status, "done")
+        assert.equal((await fresh.memberRegistry.lookupSessionRecord(sessionKey)).active, false)
+        if (directHostId) {
+          assert.equal((await panel())[directHostId].status, "done")
+          assert.equal((await fresh.memberRegistry.lookupSessionRecord(`agy:${directHostId}`)).active, false)
+
+          // 模拟只剩面板未写入收口，以及任务已不存在的遗留记录。
+          const absent = { sessionId: "absent", sessionKey: "agy:absent", mode: "managed", projectRoot, taskId: "absent-task", attemptId }
+          await fresh.memberRegistry.registerMemberSession(absent)
+          await fresh.memberRegistry.upsertPanelSession({ ...absent, status: "running" })
+          await fresh.memberRegistry.upsertPanelSession({ sessionId: hostId, status: "running" })
+          await fresh.recoverRunningSessions()
+          await fresh.orchestrator.tickPollers()
+          assert.equal((await panel())[hostId].status, "done")
+          assert.equal((await panel()).absent.status, "failed")
+          assert.equal((await fresh.memberRegistry.lookupSessionRecord(absent.sessionKey)).active, false)
+          assert.equal(inspections.includes("absent"), false)
+        }
+        assert.deepEqual(wakes.map((event) => [event.event, event.attemptId, event.conversationId]), [
+          ["twr-attempt-settled", attemptId, "lead-recovery"],
+        ])
+        if (mode === "A/B 并发") assert.equal(wakes[0].projectRoot, submitRoot)
+        assert.equal(inspections.filter((id) => id === hostId).length, mode === "B" ? 1 : 2)
+      } finally {
+        await old.close()
+        await fresh?.close()
+      }
+    })
+  })
+}
+
+function startRestartFixture({ env, projectRoot, runners, configStore }) {
+  let caller = "lead-restart"
+  const wakes = []
+  const scope = { projectRoot, taskId: "restart-review" }
+  const open = (nextRunners = runners) => createMcpServer({
+    env, configStore, runners: nextRunners, memberRegistry: createMemberRegistry({ env }),
+    autoRecoverRunningSessions: false, resolveCallerConvId: () => caller,
+    notifier: { async notify(event) { wakes.push(event) } },
+  })
+  const call = async (server, name, args) => {
+    const { result } = await callMcpTool(server, name, { ...scope, ...args })
+    assert.equal(result.structuredContent.ok, true, JSON.stringify(result.structuredContent))
+    return result.structuredContent
+  }
+  return {
+    open, call, wakes, scope,
+    add: (server) => call(server, "tw-unit", {
+      action: "add", unit: { id: "u1", kind: "fix", title: "修复", focus: "验证恢复", writeScope: ["sample.mjs"] },
+    }),
+    run: (server, followupToSessionId) => call(server, "tw-dispatch", { action: "run", unitId: "u1", followupToSessionId }),
+    submit(server, sessionKey, attemptId) {
+      caller = { conversationId: sessionKey, attemptId }
+      return call(server, "tw-submit", { unitId: "u1", status: "completed", summary: "已完成", changedFiles: [], reportMarkdown: "已验证" })
+        .finally(() => { caller = "lead-restart" })
+    },
+    task: async () => (await readTask(projectRoot, scope.taskId)).task,
+    panel: async () => JSON.parse(await fsp.readFile(env.TWR_PANEL_STATE_PATH, "utf8")).sessions,
+  }
+}
+
+test("重启返工：软链工作区的 DSH ACP 交卷不得接管本进程原生回调", async () => {
+  await withTempEnv(async ({ root, projectRoot, env }) => {
+    const alias = path.join(root, "linked-project")
+    await fsp.symlink(projectRoot, alias, "dir")
+    const runner = createFakeDshAcpRunner()
+    let settle
+    let inspections = 0
+    const session = { sessionKey: "dsh:member", runner: runner.id, platform: runner.platform, hostSessionId: "member" }
+    runner.launch = async (req) => {
+      await req.onBound(session)
+      settle = req.onSettled
+      return { outcome: "accepted", session }
+    }
+    runner.inspect = async () => { inspections += 1; return { state: "stopped" } }
+    const fixture = startRestartFixture({ env, projectRoot: alias, runners: [runner] })
+    const server = fixture.open()
+    try {
+      await fixture.add(server)
+      const { attemptId, sessionKey } = await fixture.run(server)
+      await fixture.submit(server, sessionKey)
+      await server.orchestrator.tickPollers()
+      await settle({ confirmedStopped: true })
+      assert.deepEqual(fixture.wakes.map((ev) => [ev.event, ev.attemptId]), [["twr-attempt-settled", attemptId]])
+      assert.equal(inspections, 0)
+      assert.equal((await fixture.panel()).member.status, "done")
+    } finally { await server.close() }
+  })
+})
+
+for (const missingBaseline of [false, true]) {
+  test(`重启返工：AGY 续派旧 IDLE 不结算（${missingBaseline ? "缺失" : "已保存"}基线）`, async () => {
+    await withTempEnv(async ({ projectRoot, env }) => {
+      const configStore = createAgyConfigStore({ env })
+      await configStore.save({ stations: { builder: { provider: "agy", model: "gemini-3.1-pro-high" } } })
+      const sidecarClient = createFakeSidecarClient()
+      const { AgyConvRunner } = await import("../transport/runners/agy-conv.mjs")
+      const runners = () => [new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })]
+      const fixture = startRestartFixture({ env, projectRoot, configStore, runners: runners() })
+      const old = fixture.open()
+      let fresh
+      try {
+        await fixture.add(old)
+        const first = await fixture.run(old)
+        await fixture.submit(old, first.sessionKey, first.attemptId)
+        const state = sidecarClient.stateBySession.get(first.sessionKey.split(":")[1])
+        await old.orchestrator.tickPollers()
+        const idle = () => Object.assign(state, { running: false, runState: "RUN_STATE_IDLE", stepCount: 8, assistantCount: 3 })
+        idle()
+        await old.orchestrator.tickPollers()
+        const next = await fixture.run(old, first.sessionKey)
+        assert.equal(next.sessionKey, first.sessionKey)
+        await fixture.submit(old, next.sessionKey, next.attemptId)
+        const att = (await fixture.task()).attempts[next.attemptId]
+        assert.equal(att.isFollowup, true)
+        assert.equal(att.inspectBaseline.stepCount, 8)
+        assert.notEqual(att.observedRunning, true)
+        if (missingBaseline) await mutateTask(projectRoot, fixture.scope.taskId, (task) => {
+          delete task.attempts[next.attemptId].inspectBaseline
+          return { result: true }
+        })
+        await old.close()
+        fixture.wakes.length = 0
+        idle()
+        fresh = fixture.open(runners())
+        await fresh.recoverRunningSessions()
+        await fresh.orchestrator.tickPollers()
+        const unproven = await fixture.task()
+        assert.equal(unproven.attempts[next.attemptId].transportState, "running")
+        assert.equal(unproven.writeLeases.u1.state, "active")
+        assert.deepEqual(fixture.wakes, [])
+        Object.assign(state, { running: true, runState: "RUN_STATE_RUNNING" })
+        await fresh.orchestrator.tickPollers()
+        assert.equal((await fixture.task()).attempts[next.attemptId].observedRunning, true)
+        idle()
+        await fresh.orchestrator.tickPollers()
+        assert.equal((await fixture.task()).attempts[next.attemptId].transportState, "settled")
+        assert.equal((await fixture.task()).writeLeases.u1, undefined)
+        assert.deepEqual(fixture.wakes.map((ev) => [ev.event, ev.attemptId]), [["twr-attempt-settled", next.attemptId]])
+      } finally { await old.close(); await fresh?.close() }
+    })
+  })
+}
+
+for (const launch of ["冷遗留已停写", "冷遗留仍在跑", "存活在途"]) {
+  test(`重启返工：启动回执未落盘（${launch}）`, async () => {
+    const live = launch === "存活在途"
+    const orphanRunning = launch === "冷遗留仍在跑"
+    await withTempEnv(async ({ projectRoot, env }) => {
+      const bound = deferred()
+      const release = deferred()
+      const runner = createFakeDshAcpRunner()
+      const session = { sessionKey: "dsh:pending-member", runner: runner.id, platform: runner.platform, hostSessionId: "pending-member" }
+      runner.launch = async (req) => {
+        await req.onBound(session)
+        bound.resolve()
+        if (live) await release.promise
+        return { outcome: "accepted", session }
+      }
+      const fixture = startRestartFixture({ env, projectRoot, runners: [runner] })
+      const old = fixture.open()
+      let dispatch, fresh
+      try {
+        await fixture.add(old)
+        dispatch = callMcpTool(old, "tw-dispatch", { ...fixture.scope, action: "run", unitId: "u1" })
+        await Promise.race([bound.promise, dispatch])
+        const { currentAttemptId: attemptId } = (await fixture.task()).units.u1
+        if (!live) {
+          assert.equal((await dispatch).result.structuredContent.ok, true)
+          await fixture.submit(old, session.sessionKey)
+          await old.close()
+          await mutateTask(projectRoot, fixture.scope.taskId, (task) => {
+            Object.assign(task.attempts[attemptId], { launchPending: true, launchPid: process.pid })
+            return { result: true }
+          })
+        }
+        const coldRunner = createFakeDshAcpRunner()
+        let probes = 0
+        let hostState = orphanRunning ? "running" : "stopped"
+        coldRunner.inspect = async () => { probes += 1; return { state: hostState } }
+        fresh = fixture.open([coldRunner])
+        await fresh.recoverRunningSessions()
+        await fresh.orchestrator.tickPollers()
+        assert.equal((await fixture.task()).attempts[attemptId].launchPending, live)
+        assert.equal(probes, live ? 0 : orphanRunning ? 2 : 1)
+        assert.equal((await fixture.panel())[session.hostSessionId].status, live || orphanRunning ? "running" : "done")
+        assert.equal((await fresh.memberRegistry.lookupSessionRecord(session.sessionKey)).active, live || orphanRunning)
+        if (!live && !orphanRunning) assert.equal((await fixture.task()).attempts[attemptId].transportState, "settled")
+        assert.deepEqual(fixture.wakes, [])
+        if (orphanRunning) {
+          assert.equal((await fixture.task()).writeLeases.u1.state, "active")
+          hostState = "stopped"
+          await fresh.orchestrator.tickPollers()
+          assert.equal((await fixture.task()).attempts[attemptId].transportState, "settled")
+          assert.equal((await fixture.panel())[session.hostSessionId].status, "done")
+          assert.deepEqual(fixture.wakes.map((ev) => ev.event), ["twr-attempt-settled"])
+        }
+      } finally { release.resolve(); await dispatch; await fresh?.close(); await old.close() }
+      assert.equal((await dispatch).result.structuredContent.ok, true)
+    })
+  })
+}
+
+test("重启返工：直派按原 Runner 探查 missing/error，不覆盖本进程活跃直派", async () => {
+  await withTempEnv(async ({ env, projectRoot }) => {
+    const fallback = createFakeDshAcpRunner()
+    const original = { ...createFakeDshAcpRunner(), id: "dsh-original" }
+    const calls = []
+    fallback.inspect = async (ref) => { calls.push([fallback.id, ref.hostSessionId]); return { state: "unknown" } }
+    original.inspect = async (ref) => { calls.push([original.id, ref.hostSessionId]); return { state: ref.hostSessionId } }
+    const active = { sessionKey: "dsh:active", runner: fallback.id, platform: fallback.platform, hostSessionId: "active" }
+    fallback.launch = async (req) => { await req.onBound(active); return { outcome: "accepted", session: active } }
+    const fixture = startRestartFixture({ env, projectRoot, runners: [fallback, original] })
+    const server = fixture.open()
+    try {
+      await fixture.call(server, "agent-dispatch", { action: "spawn", prompt: "只读", station: "builder" })
+      for (const sessionId of ["missing", "error"]) {
+        const entry = { sessionId, sessionKey: `dsh:${sessionId}`, mode: "direct", runnerId: original.id }
+        await server.memberRegistry.registerMemberSession(entry)
+        await server.memberRegistry.upsertPanelSession({ ...entry, status: "running" })
+      }
+      calls.length = 0
+      assert.equal(server.orchestrator.reattachManagedAttempt({
+        ...fixture.scope, attemptId: "att-099", sessionKey: active.sessionKey,
+      }), false)
+      await server.recoverRunningSessions()
+      assert.deepEqual(calls.sort(), [[original.id, "error"], [original.id, "missing"]])
+      const panels = await fixture.panel()
+      for (const sessionId of ["missing", "error"]) {
+        assert.equal(panels[sessionId].status, "failed")
+        assert.equal((await server.memberRegistry.lookupSessionRecord(`dsh:${sessionId}`)).active, false)
+      }
+      assert.equal(panels.active.status, "running")
+      assert.equal((await server.memberRegistry.lookupSessionRecord(active.sessionKey)).active, true)
+      assert.deepEqual(fixture.wakes, [])
+    } finally { await server.close() }
+  })
+})
 
 test("hosts/mcp 通用模式只读、复用 DSH runner、不写宿主配置且无身份不能交卷", async () => {
   await withTempEnv(async ({ env, home, projectRoot }) => {
@@ -2019,5 +2376,79 @@ test("直派合并回归：agent-dispatch 扁平单任务/字符串容错/cancel
     }
 
     await srv.close()
+  })
+})
+
+test("MCP 看板优先呈现 Markdown 并保留 JSON，AGY 返工默认续派原写者", async () => {
+  await withTempEnv(async ({ projectRoot, env }) => {
+    const scope = { projectRoot, taskId: "t-board-markdown" }
+    const configStore = createAgyConfigStore({ env })
+    await configStore.save({
+      schema: "twr/v4-host-config",
+      stations: { scout: { provider: "agy", model: "gemini-3.1-pro-high" } },
+      runtime: { logLevel: "off" },
+    })
+    const sidecarClient = createFakeSidecarClient()
+    const memberRegistry = createMemberRegistry({ env })
+    const { AgyConvRunner } = await import("../transport/runners/agy-conv.mjs")
+    const srv = createMcpServer({
+      env, configStore, memberRegistry,
+      runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
+      readLeadConvIdFn: () => "lead-board",
+    })
+    const call = async (name, args) => {
+      const response = await callMcpTool(srv, name, args)
+      assert.equal(response.error, undefined)
+      assert.equal(response.result.structuredContent.ok, true, JSON.stringify(response.result.structuredContent))
+      return response.result
+    }
+    const board = async (args) => {
+      const result = await call("tw-board", args)
+      assert.deepEqual(result.content, [{ type: "text", text: result.structuredContent.markdown }])
+      return result.structuredContent
+    }
+    try {
+      const global = await board({})
+      assert.ok(global.roster.runners["dsh-acp"].connected)
+      assert.match(global.markdown, /在线模型/)
+      await call("tw-unit", { ...scope, action: "add", unit: { id: "u1", kind: "research", focus: "验证看板" } })
+      await fsp.mkdir(path.join(projectRoot, ".team-work/tasks/old-hidden"))
+      const project = await board({ projectRoot })
+      assert.ok(project.tasks.some((task) => task.taskId === "old-hidden"))
+      assert.match(project.markdown, /legacy-or-incomplete：1/)
+      assert.doesNotMatch(project.markdown, /old-hidden/)
+
+      const runArgs = { ...scope, action: "run", unitId: "u1" }
+      const { structuredContent: original } = await call("tw-dispatch", runArgs)
+      assert.match(original.sessionKey, /^agy:/)
+      const hostSessionId = original.sessionKey.split(":")[1]
+      const body = "# 报告 | `原样`\n\n```txt\n<raw> & \\path\n```\n"
+      const submission = { ...scope, status: "completed", summary: "交付报告", reportMarkdown: body }
+      await memberRegistry.recordCallerBinding(hostSessionId, "tw-submit", submission, { attemptId: original.attemptId })
+      const { structuredContent: delivery } = await call("tw-submit", submission)
+      sidecarClient.stateBySession.set(hostSessionId, {
+        exists: true, runState: "RUN_STATE_RUNNING", running: true, stepCount: 1, assistantCount: 0,
+      })
+      await srv.orchestrator.tickPollers()
+      sidecarClient.stateBySession.set(hostSessionId, {
+        exists: true, runState: "RUN_STATE_IDLE", running: false, stepCount: 2, assistantCount: 1,
+      })
+      await srv.orchestrator.tickPollers()
+
+      const taskBoard = await board(scope)
+      assert.equal(taskBoard.projection.rows[0].latestSessionKey, original.sessionKey)
+      assert.ok(taskBoard.markdown.includes(original.sessionKey))
+      const report = await board({ ...scope, reportId: delivery.deliveryId })
+      assert.equal(report.report.content, body)
+      assert.equal(report.taskSummary.unitCounts.reviewing, 1)
+      assert.ok(report.markdown.endsWith("\n\n" + body))
+
+      const { structuredContent: rework } = await call("tw-dispatch", runArgs)
+      assert.equal(rework.autoFollowup, true)
+      assert.equal(rework.sessionKey, original.sessionKey)
+      assert.notEqual(rework.attemptId, original.attemptId)
+    } finally {
+      await srv.close()
+    }
   })
 })

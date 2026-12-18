@@ -1111,7 +1111,14 @@ export function createMemberRegistry({
     return rec?.conversationId ?? null
   }
 
-  async function upsertPanelSession(entry = {}) {
+  /** 只读枚举面板在途快照；不创建、修复或加锁写入面板文件。 */
+  async function listRunningPanelSessions() {
+    const { sessions } = (await readJsonIfExists(panelStatePath, null)) ?? {}
+    if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) return []
+    return Object.values(sessions).filter((entry) => entry?.status === "running" && typeof entry.sessionId === "string" && entry.sessionId.trim())
+  }
+
+  async function upsertPanelSession(entry = {}, { expectedPanelSession = null } = {}) {
     const sid =
       typeof entry.sessionId === "string" && entry.sessionId.trim()
         ? entry.sessionId.trim()
@@ -1130,6 +1137,9 @@ export function createMemberRegistry({
       } catch {}
 
       const prev = sessions[sid] ?? {}
+      // 冷恢复依据旧快照决定收口，不能覆盖其间写入的续派轮次。
+      if (expectedPanelSession && ["status", "sessionKey", "attemptId", "startedAt", "updatedAt"]
+        .some((key) => prev[key] !== expectedPanelSession[key])) return false
       sessions[sid] = {
         ...prev,
         ...entry,
@@ -1272,6 +1282,7 @@ export function createMemberRegistry({
     recordCallerBinding,
     consumeCallerBindingRecord,
     consumeCallerBinding,
+    listRunningPanelSessions,
     upsertPanelSession,
     appendStreamEvent,
     flushStreams,

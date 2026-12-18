@@ -328,6 +328,8 @@ test("hosts/dsh apply 注册精确 4 工具、拦截成员控制权、自动绑�
     const rosterRes = await twBoard.execute({}, leadExec)
     assert.equal(rosterRes.ok, true)
     assert.ok(rosterRes.roster.models.some((m) => m.provider === "openai" && m.model === "gpt-5.3"))
+    assert.match(rosterRes.markdown, /在线 Runner：dsh-local/)
+    assert.deepEqual(twBoard.output.render({}, rosterRes), [{ type: "text", text: rosterRes.markdown }])
 
     // 1. Lead 通过 exec cwd 自动补全 projectRoot 并建包 + 派发
     const addRes = await twUnit.execute(
@@ -402,6 +404,20 @@ test("hosts/dsh apply 注册精确 4 工具、拦截成员控制权、自动绑�
     assert.equal(saved.units.u1.status, "reviewing")
     assert.ok(wakes.some((w) => w.event === "twr-attempt-settled" && w.attemptId === dispatchRes.attemptId))
 
+    const projectArgs = { projectRoot }
+    const projectBoard = await twBoard.execute(projectArgs, leadExec)
+    assert.ok(projectBoard.tasks.some((entry) => entry.taskId === "t-dsh-1"))
+    assert.match(twBoard.output.render(projectArgs, projectBoard)[0].text, /v4 活跃任务/)
+    const taskArgs = { projectRoot, taskId: "t-dsh-1" }
+    const taskBoard = await twBoard.execute(taskArgs, leadExec)
+    assert.equal(taskBoard.projection.rows[0].latestSessionKey, dispatchRes.sessionKey)
+    assert.ok(twBoard.output.render(taskArgs, taskBoard)[0].text.includes(dispatchRes.sessionKey))
+    const reportArgs = { ...taskArgs, reportId: submitRes.deliveryId }
+    const report = await twBoard.execute(reportArgs, leadExec)
+    assert.equal(report.report.content, "## 交付\n已完成实现。")
+    assert.equal(report.taskSummary.unitCounts.reviewing, 1)
+    assert.deepEqual(twBoard.output.render(reportArgs, report), [{ type: "text", text: report.markdown }])
+
     dispose()
     assert.equal(host.registeredTools.size, 0)
     assert.equal(host.registeredSkills.length, 0)
@@ -469,12 +485,14 @@ test("hosts/dsh 核心工具注册失败即中止清理 + 真实 Session 续派 
     host.launchedSubagents[0].finish("first done")
     await waitWakeForAttempt(d1.attemptId)
 
-    // 续派同会话并模拟切走焦点，先交卷再发 turn/end
+    // 默认续派同会话并模拟切走焦点，先交卷再发 turn/end
     const d2 = await twDispatch.execute(
-      { taskId: "t-dsh-2", action: "run", unitId: "u1", followupToSessionId: d1.sessionKey },
+      { taskId: "t-dsh-2", action: "run", unitId: "u1" },
       leadExec,
     )
     assert.equal(d2.ok, true)
+    assert.equal(d2.autoFollowup, true)
+    assert.equal(d2.sessionKey, d1.sessionKey)
     await fsp.writeFile(path.join(projectRoot, "src/step2.mjs"), "export const v = 2\n", "utf8")
     const sub2Res = await twSubmit.execute(
       {

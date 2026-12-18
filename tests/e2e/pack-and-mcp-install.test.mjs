@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { lstatSync } from "node:fs"
-import { copyFile, lstat, mkdtemp, mkdir, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises"
+import { copyFile, lstat, mkdtemp, mkdir, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
@@ -13,6 +13,33 @@ import vm from "node:vm"
 import { packForTest, verifyPollutedPackRejected } from "../../scripts/test-pack.mjs"
 
 const projectRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)))
+
+async function assertCopiedSkills(pluginDir, runtimeDir) {
+  const skillsDir = path.join(pluginDir, "skills")
+  assert.ok((await lstat(skillsDir)).isDirectory())
+  const skillsRoot = await realpath(skillsDir)
+  for (const [name, sourceSlot] of [
+    ["team-work", "skills/team-work"],
+    ["agent-dispatch", "hosts/agy/skills/agent-dispatch"],
+  ]) {
+    const dest = path.join(skillsDir, name)
+    const source = path.join(runtimeDir, sourceSlot)
+    assert.ok((await lstat(dest)).isDirectory())
+    assert.equal(await realpath(dest), path.join(skillsRoot, name))
+    const files = ["SKILL.md"]
+    if (name === "team-work") {
+      const references = (await readdir(path.join(source, "references"))).filter((entry) => entry.endsWith(".md"))
+      assert.ok(references.length > 0)
+      files.push(...references.map((file) => path.join("references", file)))
+    }
+    for (const file of files) {
+      const destFile = path.join(dest, file)
+      assert.ok((await lstat(destFile)).isFile())
+      assert.equal(await realpath(destFile), path.join(skillsRoot, name, file))
+      assert.deepEqual(await readFile(destFile), await readFile(path.join(source, file)))
+    }
+  }
+}
 
 function createJsonRpcClient(child) {
   let buffer = ""
@@ -231,12 +258,16 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
       assert.equal(res.status, 0, res.stderr || String(res.error ?? ""))
       assert.match(res.stdout, /AGY 插件已挂载到/)
       assert.ok(res.stdout.includes(pluginDir))
-      assert.match(res.stdout, /skills\/team-work ->/)
+      assert.match(res.stdout, /skills\/team-work（实体拷贝/)
+      assert.match(res.stdout, /skills\/agent-dispatch（实体拷贝/)
       assert.match(res.stdout, /mcp_config\.json ->/)
-      assert.match(res.stdout, /共配置 6 项软链与 1 份 mcp_config\.json/)
+      assert.match(res.stdout, /共配置 4 处受管软链、2 处受管技能实体拷贝与 1 份 mcp_config\.json/)
       assert.match(res.stdout, /请重启 AGY/)
       assert.ok((await lstat(pluginDir)).isDirectory())
-      assert.equal(await readlink(path.join(pluginDir, "skills/team-work")), path.join(installDir, "skills/team-work"))
+      for (const name of ["plugin.json", "hooks.json", "hooks", "sidecars"]) {
+        assert.equal(await readlink(path.join(pluginDir, name)), path.join(agyDir, name))
+      }
+      await assertCopiedSkills(pluginDir, installDir)
       assert.ok((await lstat(path.join(pluginDir, "mcp_config.json"))).isFile())
     }
     const generatedMcp = JSON.parse(await readFile(path.join(pluginDir, "mcp_config.json"), "utf8"))
@@ -357,6 +388,9 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
       assert.equal(res.status, 0, res.stderr || res.stdout)
       return res.stdout.trim()
     }
+    const retiredReference = "skills/team-work/references/retired-fixture.md"
+    const activeSkill = "skills/team-work/SKILL.md"
+    await writeFile(path.join(repoDir, retiredReference), "# 第一版参考资料\n")
     runGit(repoDir, ["init", "-q", "-b", "main"])
     runGit(repoDir, ["add", "-A"])
     runGit(repoDir, ["commit", "-q", "-m", "init snapshot"])
@@ -385,13 +419,16 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
     const shRes1 = runInstallSh(["--repo", repoUrl, "--ref", "main", "--runtime-dir", isoRuntime, "--target", isoPlugin])
     assert.equal(shRes1.status, 0, shRes1.stderr || shRes1.stdout)
     assert.equal(runGit(isoRuntime, ["rev-parse", "HEAD"]), commit1)
-    assert.equal(await readlink(path.join(isoPlugin, "skills/team-work")), await realpath(path.join(isoRuntime, "skills/team-work")))
+    await assertCopiedSkills(isoPlugin, isoRuntime)
     const shMcp1 = JSON.parse(await readFile(path.join(isoPlugin, "mcp_config.json"), "utf8"))
     assert.equal(shMcp1.mcpServers?.["team-work-runtime"]?.command, process.execPath)
     assert.deepEqual(shMcp1.mcpServers?.["team-work-runtime"]?.args, [await realpath(path.join(isoRuntime, "bin/tw-mcp.mjs")), "--host", "agy"])
 
     await writeFile(path.join(repoDir, "README.md"), "# updated in local repo\n", "utf8")
-    runGit(repoDir, ["add", "README.md"])
+    const activeSkillPath = path.join(repoDir, activeSkill)
+    await writeFile(activeSkillPath, `${await readFile(activeSkillPath, "utf8")}\n升级夹具。\n`)
+    runGit(repoDir, ["rm", retiredReference])
+    runGit(repoDir, ["add", "README.md", activeSkill])
     runGit(repoDir, ["commit", "-q", "-m", "second snapshot"])
     const commit2 = runGit(repoDir, ["rev-parse", "HEAD"])
     assert.notEqual(commit2, commit1)
@@ -399,6 +436,8 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
     const shRes2 = runInstallSh(["--repo", repoUrl, "--ref", "main", "--runtime-dir", isoRuntime, "--target", isoPlugin])
     assert.equal(shRes2.status, 0, shRes2.stderr || shRes2.stdout)
     assert.equal(runGit(isoRuntime, ["rev-parse", "HEAD"]), commit2)
+    await assertCopiedSkills(isoPlugin, isoRuntime)
+    await assert.rejects(lstat(path.join(isoPlugin, retiredReference)), { code: "ENOENT" })
 
     await writeFile(path.join(isoRuntime, "README.md"), "# dirty local change\n", "utf8")
     const dirtyRes = runInstallSh(["--repo", repoUrl, "--ref", "main", "--runtime-dir", isoRuntime, "--target", isoPlugin])

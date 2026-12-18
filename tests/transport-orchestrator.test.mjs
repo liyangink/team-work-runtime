@@ -46,6 +46,51 @@ function makeStubRunner({
   }
 }
 
+test("重启接管：已有会话轮询不被覆盖，结算在途及唤醒后拒绝重复接管", async () => {
+  const probes = []
+  const wakes = []
+  let settlements = 0
+  let enterSettlement, releaseSettlement
+  const entered = new Promise((resolve) => { enterSettlement = resolve })
+  const release = new Promise((resolve) => { releaseSettlement = resolve })
+  const orchestrator = createOrchestrator({
+    runners: [makeStubRunner({ id: "agy-conv", platform: "agy", onInspect(ref) {
+      probes.push(ref.sessionKey)
+      return { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 0, assistantCount: 0 }
+    } })],
+    onWakeLead: (event) => wakes.push(event),
+  })
+  orchestrator.attachRuntime({ async settleAttempt() {
+    settlements += 1
+    enterSettlement()
+    return release
+  } })
+  const original = { projectRoot: os.tmpdir(), taskId: "restart-task", attemptId: "att-001", sessionKey: "agy:member", role: "owner", unitId: "u1" }
+  try {
+    orchestrator.reattachManagedAttempt?.(original)
+    orchestrator.reattachManagedAttempt?.(original)
+    orchestrator.reattachManagedAttempt?.({ ...original, attemptId: "att-002" })
+    const tick = orchestrator.tickPollers()
+    await Promise.race([tick, entered])
+    assert.deepEqual(probes, [original.sessionKey])
+    assert.equal(settlements, 1)
+    assert.deepEqual(wakes, [])
+    orchestrator.reattachManagedAttempt(original)
+    releaseSettlement({ settled: true, submitted: true })
+    await tick
+    orchestrator.reattachManagedAttempt(original)
+    await orchestrator.tickPollers()
+    assert.deepEqual(probes, [original.sessionKey])
+    assert.deepEqual(wakes.map(({ event, attemptId }) => [event, attemptId]), [["twr-attempt-settled", original.attemptId]])
+    orchestrator.close()
+    assert.equal(orchestrator.reattachManagedAttempt({ ...original, attemptId: "att-003" }), false)
+  } finally {
+    releaseSettlement({ settled: true, submitted: true })
+    orchestrator.close()
+    await orchestrator.drain()
+  }
+})
+
 test("orchestrator：花名册合并与离线降级、CORRUPT 硬报错、MODEL_UNRESOLVED 与异构交叉选模", async () => {
   const dshOfflineErr = Object.assign(new Error("DSH 未启动"), { code: "DSH_OFFLINE" })
   const dshOffline = makeStubRunner({ id: "dsh-acp", platform: "dsh", readError: dshOfflineErr })
@@ -3057,7 +3102,5 @@ test("v4.1 收敛：agy-conv 动态/钳位超时与 error 态轮询快速退出"
     await fsp.rm(ws, { recursive: true, force: true })
   }
 })
-
-
 
 

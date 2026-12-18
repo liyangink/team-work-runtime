@@ -920,3 +920,169 @@ test("tw-board 支持 refresh 参数向 orchestrator.readRoster 透传 forceRefr
     await fsp.rm(ws, { recursive: true, force: true })
   }
 })
+
+async function withOwnerDispatchFixture(runTest) {
+  const projectRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-owner-followup-"))
+  const scope = { projectRoot, taskId: "t-owner" }
+  const orch = createMockOrchestrator()
+  const rt = createRuntimeTools({ orchestrator: orch })
+  const run = (overrides = {}) => rt.executeTool("tw-dispatch", { ...scope, action: "run", unitId: "u1", ...overrides })
+  const deliver = (attempt, extra = {}) => rt.executeTool("tw-submit", {
+    ...scope, status: "completed", summary: "完成本轮", changedFiles: [], ...extra,
+  }, { isMember: true, boundAttemptId: attempt.attemptId, callerSessionKey: attempt.sessionKey, hostSettled: true })
+  try {
+    await rt.executeTool("tw-unit", {
+      ...scope, action: "add", unit: { id: "u1", focus: "实施", writeScope: ["src/"] },
+    })
+    await runTest({ scope, orch, rt, run, deliver })
+  } finally {
+    await fsp.rm(projectRoot, { recursive: true, force: true })
+  }
+}
+
+test("同包返工默认续派最近已结算的原写者，显式按 ID 续派不标 autoFollowup", async () => {
+  await withOwnerDispatchFixture(async ({ orch, run, deliver }) => {
+    const first = await run({ station: "architect" })
+    assert.equal(first.ok, true)
+    assert.equal(Object.hasOwn(first, "autoFollowup"), false)
+    await deliver(first)
+
+    const rework = await run()
+    assert.equal(rework.ok, true)
+    assert.equal(rework.autoFollowup, true)
+    assert.equal(rework.sessionKey, first.sessionKey)
+    assert.notEqual(rework.attemptId, first.attemptId)
+    assert.equal(orch.launches.at(-1).prevAttemptId, first.attemptId)
+    assert.equal(orch.launches.at(-1).station, "architect")
+    await deliver(rework)
+
+    const explicit = await run({ followupToSessionId: first.sessionKey })
+    assert.equal(explicit.ok, true)
+    assert.equal(explicit.sessionKey, first.sessionKey)
+    assert.equal(Object.hasOwn(explicit, "autoFollowup"), false)
+  })
+})
+
+test("返工强制新开和显式换模/工位不会误续，之后只复用最近一轮", async () => {
+  await withOwnerDispatchFixture(async ({ orch, run, deliver }) => {
+    let previous = await run()
+    await deliver(previous)
+    for (const options of [{ fresh: true }, { modelOverride: "mock-p/other" }, { station: "architect" }]) {
+      const next = await run(options)
+      assert.equal(next.ok, true)
+      assert.notEqual(next.sessionKey, previous.sessionKey)
+      assert.equal(Object.hasOwn(next, "autoFollowup"), false)
+      assert.equal(orch.launches.at(-1).followupSession, null)
+      previous = next
+      await deliver(next)
+    }
+    const reuse = await run({ station: "architect" })
+    assert.equal(reuse.autoFollowup, true)
+    assert.equal(reuse.sessionKey, previous.sessionKey)
+  })
+})
+
+test("run 校验续派参数，显式要求续派时不静默新开", async () => {
+  await withOwnerDispatchFixture(async ({ orch, run, deliver }) => {
+    for (const options of [
+      { fresh: "true" }, { followup: 1 },
+      { fresh: true, followup: true }, { fresh: true, followupToSessionId: "dsh:original" },
+    ]) {
+      await assert.rejects(() => run(options), { code: "INVALID_PARAMS" })
+    }
+    await assert.rejects(() => run({ followup: true }), { code: "OWNER_FOLLOWUP_NOT_FOUND" })
+    assert.equal(orch.launches.length, 0)
+    const original = await run({ fresh: false, followup: false })
+    await deliver(original, { status: "blocked" })
+    const retried = await run({ followup: true })
+    assert.equal(retried.sessionKey, original.sessionKey)
+    assert.equal(retried.autoFollowup, true)
+  })
+})
+
+test("原写者会话不健康时，显式续派拒绝而隐式返工另开", async (t) => {
+  const unhealthy = {
+    "未完成": (_task, session) => { session.status = "running" },
+    "非受管": (_task, session) => { session.mode = "direct" },
+    "会话有其他在途轮次": (task, _session, attempt) => {
+      task.attempts["att-009"] = { ...attempt, attemptId: "att-009", unitId: "u-other", transportState: "unknown" }
+    },
+    "被撤权": (task, _session, attempt) => { task.attempts["att-009"] = { ...attempt, attemptId: "att-009", transportState: "revoked" } },
+    "身份失效": (_task, _session, attempt) => { attempt.identityInvalidated = true },
+    "绑定冲突": (_task, _session, attempt) => { attempt.conflictingSessionKeys = ["dsh:conflict"] },
+  }
+  for (const [name, mark] of Object.entries(unhealthy)) {
+    await t.test(name, async () => {
+      await withOwnerDispatchFixture(async ({ scope, orch, run, deliver }) => {
+        const earlier = await run()
+        await deliver(earlier)
+        const original = await run({ fresh: true })
+        await deliver(original)
+        await mutateTask(scope.projectRoot, scope.taskId, (task) => {
+          mark(task, task.sessions[original.sessionKey], task.attempts[original.attemptId])
+          return { result: null }
+        })
+        await assert.rejects(() => run({ followup: true }), { code: "OWNER_FOLLOWUP_NOT_FOUND" })
+        assert.equal(orch.launches.length, 2)
+        const rework = await run()
+        assert.equal(rework.ok, true)
+        assert.notEqual(rework.sessionKey, original.sessionKey)
+        assert.notEqual(rework.sessionKey, earlier.sessionKey)
+        assert.equal(Object.hasOwn(rework, "autoFollowup"), false)
+      })
+    })
+  }
+})
+
+test("tw-board 投影三分支：合并模型、折叠旧目录、显示作者与保留报告原文", async () => {
+  await withOwnerDispatchFixture(async ({ scope, orch, rt, run, deliver }) => {
+    orch.readRoster = async () => ({
+      stations: { builder: [{ provider: "p", model: "alpha", effort: "high" }] },
+      models: [
+        { runner: "runner-a", provider: "p", model: "alpha" },
+        { runner: "runner-b", provider: "q", model: "beta" },
+        { runner: "runner-a", provider: "p", model: "gamma" },
+      ],
+      runners: { "runner-a": { connected: true }, "runner-b": { connected: true }, "runner-c": { connected: false } },
+      warnings: ["runner-c: 不可达"],
+      distinctModelCount: 1,
+    })
+    const global = await rt.executeTool("tw-board", {})
+    assert.equal(global.ok, true)
+    assert.deepEqual(global.tasks, [])
+    assert.equal(global.roster.models.length, 3)
+    assert.match(global.markdown, /在线 Runner：runner-a, runner-b/)
+    for (const station of ["scout", "architect", "builder", "reviewer", "expert", "default"]) {
+      assert.match(global.markdown, new RegExp(`^- ${station}：`, "m"))
+    }
+    assert.match(global.markdown, /^- runner-a：p\/alpha, p\/gamma$/m)
+    assert.match(global.markdown, /station_coverage_weak/)
+    assert.match(global.markdown, /runner-c: 不可达/)
+
+    for (const name of ["old-first", "old-second"]) {
+      await fsp.mkdir(path.join(scope.projectRoot, ".team-work/tasks", name))
+    }
+    const listed = await rt.executeTool("tw-board", { projectRoot: scope.projectRoot })
+    assert.equal(listed.tasks.filter((item) => item.schema === "legacy-or-incomplete").length, 2)
+    assert.match(listed.markdown, /t-owner/)
+    assert.match(listed.markdown, /legacy-or-incomplete：2/)
+    assert.doesNotMatch(listed.markdown, /old-first|old-second/)
+
+    const first = await run()
+    const body = "# 标题 | `代码`\r\n\r\n```txt\n<raw> & \\path\n```\n"
+    const delivery = await deliver(first, { reportMarkdown: body })
+    const board = await rt.executeTool("tw-board", scope)
+    assert.equal(board.projection.rows[0].latestSessionKey, first.sessionKey)
+    assert.ok(board.markdown.includes(first.sessionKey))
+    const query = { ...scope, reportId: delivery.deliveryId }
+    const full = await rt.executeTool("tw-board", query)
+    assert.equal(full.report.content, body)
+    assert.equal(full.taskSummary.unitCounts.reviewing, 1)
+    assert.ok(full.markdown.split("\n")[0].includes(delivery.deliveryId))
+    assert.match(full.markdown.split("\n")[1], /reviewing=1/)
+    assert.equal(full.markdown.split("\n").slice(5).join("\n"), body)
+    const page = await rt.executeTool("tw-board", { ...query, offset: 2, limit: 5 })
+    assert.match(page.markdown.split("\n")[0], /偏移 2.*offset=7/)
+    assert.ok(page.markdown.endsWith("\n\n" + body.slice(2, 7)))
+  })
+})

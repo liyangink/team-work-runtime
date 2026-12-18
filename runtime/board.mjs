@@ -7,6 +7,9 @@ import {
   writableMatch,
 } from "../core/path-guard.mjs"
 import { computeTopologicalLevels, inspectDependencies } from "./dag.mjs"
+import { TASK_SCHEMA } from "./store.mjs"
+
+const ROSTER_STATIONS = ["scout", "architect", "builder", "reviewer", "expert", "default"]
 
 function parseSeq(id, prefix) {
   const m = new RegExp(`^${prefix}-(\\d+)$`).exec(String(id ?? ""))
@@ -454,6 +457,7 @@ export async function projectBoard(task, options = {}) {
       forcedReason: latestAttempt?.inputSnapshot?.forcedReason ?? null,
       station: session?.station ?? unit.preferredStation ?? "-",
       modelLabel: session?.model ? `${session.model.provider}/${session.model.model}` : "-",
+      latestSessionKey: latestAttempt?.sessionKey ?? null,
       reworkCount: unit.reworkCount ?? 0,
       latestDeliveryId: unit.latestDeliveryId ?? null,
       latestSummary: unit.latestSummary ?? "",
@@ -489,6 +493,58 @@ function formatAlertLines(alerts) {
   return alerts.map((a) => `- 告警 [${a.code}]：${a.message}`)
 }
 
+function formatRosterModel({ provider, model, effort }) {
+  return escapeCell(`${provider}/${model}${effort ? `@${effort}` : ""}`)
+}
+
+/** 将在线花名册和任务目录压成 Markdown；旧目录只计数、不逐条展开。 */
+export function renderBoardRosterMarkdown({ roster, tasks, alerts, projectRoot }) {
+  const onlineRunners = Object.entries(roster?.runners ?? {})
+    .filter(([, runner]) => runner.connected)
+    .map(([id]) => escapeCell(id))
+  const modelsByRunner = new Map()
+  for (const model of roster?.models ?? []) {
+    const runner = model.runner ?? "未标明 Runner"
+    if (!modelsByRunner.has(runner)) modelsByRunner.set(runner, [])
+    modelsByRunner.get(runner).push(formatRosterModel(model))
+  }
+  const lines = [
+    "### Team-Work 花名册",
+    `- 在线 Runner：${onlineRunners.join(", ") || "无"}`,
+    ...ROSTER_STATIONS.map((station) => `- ${station}：${roster?.stations?.[station]?.map(formatRosterModel).join(", ") || "未配置"}`),
+    "",
+    "#### 在线模型",
+    ...(modelsByRunner.size > 0
+      ? [...modelsByRunner].map(([runner, models]) => `- ${escapeCell(runner)}：${models.join(", ")}`)
+      : ["- 无"]),
+  ]
+  if (projectRoot) {
+    const active = tasks.filter((t) => t.schema === TASK_SCHEMA && (t.unitCount === 0 || t.doneCount < t.unitCount))
+    const legacyCount = tasks.filter((t) => t.schema === "legacy-or-incomplete").length
+    const unknownCount = tasks.filter((t) => t.schema !== TASK_SCHEMA && t.schema !== "legacy-or-incomplete").length
+    lines.push("", `#### v4 活跃任务：${escapeCell(projectRoot)}`)
+    if (!active.length) lines.push("- 无")
+    for (const task of active) {
+      const title = task.title ? `：${escapeCell(task.title)}` : ""
+      lines.push(`- ${escapeCell(task.taskId)}${title}（rev=${task.revision}，完成 ${task.doneCount}/${task.unitCount}）`)
+    }
+    if (legacyCount) lines.push(`- legacy-or-incomplete：${legacyCount} 个目录（已折叠）`)
+    if (unknownCount) lines.push(`- 其他不可识别或损坏目录：${unknownCount} 个`)
+  }
+  const runnerWarnings = (roster?.warnings ?? []).map((message) => ({ code: "runner_warning", message }))
+  lines.push("", ...formatAlertLines([...alerts, ...runnerWarnings]))
+  return lines.join("\n")
+}
+
+/** 元信息与报告正文分离；分页沿用存储层的 UTF-16 偏移，绝不转义正文。 */
+export function renderReportSliceMarkdown({ report, taskSummary }) {
+  const pageHint = report.truncated ? `下一页 offset=${report.nextOffset}` : "已到末页"
+  const counts = Object.entries(taskSummary.unitCounts).map(([status, count]) => `${status}=${count}`).join(", ")
+  const heading = `### 报告：${escapeCell(report.reportId)}（共 ${report.totalBytes} 字节；UTF-16 偏移 ${report.offset}；${pageHint}）`
+  const summary = `- 任务 ${escapeCell(taskSummary.taskId)}（rev=${taskSummary.revision}，${taskSummary.completed ? "已完结" : "未完结"}）：${counts}；在途=${taskSummary.activeAttemptCount}，未结审查=${taskSummary.openReviewCount}`
+  return `${heading}\n${summary}\n\n---\n\n${report.content}`
+}
+
 export function renderBoardMarkdown(projection) {
   const lines = [
     `### 任务：${projection.taskId}（\`schema: ${projection.schema}\`, rev=${projection.revision}${projection.taskCompleted ? ", 已全部完结" : ""}）`,
@@ -505,8 +561,9 @@ export function renderBoardMarkdown(projection) {
     const leaseTag = r.leaseState ? ` [租约:${r.leaseState}]` : ""
     const forcedTag = r.forcedReason ? ` [强绕:${r.forcedReason}]` : ""
     const summary = r.latestSummary ? `${r.latestSummary} (${r.latestReviewSummary})` : r.latestReviewSummary
+    const sessionTag = r.latestSessionKey ? ` · ${escapeCell(r.latestSessionKey)}` : ""
     lines.push(
-      `| ${r.level} | ${escapeCell(r.unitId)} | ${escapeCell(r.kind)} | ${escapeCell(r.status + leaseTag + forcedTag)} | ${escapeCell(deps)} | ${escapeCell(`${r.station} (${r.modelLabel})`)} | ${scope} | ${escapeCell(summary)} |`,
+      `| ${r.level} | ${escapeCell(r.unitId)} | ${escapeCell(r.kind)} | ${escapeCell(r.status + leaseTag + forcedTag)} | ${escapeCell(deps)} | ${escapeCell(`${r.station} (${r.modelLabel})`)}${sessionTag} | ${scope} | ${escapeCell(summary)} |`,
     )
   }
 

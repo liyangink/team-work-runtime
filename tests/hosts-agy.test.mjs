@@ -320,6 +320,28 @@ async function withTempHome(fn) {
   }
 }
 
+test("重启接管：AGY 新登记表只读枚举持久化的 running 面板记录", async () => {
+  await withTempHome(async ({ env }) => {
+    const old = createMemberRegistry({ env })
+    const managed = { sessionId: "managed", sessionKey: "agy:managed", status: "running", mode: "managed", attemptId: "att-001" }
+    const direct = { sessionId: "direct", sessionKey: "agy:direct", status: "running", mode: "direct" }
+    const fresh = createMemberRegistry({ env })
+    assert.deepEqual(await fresh.listRunningPanelSessions?.(), [])
+    for (const entry of [managed, direct, { ...direct, sessionId: "finished", status: "done" }]) {
+      await old.upsertPanelSession(entry)
+    }
+    const before = await fsp.readFile(env.TWR_PANEL_STATE_PATH)
+    const running = await fresh.listRunningPanelSessions()
+    assert.deepEqual(running.map(({ updatedAt, ...entry }) => entry).sort((a, b) => a.sessionId.localeCompare(b.sessionId)), [direct, managed])
+    assert.deepEqual(await fsp.readFile(env.TWR_PANEL_STATE_PATH), before)
+    const stale = running.find(({ sessionId }) => sessionId === managed.sessionId)
+    await old.upsertPanelSession({ ...managed, attemptId: "att-002" })
+    assert.equal(await fresh.upsertPanelSession({ sessionId: managed.sessionId, status: "done" }, { expectedPanelSession: stale }), false)
+    const current = (await fresh.listRunningPanelSessions()).find(({ sessionId }) => sessionId === managed.sessionId)
+    assert.equal(current.attemptId, "att-002")
+  })
+})
+
 function runHookProcess(stdinPayload, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [HOOK_SCRIPT_PATH], {

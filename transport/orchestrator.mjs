@@ -1,4 +1,5 @@
 import crypto from "node:crypto"
+import { realpathSync } from "node:fs"
 import { lstat } from "node:fs/promises"
 import path from "node:path"
 
@@ -310,7 +311,10 @@ export function createOrchestrator({
   }
 
   function trackerKeyFor(projectRoot, taskId, attemptId) {
-    const normRoot = typeof projectRoot === "string" ? projectRoot.replace(/\/+$/, "") : ""
+    let normRoot = typeof projectRoot === "string" && projectRoot ? path.resolve(projectRoot) : ""
+    if (normRoot) {
+      try { normRoot = realpathSync(normRoot) } catch { /* 路径已不可读时仍可按绝对路径去重 */ }
+    }
     return `${normRoot}::${taskId ?? ""}::${attemptId ?? ""}`
   }
 
@@ -966,6 +970,62 @@ export function createOrchestrator({
     // 成功落盘前保留 pending，只有 settleManagedAttempt 成功收敛才删除，防止补结算异常丢重试
     await settleManagedAttempt({ ...pending, retryCount: 0 })
     return { ok: true, triggered: !deferredSettlements.has(tKey) }
+  }
+
+  /** 接管由调用方核实的持久化受管轮次；同步占位，不替换任何现有会话轮询。 */
+  function reattachManagedAttempt({
+    projectRoot, taskId, attemptId, sessionKey, sessionRef, unitId, reviewId, role, leadConversationId,
+    initialSawRunning = true, baselineStepCount = 0, baselineAssistantCount = 0, baselineUnknown = false,
+  } = {}) {
+    if (closing || !path.isAbsolute(projectRoot ?? "") || !taskId || !attemptId) return false
+    const normKey = normalizeSessionKey(sessionKey)
+    const platform = parseSessionKeyPlatform(normKey)
+    const hostSessionId = platform && normKey.slice(normKey.indexOf(":") + 1)
+    if (!hostSessionId) return false
+    const tKey = trackerKeyFor(projectRoot, taskId, attemptId)
+    if (managedTrackers.has(tKey) || wokeManagedAttempts.has(tKey) ||
+        inFlightSettlements.has(tKey) || sessionPollers.has(normKey) || hasActiveDirectSession(normKey)) return false
+    // 有些 Runner 只依赖原生回调，不会建立轮询器；同会话仍不能重复接管。
+    for (const tracker of managedTrackers.values()) {
+      if (normalizeSessionKey(tracker.sessionKey) === normKey) return false
+    }
+
+    const ref = { ...sessionRef, platform, sessionKey: normKey, hostSessionId: sessionRef?.hostSessionId ?? hostSessionId }
+    const runner = findRunnerForSession(ref)
+    if (!runner || runner.platform !== platform) return false
+    const attempt = { projectRoot, taskId, attemptId, unitId, reviewId, role, sessionKey: normKey, leadConversationId }
+    const tracker = { ...attempt, lastProgressAt: Date.now(), stalledWarned: false }
+    managedTrackers.set(tKey, tracker)
+    recordManagedSession(ref, { projectRoot, taskId, attemptId, unitId, role, runnerId: runner.id, platform })
+    // 旧进程不会再发启动落盘回调；后续沿用正常结算及退避，不改运行时的租约判定。
+    finalizedLaunches.add(tKey)
+    ensureWatchdogStarted()
+    startSessionPollingLoop({
+      sessionKey: normKey,
+      sessionRef: ref,
+      runner,
+      ownerToken: tKey,
+      initialSawRunning,
+      baselineStepCount,
+      baselineAssistantCount,
+      baselineUnknown,
+      onObservedRunning: () => runtimeTools?.markAttemptObservedRunning?.(projectRoot, taskId, attemptId),
+      onProgressAdvance: () => { tracker.lastProgressAt = Date.now() },
+      onSettledCallback: (outcome) => settleManagedAttempt({
+        ...attempt,
+        confirmedStopped: outcome.confirmedStopped === true,
+        lastText: outcome.lastText ?? "",
+        error: outcome.error ?? null,
+      }),
+    })
+    return true
+  }
+
+  /** 启动恢复只探查无人接管的直派记录，不能收口本进程正在处理的轮次。 */
+  function hasActiveDirectSession(sessionKey) {
+    const key = normalizeSessionKey(sessionKey)
+    const status = directSessions.get(key)?.item?.status
+    return status === "running" || status === "cancelling"
   }
 
   function startSessionPollingLoop({
@@ -2995,6 +3055,8 @@ export function createOrchestrator({
     launchOwner,
     launchReviewSeats,
     notifyLaunchFinalized,
+    reattachManagedAttempt,
+    hasActiveDirectSession,
     inspectSession,
     cancelSession,
     listAgentModels,

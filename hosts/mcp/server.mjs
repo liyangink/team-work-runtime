@@ -5,8 +5,10 @@ import { StringDecoder } from "node:string_decoder"
 import { fileURLToPath } from "node:url"
 
 import { StoreError } from "../../core/fs-atomic.mjs"
+import { readTask } from "../../runtime/store.mjs"
 import { createRuntimeTools } from "../../runtime/tools.mjs"
 import { createOrchestrator, parseModelSpecifier } from "../../transport/orchestrator.mjs"
+import { normalizeSessionKey, parseSessionKeyPlatform } from "../../transport/runner.mjs"
 import { DshAcpRunner } from "../../transport/runners/dsh-acp.mjs"
 import {
   clearHostAttemptBinding,
@@ -19,6 +21,8 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2024-11-05", "2025-03-26", "2025-0
 const SUPPORTED_PROTOCOL_VERSION = "2024-11-05"
 const DEFAULT_MAX_FRAME_BYTES = 16 * 1024 * 1024
 const PACKAGE_RULES_DIR = fileURLToPath(new URL("../../rules", import.meta.url))
+// Runtime 不导出该集合；这里只判定是否需要补挂，结算与释锁仍由 Runtime 决定。
+const IN_FLIGHT_STATES = new Set(["prepared", "launching", "running", "unknown"])
 
 export const MCP_TOOL_NAMES = Object.freeze([
   "tw-board",
@@ -225,6 +229,7 @@ function createInMemoryMemberRegistry() {
     },
     async lookupSessionMode(key) { return findUniqueRecord(key)?.mode ?? null },
     async consumeCallerBindingRecord() { return null },
+    async listRunningPanelSessions() { return [] },
     async upsertPanelSession() {},
     async appendStreamEvent() {},
     async flushStreams() {},
@@ -272,6 +277,7 @@ export function createMcpServer({
   readLeadConvIdFn = null,
   userRulesDir = null,
   packageRulesDir = PACKAGE_RULES_DIR,
+  autoRecoverRunningSessions = true,
   /** @type {McpHostAdapter | null} */
   hostAdapter = null,
 } = {}) {
@@ -472,6 +478,129 @@ export function createMcpServer({
 
   const appUi = injectedAppUi ?? createAppUiHandlers({ configStore, orchestrator, sidecarClient, dshRunner: dshAcpRunner, env })
 
+  const reattachingKeys = new Set()
+  let recoveryPromise = null
+
+  function logRecoveryError(error) {
+    logger?.info?.("mcp-session-recovery-failed", {
+      detail: { code: error?.code ?? null, error: String(error?.message ?? error) },
+    })
+  }
+
+  async function closeRecoveredPanel(panel, sessionKey, status, expected) {
+    if (inputStopping) return
+    const updated = await memberRegistry.upsertPanelSession({
+      sessionId: panel.sessionId, status, settledAt: new Date().toISOString(),
+    }, { expectedPanelSession: panel })
+    if (updated !== false) await memberRegistry.markMemberSessionSettled(sessionKey, expected)
+  }
+
+  function recoveryRootKey(absoluteRoot) {
+    try { return fs.realpathSync(absoluteRoot) } catch { return absoluteRoot }
+  }
+
+  async function readRecoveryTask(projectRoot, taskId) {
+    try { return (await readTask(projectRoot, taskId)).task } catch (error) {
+      if (error?.code === "TASK_NOT_FOUND") return null
+      throw error
+    }
+  }
+
+  /** 交卷与启动扫描共享占位；读取权威快照期间不允许同一轮次重入。 */
+  async function ensureAttemptReattached({ projectRoot, taskId, attemptId, sessionKey, panel = null }) {
+    if (inputStopping || !toSessionKeyRef(projectRoot) || !path.isAbsolute(projectRoot) ||
+        !toSessionKeyRef(taskId) || !toSessionKeyRef(attemptId) || !sessionKey) return
+    // 物理路径只用于去重；回调必须沿用原绝对路径查找宿主 Lead 映射。
+    const absoluteRoot = path.resolve(projectRoot)
+    const rootKey = recoveryRootKey(absoluteRoot)
+    const key = JSON.stringify([rootKey, taskId, attemptId])
+    if (reattachingKeys.has(key)) return
+    reattachingKeys.add(key)
+    try {
+      let task = await readRecoveryTask(absoluteRoot, taskId)
+      if (inputStopping) return
+      let att = task?.attempts?.[attemptId]
+      if (att?.launchPending === true) {
+        // 复用 Runtime 的活进程保护与冷遗留对账，不自行清除启动标记。
+        if (att.sessionKey && att.sessionKey !== sessionKey) return
+        await runtimeTools.reconcileTask(absoluteRoot, taskId, { attemptIds: [attemptId] })
+        task = await readRecoveryTask(absoluteRoot, taskId)
+        att = task?.attempts?.[attemptId]
+        if (inputStopping || att?.launchPending === true) return
+        if (!panel && !IN_FLIGHT_STATES.has(att?.transportState)) {
+          const runningPanels = await memberRegistry.listRunningPanelSessions?.() ?? []
+          panel = runningPanels.find((entry) => entry.mode === "managed" && entry.sessionKey === sessionKey &&
+            entry.taskId === taskId && entry.attemptId === attemptId && typeof entry.projectRoot === "string" &&
+            recoveryRootKey(path.resolve(entry.projectRoot)) === rootKey)
+        }
+      }
+      if (!IN_FLIGHT_STATES.has(att?.transportState)) {
+        if (panel) await closeRecoveredPanel(panel, sessionKey, att?.transportState === "settled" ? "done" : "failed", {
+          expectedAttemptId: attemptId,
+        })
+        return
+      }
+      if (att.sessionKey !== sessionKey || !orchestrator.reattachManagedAttempt) return
+      const member = await memberRegistry.lookupSessionRecord(sessionKey)
+      if (inputStopping || (member && (member.mode !== "managed" || member.attemptId !== attemptId))) return
+      const needsFollowupProof = parseSessionKeyPlatform(sessionKey) === "agy" &&
+        att.isFollowup === true && att.observedRunning !== true
+      const baseline = needsFollowupProof ? (att.inspectBaseline ?? { unknown: true, requireProgress: true }) : null
+      orchestrator.reattachManagedAttempt({
+        projectRoot: absoluteRoot, taskId, attemptId, sessionKey,
+        sessionRef: task.sessions?.[sessionKey],
+        unitId: att.unitId, reviewId: att.reviewId, role: att.role,
+        leadConversationId: member?.leadConversationId ?? panel?.leadConversationId ?? null,
+        ...(baseline?.requireProgress === true ? {
+          initialSawRunning: false,
+          baselineStepCount: baseline.stepCount,
+          baselineAssistantCount: baseline.assistantCount,
+          baselineUnknown: baseline.unknown === true,
+        } : {}),
+      })
+    } finally {
+      reattachingKeys.delete(key)
+    }
+  }
+
+  async function recoverPanelSession(panel) {
+    if (inputStopping) return
+    const sessionKey = normalizeSessionKey(panel.sessionKey)
+    const platform = parseSessionKeyPlatform(sessionKey)
+    const hostSessionId = platform && sessionKey.slice(sessionKey.indexOf(":") + 1)
+    if (!hostSessionId) return
+    if (panel.mode === "managed") {
+      await ensureAttemptReattached({ ...panel, sessionKey, panel })
+      return
+    }
+    if (panel.mode !== "direct" || orchestrator.hasActiveDirectSession?.(sessionKey)) return
+    const member = await memberRegistry.lookupSessionRecord(sessionKey)
+    if (inputStopping || (member && member.mode !== "direct") || orchestrator.hasActiveDirectSession?.(sessionKey)) return
+    const obs = await orchestrator.inspectSession({ sessionKey, platform, hostSessionId, runner: member?.runnerId })
+    if (orchestrator.hasActiveDirectSession?.(sessionKey)) return
+    if (obs?.state === "stopped" || obs?.state === "missing" || obs?.state === "error") {
+      await closeRecoveredPanel(panel, sessionKey, obs.state === "stopped" ? "done" : "failed", {
+        expectedTurnSeq: member?.turnSeq ?? null,
+      })
+    }
+  }
+
+  /** 异步扫描一次；同一进程的并发调用共享本次扫描，关闭时由副作用队列排空。 */
+  function recoverRunningSessions() {
+    if (recoveryPromise) return recoveryPromise
+    if (inputStopping) return Promise.resolve()
+    recoveryPromise = trackSideEffect(Promise.resolve().then(async () => {
+      if (inputStopping) return
+      const sessions = await memberRegistry.listRunningPanelSessions?.() ?? []
+      for (const mode of ["managed", "direct"]) {
+        for (const panel of sessions) {
+          if (panel.mode === mode) await recoverPanelSession(panel).catch(logRecoveryError)
+        }
+      }
+    }).catch(logRecoveryError)).finally(() => { recoveryPromise = null })
+    return recoveryPromise
+  }
+
   const allToolDefinitions = Object.freeze([
     ...runtimeTools.definitions,
     ...DIRECT_TOOL_DEFINITIONS,
@@ -567,11 +696,18 @@ export function createMcpServer({
           { expectedAttemptId: frozenAttemptId },
         )
       }
-      return runtimeTools.executeTool("tw-submit", toolArgs, {
+      const result = await runtimeTools.executeTool("tw-submit", toolArgs, {
         isMember: true,
         ...(callerSessionKey ? { callerSessionKey } : {}),
         ...(boundAttemptId ? { boundAttemptId } : {}),
       })
+      if (result?.ok === true && boundAttemptId) {
+        await trackSideEffect(ensureAttemptReattached({
+          projectRoot: toolArgs.projectRoot, taskId: toolArgs.taskId, attemptId: boundAttemptId,
+          sessionKey: callerSessionKey,
+        }).catch(logRecoveryError))
+      }
+      return result
     }
 
     const callerConvId = await assertNotMemberForForbiddenTool(toolName, toolArgs)
@@ -1047,11 +1183,13 @@ export function createMcpServer({
   if (input && output) {
     startStdio(input, output)
   }
+  if (autoRecoverRunningSessions) void recoverRunningSessions()
 
   return {
     toolDefinitions: allToolDefinitions,
     handleJsonRpcMessage,
     startStdio,
+    recoverRunningSessions,
     close,
     orchestrator,
     runtimeTools,

@@ -74,13 +74,13 @@ AGY 通过标准 Stdio MCP Server（`tw-mcp`）、PreToolUse 防递归 Hook、�
 
 #### 1. 一步安装 / 升级（AGY 专用）
 
-在终端执行一行命令即可完成 Git 源码同步、AGY 插件软链挂载与自包含 `mcp_config.json` 生成（日后升级重跑同一命令即可）：
+在终端执行一行命令即可同步 Git 源码并安装 AGY 插件（日后升级重跑同一命令即可）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/liyangink/team-work-runtime/main/hosts/agy/install.sh | bash
 ```
 
-- 默认将仓库 `main` 分支浅克隆到 `~/.team-work/runtime`，并在 `~/.gemini/config/plugins/team-work-runtime` 挂载受管软链与写入指向该运行时目录的自包含 `mcp_config.json`。
+- 默认将仓库 `main` 分支浅克隆到 `~/.team-work/runtime`，在 `~/.gemini/config/plugins/team-work-runtime` 创建 4 处受管软链（`plugin.json`、`hooks.json`、`hooks`、`sidecars`）和 2 处受管实体技能目录拷贝（`skills/team-work`、`skills/agent-dispatch`），并生成指向该运行时目录的自包含 `mcp_config.json`。
 - 如需指定自定义镜像源、分支/标签或目录，可追加参数（可用环境变量 `TWR_REPO`、`TWR_REF`、`TWR_RUNTIME_DIR`、`TWR_AGY_TARGET` 覆盖）：
 
 ```bash
@@ -88,7 +88,7 @@ curl -fsSL https://raw.githubusercontent.com/liyangink/team-work-runtime/main/ho
 ```
 
 > [!TIP]
-> **本地源码开发调试**：若要在开发仓库内直接联调改动，在仓库根目录执行 `node hosts/agy/install.mjs`，即可把 AGY 插件直接挂载到当前开发目录并生成自包含 `mcp_config.json`（不经过 `~/.team-work/runtime`），改完重启 AGY 生效。不要单独复制 `hosts/agy/`：Hook 和 Sidecar 需要从原包根解析共享模块。
+> **本地源码开发调试**：在仓库根目录执行 `node hosts/agy/install.mjs`，可直接使用当前开发仓库安装 AGY 插件（不经过 `~/.team-work/runtime`）。修改技能后需重跑安装同步实体文件，再重启 AGY。不要单独复制 `hosts/agy/`：Hook 和 Sidecar 需要从原包根解析共享模块。
 
 #### 2. 启用插件与配置 AGY 工位（支持与 DSH 混编）
 

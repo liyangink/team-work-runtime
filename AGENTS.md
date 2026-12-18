@@ -21,7 +21,7 @@ team-work-runtime 是平台无关的多智能体研发 Harness：以包管理动
 - **transport/** 通过 Runner 与注入依赖调度、续派和归并模型；禁止静态耦合 hosts/ 或 runtime/，不得复制控制面。
 - **hosts/dsh/** 是 DSH 原生薄壳，禁止耦合 MCP、Sidecar 或 ../agy/。
 - **hosts/mcp/** 是通用 MCP 薄壳，禁止引入 ../agy/、../dsh/ 或经其他路径引用这两个宿主目录；宿主差异只经 hostAdapter 注入。
-- **hosts/agy/** 维护 AGY Adapter、Hook、Sidecar 和专属 Skill。主 Skill 唯一权威源是 [skills/team-work/SKILL.md](skills/team-work/SKILL.md)，禁止在 AGY 下保留副本；DSH 直接加载，AGY 经 [hosts/agy/install.sh](hosts/agy/install.sh) 一键拉取并由 [hosts/agy/install.mjs](hosts/agy/install.mjs) 在安装期拼装软链及生成自包含 `mcp_config.json`。
+- **hosts/agy/** 维护 AGY Adapter、Hook、Sidecar 和专属 Skill。主 Skill 唯一权威源是 [skills/team-work/SKILL.md](skills/team-work/SKILL.md)，禁止在 AGY 源码树下保留副本；DSH 直接加载，AGY 经 [hosts/agy/install.sh](hosts/agy/install.sh) 一键拉取并由 [hosts/agy/install.mjs](hosts/agy/install.mjs) 创建 4 处受管软链（`plugin.json`、`hooks.json`、`hooks`、`sidecars`）、2 处受管实体技能目录拷贝（`skills/team-work`、`skills/agent-dispatch`）及自包含 `mcp_config.json`。
 
 ## 核心规则
 

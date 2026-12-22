@@ -201,6 +201,42 @@ function formatReferenceFilesSection(charterRel, files, emptyLabel) {
   return items.length > 0 ? items.join("\n") : emptyLabel
 }
 
+const UNIT_STATUS_SUMMARY_LABEL = "包最近状态摘要（非该交付报告摘要）"
+
+// 锚点与变更并集由请求提供；此处只渲染元数据，不读取报告正文或推导审批状态。
+function formatRecheckSection(context) {
+  if (!context) return ""
+  const reportLine = (reportPath) => reportPath?.trim() ? `\n  reportPath=${reportPath}` : ""
+  const seats = context.blockingSeats.map((seat) =>
+    `- seatId=${seat.seatId} | severityCounts=${JSON.stringify(seat.severityCounts)} | summary: ${seat.summary} | affectedUnitIds=${seat.affectedUnitIds.join(", ") || "（无）"}${reportLine(seat.reportPath)}`,
+  )
+  const changes = context.unitChanges.map((change) => {
+    let detail
+    switch (change.kind) {
+      case "new_unit":
+        detail = `首审包，交付 ${change.toDeliveryId}`
+        break
+      case "unchanged":
+        detail = `未变更，仍为交付 ${change.toDeliveryId}`
+        break
+      case "updated":
+        detail = `${change.fromDeliveryId} -> ${change.toDeliveryId}`
+        break
+    }
+    const files = change.kind === "unchanged" ? "" : ` | changedFiles=${change.changedFiles.join(", ") || "（无）"}`
+    const summary = change.summary ? `\n  ${UNIT_STATUS_SUMMARY_LABEL}: ${change.summary}` : ""
+    return `- unitId=${change.unitId} | ${change.kind}（${detail}）${files}${reportLine(change.reportPath)}${summary}`
+  })
+  return [
+    "上轮打回错题本与期间变更（历史打回仅供核对修复闭环，不代表当前有效审批）:",
+    `- anchorReviewId=${context.anchorReviewId}`,
+    "打回席位:",
+    ...seats,
+    "期间逐包变更:",
+    ...changes,
+  ].join("\n")
+}
+
 function markConfirmedNotStarted(err) {
   if (err && typeof err === "object" && err.confirmedNotStarted === undefined) {
     err.confirmedNotStarted = true
@@ -223,38 +259,64 @@ async function runWithConcurrency(items, limit, worker) {
   return results
 }
 
-function pickCrossReviewModels(pool, seatCount, excludedModelKeys) {
-  if (!Array.isArray(pool) || pool.length === 0) return []
-  const preferred = pool.filter((m) => !excludedModelKeys.has(distinctModelKey(m)))
-  const basePool = preferred.length > 0 ? preferred : pool
-  const selected = []
-  const usedSpec = new Set()
-  const usedFamilies = new Set()
+function isExpertMode(mode) {
+  return mode === "expert" || mode === "final_expert"
+}
 
-  for (const cand of basePool) {
-    if (selected.length >= seatCount) break
-    const fam = cand.family || deriveModelFamily(cand.model)
-    const spec = modelSpecKey(cand)
-    if (!usedFamilies.has(fam) && !usedSpec.has(spec)) {
-      usedFamilies.add(fam)
-      usedSpec.add(spec)
-      selected.push(cand)
+function pickHeterogeneousReviewModels(pool, seatCount, targetUnits, roster) {
+  const configuredFamilies = new Map()
+  for (const entries of [...Object.values(roster.stations ?? {}), roster.models ?? []]) {
+    for (const entry of entries) {
+      const key = distinctModelKey(entry)
+      if (entry.family && !configuredFamilies.has(key)) configuredFamilies.set(key, entry.family)
     }
   }
-  for (const cand of basePool) {
-    if (selected.length >= seatCount) break
-    const spec = modelSpecKey(cand)
-    if (!usedSpec.has(spec)) {
-      usedSpec.add(spec)
-      selected.push(cand)
+
+  const authorKeys = new Set(targetUnits.flatMap((unit) => unit.authorModels ?? []))
+  const authorFamilies = new Set([...authorKeys].map((key) =>
+    configuredFamilies.get(key) ?? deriveModelFamily(key.slice(key.indexOf("/") + 1)),
+  ))
+  const otherFamily = []
+  const sameFamily = []
+  const sameModel = []
+  const nonAuthors = []
+  for (const entry of pool) {
+    const key = distinctModelKey(entry)
+    const family = entry.family || configuredFamilies.get(key) || deriveModelFamily(entry.model)
+    const candidate = { entry, key, family }
+    if (authorKeys.has(key)) {
+      sameModel.push(candidate)
+      continue
     }
+    nonAuthors.push(entry)
+    const group = authorFamilies.has(family) ? sameFamily : otherFamily
+    group.push(candidate)
   }
-  let wrap = 0
-  while (selected.length < seatCount && basePool.length > 0) {
-    selected.push(basePool[wrap % basePool.length])
-    wrap += 1
+
+  // 有非作者模型时不回退作者键；同一档先铺开家族和模型，最后才考虑同键不同 effort。
+  const ranked = []
+  const fallback = nonAuthors.length > 0 ? nonAuthors : pool
+  for (const group of nonAuthors.length > 0 ? [otherFamily, sameFamily] : [sameModel]) {
+    const families = new Set()
+    const keys = new Set()
+    const deferredKeys = []
+    const deferredSpecs = []
+    for (const candidate of group) {
+      if (keys.has(candidate.key)) {
+        deferredSpecs.push(candidate.entry)
+        continue
+      }
+      keys.add(candidate.key)
+      if (families.has(candidate.family)) {
+        deferredKeys.push(candidate.entry)
+      } else {
+        families.add(candidate.family)
+        ranked.push(candidate.entry)
+      }
+    }
+    ranked.push(...deferredKeys, ...deferredSpecs)
   }
-  return selected
+  return Array.from({ length: seatCount }, (_, idx) => ranked[idx] ?? fallback[(idx - ranked.length) % fallback.length])
 }
 
 /**
@@ -495,12 +557,12 @@ export function createOrchestrator({
   }
 
   async function buildReviewPrompt(req, seat, modelEntry, scoutHint) {
-    const ruleKey = req.mode === "expert" ? "expert" : "reviewer"
+    const ruleKey = isExpertMode(req.mode) ? "expert" : "reviewer"
     const ruleText = await loadOptionalRoleRuleText(req.projectRoot, ruleKey)
     const charterRel = await resolveOptionalCharterRelPath(req.projectRoot, req.taskId)
     const targetLines = (req.targetUnits ?? []).map((u) => {
       const snap = req.targets?.find((t) => t.unitId === u.id)
-      return `- unitId=${u.id} (deliveryId=${snap?.deliveryId ?? u.latestDeliveryId ?? "none"}): ${u.title}${u.latestSummary ? ` | 摘要: ${u.latestSummary}` : ""}`
+      return `- unitId=${u.id} (deliveryId=${snap?.deliveryId ?? u.latestDeliveryId ?? "none"}): ${u.title}${u.latestSummary ? ` | ${UNIT_STATUS_SUMMARY_LABEL}: ${u.latestSummary}` : ""}`
     })
     const ctxStr = formatReferenceFilesSection(charterRel, req.contextFiles, "- （无额外附带文档）")
     const isSeatFollowup = Boolean(seat?.followupSession)
@@ -512,8 +574,15 @@ export function createOrchestrator({
       })
       recentReportsSection = `近期历史审查报告路径索引（按需自行读取，不在此展开）:\n${reportLines.join("\n")}`
     }
+    let finalExpertInstruction = ""
+    if (req.mode === "final_expert") {
+      finalExpertInstruction = req.recheckContext
+        ? "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与本轮全部冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。"
+        : "本轮是最终全局专家终审：对照可用的任务宪章与全部已交卷包的冻结交付，端到端核验跨包接口、整体行为、回归证据及未闭环风险。"
+    }
     return [
       `你是独立非作者审查席位（mode=${req.mode}，seatId=${seat.seatId}，模型=${distinctModelKey(modelEntry)}）。`,
+      finalExpertInstruction,
       `- projectRoot: ${req.projectRoot}`,
       `- taskId: ${req.taskId}`,
       `- reviewId: ${req.reviewId}`,
@@ -521,6 +590,7 @@ export function createOrchestrator({
       req.focus ? `- 审查重点: ${req.focus}` : "",
       `审查目标包:\n${targetLines.join("\n")}`,
       `附加参考文档:\n${ctxStr}`,
+      formatRecheckSection(req.recheckContext),
       recentReportsSection,
       ruleText ? `审查规范:\n${ruleText}` : "",
       scoutHint,
@@ -930,6 +1000,7 @@ export function createOrchestrator({
         finalError || settlement?.code === "NO_SUBMISSION" || settlement?.seatFailed === true
           ? "failed"
           : "settled"
+      const reportPath = settlement.reportPath
       await trackAsyncEffect(
         Promise.resolve(
           onWakeLead?.({
@@ -946,6 +1017,7 @@ export function createOrchestrator({
             submitted,
             ...(settlement?.verdict ? { verdict: settlement.verdict } : {}),
             ...(finalError ? { error: finalError } : {}),
+            ...(typeof reportPath === "string" && reportPath ? { reportPath } : {}),
             settlement,
           }),
         ).catch(() => {}),
@@ -1623,16 +1695,10 @@ export function createOrchestrator({
   }
 
   function resolveReviewModels(req, roster) {
-    if (Array.isArray(req.models) && req.models.length > 0) {
-      const parsed = req.models.map((m) => parseModelSpecifier(m)).filter(Boolean)
-      if (parsed.length === 0) {
-        throw new StoreError("INVALID_PARAMS", "models 参数至少需要提供一个有效的模型规格")
-      }
-      return parsed
-    }
+    const expert = isExpertMode(req.mode)
     const stationList = Array.isArray(req.stations) && req.stations.length > 0
       ? req.stations
-      : [req.mode === "expert" ? "expert" : "reviewer"]
+      : [expert ? "expert" : "reviewer"]
     const pool = []
     const seen = new Set()
     for (const s of stationList) {
@@ -1654,14 +1720,10 @@ export function createOrchestrator({
       )
     }
     const seatCount = Math.max(1, req.seats?.length ?? 1)
-    if (req.mode === "single" || req.mode === "expert") {
+    if (expert) {
       return Array.from({ length: seatCount }, (_, idx) => pool[idx % pool.length])
     }
-    const excluded = new Set()
-    for (const u of req.targetUnits ?? []) {
-      for (const m of u.authorModels ?? []) excluded.add(String(m).trim())
-    }
-    return pickCrossReviewModels(pool, seatCount, excluded)
+    return pickHeterogeneousReviewModels(pool, seatCount, req.targetUnits ?? [], roster)
   }
 
   async function launchReviewSeats(req) {
@@ -1698,7 +1760,7 @@ export function createOrchestrator({
         }
       }
       if (newSeats.length > 0) {
-        const newSeatModels = resolveReviewModels({ ...req, seats: newSeats, models: explicitModels }, roster)
+        const newSeatModels = explicitModels ?? resolveReviewModels({ ...req, seats: newSeats }, roster)
         for (let j = 0; j < newSeatIndices.length; j += 1) {
           seatModelPlan[newSeatIndices[j]] = newSeatModels[j % newSeatModels.length]
         }
@@ -1707,8 +1769,8 @@ export function createOrchestrator({
     } catch (err) {
       throw markConfirmedNotStarted(err)
     }
-    const role = req.mode === "expert" ? "expert" : "reviewer"
-    const stationName = req.mode === "expert" ? "expert" : "reviewer"
+    const role = isExpertMode(req.mode) ? "expert" : "reviewer"
+    const stationName = role
 
     const frozenReviewLeadConvId = leadContext?.conversationId ?? null
 

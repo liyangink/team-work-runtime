@@ -3,6 +3,7 @@ import fsp from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 
 import { createRuntimeTools } from "../runtime/tools.mjs"
 import { readTask } from "../runtime/store.mjs"
@@ -82,6 +83,7 @@ test("重启接管：已有会话轮询不被覆盖，结算在途及唤醒后�
     await orchestrator.tickPollers()
     assert.deepEqual(probes, [original.sessionKey])
     assert.deepEqual(wakes.map(({ event, attemptId }) => [event, attemptId]), [["twr-attempt-settled", original.attemptId]])
+    assert.equal(Object.hasOwn(wakes[0], "reportPath"), false)
     orchestrator.close()
     assert.equal(orchestrator.reattachManagedAttempt({ ...original, attemptId: "att-003" }), false)
   } finally {
@@ -91,7 +93,7 @@ test("重启接管：已有会话轮询不被覆盖，结算在途及唤醒后�
   }
 })
 
-test("orchestrator：花名册合并与离线降级、CORRUPT 硬报错、MODEL_UNRESOLVED 与异构交叉选模", async () => {
+test("orchestrator：花名册合并与离线降级、CORRUPT 硬报错、MODEL_UNRESOLVED 与多席异构选模", async () => {
   const dshOfflineErr = Object.assign(new Error("DSH 未启动"), { code: "DSH_OFFLINE" })
   const dshOffline = makeStubRunner({ id: "dsh-acp", platform: "dsh", readError: dshOfflineErr })
   const agyOnline = makeStubRunner({
@@ -137,7 +139,7 @@ test("orchestrator：花名册合并与离线降级、CORRUPT 硬报错、MODEL_
     (e) => e.code === "MODEL_UNRESOLVED",
   )
 
-  // 异构交叉审查选模：避开作者家族/模型，优先铺开不同 family
+  // 多席审查选模：避开作者家族/模型，优先铺开不同 family
   const launchedModels = []
   const dshRich = makeStubRunner({
     id: "dsh-local",
@@ -157,17 +159,17 @@ test("orchestrator：花名册合并与离线降级、CORRUPT 硬报错、MODEL_
       reviewer: [{ provider: "agy", model: "gemini-2.5-pro", family: "gemini" }],
     },
   })
-  const orchCross = createOrchestrator({
+  const orchMulti = createOrchestrator({
     runners: [
       { ...dshRich, async launch(req) { launchedModels.push(req.model); return dshRich.launch(req) } },
       { ...agyRich, async launch(req) { launchedModels.push(req.model); return agyRich.launch(req) } },
     ],
   })
-  const seatsRes = await orchCross.launchReviewSeats({
+  const seatsRes = await orchMulti.launchReviewSeats({
     projectRoot: "/tmp/p",
     taskId: "t1",
     reviewId: "rev-1",
-    mode: "cross",
+    mode: "single",
     seats: [{ seatId: "seat-1", attemptId: "att-1" }, { seatId: "seat-2", attemptId: "att-2" }],
     targetUnits: [{ id: "u1", title: "u1", authorModels: ["provider-a/gpt-5-codex"] }],
     targets: [{ unitId: "u1", deliveryId: "del-1" }],
@@ -177,8 +179,78 @@ test("orchestrator：花名册合并与离线降级、CORRUPT 硬报错、MODEL_
   assert.deepEqual(
     launchedModels.map((m) => m.family).sort(),
     ["claude", "gemini"],
-    "交叉审查应避开作者 gpt-5-codex 并覆盖不同模型家族",
+    "多席审查应避开作者 gpt-5-codex 并覆盖不同模型家族",
   )
+})
+
+test("single 选模按全部作者家族分档，同档先铺开模型键，缺席只轮转非作者模型", async () => {
+  const sameFamily = { provider: "p", model: "mapped-review", family: "custom", effort: "high" }
+  const nestedFamily = { provider: "p", model: "kit-review", family: "kit" }
+  const alien = { provider: "p", model: "foreign-v1", family: "foreign", effort: "low" }
+  const alienHigh = { ...alien, effort: "high" }
+  const alienOther = { ...alien, model: "foreign-v2" }
+  const author = { provider: "p", model: "owner-v1", family: "custom" }
+  const runner = makeStubRunner({ id: "dsh-local", platform: "dsh", stations: {
+    reviewer: [{ ...author, effort: "low" }, sameFamily, nestedFamily, alien, alienHigh, alienOther],
+    architect: [author],
+  }, models: [{ provider: "p", model: "catalog-owner", family: "foreign" }] })
+  const orch = createOrchestrator({ runners: [runner], watchdogIntervalMs: 0 })
+  const targets = [{ id: "u1", authorModels: ["p/owner-v1"] }, { id: "u2", authorModels: ["q/kit/submodel"] }]
+  const launch = async (id, targetUnits, count) => {
+    const seats = await orch.launchReviewSeats({
+      projectRoot: os.tmpdir(), taskId: "t-ranked", reviewId: id, mode: "single", targetUnits,
+      seats: Array.from({ length: count }, (_, idx) => ({ seatId: `seat-${idx}`, attemptId: `${id}-${idx}` })),
+      onBound: async () => {},
+    })
+    assert.ok(seats.every((seat) => seat.outcome === "accepted"))
+    return seats.map((seat) => seat.model)
+  }
+  try {
+    assert.deepEqual(await launch("foreign", targets, 6), [alien, alienOther, alienHigh, sameFamily, nestedFamily, sameFamily])
+    assert.deepEqual(await launch("same-family", [...targets, { id: "u3", authorModels: ["p/catalog-owner"] }], 1), [sameFamily])
+  } finally {
+    orch.close()
+    await orch.drain()
+  }
+})
+
+test("显式 models 与 modelOverride 保留 effort，复审续派拒绝与原档位不一致", async () => {
+  const requests = new Map()
+  const preset = { provider: "p", model: "review", effort: "high" }
+  const runner = makeStubRunner({ id: "dsh-local", platform: "dsh", stations: { reviewer: [preset], builder: [preset] } })
+  const orch = createOrchestrator({
+    runners: [{ ...runner, launch(req) { requests.set(req.attemptId, req); return runner.launch(req) } }],
+    watchdogIntervalMs: 0,
+  })
+  const common = { projectRoot: os.tmpdir(), taskId: "t-effort", onBound: async () => {} }
+  try {
+    const unit = { id: "u1", kind: "code", title: "测试包", writeScope: [] }
+    for (const [idx, modelOverride] of ["p/review", { provider: "p", model: "review", effort: "low" }].entries()) {
+      const result = await orch.launchOwner({ ...common, attemptId: `owner-${idx}`, unit, modelOverride })
+      assert.equal(result.outcome, "accepted")
+    }
+    const review = {
+      ...common, mode: "single", reviewId: "rev-1", targetUnits: [{ ...unit, authorModels: ["p/review"] }],
+      seats: [{ seatId: "seat-1", attemptId: "review-1" }, { seatId: "seat-2", attemptId: "review-2" }],
+    }
+    const seats = await orch.launchReviewSeats({ ...review, models: [{ provider: "p", model: "review" }, "p/review@low"] })
+    assert.deepEqual(seats.map((seat) => seat.outcome), ["accepted", "accepted"])
+    const actual = ["owner-0", "owner-1", "review-1", "review-2"].map((id) => {
+      const { model } = requests.get(id)
+      return [model.model, model.effort, Object.hasOwn(model, "effort")]
+    })
+    assert.deepEqual(actual, [
+      ["review", undefined, false], ["review", "low", true], ["review", undefined, false], ["review", "low", true],
+    ])
+    await assert.rejects(() => orch.launchReviewSeats({
+      ...review, reviewId: "rev-2", models: ["p/review"],
+      seats: [{ seatId: "seat-1", attemptId: "review-followup", followupSession: seats[1].session }],
+    }), { code: "FOLLOWUP_MODEL_MISMATCH", confirmedNotStarted: true })
+    assert.equal(requests.size, 4)
+  } finally {
+    orch.close()
+    await orch.drain()
+  }
 })
 
 test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交->onSettled释锁->联审->结案，及 AGY 超时/未交退出保护", async () => {
@@ -188,6 +260,8 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
   let agyObs = { state: "running", runState: "RUN_STATE_RUNNING", stepCount: 0, assistantCount: 0 }
   let dshOnSettledHook = null
   let dshHostStopped = false
+  const dshLaunches = []
+  let expertConfigured = true
 
   const dshRunner = {
     id: "dsh-acp",
@@ -201,13 +275,15 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
         stations: {
           builder: [{ provider: "provider-a", model: "gpt-5-codex", family: "gpt" }],
           reviewer: [{ provider: "provider-a", model: "gpt-5-review", family: "gpt" }],
+          ...(expertConfigured ? { expert: [{ provider: "provider-b", model: "expert-test", effort: "high" }] } : {}),
         },
         models: [{ provider: "provider-a", model: "gpt-5-codex" }],
       }
     },
     async launch(req) {
       dshOnSettledHook = req.onSettled
-      const hostSessionId = `dsh-h-${req.attemptId}`
+      dshLaunches.push(req)
+      const hostSessionId = req.sessionRef?.hostSessionId ?? `dsh-h-${req.attemptId}`
       const sessionKey = `dsh:${hostSessionId}`
       const session = { sessionKey, runner: "dsh-acp", platform: "dsh", hostSessionId }
       await req.onBound(session)
@@ -308,16 +384,23 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
     await dshOnSettledHook({ confirmedStopped: true, stopReason: "end_turn", lastText: "已交卷" })
     tSnap = (await readTask(ws, "e2e-task")).task
     assert.equal(tSnap.writeLeases["impl-1"], undefined)
-    assert.ok(wakes.some((w) => w.event === "twr-attempt-settled" && w.attemptId === runRes.attemptId))
+    const stoppedWakes = wakes.filter((w) => w.event === "twr-attempt-settled" && w.attemptId === runRes.attemptId)
+    assert.equal(stoppedWakes.length, 1)
+    const reportPath = tSnap.deliveries[tSnap.units["impl-1"].latestDeliveryId].reportPath
+    assert.ok(reportPath)
+    assert.equal(stoppedWakes[0].reportPath, reportPath)
+    assert.equal(stoppedWakes[0].settlement.reportPath, reportPath)
 
-    // 2. 异构 cross review -> 双席通过 -> finish 结案
+    // 2. 常规审查显式双席 -> 双席通过 -> finish 结案
     const revRes = await runtimeTools.executeTool("tw-dispatch", {
       projectRoot: ws,
       taskId: "e2e-task",
       action: "review",
-      mode: "cross",
+      mode: "single",
+      stations: ["reviewer", "reviewer"],
       targetUnitIds: ["impl-1"],
     })
+    assert.equal(revRes.review.seats.length, 2)
     for (const seat of revRes.review.seats) {
       await runtimeTools.executeTool(
         "tw-submit",
@@ -334,6 +417,14 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
         { isMember: true, boundAttemptId: seat.attemptId, callerSessionKey: seat.sessionKey },
       )
     }
+    const reviewRequest = { projectRoot: ws, taskId: "e2e-task", action: "review" }
+    const localExpert = await runtimeTools.executeTool("tw-dispatch", { ...reviewRequest, mode: "expert", targetUnitIds: ["impl-1"] })
+    const localSeat = localExpert.review.seats[0]
+    await runtimeTools.executeTool("tw-submit", {
+      projectRoot: ws, taskId: "e2e-task", reviewId: localExpert.review.reviewId,
+      status: "completed", verdict: "approved", summary: "局部裁决通过", reportMarkdown: "仅外置的专家报告正文",
+    }, { isMember: true, boundAttemptId: localSeat.attemptId, callerSessionKey: localSeat.sessionKey })
+    await dshOnSettledHook({ confirmedStopped: true })
     const finRes = await runtimeTools.executeTool("tw-unit", {
       projectRoot: ws,
       taskId: "e2e-task",
@@ -341,6 +432,36 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
       unitId: "impl-1",
     })
     assert.equal(finRes.status, "done")
+
+    const expertRules = path.join(ws, ".team-work", "rules", "roles")
+    await fsp.mkdir(expertRules, { recursive: true })
+    await fsp.writeFile(path.join(expertRules, "expert.md"), "## 规范\n专家工位标记\n")
+    await fsp.writeFile(path.join(expertRules, "reviewer.md"), "## 规范\n常规审查工位标记\n")
+    await fsp.writeFile(path.join(ws, ".team-work", "tasks", "e2e-task", "charter.md"), "# 测试宪章\n")
+    const cold = await runtimeTools.executeTool("tw-dispatch", { ...reviewRequest, mode: "final_expert" })
+    const coldSeat = cold.review.seats[0]
+    const coldLaunch = dshLaunches.at(-1)
+    assert.equal(coldLaunch.mode, "new")
+    assert.notEqual(coldSeat.sessionKey, localSeat.sessionKey)
+    assert.equal(coldSeat.modelLabel, "provider-b/expert-test@high")
+    assert.match(coldLaunch.prompt, /最终全局专家终审.*端到端.*跨包接口/)
+    assert.match(coldLaunch.prompt, /专家工位标记/)
+    assert.match(coldLaunch.prompt, /e2e-task\/charter\.md/)
+    assert.match(coldLaunch.prompt, /unitId=impl-1 \(deliveryId=del-/)
+    assert.match(coldLaunch.prompt, /近期历史审查报告路径索引[\s\S]*reportPath=/)
+    assert.doesNotMatch(coldLaunch.prompt, /常规审查工位标记|仅外置的专家报告正文/)
+    const snap = (await readTask(ws, "e2e-task")).task
+    assert.equal(snap.attempts[coldSeat.attemptId].role, "expert")
+    assert.equal(snap.sessions[coldSeat.sessionKey].station, "expert")
+    assert.ok(coldLaunch.prompt.includes(snap.reviews[localExpert.review.reviewId].seats[0].reportPath))
+
+    const continued = await runtimeTools.executeTool("tw-dispatch", {
+      ...reviewRequest, mode: "final_expert", followupReviewId: localExpert.review.reviewId,
+    })
+    assert.equal(continued.review.seats[0].sessionKey, localSeat.sessionKey)
+    assert.equal(dshLaunches.at(-1).mode, "followup")
+    assert.match(dshLaunches.at(-1).prompt, /最终全局专家终审/)
+    assert.doesNotMatch(dshLaunches.at(-1).prompt, /近期历史审查报告路径索引/)
 
     // 3. AGY 创建超时 AGY_CREATE_UNKNOWN -> 自动 blocked + retired_unsafe，防盲重投
     nextAgyOutcome = "create_unknown"
@@ -385,8 +506,12 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
     assert.equal(tSnap.units["agy-nosub-u"].status, "blocked")
     assert.equal(tSnap.attempts[nosubRun.attemptId].failureCode, "NO_SUBMISSION")
     assert.equal(tSnap.writeLeases["agy-nosub-u"].state, "retired_unsafe")
+    const unsubmittedWakes = wakes.filter((w) => w.event === "twr-attempt-settled" && w.attemptId === nosubRun.attemptId)
+    assert.equal(unsubmittedWakes.length, 1)
+    assert.equal(Object.hasOwn(unsubmittedWakes[0], "reportPath"), false)
 
-    // 5. 自由探索 agent-* 与受管会话隔离验证
+    // 5. 恢复缺专家工位的配置，验证覆盖告警及自由探索与受管会话隔离
+    expertConfigured = false
     const modelCatalog = await orchestrator.listAgentModels()
     assert.equal(modelCatalog.ok, true)
     assert.equal(modelCatalog.coverageWarning?.code, "station_coverage_weak")
@@ -1268,17 +1393,19 @@ test("三轮清零反例：AGY 续派冷恢复旧 idle 保护、跨包 authorMod
     assert.equal(afterRejSnap.sessions[rejectedKey].status, "rejected")
     rejectSeatOnBound = false
 
-    // cross 审查应凭 u-d2.authorModels 优先选出异构模型 provider-b/claude-x
-    const crossRev = await rt1.executeTool("tw-dispatch", {
+    // 双席常规审查应凭 u-d2.authorModels 优先选出异构模型 provider-b/claude-x
+    const multiRev = await rt1.executeTool("tw-dispatch", {
       projectRoot: ws,
       taskId: "t-dsh",
       action: "review",
       targetUnitIds: ["u-d2"],
-      mode: "cross",
+      mode: "single",
+      stations: ["reviewer", "reviewer"],
     })
-    const crossSnap = (await readTask(ws, "t-dsh")).task
-    const crossSeatModel = crossSnap.sessions[crossRev.review.seats[0].sessionKey].model
-    assert.equal(`${crossSeatModel.provider}/${crossSeatModel.model}`, "provider-b/claude-x")
+    assert.equal(multiRev.review.seats.length, 2)
+    const reviewSnap = (await readTask(ws, "t-dsh")).task
+    const firstSeatModel = reviewSnap.sessions[multiRev.review.seats[0].sessionKey].model
+    assert.equal(`${firstSeatModel.provider}/${firstSeatModel.model}`, "provider-b/claude-x")
 
     // 3. P1-06：>400ms 慢启动交接经 notifyLaunchFinalized 100% 触发一次 twr-attempt-settled
     await rt1.executeTool("tw-unit", {
@@ -2414,7 +2541,7 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
     assert.doesNotMatch(launches.get("att-scout").prompt, /只读探索提示：/)
 
     const seats = await orch.launchReviewSeats({
-      ...common, reviewId: "rev-1", mode: "cross", models: ["provider-b/review-test", "agy/review-other"],
+      ...common, reviewId: "rev-1", mode: "single", models: ["provider-b/review-test", "agy/review-other"],
       seats: [{ seatId: "seat-1", attemptId: "att-r1" }, { seatId: "seat-2", attemptId: "att-r2" }],
       targetUnits: [unit],
     })
@@ -2605,7 +2732,173 @@ test("v4.1 收敛：dispatchFocus 注入、charter.md 双端只读引用、缺�
   }
 })
 
-test("v4.1 收敛：launchReviewSeats 复审续派、AGY 基线对齐、cross 纯净选模与 isFollowup:true 回滚铁律", async () => {
+test("终审复验只下发定向指令，错题本区分冻结交付、包摘要和外置报告", async (t) => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-review-prompt-"))
+  t.after(() => fsp.rm(ws, { recursive: true, force: true }))
+  const reportDir = "reports"
+  const reviewReport = `${reportDir}/review.md`
+  const deliveryReport = `${reportDir}/delivery.md`
+  await fsp.mkdir(path.join(ws, reportDir))
+  await fsp.writeFile(path.join(ws, reviewReport), "REVIEW_REPORT_BODY_NOT_INLINE")
+  await fsp.writeFile(path.join(ws, deliveryReport), "DELIVERY_REPORT_BODY_NOT_INLINE")
+  const launches = []
+  const runner = makeStubRunner({
+    id: "dsh-local",
+    platform: "dsh",
+    stations: { expert: [{ provider: "test-provider", model: "expert-test" }] },
+    async onLaunch(req) {
+      launches.push(req)
+      const session = { sessionKey: "dsh:review-test", hostSessionId: "review-test", runner: "dsh-local", platform: "dsh" }
+      await req.onBound(session)
+      return { outcome: "accepted", sessionKey: session.sessionKey, session, model: req.model }
+    },
+  })
+  const orch = createOrchestrator({ runners: [runner], watchdogIntervalMs: 0 })
+  t.after(() => orch.close())
+
+  const latestSummary = "返工尝试阻塞，沿用最近一次交卷"
+  const [seat] = await orch.launchReviewSeats({
+    projectRoot: ws, taskId: "t-recheck", reviewId: "rev-2", mode: "final_expert",
+    seats: [{ seatId: "seat-1", attemptId: "att-7" }],
+    targets: [
+      { unitId: "u-edit", deliveryId: "del-8" },
+      { unitId: "u-keep", deliveryId: "del-2" },
+      { unitId: "u-new", deliveryId: "del-9" },
+    ],
+    targetUnits: [
+      { id: "u-edit", title: "修复包", latestDeliveryId: "del-10", latestSummary },
+      { id: "u-keep", title: "未变更包" },
+      { id: "u-new", title: "新增包" },
+    ],
+    recheckContext: {
+      anchorReviewId: "rev-1", mode: "final_expert",
+      blockingSeats: [
+        { seatId: "seat-3", severityCounts: { p0: 1, p1: 2, p2: 3 }, summary: "跨包错误", affectedUnitIds: ["u-edit", "u-keep"], reportPath: reviewReport },
+        { seatId: "seat-4", severityCounts: { p0: 0, p1: 1, p2: 0 }, summary: "缺路径席位", affectedUnitIds: ["u-edit"], reportPath: null },
+        { seatId: "seat-5", severityCounts: { p0: 0, p1: 1, p2: 0 }, summary: "空路径席位", affectedUnitIds: ["u-edit"], reportPath: " " },
+      ],
+      unitChanges: [
+        { unitId: "u-edit", kind: "updated", fromDeliveryId: "del-1", toDeliveryId: "del-8", changedFiles: ["src/earlier.mjs", "src/latest.mjs"], reportPath: deliveryReport, summary: latestSummary },
+        { unitId: "u-keep", kind: "unchanged", fromDeliveryId: "del-2", toDeliveryId: "del-2", changedFiles: [], reportPath: "" },
+        { unitId: "u-new", kind: "new_unit", fromDeliveryId: null, toDeliveryId: "del-9", changedFiles: ["src/new.mjs"] },
+      ],
+    },
+    onBound: async () => {},
+  })
+  assert.equal(seat.outcome, "accepted")
+  assert.equal(launches.length, 1)
+  const { prompt } = launches[0]
+  assert.match(prompt, /逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题/)
+  assert.match(prompt, /仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工/)
+  assert.doesNotMatch(prompt, /端到端核验跨包接口|全部已交卷包的冻结交付|全部已结案包/)
+  assert.match(prompt, /独立非作者审查席位/)
+  assert.match(prompt, /必须调用 tw-submit.*禁止改动业务源码/)
+  assert.match(prompt, /unitId=u-edit \(deliveryId=del-8\): 修复包 \| 包最近状态摘要（非该交付报告摘要）: 返工尝试阻塞/)
+  assert.match(prompt, /unitId=u-keep \(deliveryId=del-2\)/)
+  assert.match(prompt, /unitId=u-new \(deliveryId=del-9\)/)
+  const [section] = prompt.split("\n\n").filter((block) => block.startsWith("上轮打回错题本与期间变更"))
+  assert.match(section, /^上轮打回错题本与期间变更（历史打回仅供核对修复闭环，不代表当前有效审批）:/)
+  assert.match(section, /anchorReviewId=rev-1/)
+  assert.match(section, /seatId=seat-3.*severityCounts=.*p0.*1.*p1.*2.*p2.*3.*summary: 跨包错误.*affectedUnitIds=u-edit, u-keep/)
+  assert.match(section, /seatId=seat-4.*缺路径席位/)
+  assert.match(section, /seatId=seat-5.*空路径席位/)
+  assert.match(section, /unitId=u-edit.*updated.*del-1 -> del-8.*changedFiles=src\/earlier.mjs, src\/latest.mjs/)
+  assert.match(section, /unitId=u-keep.*unchanged.*未变更/)
+  assert.match(section, /unitId=u-new.*new_unit.*首审包.*del-9.*changedFiles=src\/new.mjs/)
+  assert.match(section, /reportPath=reports\/delivery\.md\n\s+包最近状态摘要（非该交付报告摘要）: 返工尝试阻塞/)
+  assert.deepEqual([...section.matchAll(/reportPath=([^\n]*)/g)].map((match) => match[1]), [reviewReport, deliveryReport])
+  assert.doesNotMatch(prompt, /REVIEW_REPORT_BODY_NOT_INLINE|DELIVERY_REPORT_BODY_NOT_INLINE/)
+})
+
+test("三种审查模式：复验错题本随锚点注入，近期报告索引仅随新席注入", async (t) => {
+  for (const mode of ["single", "expert", "final_expert"]) {
+    for (const anchored of [false, true]) {
+      await t.test(`${mode} / ${anchored ? "有锚点" : "无锚点"}`, async (scenario) => {
+        const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-review-matrix-"))
+        const launched = []
+        const roleModel = mode === "single" ? "review-test" : "expert-test"
+        const runner = makeStubRunner({
+          id: "dsh-local",
+          platform: "dsh",
+          stations: {
+            builder: [{ provider: "test-provider", model: "build-test" }],
+            reviewer: [{ provider: "test-provider", model: "review-test" }],
+            expert: [{ provider: "test-provider", model: "expert-test" }],
+          },
+          async onLaunch(req) {
+            launched.push(req)
+            const hostSessionId = req.sessionRef?.hostSessionId ?? `stub-${req.attemptId}`
+            const session = { sessionKey: `dsh:${hostSessionId}`, hostSessionId, runner: "dsh-local", platform: "dsh" }
+            await req.onBound(session)
+            return { outcome: "accepted", sessionKey: session.sessionKey, session, model: req.model }
+          },
+        })
+        const orch = createOrchestrator({
+          runners: [runner], watchdogIntervalMs: 0,
+          rulesDirs: { packageRulesDir: fileURLToPath(new URL("../rules/", import.meta.url)) },
+        })
+        scenario.after(async () => {
+          orch.close()
+          await fsp.rm(ws, { recursive: true, force: true })
+        })
+        const runtime = createRuntimeTools({ orchestrator: orch })
+        orch.attachRuntime(runtime)
+        const invoke = (name, args, ctx) => runtime.executeTool(name, { projectRoot: ws, taskId: "t-matrix", ...args }, ctx)
+        const member = ({ attemptId, sessionKey }) => ({ isMember: true, boundAttemptId: attemptId, callerSessionKey: sessionKey })
+        const dispatch = (options = {}) => invoke("tw-dispatch", {
+          action: "review", mode, targetUnitIds: ["u1"], ...(mode === "expert" ? { reason: "测试局部裁决" } : {}), ...options,
+        })
+        await invoke("tw-unit", { action: "add", unit: { id: "u1", kind: "code", title: "矩阵测试包", writeScope: ["source.mjs"] } })
+        const owner = await invoke("tw-dispatch", { action: "run", unitId: "u1" })
+        await invoke("tw-submit", { unitId: "u1", status: "completed", changedFiles: [], summary: "交付状态标记" }, member(owner))
+        await launched.at(-1).onSettled({ confirmedStopped: true })
+
+        const { review: previous } = await dispatch()
+        const previousSeat = previous.seats[0]
+        await invoke("tw-submit", {
+          reviewId: previous.reviewId, status: "completed",
+          verdict: anchored ? "changes_requested" : "approved",
+          severityCounts: { p0: 0, p1: anchored ? 1 : 0, p2: 0 },
+          affectedUnitIds: anchored ? ["u1"] : [],
+          summary: anchored ? "上轮阻塞标记" : "上轮批准标记",
+          reportMarkdown: "MATRIX_HISTORY_REPORT_BODY_NOT_INLINE",
+        }, member(previousSeat))
+        await launched.at(-1).onSettled({ confirmedStopped: true })
+
+        // 先试 fresh：此时原席已交卷且可续派，不能靠原席忙碌得到新会话。
+        for (const [label, options, isFollowup] of [
+          ["fresh 强制新开", { fresh: true }, false],
+          ["显式模型新开", { models: [`test-provider/${roleModel}`] }, false],
+          ["原席续派", { followupReviewId: previous.reviewId }, true],
+        ]) {
+          await scenario.test(label, async () => {
+            const before = launched.length
+            const { review } = await dispatch(options)
+            assert.equal(launched.length, before + 1)
+            const { prompt, mode: launchMode } = launched.at(-1)
+            assert.equal(launchMode, isFollowup ? "followup" : "new")
+            assert.equal(review.seats[0].sessionKey === previousSeat.sessionKey, isFollowup)
+            assert.equal(prompt.includes("近期历史审查报告路径索引"), !isFollowup)
+            assert.equal(prompt.includes("上轮打回错题本与期间变更"), anchored)
+            assert.equal(prompt.includes(`anchorReviewId=${previous.reviewId}`), anchored)
+            assert.equal(prompt.includes("上轮阻塞标记"), anchored)
+            assert.match(prompt, /包最近状态摘要（非该交付报告摘要）: 交付状态标记/)
+            assert.doesNotMatch(prompt, /MATRIX_HISTORY_REPORT_BODY_NOT_INLINE|全部已结案包/)
+            assert.equal(prompt.includes("端到端核验跨包接口"), mode === "final_expert" && !anchored)
+            assert.equal(prompt.includes("逐项核对打回项、期间修改及新增包"), mode === "final_expert" && anchored)
+            if (mode === "final_expert") {
+              assert.match(prompt, /审查规范:[\s\S]*全局端到端终审（`final_expert`）/)
+              if (!anchored) assert.match(prompt, /全部已交卷包的冻结交付，端到端核验/)
+              else assert.doesNotMatch(prompt, /从零独立核验/)
+            }
+          })
+        }
+      })
+    }
+  }
+})
+
+test("v4.1 收敛：launchReviewSeats 复审续派、AGY 基线对齐、single 不跨槽选模与 isFollowup:true 回滚铁律", async () => {
   const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-v41-revfu-"))
   const revokedEvents = []
   const settledEvents = []
@@ -2613,7 +2906,7 @@ test("v4.1 收敛：launchReviewSeats 复审续派、AGY 基线对齐、cross �
   let agyObs = { state: "stopped", runState: "RUN_STATE_IDLE", stepCount: 10, assistantCount: 4 }
   let dshLaunchBehavior = "accept"
 
-  // 注意：reviewer 故意留空，证明纯复审续派跳过 pickCrossReviewModels 不受影响；同时 builder 有别家模型验证 cross 不跨槽借模
+  // AGY reviewer 故意留空以验证续派不依赖该槽；DSH builder 有别家模型以验证 single 不跨槽借模
   const agyRunner = {
     id: "agy-conv",
     platform: "agy",
@@ -2677,21 +2970,21 @@ test("v4.1 收敛：launchReviewSeats 复审续派、AGY 基线对齐、cross �
   })
 
   try {
-    // 1. cross 模式仅使用 reviewer 池，不跨槽借用 builder 的 gpt-5
-    const crossSeats = await orch.launchReviewSeats({
+    // 1. single 模式仅使用 reviewer 池，不跨槽借用 builder 的 gpt-5
+    const singleSeats = await orch.launchReviewSeats({
       projectRoot: ws,
       taskId: "t-rf",
-      reviewId: "rev-cross",
-      mode: "cross",
+      reviewId: "rev-single",
+      mode: "single",
       targets: [{ unitId: "u1", deliveryId: "del-1" }],
       targetUnits: [{ id: "u1", title: "u1", authorModels: ["provider-b/claude-opus-4"] }],
       seats: [{ seatId: "seat-1", attemptId: "att-c1" }, { seatId: "seat-2", attemptId: "att-c2" }],
       onBound: async () => {},
     })
     assert.deepEqual(
-      crossSeats.map((s) => `${s.model.provider}/${s.model.model}`),
+      singleSeats.map((s) => `${s.model.provider}/${s.model.model}`),
       ["provider-b/claude-opus-4", "provider-b/claude-opus-4"],
-      "cross 模式即使同模也不得跨槽借用 builder 模型",
+      "single 模式即使同模也不得跨槽借用 builder 模型",
     )
 
     // 2. AGY 复审续派采集基线并在回执透传 inspectBaseline，旧 idle 不误结算，推进后才结算
@@ -3102,5 +3395,3 @@ test("v4.1 收敛：agy-conv 动态/钳位超时与 error 态轮询快速退出"
     await fsp.rm(ws, { recursive: true, force: true })
   }
 })
-
-

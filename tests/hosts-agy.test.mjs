@@ -718,6 +718,20 @@ test("hosts/agy Sidecar: createOnly=true、5 种 v4 唤醒事件格式化及面�
       assert.doesNotMatch(msg.content, /tw status|tw-progress/)
     }
 
+    const settled = { event: "twr-attempt-settled", taskId: "t1", settlement: { reportPath: "ignored.md" } }
+    const baseline = formatWakeMessage({ event: "twr-attempt-settled", taskId: "t1" })
+    for (const reportPath of [undefined, null, 42, "", " \x00\r\n\u2028\u2029 "]) {
+      assert.deepEqual(formatWakeMessage({ ...settled, reportPath }), baseline)
+    }
+    const suffix = `${"r".repeat(221)}.md`
+    const reportPath = ` \r.team-work/reports/\x00${suffix}\r\n\u2028\u2029secret=masked-fixture\x7f `
+    assert.deepEqual(formatWakeMessage({ ...settled, reportPath }), {
+      ...baseline,
+      content: `${baseline.content}\n报告（相对项目根，可直接读取）：.team-work/reports/ ${suffix}   [REDACTED]`,
+    })
+    const unobserved = { event: "twr-attempt-unobserved", taskId: "t1" }
+    assert.deepEqual(formatWakeMessage({ ...unobserved, reportPath }), formatWakeMessage(unobserved))
+
     // 3. 面板 API handler 读取 twr-panel-state.json 并投影真实 v4 task.json 摘要
     const projRoot = path.join(root, "panel-proj")
     await fsp.mkdir(projRoot, { recursive: true })

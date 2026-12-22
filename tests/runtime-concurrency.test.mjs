@@ -432,6 +432,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       projectRoot: ws,
       taskId: "race-t",
       action: "review",
+      fresh: true,
       targetUnitIds: ["wr-early"],
       focus: "recheck-no-verdict",
     })
@@ -449,6 +450,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       projectRoot: ws,
       taskId: "race-t",
       action: "review",
+      fresh: true,
       targetUnitIds: ["wr-early"],
       focus: "recheck-explicit-approved",
     })
@@ -467,6 +469,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         projectRoot: ws,
         taskId: "race-t",
         action: "review",
+        fresh: true,
         targetUnitIds: ["wr-early"],
         focus: "rogue-seat",
       }),
@@ -789,7 +792,8 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         projectRoot: ws,
         taskId: "race-t",
         action: "review",
-        mode: "cross",
+        mode: "single",
+        stations: ["reviewer", "reviewer"],
         targetUnitIds: ["early-rej"],
         focus: "dup-seats",
       }),
@@ -1063,7 +1067,8 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       projectRoot: ws,
       taskId: "race-t",
       action: "review",
-      mode: "cross",
+      mode: "single",
+      stations: ["reviewer", "reviewer"],
       targetUnitIds: ["early-rej"],
       focus: "mix-ok",
     })
@@ -1111,7 +1116,8 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         projectRoot: ws,
         taskId: "race-t",
         action: "review",
-        mode: "cross",
+        mode: "single",
+        stations: ["reviewer", "reviewer"],
         targetUnitIds: ["early-rej"],
       }),
       (e) => e.code === "REVIEW_ATTEMPT_FORBIDDEN",
@@ -1355,6 +1361,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
     await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "race-t", action: "add", unit: { id: "p02-u", kind: "code", writeScope: ["src-p02/"] } })
     await fsp.mkdir(path.join(ws, "src-p02"), { recursive: true })
     await fsp.writeFile(path.join(ws, "src-p02/f.mjs"), "export const x = 1\n")
+    let p02Pending, p02During
     const rtP02 = createRuntimeTools({
       orchestrator: {
         async readRoster() { return { stations: {} } },
@@ -1385,6 +1392,9 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
             { projectRoot: ws, taskId: "race-t", status: "completed", verdict: "approved", summary: "作者假借新key提前自批", severityCounts: { p0: 0, p1: 0, p2: 0 } },
             { isMember: true, boundAttemptId: sAtt, callerSessionKey: "dsh:p02-disguised", hostSettled: false },
           )
+          const { task } = await readTask(ws, "race-t")
+          p02Pending = { review: task.reviews[task.attempts[sAtt].reviewId], launchPending: task.attempts[sAtt].launchPending }
+          p02During = await rtP02.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
           return [{
             seatId: "seat-1",
             attemptId: sAtt,
@@ -1408,11 +1418,17 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       { isMember: true, boundAttemptId: p02Rev1.review.seats[0].attemptId, callerSessionKey: "dsh:p02-rev1", hostSettled: true },
     )
     await assert.rejects(
-      () => rtP02.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", targetUnitIds: ["p02-u"], focus: "disguised-early" }),
+      () => rtP02.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", fresh: true, targetUnitIds: ["p02-u"], focus: "disguised-early" }),
       (e) => e.code === "NON_AUTHOR_VIOLATION",
     )
+    const p02Finding = (a) => a.code === "open_critical_findings" && a.reviewId === p02Rev1.review.reviewId
+    assert.equal(p02Pending.launchPending, true)
+    assert.equal(p02Pending.review.resolved, true)
+    assert.equal(p02Pending.review.seats[0].verdict, "approved")
+    assert.ok(p02During.projection.alerts.some(p02Finding), "待核早交不得消解原轮 P0")
+    assert.equal(p02During.projection.rows.find((r) => r.unitId === "p02-u").latestReviewSummary, `${p02Pending.review.reviewId}(unverified)`)
     const bAfterP02 = await rtP02.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
-    assert.ok(bAfterP02.projection.alerts.some((a) => a.code === "open_critical_findings"), "事后暴露作者身份的早交席位绝不得消解旧 P0")
+    assert.ok(bAfterP02.projection.alerts.some(p02Finding), "事后暴露作者身份的早交席位绝不得消解旧 P0")
     const p02Row = bAfterP02.projection.rows.find((r) => r.unitId === "p02-u")
     assert.equal(p02Row.latestReviewSummary.includes("approved"), false, "作废的早交审查席位绝不得渲染 approved 徽标")
 
@@ -1473,7 +1489,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
 
     p11Cancels.length = 0
     await assert.rejects(
-      () => rtP11.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["early-rej"] }),
+      () => rtP11.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["early-rej"] }),
       (e) => e.code === "REVIEW_ATTEMPT_FORBIDDEN",
     )
     assert.equal(p11Cancels.includes("valid-early-h"), false, "异常清理绝不得对同审查内合法早交席位关联宿主发 cancelSession")
@@ -1716,7 +1732,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
             })
             return [{ seatId: "seat-1", attemptId: sAtt, outcome: "accepted", sessionKey: "dsh:p02m-alias-1" }]
           }
-          // cross 2席：第2席早交 approved 后暴露作者，但第1席触发无效错误（null 或 REVIEW_ATTEMPT_FORBIDDEN）
+           // single 显式双席：第2席早交 approved 后暴露作者，但第1席触发无效错误（null 或 REVIEW_ATTEMPT_FORBIDDEN）
           const aliasKey = req.focus === "mix-null-and-author" ? "dsh:p02m-alias-2" : "dsh:p02m-alias-3"
           const s2Att = req.seats[1].attemptId
           await req.onBound({ attemptId: s2Att, sessionKey: aliasKey })
@@ -1754,15 +1770,15 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       { isMember: true, boundAttemptId: p02mR1.review.seats[0].attemptId, callerSessionKey: "dsh:p02m-r1", hostSettled: true },
     )
     await assert.rejects(
-      () => rtP02m.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", targetUnitIds: ["p02-multi-u"], focus: "second-onbound-author" }),
+      () => rtP02m.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", fresh: true, targetUnitIds: ["p02-multi-u"], focus: "second-onbound-author" }),
       (e) => e.code === "NON_AUTHOR_VIOLATION",
     )
     await assert.rejects(
-      () => rtP02m.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["p02-multi-u"], focus: "mix-null-and-author" }),
+      () => rtP02m.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["p02-multi-u"], focus: "mix-null-and-author" }),
       (e) => e.code === "INVALID_REVIEW_RECEIPT",
     )
     await assert.rejects(
-      () => rtP02m.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["p02-multi-u"], focus: "mix-forbidden-and-author" }),
+      () => rtP02m.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["p02-multi-u"], focus: "mix-forbidden-and-author" }),
       (e) => e.code === "REVIEW_ATTEMPT_FORBIDDEN",
     )
     const bAfterMulti = await rtP02m.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
@@ -1805,7 +1821,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       { isMember: true, boundAttemptId: p02uRun.attemptId, callerSessionKey: "dsh:p02u-owner", hostSettled: true },
     )
     await assert.rejects(
-      () => rtP02u.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["p02-unrev-u"] }),
+      () => rtP02u.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["p02-unrev-u"] }),
       (e) => e.code === "REVIEW_ATTEMPT_FORBIDDEN",
     )
     await rtP02u.executeTool("tw-unit", { projectRoot: ws, taskId: "race-t", action: "finish", unitId: "p02-unrev-u" })
@@ -1862,7 +1878,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       },
     })
     await assert.rejects(
-      () => rtBatchHost.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["early-rej"] }),
+      () => rtBatchHost.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["early-rej"] }),
       (e) => e.code === "SESSION_IDENTITY_MISMATCH",
     )
     const { task: afterBh } = await readTask(ws, "race-t")
@@ -2011,7 +2027,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
       },
     })
     await assert.rejects(
-      () => rtNestedAlias.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["p02-multi-u"] }),
+      () => rtNestedAlias.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["p02-multi-u"] }),
       (e) => e.code === "INVALID_REVIEW_RECEIPT",
     )
     const bAfterNested = await rtNestedAlias.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
@@ -2059,7 +2075,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         },
       })
       await assert.rejects(
-        () => rtEarlyProt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["early-rej"] }),
+        () => rtEarlyProt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["early-rej"] }),
         (e) => e.code === "REVIEW_ATTEMPT_FORBIDDEN",
       )
       assert.equal(p11ValidCancels.includes(earlyHost), false, `swapOrder=${swapOrder}: 绝不可误杀本批补齐宿主的合法早交席位`)
@@ -2179,7 +2195,7 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         },
       })
       await assert.rejects(
-        () => rtExtMask.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "cross", targetUnitIds: ["p02-multi-u"] }),
+        () => rtExtMask.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["p02-multi-u"] }),
         (e) => e.code === "INVALID_REVIEW_RECEIPT",
       )
       const { task: tAfterMask } = await readTask(ws, "race-t")
@@ -2290,5 +2306,88 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
     }
   } finally {
     await fsp.rm(ws, { recursive: true, force: true })
+  }
+})
+
+test("终审启动与返工并发：冻结旧交付，回填后不可批准新交付", async () => {
+  const projectRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-final-race-"))
+  const taskId = "final-race"
+  let reachReview, releaseReview
+  const reviewStarted = new Promise((resolve) => { reachReview = resolve })
+  const reviewGate = new Promise((resolve) => { releaseReview = resolve })
+  const reviewRequests = []
+  const rt = createRuntimeTools({ orchestrator: {
+    async readRoster() { return { stations: {} } },
+    async inspectSession() { return { state: "running" } },
+    async launchOwner(req) {
+      const sessionKey = `dsh:owner-${req.attemptId}`
+      const session = { sessionKey, runner: "dsh-local", hostSessionId: sessionKey.split(":")[1], mode: "managed" }
+      await req.onBound({ sessionKey, session })
+      return { outcome: "accepted", sessionKey, session }
+    },
+    async launchReviewSeats(req) {
+      reviewRequests.push(req)
+      if (reviewRequests.length === 2) {
+        reachReview(req)
+        await reviewGate
+      }
+      const { attemptId, seatId } = req.seats[0]
+      const sessionKey = `dsh:expert-${attemptId}`
+      const session = { sessionKey, runner: "dsh-local", hostSessionId: sessionKey.split(":")[1], mode: "managed", station: "expert" }
+      await req.onBound({ attemptId, sessionKey, session })
+      return [{ attemptId, seatId, outcome: "accepted", sessionKey, session }]
+    },
+  } })
+  const invoke = (tool, args, context) => rt.executeTool(tool, { projectRoot, taskId, ...args }, context)
+  const submit = (attempt, args) => invoke("tw-submit", { status: "completed", summary: "完成", ...args }, {
+    isMember: true, callerSessionKey: attempt.sessionKey, boundAttemptId: attempt.attemptId, hostSettled: true,
+  })
+  const finish = () => invoke("tw-unit", { action: "finish", unitId: "u1" })
+  let pendingReview
+  try {
+    await invoke("tw-unit", { action: "add", unit: { id: "u1", focus: "实施", writeScope: ["src/"] } })
+    const owner = await invoke("tw-dispatch", { action: "run", unitId: "u1" })
+    const old = await submit(owner, { changedFiles: [] })
+    await finish()
+    const { review: first } = await invoke("tw-dispatch", { action: "review", mode: "final_expert" })
+    assert.equal(reviewRequests[0].recheckContext, null)
+    await submit(first.seats[0], { reviewId: first.reviewId, verdict: "changes_requested" })
+    pendingReview = invoke("tw-dispatch", { action: "review", mode: "final_expert", fresh: true })
+    const frozen = await Promise.race([reviewStarted, pendingReview])
+    assert.deepEqual(frozen.targets, [{ unitId: "u1", deliveryId: old.deliveryId }])
+    const context = structuredClone(frozen.recheckContext)
+    assert.equal(context.anchorReviewId, first.reviewId)
+    assert.deepEqual(context.unitChanges.map((u) => [u.kind, u.fromDeliveryId, u.toDeliveryId]), [["unchanged", old.deliveryId, old.deliveryId]])
+
+    const rework = await invoke("tw-dispatch", { action: "run", unitId: "u1", force: true, fresh: true, reason: "返工" })
+    const beforeDenied = (await readTask(projectRoot, taskId)).task
+    await assert.rejects(() => invoke("tw-dispatch", { action: "review", mode: "final_expert" }), { code: "FINAL_EXPERT_NOT_READY" })
+    assert.deepEqual((await readTask(projectRoot, taskId)).task, beforeDenied)
+    const newer = await submit(rework, { changedFiles: [], summary: "新版摘要" })
+    assert.notEqual(newer.deliveryId, old.deliveryId)
+    releaseReview()
+    const { review } = await pendingReview
+    assert.equal(review.stale, true)
+    assert.deepEqual(review.targets, frozen.targets)
+    assert.deepEqual(frozen.recheckContext, context)
+    const approve = () => submit(review.seats[0], { reviewId: review.reviewId, verdict: "approved" })
+    assert.equal((await approve()).idempotent, false)
+    const { task, paths } = await readTask(projectRoot, taskId)
+    assert.equal((await approve()).idempotent, true)
+    assert.deepEqual((await readTask(projectRoot, taskId)).task, task)
+    const { projection } = await invoke("tw-board", {})
+    assert.equal(projection.finalExpertStatus, "stale")
+    assert.equal(projection.finalExpertReviewId, review.reviewId)
+    assert.ok(projection.alerts.some((alert) => alert.code === "final_expert_pending"))
+    const { review: fresh } = await invoke("tw-dispatch", { action: "review", mode: "final_expert", fresh: true })
+    assert.deepEqual(fresh.targets, [{ unitId: "u1", deliveryId: newer.deliveryId }])
+    assert.equal(reviewRequests.at(-1).recheckContext, null, "重读时重新派生：迟到批准虽过期，仍截断历史打回")
+    for (const file of [paths.taskFile, paths.historyFile]) {
+      assert.doesNotMatch(await fsp.readFile(file, "utf8"), /"(?:recheckContext|anchorReviewId|unitChanges|blockingSeats)"/)
+    }
+  } finally {
+    releaseReview()
+    await pendingReview?.catch(() => {})
+    await fsp.rm(projectRoot, { recursive: true, force: true })
   }
 })

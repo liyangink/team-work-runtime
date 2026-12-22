@@ -6,7 +6,7 @@
    - **P0（阻断）**：正确性错误、数据损坏/并发竞争、安全越权边界失效、核心架构底线破坏或必须交付硬缺口；
    - **P1（重要缺陷/风险）**：明显边界遗漏、错误码/契约不一致、核心路径测试重大盲区或严重可维护性缺陷；
    - **P2（可选优化/非阻断备注）**：风格、命名、可读性建议，或落入 `charter.md` 禁动区/不强求栏的提醒（**严禁**借此判 `changes_requested`）。
-3. **准确交卷**：如实给出 `verdict`（存在未决 P0/P1 时给 `changes_requested`，仅余 P2/备注或零问题给 `approved`）、精确 `affectedUnitIds` 与 `severityCounts`。
+3. **准确交卷**：如实给出 `verdict`（存在未决 P0/P1 时给 `changes_requested`，仅余 P2/备注或零问题给 `approved`）、精确 `affectedUnitIds` 与 `severityCounts`；仅余 P2 给 `approved` 时，在 `summary` 与报告开头写明“仅非阻塞 P2，无需单独返工”。
 
 ## 红线
 - **严禁借审查扩大已对齐需求边界**：对照 `charter.md` 区分“必保底线”与“禁动区/不强求”，不把无关老代码重构或假设性远期需求抬成 P0/P1。

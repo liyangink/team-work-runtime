@@ -82,7 +82,7 @@ export function renderDshSystemPromptSection() {
     text: () =>
       [
         "已加载 Team-Work Runtime v4 原生工作流工具：",
-        "- Lead 仅使用 `tw-board`（查在线模型、任务列表、Markdown 拓扑看板与外置报告）、`tw-unit`（动态增改结案/作废包）与 `tw-dispatch`（派单实施、多席审查/专家裁决、stop 撤权、unlock 核验解锁）。",
+        "- Lead 仅使用 `tw-board`（查在线模型、任务列表、Markdown 拓扑看板与外置报告）、`tw-unit`（动态增改结案/作废包）与 `tw-dispatch`（派单实施、独立非作者审查/专家终审、stop 撤权、unlock 核验解锁）。",
         "- 成员统一使用 `tw-submit` 提交交付或审查结果（严禁绕过写入范围或自审自己写过的包）。",
         "- 只读探索、需求探讨与临时并行辅助请直接使用宿主原生 subagent 工具，避免为琐碎对话建单。",
       ].join("\n"),

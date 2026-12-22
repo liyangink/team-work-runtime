@@ -215,12 +215,14 @@ export function formatWakeMessage(event = {}) {
     const submittedText = event.submitted === true ? "已调用 tw-submit 交卷" : "未调用 tw-submit";
     const verdictText = event.verdict ? `，裁决=${cleanText(event.verdict, 24)}` : "";
     const errText = event.error ? `；异常：${cleanText(event.error, 160)}` : "";
+    const reportPath = cleanText(event.reportPath, 0).replace(/[\u2028\u2029]/g, " ").trim();
     const lines = [
       `[TWR 实例结项] 任务「${taskId}」${role}（${attemptId}${target ? `，${target}` : ""}）：${statusText}，${submittedText}${verdictText}${errText}。`,
       projectRoot
         ? `请调用只读 tw-board({ projectRoot: "${projectRoot}", taskId: "${taskId}" }) 核实看板状态、交付/审查详情及后续依赖放飞包。`
         : `请调用 tw-board 核实任务「${taskId}」看板状态。`,
     ];
+    if (reportPath) lines.push(`报告（相对项目根，可直接读取）：${reportPath}`);
     return {
       title: `TWR 实例结项 #${taskId}`,
       content: lines.join("\n"),

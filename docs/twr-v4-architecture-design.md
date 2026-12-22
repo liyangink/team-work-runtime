@@ -115,9 +115,12 @@ Runtime 仅保留以下核心强拦截，其余一律不阻断流程：
    - **以租约自身状态互斥（严禁以 Unit 状态代替）**：写界互斥判定以 `writeLeases` 是否存在 `active` 或 `retired_unsafe` 记录为准，而不以 `unit.status` 为准。只要旧租约尚未完成释放（例如包已交卷转 `reviewing`、或已调 `finish`，但宿主该轮回合尚未实际结束），依然参与冲突判定并禁止覆盖、重派或修改其 `writeScope`。
    - **联合物理身份校验**：派单前联合执行词法路径包含/交叠判定与物理路径身份规范化（防 macOS 大小写别名如 `src/Auth` vs `src/auth` 及符号链接穿透）。
    - **可确认越界拒收**：写包（`writeScope.length > 0`）调用 `tw-submit` 时，`changedFiles` 为**必填数组**（无文件改动传 `[]`）；一旦申报或核查发现越出批准 `writeScope` 或 `projectRoot` 当场拒收。只读包严禁申报写产物。（由于成员可调宿主原生文件工具，此硬拦截的工程契约准确表述为：**阻止已知冲突派发、拒收可确认越界交付**，而非宿主级文件系统沙箱。）
-2. **非作者审查硬拦截**
+2. **非作者审查与三模式门禁**
    - 每个包持久化记录历史全部产出者 `authorSessionIds[]`（带宿主命名空间限定）与 `authorModels[]`。
-   - 发起 `tw-dispatch review` 时，强制拦截任何曾为目标包产出者的历史作者会话参与审查；`cross` 模式优先按不同模型/家族选路（若花名册仅有单一模型无法做到异构，显式在结果与看板提示告警而非死锁）。
+   - `tw-dispatch review` 收敛为三语义模式 **`single`（常规非作者审查，显式 `stations`/`models` 支持多席） / `expert`（局部专家裁决） / `final_expert`（最终全局专家终审）**；历史 `cross` 仅在运行期兼容归一或只读等同 `single`。
+   - 发起审查时，强制拦截任何曾为目标包产出者的历史作者会话参与；`single` 新席未显式指定 `models` 时按**异构优先**选路（① 非作者键且异于全部作者家族 → ② 同家族不同模型键 → ③ 仅无非作者候选时回原池同模独立会话兜底，零报错降级），**不设单独的单模审查告警**，模型多样性缺口统一由花名册级 `station_coverage_weak` 提示。
+   - **局部 `expert` 事前软拦截**：对实施写包（`writeScope.length > 0` 且 `kind` 非 `design`/`spec`/`research`），若其最新交付尚无有效 `single`（兼容历史 `cross`）常规审查，直派 `expert` 且未提供非空 `reason` 时在锁内前置拒发（`EXPERT_REVIEW_REQUIRES_REASON`，零持久化残留、不启动会话）；补传非空 `reason` 后放行并在审计中留痕。
+   - **`final_expert` 锁内准入**：非取消包非空，均为 `done` 或 `reviewing` 且有对应的最新交付；无未释放写租约、无在途 `owner`（含 `launchPending`）。`targetUnitIds` 省略或传 `[]` 时自动全选活跃包；显式非空去重后须恰好全覆盖。不就绪报 `FINAL_EXPERT_NOT_READY`，`reason`/`force`/续派不可绕过。
 3. **DAG 无环与依赖守护（可显式绕过）**
    - `tw-unit add / update` 修改 `dependsOn` 时硬检环路。
    - `tw-dispatch run` 若前置依赖尚未 `done` 默认拦截；允许 Lead 显式传入 `force: true` 与 `reason` 强行启动并在看板与审计历史留痕。**`force` 仅能绕过依赖就绪，绝不可绕过写界互斥与非作者检查。**
@@ -129,11 +132,12 @@ Runtime 仅保留以下核心强拦截，其余一律不阻断流程：
 | 信号标识 | 触发条件 | 看板呈现与处置权 |
 | :--- | :--- | :--- |
 | `doc_drifted` | 派发时冻结的 `contextFiles` 磁盘字节摘要发生变化 | 标红受影响包与变更文件，由 Lead 决定放行、补充通知或停跑重派。 |
-| `review_stale` | 审查绑定的目标包随后产出了更新的 `deliveryId` | 保留旧审查记录但自动标为“已过期”，**绝不将新版产物冒充已审**。 |
+| `review_stale` | 冻结交付已过期，且有旧目标包缺失，或其未取消的最新交付尚无有效非作者审查 | 仅当每个旧目标均已取消或其最新交付已有有效非作者审查时省略旧告警；有效打回也算已审，不等于批准，不改变旧审查的过期事实。 |
 | `workspace_dirty` | 写包启动前后工作区出现未归属脏文件（排除同任务其他 `running` 包的 `writeScope`） | 仅提醒 Lead 用原生 Git 核查或清理，不误杀同任务并行包，不阻断交卷。 |
-| `rework_high` | 同一包针对已有有效交付、实际成功启动的返工次数 >= 3 | 仅统计有效返工执行（首跑、启动失败、重复投递、审查重跑不计入）；仅告警提示反思，**不硬锁死重试**。 |
-| `unreviewed_done` | 写包经 `tw-unit finish` 结案但尚无针对其最新 `deliveryId` 的有效非作者审查 | 看板及收尾汇报显式标明未独立审查，对用户透明。 |
-| `open_critical_findings` | 存在尚未被复审 `approved` 或关联 `fix` 包已 `done` 且复审通过消解的 `P0/P1` 审查问题 | 高亮问题所属包与 `reviewId`；无工单状态机，仅当复审通过或关联修复包复审关闭时消解；若 Lead 未复审直接 `tw-unit finish`，告警继续保留可见（可标注“已接受风险”），绝不静默掩盖。 |
+| `rework_high` | 同一活跃包的有效返工次数 ≥ 2 | 首跑、启动失败、重复投递、审查重跑不计；已有有效终审席时提示结合终审分诊或核对边界，不再催派局部 `expert`。仅告警，不锁重试。 |
+| `unreviewed_done` | 写包经 `tw-unit finish` 结案但尚无针对其最新 `deliveryId` 的有效非作者审查（**不限审查模式**，`single` / 历史 `cross` / `expert` / `final_expert` 的有效独立审查均可消除，但不免除再次直派 `expert` 时的常规审查理由检查） | 看板及收尾汇报显式标明未独立审查，对用户透明。 |
+| `final_expert_pending` | 活跃包非空；`none` 时仅全 `done` 提醒，已有终审但未批准时全为 `done`/`reviewing` 即提示，`approved` 不提示 | 常驻 `finalExpertStatus` 与 `finalExpertReviewId`；按序提示先收口租约/写者、等待本轮、连续有效打回 ≥ 2 轮则分诊，否则覆盖全部已交卷活跃包派审。批准仍要求最新轮完整收口、目标与当前最新交付一致、未过期、有效非作者席齐全且全席批准、P0/P1 为零。 |
+| `open_critical_findings` | `P0/P1` 尚未被较晚发起的干净复审消解；复审可覆盖受影响包最新交付，或覆盖已 `done` 的关联 `fix` 包最新交付 | 保留问题包与 `reviewId`；终审未闭环为警告，不推断已接受风险。定向返工交卷后直接联合复验，无需重复 `single`；连续有效打回 ≥ 2 轮暂停重复返工，转 Lead 分诊。确认误报、越界或非红线可接受风险可明示依据和未批准事实后收尾，不消警、不改判。 |
 | `dependency_cancelled` | 某活跃包前置依赖列表中的包已被 `cancelled` | 提醒 Lead 修改 `dependsOn` 或在 `run` 时用 `force + reason` 绕过。 |
 | `station_coverage_weak` | `reviewer` / `expert` 未显式配置，或全局可区分独立模型 `< 3` 个 | `tw-board` 与配置检查显式提醒用户补充独立模型配置，保障异构审查质量。 |
 
@@ -258,7 +262,7 @@ bin/
 | :--- | :--- | :--- |
 | **`tw-board`** | Lead / 观察者 | 只读查询：在线模型目录与合并花名册 + 活跃任务、单任务 Markdown 拓扑看板、或外置报告分页读取。 |
 | **`tw-unit`** | Lead | 包拓扑管理：批量/单条 `add`、`update`，显式结案 `finish`，以及 `cancel`；支持增量回吐变更结果。 |
-| **`tw-dispatch`** | Lead | 调度与安全控制：`run`（支持 `inlineUnit` 一步直派与 `modelOverride`）、`review`（单审/多视角交叉审/专家终裁）、`stop`、`unlock`。 |
+| **`tw-dispatch`** | Lead | 调度与安全控制：`run`（支持 `inlineUnit` 与 `modelOverride`）、`review`（常规 `single`[支持显式多席] / 局部 `expert` 裁决 / 覆盖全部已交卷活跃包的 `final_expert`）、`stop`、`unlock`。 |
 | **`tw-submit`** | 所有协作成员 | 统一交卷出口：无论调研、方案、编码还是审查/专家结论，均通过同一入口凭真实绑定身份与 `attemptId` 提交。 |
 
 ### 5.2 各工具详细契约（拟议 Schema）
@@ -266,8 +270,8 @@ bin/
 #### 1. `tw-board`（只读查询）
 - **入参**：
   - `{}` 或 `{ projectRoot? }`：返回① 各在线宿主的可用模型目录（用于 `agent-*` 直派或 `modelOverride`）；② 合并后的 `stations` 花名册（含缺项及 `< 3` 区分模型提醒 `station_coverage_weak`）；③ 若传 `projectRoot`，附带当前项目活跃任务列表。
-  - `{ projectRoot, taskId }`：严守**纯只读**约定——若检测到存在非本进程当前内存托管的遗留 `running` 会话，可按需调用 `runner.inspect` 获取实时存活观察，但**仅在返回的实时告警与看板视图中展示异常及待恢复提示，绝不修改 `task.json`**（实际状态收敛由启动恢复流程或下一次 `tw-dispatch` 写操作在锁内完成），确保与外部 UI 复用 `projectBoard(task)` 的结果完全一致。生成包含实时 `alerts` 与 `L0 / L1 / L2...` 拓扑层级的 **标准 GFM Markdown 表格**。
-  - `{ projectRoot, taskId, reportId, offset?, limit? }`：按段读取 `reports/<reportId>.md` 外置正文。
+  - `{ projectRoot, taskId }`：严守**纯只读**约定——若检测到存在非本进程当前内存托管的遗留 `running` 会话，可按需调用 `runner.inspect` 获取实时存活观察，但**仅在返回的实时告警与看板视图中展示异常及待恢复提示，绝不修改 `task.json`**（实际状态收敛由启动恢复流程或下一次 `tw-dispatch` 写操作在锁内完成），确保与外部 UI 复用 `projectBoard(task)` 的结果完全一致。投影顶部常驻只读派生字段 `finalExpertStatus`（`none | running | changes_requested | failed | stale | approved`）与 `finalExpertReviewId`，包行模型透出 `latestReportPath`、`latestReviewReportPaths` 与带 `@effort` 的 `modelLabel`，生成包含实时 `alerts` 与 `L0 / L1 / L2...` 拓扑层级的 **标准 GFM Markdown 表格**。
+  - `{ projectRoot, taskId, reportId, offset?, limit? }`：按段读取 `reports/<reportId>.md` 外置正文，`offset`（从 0 起）与 `limit`（默认 `12000`、上限 `48000`）单位均为 **UTF-16 字符数（码元），非行数**；本地具备读文件工具时可直接读取 `reportPath`（同步透传于 `settleAttempt`、唤醒事件与看板行）；当 `truncated && limit < 2000` 时在页眉附带单位防误用提示。
 - **明确裁剪**：不使用 ASCII 树状图；不提供 `format: "json"` 参数，也不写 `board.json` 中间缓存——AGY 右侧栏等可视化面板直接复用只读投影函数 `projectBoard(task)` 读取 `task.json`。
 
 #### 2. `tw-unit`（包拓扑与结案管理）
@@ -288,11 +292,11 @@ bin/
 #### 3. `tw-dispatch`（调度、多席审查与租约控制）
 - **入参**：
   - `action: "run"`：`{ projectRoot, taskId, unitId?, inlineUnit?, station?, modelOverride?, force?, reason?, followupToSessionId? }`
-    - `inlineUnit` 支持小任务一步建包并起跑（重名即报错拒绝）。
+    - `inlineUnit` 支持小任务一步建包并起跑（重名即报错拒绝）；`modelOverride` 默认省略以沿用工位预设（含 `effort`），确需覆盖时按宿主能力传入——支持独立 `effort` 的宿主（如 DSH）按需传 `provider/model@effort` 或带 `effort` 对象，**AGY 宿主使用带强度后缀的精确模型 ID 且禁止另传独立 `effort`（否则报 `AGY_EFFORT_UNSUPPORTED`）**；显式缺 `effort` 时不隐式回填。
     - **防崩溃两段落盘与最小补偿**：在锁内先行生成递增 `attemptId` 预置 `prepared` 记录并抢占 `writeLeases`，再释放锁调 `Runner.launch` 异步回填 `sessionRef`（状态机 `prepared -> launching -> running -> settled | unknown`）。启动结果按三类处理：① `rejected`（确认未起）-> 锁内撤销预占、恢复原态且**不计返工**；② `unknown` 且已有 `sessionRef` -> 保留租约按原会话 `inspect` 对账；③ `unknown` 且未拿到 `sessionRef`（如 AGY 创建超时 `AGY_CREATE_UNKNOWN`）-> 写包转 `blocked + retired_unsafe`，给出宿主核查指引，核实后走既有 `unlock` 恢复（禁止盲目自动重投）。
-  - `action: "review"`：`{ projectRoot, taskId, targetUnitIds, mode: "single" | "cross" | "expert", stations?, models?, focus?, contextFiles? }`
-    - 自动冻结每个目标包当前的 `latestDeliveryId`，建立多包联审目标集 `targets: [{ unitId, deliveryId }]`。
-    - 为每位审查者分配唯一 `seatId` 与独立 `attemptId`，并注入带 `reviewId` 的审查上下文；严禁匹配任意历史 `authorSessionIds`。
+  - `action: "review"`：`{ projectRoot, taskId, targetUnitIds?, mode?: "single" | "expert" | "final_expert", stations?, models?, focus?, contextFiles?, reason?, fresh?, followup?, followupReviewId?, seatSessionIds? }`
+    - **三模式与目标**：`single` 常规非作者审查（默认单席、异构优先，显式 `stations`/`models` 可多席）；`expert` 局部专家裁决（理由软拦截见 §3.1）。两者均须传非空 `targetUnitIds`，否则报 `INVALID_PARAMS`；历史 `cross` 兼容为 `single`。`final_expert` 默认全 `done` 后冷启首审，实际准入与全量目标见 §3.1；打回后定向返工交卷即按准入直接联合复验，不重复 `single`，批准后再 `finish` 待结案包。`models` 默认走工位预设；显式覆盖遵循宿主 `effort` 规则（AGY 禁传独立 `effort`，否则报 `AGY_EFFORT_UNSUPPORTED`），不隐式回填。
+    - **冻结目标与统一复验上下文**：冻结 `targets: [{ unitId, deliveryId }]`，逐席分配 `seatId`/`attemptId`，注入 `reviewId` 并排除历史作者。复审默认续原席，可显式指定 `followupReviewId`/`seatSessionIds`；`fresh: true` 仅强制新开，与显式续派互斥。锁内按同模式族（`single`/历史 `cross` 同族，局部与终审专家各自独立）及目标交集倒查，跳过无有效结论的轮次，遇历史完整干净批准截断，否则取最近有效打回为锚，不因过期丢弃。三模式的新席与续席均带错题本（打回席与交付差异，不代表当前批准、不落盘）；近期报告索引仍仅新席可见。终审有锚时用定向复验替换全局首审指令，只核原阻塞闭环、期间改动直接影响与新增包。回显 `review.seats[].modelLabel`（含 `@effort`），结算与唤醒透传 `reportId`/`reportPath`。
   - `action: "stop"`：`{ projectRoot, taskId, unitId, reason }`
     - 立即撤销目标包当前活跃 `attemptId` 的提交资格，向 Runner 发送 `cancel(sessionRef)`，有写界者置 `blocked` + `retired_unsafe`。若 Runner 返回 `hostStopRequired: true`（如 AGY），明示要求在宿主 UI 手动停止，绝不假装已停写。
   - `action: "unlock"`：`{ projectRoot, taskId, unitId, verificationNote }`
@@ -328,7 +332,7 @@ bin/
 | `scout` | 轻量只读探索、代码定位、资料归纳 | 高速低成本模型（如 `<fast-scout-model>`） |
 | `architect` | 底层数据结构、分层设计、复杂排障分析 | 高推演与结构化设计模型（如 `<architect-model>`） |
 | `builder` | 编码实现、重构、单元测试与边改边测 | 代码执行与工具稳健模型（如 `<coder-model>`） |
-| `reviewer` | 非作者代码/方案审查、多视角异构交叉挑刺 | 建议配多个不同家族候选（如 `<reviewer-model-a>`, `<reviewer-model-b>`） |
+| `reviewer` | 非作者代码/方案审查、多视角异构独立审查 | 建议配多个不同家族候选（如 `<reviewer-model-a>`, `<reviewer-model-b>`） |
 | `expert` | 核心卡点或异构分歧时的最终技术裁决 | 高上限旗舰推理模型（如 `<expert-model>`） |
 | `default` *(可选)* | 未单独指定的普通工位（如 `scout`/`builder`）显式回落槽 | 通用平衡模型（如 `<default-workhorse-model>`） |
 
@@ -554,7 +558,7 @@ AGY 宿主配置片段：
   "reviews": {
     "rev-001": {
       "reviewId": "rev-001",
-      "mode": "cross",
+      "mode": "single",
       "targets": [{ "unitId": "base-types", "deliveryId": "del-001" }],
       "expectedSeats": 2,
       "stale": false,

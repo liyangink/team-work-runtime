@@ -710,6 +710,18 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     const listedNames = listRes.result.tools.map((t) => t.name)
     assert.equal(listedNames.length, 8)
     assert.deepEqual(listedNames, [...MCP_TOOL_NAMES])
+    const dispatchSchema = listRes.result.tools.find((t) => t.name === "tw-dispatch").inputSchema
+    assert.deepEqual(dispatchSchema.properties.mode.enum, ["single", "expert", "final_expert"])
+    assert.ok(!dispatchSchema.required.includes("targetUnitIds"))
+    assert.match(dispatchSchema.properties.targetUnitIds.description, /final_expert.*省略.*全部 done/)
+    for (const key of ["models", "modelOverride"]) {
+      assert.match(dispatchSchema.properties[key].description, /工位预设.*provider\/model@effort.*不回填/)
+    }
+    const boardSchema = listRes.result.tools.find((t) => t.name === "tw-board").inputSchema
+    for (const key of ["offset", "limit"]) {
+      assert.match(boardSchema.properties[key].description, /UTF-16.*非行数.*reportPath/)
+    }
+    assert.match(boardSchema.properties.limit.description, /12000.*48000/)
 
     const resList = await srv.handleJsonRpcMessage({ jsonrpc: "2.0", id: 4, method: "resources/list" })
     assert.equal(resList.result.resources[0].uri, "ui://twr/config.html")
@@ -850,6 +862,24 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     )
     const { task: savedTask } = await readTask(projectRoot, "t-mcp-1")
     assert.equal(savedTask.units["u-scout"].status, "reviewing")
+    const attemptId = dispRes.result.structuredContent.attemptId
+    const deliveredPath = savedTask.deliveries[savedTask.units["u-scout"].latestDeliveryId].reportPath
+    assert.ok(deliveredPath)
+    await srv.orchestrator.tickPollers()
+    const settled = wakes.filter((w) => w.event === "twr-attempt-settled" && w.attemptId === attemptId)
+    assert.equal(settled.length, 1)
+    assert.equal(settled[0].reportPath, deliveredPath)
+    assert.equal(settled[0].settlement.reportPath, deliveredPath)
+
+    currentCallerConv = "lead-conv-1"
+    const finish = await callMcpTool(srv, "tw-unit", { projectRoot, taskId: "t-mcp-1", action: "finish", unitId: "u-scout" })
+    assert.equal(finish.result.structuredContent.status, "done")
+    const final = await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "review", mode: "final_expert" })
+    assert.equal(final.result.structuredContent.ok, true)
+    const finalReview = final.result.structuredContent.review
+    assert.equal(finalReview.mode, "final_expert")
+    assert.deepEqual(finalReview.targets.map((t) => t.unitId), ["u-scout"])
+    assert.equal(finalReview.seats[0].modelLabel, "agy/gpt-5.3-codex")
 
     await srv.close()
   })
@@ -1072,7 +1102,7 @@ test("hosts/mcp 回归：双席并发防串台、旧轮防漂移、登记失败�
       jsonrpc: "2.0",
       id: 4,
       method: "tools/call",
-      params: { name: "tw-dispatch", arguments: { projectRoot, taskId: "t-race", action: "review", targetUnitIds: ["u1"], mode: "cross" } },
+      params: { name: "tw-dispatch", arguments: { projectRoot, taskId: "t-race", action: "review", targetUnitIds: ["u1"], mode: "single", stations: ["reviewer", "reviewer"] } },
     })
     assert.equal(revRes.result.structuredContent.ok, true)
     const revObj = revRes.result.structuredContent.review

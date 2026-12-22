@@ -1,8 +1,8 @@
 # team-work-runtime
 
-> DSH 与 Antigravity（AGY）跨平台多智能体协作 Harness（v4）：先讨论定边界，再按动态包静音自治推进；工位选模、非作者多席交叉审查、本地 `task.json` 全程留痕、随时中断恢复。
+> DSH 与 Antigravity（AGY）跨平台多智能体协作 Harness（v4）：先讨论定边界，再按动态包静音自治推进；工位选模、非作者独立审查与全局专家终审、本地 `task.json` 全程留痕、随时中断恢复。
 
-在 DSH 或 Antigravity 对话里说一句“设计并重构这个模块”或“交叉审查最近三天的改动”，`team-work` 会在你拍板需求边界后，由旗舰主控 **Lead** 自动拆解动态工作包（Unit），调度高性价比工程模型专才实施，再交给干净上下文中的异构审查者（`reviewer`）与专家（`expert`）把关挑刺；所有任务状态、写界租约与交付快照全部落在项目 `.team-work/tasks/<taskId>/` 目录，随时中断、随时原地恢复。
+在 DSH 或 Antigravity 对话里说一句“设计并重构这个模块”或“审查最近三天的改动”，`team-work` 会在你拍板需求边界后，由旗舰主控 **Lead** 自动拆解动态工作包（Unit），调度高性价比工程模型专才实施，再交给干净上下文中的异构审查者（`reviewer`）与专家（`expert`）把关挑刺；所有任务状态、写界租约与交付快照全部落在项目 `.team-work/tasks/<taskId>/` 目录，随时中断、随时原地恢复。
 
 ![TWR v4 极简协作闭环：动态包与原生 3+1 工具](<docs/assets/v4-unit-lifecycle.png>)
 
@@ -20,7 +20,7 @@ v4 在保留上述“**工位分工 + 上下文隔离 + 非作者审查**”核�
 - 🧩 **动态包（Unit）DAG 编排，原地增删改**：取消刚性“波次”与固定多阶段链。每个包依 `dependsOn` 自动形成 `L0 / L1...` 并行拓扑层级，运行途中随时可以新增修复包、调整依赖、局部重派或提前 `finish`/`cancel`，无需推倒重开。
 - ⚖️ **六工位异构专才（Stations）**：废弃旧三档 `tiers`，改用 `scout / architect / builder / reviewer / expert / default` 六个清晰工位——让会说人话的旗舰模型坐镇 Lead 对话拆包，把只读检索、结构设计、繁重编码、多视角挑刺与关键终裁派给最适配的异构模型。
 - 🛡️ **同任务写界互斥与可确认越界拒收**：同任务内所有写包通过 `writeLeases` 校验物理路径（含 macOS 大小写与软链解析）独占并行；`tw-submit` 强核 `changedFiles` 白名单，越界交付当场拦回。支持 `stop` 撤权并置 `retired_unsafe` 安全锁，核实停写后经 `unlock` 解锁恢复。
-- 👥 **非作者物理隔离与多席交叉审查**：系统持久化追踪每个包的 `authorSessionIds` 与 `authorModels`，硬性拦截任何历史作者自审；支持 `single / cross / expert` 三类审查，独立标出 `P0 / P1 / P2` 分级缺陷，并按 `affectedUnitIds` 仅唤醒受影响包原地返修。
+- 👥 **非作者物理隔离与三语义审查**：系统持久化追踪每个包的 `authorSessionIds` 与 `authorModels`，硬性拦截任何历史作者自审；提供 `single / expert / final_expert` 三语义审查（默认单席异构 `single` 避开作者模型家族、局部 `expert` 定调/裁决、全包结案后冷视角 `final_expert` 全局终审，并保留特定场景显式多席并发能力），独立标出 `P0 / P1 / P2` 分级缺陷，按 `affectedUnitIds` 仅唤醒受影响包原地返修。
 - 🪶 **内容双向零搬运**：输入通过 `contextFiles` 按路径引用与字节摘要（`contextDigest`）追踪漂移，不再跨工具反复拷贝整份方案正文；成员已落盘项目文件时，`tw-submit` 直接传 `reportPath` 校验证据摘要，只读报告传 `reportMarkdown` 外置落盘，省掉二次序列化开销。
 - 🔗 **DSH 原生 + AGY 跨平台混编**：全仓仅一套通用引擎 `runtime/ + transport/ + core/`。DSH 端同进程原生直调（零 MCP）；AGY 端经标准 Stdio `tw-mcp` 挂载 8 个精简工具，既可派发 AGY 原生会话，也可联动本机 DSH（ACP）并在右侧 `TWR 成员` 面板实时观战、结项自动唤醒原对话。
 - 💤 **全量本地留痕，冷重启可对账**：所有任务态原子提交至 `<项目根>/.team-work/tasks/<taskId>/task.json`，附纯追加审计流 `history.jsonl` 与外置长文 `reports/*.md`；进程中断或重启后，`tw-board` 与冷对账逻辑自动核验在途会话并保护现场。
@@ -131,7 +131,7 @@ v4 彻底废除了复杂的旧 `tw` CLI 命令行控制面，所有核心能力�
 | --- | --- | --- | --- |
 | **协作看板** | `tw-board` | Lead / 观察者 | 只读查询在线模型与合并花名册（含软告警，支持 `refresh: true` 强刷）、当前项目任务列表、单任务 GFM Markdown 拓扑看板及外置报告分段读取（顺带返回任务状态摘要，不修改任务态）。 |
 | **动态拓扑** | `tw-unit` | Lead | `add` / `update` / `finish` / `cancel` 管理动态包与 `dependsOn`（硬检无环、批量返回增量视图、仅结案与作废推进终态）。 |
-| **调度控制** | `tw-dispatch` | Lead | `run`（支持 `inlineUnit` 一步建包起跑、`followupToSessionId` 原会话续派及 `modelOverride`）、`review`（`single \| cross \| expert` 多席隔离审查与原席复审续派）、`stop`（撤权置 `retired_unsafe`）、`unlock`（核验停写后解锁）。 |
+| **调度控制** | `tw-dispatch` | Lead | `run`（支持 `inlineUnit` 一步建包起跑、`followupToSessionId` 原会话续派及 `modelOverride`）、`review`（`single \| expert \| final_expert` 三语义隔离审查，默认单席异构且支持特定场景显式多席与原席复审续派）、`stop`（撤权置 `retired_unsafe`）、`unlock`（核验停写后解锁）。 |
 | **统一交卷** | `tw-submit` | 全部协作成员 | Owner 交付或阻塞回报、Reviewer/Expert 审查结论的**唯一交卷出口**；强绑定 `attemptId`，校验 `writeScope` 与 `changedFiles`，支持 `reportPath \| reportMarkdown` 零搬运。 |
 | **自由探索** | `agent-dispatch` / `agent-status` | Lead（仅 MCP 端） | 不建 TWR 任务的轻量异构派发控制（`spawn` 支持顶层扁平单任务与批量 `tasks`、`followup` 追问、`cancel` 取消）与纯只读状态/结果查询（`status` / `result`；严格隔离禁止操作已受 `tw-dispatch` 托管的 `managed` 会话）。 |
 | **配置中心** | `tw-config-open` / `tw-app-config` | Lead（仅 MCP 端） | 打开 AGY 图形化工位配置 App（SEP-1865）及底层状态读写（DSH 侧直接在客户端插件设置页编辑，不额外占用工具槽位）。 |
@@ -182,13 +182,13 @@ Lead：需求与边界清晰，开启任务 auth-billing-v4：
         L0: u-billing（writeScope: ["src/billing/"]）
         L1: u-integrate（dependsOn: ["u-auth", "u-billing"]）
       ① tw-dispatch run 并发派发 L0 的 u-auth 与 u-billing（物理写租约互斥并行）。
-      ② 两包交卷后，调用 tw-dispatch review(mode: "cross") 派发两席异构交叉审查：
+      ② 两包交卷后，调用 tw-dispatch review(mode: "single") 派发默认单席异构审查（特定场景可按需显式多席）：
          - u-auth 通过独立审查；
          - 审查者报告 u-billing 存在 P1 幂等锁缺失（affectedUnitIds: ["u-billing"]）。
-      ③ Lead 保持 u-auth 冻结不重跑，仅对 u-billing 续派原会话定点修复并通过复审，
-         再调用 tw-unit finish 结案 L0、自动解锁推进 L1 联调。
+      ③ Lead 保持 u-auth 冻结不重跑，仅对 u-billing 续派原会话定点修复并通过原席复审，
+         再调用 tw-unit finish 结案 L0、自动解锁推进 L1 联调；全部包 done 后冷启动 final_expert 全局终审。
 
-Lead：◀ 向你汇报最终改动范围、交叉审查闭环与单测结果，请确认。
+Lead：◀ 向你汇报最终改动范围、独立审查与终审闭环及单测结果，请确认。
 ```
 
 ![动态包 DAG 拓扑、同任务写租约互斥与按包定点返工](<docs/assets/v4-dag-selective-rework.png>)

@@ -10,12 +10,20 @@ import {
   resolveProjectRoot,
 } from "../core/path-guard.mjs"
 import {
+  compareReviewNewestFirst,
   computeRosterCoverageAlert,
+  findInFlightOwner,
+  formatRosterModel,
+  hasValidRegularReview,
+  isDeliveredUnitStatus,
+  isInFlightState,
+  parseSeq,
   projectBoard,
   renderBoardMarkdown,
   renderBoardRosterMarkdown,
   renderReportSliceMarkdown,
   renderUnitDeltaMarkdown,
+  reviewHistoryFacts,
   stableHostIdentity,
 } from "./board.mjs"
 import { assertAcyclic, assertDependenciesSatisfied, normalizeDependsOn } from "./dag.mjs"
@@ -40,10 +48,35 @@ const DEFAULT_KIND_TO_STATION = Object.freeze({
   fix: "builder",
 })
 
-const IN_FLIGHT_STATES = new Set(["prepared", "launching", "running", "unknown"])
 const SUBMITTABLE_STATES = new Set(["prepared", "launching", "running", "unknown"])
 const UNOBSERVED_STATES = new Set(["missing", "unknown_no_session", "unknown", "error"])
 const ACTIVE_LAUNCH_KEYS = new Set()
+
+function isExpertMode(mode) {
+  return mode === "expert" || mode === "final_expert"
+}
+
+// 终审只能覆盖任务锁内当前全部已交卷活跃包的冻结交付。
+function resolveFinalExpertTargetsInLock(task, requestedIds) {
+  const notReady = (message) => new StoreError("FINAL_EXPERT_NOT_READY", message)
+  const active = Object.values(task.units ?? {}).filter((u) => u.status !== "cancelled")
+  const undelivered = active.filter((u) => !isDeliveredUnitStatus(u.status))
+  if (!active.length || undelivered.length) {
+    throw notReady(`终审要求至少一个活跃包且所有活跃包均已交卷（done 或 reviewing）；未交卷：${undelivered.map((u) => u.id).join(", ") || "无活跃包"}`)
+  }
+  const leases = Object.keys(task.writeLeases ?? {})
+  if (leases.length) throw notReady(`请先收口未释放的写租约：${leases.join(", ")}`)
+  const owner = findInFlightOwner(task)
+  if (owner) throw notReady(`请等待在途执行实例 ${owner.attemptId} 收口后再发起终审`)
+  const deliveredIds = active.map((u) => u.id).sort()
+  if (!requestedIds.length) return deliveredIds
+  const missing = deliveredIds.filter((id) => !requestedIds.includes(id))
+  const extra = requestedIds.filter((id) => !deliveredIds.includes(id))
+  if (missing.length || extra.length) {
+    throw notReady(`终审目标须恰好覆盖全部已交卷活跃包（缺少：${missing.join(", ") || "无"}；多传：${extra.join(", ") || "无"}），请补齐或省略 targetUnitIds`)
+  }
+  return requestedIds
+}
 
 const ALLOWED_UNIT_FIELDS = Object.freeze([
   "id",
@@ -245,7 +278,7 @@ function collectProtectedTokens(t, { excludeAttemptIds = [], extraProtectedAttem
     const isCurrentlyActive =
       extraProtected.has(att.attemptId) ||
       (!excluded.has(att.attemptId) &&
-        (IN_FLIGHT_STATES.has(att.transportState) || activeLeaseAttempts.has(att.attemptId)))
+        (isInFlightState(att.transportState) || activeLeaseAttempts.has(att.attemptId)))
     if (!isCurrentlyActive) continue
     const keys = [
       att.sessionKey,
@@ -531,8 +564,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
         taskId: { type: "string", description: "任务 ID" },
         reportId: { type: "string", description: "外置报告 ID（如 rpt-xxx、attemptId 或 deliveryId）" },
         refresh: { type: "boolean", description: "是否强制刷新在线模型列表与花名册缓存" },
-        offset: { type: "integer", minimum: 0 },
-        limit: { type: "integer", minimum: 1, maximum: 48000 },
+        offset: { type: "integer", minimum: 0, description: "从 0 开始的 UTF-16 字符数（码元）偏移，非行数；有本地读文件工具时可直接读取 reportPath" },
+        limit: { type: "integer", minimum: 1, maximum: 48000, description: "每页 UTF-16 字符数（码元），非行数；默认 12000，上限 48000，也可直接读取 reportPath" },
       },
     },
   },
@@ -559,7 +592,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: "tw-dispatch",
     description:
-      "调度、多席审查与租约控制：run（含 inlineUnit 一步直派）、review（single/cross/expert 排除全部历史作者，支持 followup 复审续派）、stop（撤权设危险锁）、unlock（人工核验解锁）。",
+      "调度、非作者审查与租约控制：run（含 inlineUnit 一步直派）、review（single 常规审查、expert 局部专家裁决、final_expert 最终全局专家终审，均排除全部历史作者并支持 followup）、stop（撤权设危险锁）、unlock（人工核验解锁）。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -571,21 +604,25 @@ export const TOOL_DEFINITIONS = Object.freeze([
         unitId: { type: "string" },
         inlineUnit: UNIT_SPEC_SCHEMA,
         station: { type: "string" },
-        modelOverride: { oneOf: [{ type: "object" }, { type: "string" }] },
+        modelOverride: {
+          description: "默认省略，使用工位预设（含 effort）；确需覆盖时传完整 provider/model@effort 或对象，显式省略 effort 不回填",
+          oneOf: [{ type: "object" }, { type: "string" }],
+        },
         force: { type: "boolean" },
         reason: { type: "string" },
         followupToSessionId: { type: "string", description: "run 时显式指定要续派的受管会话 sessionKey；不可与 fresh: true 同传" },
-        fresh: { type: "boolean", description: "run 返工时强制新开干净会话，不自动续派原写者" },
-        targetUnitIds: { type: "array", items: { type: "string" } },
-        mode: { type: "string", enum: ["single", "cross", "expert"] },
+        fresh: { type: "boolean", description: "run/review 强制新开干净会话，不续派" },
+        targetUnitIds: { type: "array", items: { type: "string" }, description: "常规审查和局部专家裁决需非空；final_expert 可省略或传空数组以覆盖全部 done 与 reviewing 包；所有活跃包须已交卷，显式非空时须恰好全覆盖" },
+        mode: { type: "string", enum: ["single", "expert", "final_expert"] },
         stations: { type: "array", items: { type: "string" } },
         models: {
+          description: "默认省略，使用工位预设（含 effort）及适用的异构选模；确需覆盖时传完整 provider/model@effort 或对象的数组（也可为 JSON 字符串），显式省略 effort 不回填",
           oneOf: [
             { type: "array", items: { oneOf: [{ type: "string" }, { type: "object" }] } },
             { type: "string" },
           ],
         },
-        followup: { type: "boolean", description: "true 时要求续派：run 未指定 sessionKey 时查找同包原写者，找不到则报错；review 时续派既有非作者审查席位" },
+        followup: { type: "boolean", description: "run 返工/review 复审默认尝试续派；true 强制续派，找不到则报错" },
         followupReviewId: { type: "string", description: "复审续派时指定参考的既有 reviewId" },
         seatSessionIds: { type: "array", items: { type: "string" }, description: "复审续派时显式指定的既有审查席位 sessionKey 列表" },
         focus: { type: "string" },
@@ -701,11 +738,7 @@ function isReviewStaleForReports(review, units) {
 
 function collectRecentReviewReports(t, targetIds, limit = 5) {
   const targetIdSet = new Set(targetIds)
-  const reviews = Object.values(t.reviews ?? {}).sort((a, b) => {
-    const revDiff = (b.createdRevision ?? 0) - (a.createdRevision ?? 0)
-    if (revDiff !== 0) return revDiff
-    return compareAttemptOrder(b.reviewId, a.reviewId)
-  })
+  const reviews = Object.values(t.reviews ?? {}).sort(compareReviewNewestFirst)
   const reports = []
   const seenPaths = new Set()
   for (const rev of reviews) {
@@ -731,6 +764,57 @@ function collectRecentReviewReports(t, targetIds, limit = 5) {
     }
   }
   return reports
+}
+
+function collectUnitChanges(task, targetIds, anchor) {
+  const anchorDeliveries = new Map((anchor.targets ?? []).map(({ unitId, deliveryId }) => [unitId, deliveryId]))
+  const deliveries = Object.entries(task.deliveries ?? {})
+    .map(([id, delivery]) => ({ seq: parseSeq(id, "del"), delivery }))
+    .sort((a, b) => a.seq - b.seq)
+  return targetIds.map((unitId) => {
+    const unit = task.units[unitId]
+    const fromDeliveryId = anchorDeliveries.get(unitId) ?? null
+    const toDeliveryId = unit.latestDeliveryId
+    const current = task.deliveries?.[toDeliveryId]
+    const kind = !anchorDeliveries.has(unitId) ? "new_unit" : fromDeliveryId === toDeliveryId ? "unchanged" : "updated"
+    let changedFiles = []
+    if (kind === "new_unit") changedFiles = [...(current?.changedFiles ?? [])]
+    if (kind === "updated") {
+      const fromSeq = parseSeq(fromDeliveryId, "del")
+      const toSeq = parseSeq(toDeliveryId, "del")
+      changedFiles = [...new Set(deliveries.flatMap(({ seq, delivery }) =>
+        delivery.unitId === unitId && seq > fromSeq && seq <= toSeq ? delivery.changedFiles ?? [] : [],
+      ))]
+    }
+    return {
+      unitId, kind, fromDeliveryId, toDeliveryId, changedFiles,
+      reportPath: current?.reportPath || null,
+      summary: unit.latestSummary ?? "",
+    }
+  })
+}
+
+/** 从冻结目标推导临时复验上下文；历史打回只作参考，不参与当前审批。 */
+function collectRecheckContext(task, { mode, targetIds }) {
+  const targetSet = new Set(targetIds)
+  const sameMode = (previous) => previous === mode || (mode === "single" && previous === "cross")
+  const reviews = Object.values(task.reviews ?? {}).sort(compareReviewNewestFirst)
+  for (const review of reviews) {
+    if (!sameMode(review.mode) || !(review.targets ?? []).some(({ unitId }) => targetSet.has(unitId))) continue
+    const { verifiedSeats, cleanApproved } = reviewHistoryFacts(task, review)
+    if (cleanApproved) return null
+    const blockingSeats = verifiedSeats.filter((s) => s.verdict === "changes_requested").map((s) => ({
+      seatId: s.seatId,
+      summary: s.summary ?? "",
+      reportPath: s.reportPath || null,
+      severityCounts: { ...(s.severityCounts ?? { p0: 0, p1: 0, p2: 0 }) },
+      affectedUnitIds: [...(s.affectedUnitIds ?? [])],
+    }))
+    if (blockingSeats.length) {
+      return { anchorReviewId: review.reviewId, mode, blockingSeats, unitChanges: collectUnitChanges(task, targetIds, review) }
+    }
+  }
+  return null
 }
 
 function findSessionSecurityIssuesInLock(t, sk) {
@@ -773,15 +857,76 @@ function resolveOwnerFollowupInLock(t, unitId, { station, modelOverride }) {
       session.sessionKey !== latest.sessionKey || !stableHostIdentity(session, latest.sessionKey) ||
       (station && (typeof station !== "string" || station.trim() !== session.station))) return null
   const { relatedAttempts, unsafe } = findSessionSecurityIssuesInLock(t, latest.sessionKey)
-  if (unsafe || relatedAttempts.some((a) => a.launchPending === true || IN_FLIGHT_STATES.has(a.transportState))) return null
+  if (unsafe || relatedAttempts.some((a) => a.launchPending === true || isInFlightState(a.transportState))) return null
   return session
+}
+
+// 自动续派以每轮实际角色为准；会话 station 可能仍保留首次派发工位。
+function reviewSeatRole(att, seat, review, session) {
+  if (att && ((att.reviewId != null && (att.reviewId !== review?.reviewId || !seat)) ||
+      (att.seatId != null && att.seatId !== seat?.seatId) ||
+      (seat && (seat.attemptId !== att.attemptId || (att.sessionKey != null && att.sessionKey !== seat.sessionKey))))) return null
+  if (att?.role != null) return att.role
+  if (seat?.role != null) return seat.role
+  if (review?.mode != null) {
+    if (isExpertMode(review.mode)) return "expert"
+    if (review.mode === "single" || review.mode === "cross") return "reviewer"
+    return null
+  }
+  return session?.station === "reviewer" || session?.station === "expert" ? session.station : null
+}
+
+// 先按模式、目标和席数定位最近一轮；任一原席不健康就整轮新开，不回捞旧轮。
+function resolveAutoReviewFollowupPlanInLock(t, { mode, defaultSeatCount, targetIds, targetAuthorTokens, expectedRole, stations }) {
+  const hasStations = stations?.length > 0
+  if (hasStations && stations.some((station) => station !== expectedRole)) return null
+
+  const allowsMode = (previousMode) => previousMode === mode || (mode === "single" && previousMode === "cross")
+  const reviewsDesc = Object.values(t.reviews ?? {}).sort(compareReviewNewestFirst)
+  const original = reviewsDesc.find((review) => {
+    if (!allowsMode(review.mode) || review.seats?.length !== defaultSeatCount ||
+        (review.expectedSeats != null && review.expectedSeats !== defaultSeatCount)) return false
+    return mode === "final_expert" || targetIds.every((id) => review.targets?.some((target) => target.unitId === id))
+  })
+  if (!original) return null
+
+  const seenHosts = new Set()
+  const plans = []
+  for (const [index, seat] of original.seats.entries()) {
+    const sk = seat.sessionKey
+    const session = t.sessions?.[sk]
+    const hostIdentity = stableHostIdentity(session, sk)
+    if (!sk || session?.mode !== "managed" || session.status !== "completed" ||
+        session.sessionKey !== sk || !hostIdentity || seenHosts.has(hostIdentity) ||
+        (hasStations && session.station !== stations[index])) return null
+    if (extractScopedTokens(sk, session).some((tok) => targetAuthorTokens.has(tok))) return null
+
+    const originalAttempt = t.attempts?.[seat.attemptId]
+    if (seat.status !== "completed" || originalAttempt?.transportState !== "settled" || originalAttempt.sessionKey !== sk ||
+        reviewSeatRole(originalAttempt, seat, original, session) !== expectedRole) return null
+    const { relatedAttempts, unsafe } = findSessionSecurityIssuesInLock(t, sk)
+    if (unsafe || relatedAttempts.some((att) => att.launchPending === true || isInFlightState(att.transportState))) return null
+
+    // 最近一次实际运行可能属于另一目标子集，须独立核验结算、席位和模式。
+    const latest = relatedAttempts.findLast((att) => att.transportState !== "rejected")
+    if (latest?.transportState !== "settled") return null
+    const latestReview = latest.reviewId != null ? t.reviews?.[latest.reviewId] :
+      reviewsDesc.find((review) => review.seats?.some((s) => s.attemptId === latest.attemptId))
+    const latestSeat = latestReview?.seats?.find((s) => s.attemptId === latest.attemptId)
+    if (!allowsMode(latestReview?.mode) || latestSeat?.status !== "completed" ||
+        reviewSeatRole(latest, latestSeat, latestReview, session) !== expectedRole) return null
+
+    seenHosts.add(hostIdentity)
+    plans.push({ sessionKey: sk, session, prevAttemptId: latest.attemptId, prevSessionStatus: session.status })
+  }
+  return { resolvedFromReviewId: original.reviewId, plans }
 }
 
 function resolveReviewFollowupPlanInLock(
   t,
-  { targetIds, excludedSessions, followupReviewId = null, seatSessionIds = null, parsedModels = null, stations = null },
+  { targetIds, excludedSessions, expectedRole, followupReviewId = null, seatSessionIds = null, parsedModels = null, stations = null,
+    autoFollowup = false, mode, defaultSeatCount },
 ) {
-  const targetIdSet = new Set(targetIds)
   const targetAuthorTokens = new Set()
   for (const uid of targetIds) {
     for (const tok of collectUnitAuthorIdentities(t, uid)) targetAuthorTokens.add(tok)
@@ -789,7 +934,11 @@ function resolveReviewFollowupPlanInLock(
   for (const sid of excludedSessions) {
     for (const tok of extractScopedTokens(sid, t.sessions?.[sid])) targetAuthorTokens.add(tok)
   }
+  if (autoFollowup) {
+    return resolveAutoReviewFollowupPlanInLock(t, { mode, defaultSeatCount, targetIds, targetAuthorTokens, expectedRole, stations })
+  }
 
+  const targetIdSet = new Set(targetIds)
   let resolvedFromReviewId = null
   let followupSessionKeys = []
 
@@ -817,11 +966,7 @@ function resolveReviewFollowupPlanInLock(
     resolvedFromReviewId = refRev.reviewId
     followupSessionKeys = keys
   } else {
-    const reviewsDesc = Object.values(t.reviews ?? {}).sort((a, b) => {
-      const revDiff = (b.createdRevision ?? 0) - (a.createdRevision ?? 0)
-      if (revDiff !== 0) return revDiff
-      return compareAttemptOrder(b.reviewId, a.reviewId)
-    })
+    const reviewsDesc = Object.values(t.reviews ?? {}).sort(compareReviewNewestFirst)
     for (const rev of reviewsDesc) {
       const overlaps = (rev.targets ?? []).some((tg) => targetIdSet.has(tg.unitId))
       if (!overlaps) continue
@@ -835,6 +980,13 @@ function resolveReviewFollowupPlanInLock(
         if (extractScopedTokens(sk, sess).some((tok) => targetAuthorTokens.has(tok))) continue
         const sec = findSessionSecurityIssuesInLock(t, sk)
         if (sec.unsafe) continue
+        if (reviewSeatRole(t.attempts?.[seat.attemptId], seat, rev, sess) !== expectedRole) continue
+        const latest = sec.relatedAttempts.findLast((att) => att.transportState !== "rejected")
+        if (!latest) continue
+        const latestReview = latest.reviewId != null ? t.reviews?.[latest.reviewId] :
+          reviewsDesc.find((r) => (r.seats ?? []).some((s) => s.attemptId === latest.attemptId))
+        const latestSeat = latestReview?.seats?.find((s) => s.attemptId === latest.attemptId)
+        if (reviewSeatRole(latest, latestSeat, latestReview, sess) !== expectedRole) continue
         keys.push(sk)
       }
       if (keys.length > 0) {
@@ -876,7 +1028,7 @@ function resolveReviewFollowupPlanInLock(
       throw new StoreError("SESSION_BUSY", `审查会话 ${sk} 仍在运行中，禁止并发续派`)
     }
     const hasInFlightAttempt = Object.values(t.attempts ?? {}).some(
-      (a) => a && a.sessionKey === sk && IN_FLIGHT_STATES.has(a.transportState),
+      (a) => a && a.sessionKey === sk && isInFlightState(a.transportState),
     )
     if (hasInFlightAttempt) {
       throw new StoreError("SESSION_BUSY", `审查会话 ${sk} 尚有未结算轮次，禁止并发续派`)
@@ -914,7 +1066,7 @@ function restoreFollowupSessionOnCancelInLock(t, att, seat, followupMeta) {
   const sKey = att.sessionKey
   if (!sKey || !t.sessions?.[sKey]) return
   const hasOtherInFlight = Object.values(t.attempts ?? {}).some(
-    (other) => other && other.attemptId !== att.attemptId && other.sessionKey === sKey && IN_FLIGHT_STATES.has(other.transportState),
+    (other) => other && other.attemptId !== att.attemptId && other.sessionKey === sKey && isInFlightState(other.transportState),
   )
   if (!hasOtherInFlight) {
     t.sessions[sKey].status = followupMeta.prevSessionStatus ?? "completed"
@@ -940,7 +1092,7 @@ function buildBoardTaskSummary(task, fallbackTaskId) {
   const activeUnits = allUnits.filter((u) => u?.status !== "cancelled")
   const completed = activeUnits.length > 0 && activeUnits.every((u) => u.status === "done")
   const activeAttemptCount = Object.values(task.attempts ?? {}).filter(
-    (a) => a && IN_FLIGHT_STATES.has(a.transportState),
+    (a) => a && isInFlightState(a.transportState),
   ).length
   const openReviewCount = Object.values(task.reviews ?? {}).filter(
     (r) => r && r.resolved !== true,
@@ -1035,7 +1187,7 @@ function resetRejectedSessionStatusInLock(t, att) {
   const sKey = att?.sessionKey
   if (!sKey || t.sessions?.[sKey]?.status !== "running") return
   const hasOtherInFlight = Object.values(t.attempts ?? {}).some(
-    (other) => other && other.attemptId !== att.attemptId && other.sessionKey === sKey && IN_FLIGHT_STATES.has(other.transportState),
+    (other) => other && other.attemptId !== att.attemptId && other.sessionKey === sKey && isInFlightState(other.transportState),
   )
   if (!hasOtherInFlight) {
     t.sessions[sKey].status = "rejected"
@@ -1304,7 +1456,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     const { task } = await readTask(projectRoot, args.taskId)
     const liveObservations = []
     for (const att of Object.values(task.attempts ?? {})) {
-      if (!IN_FLIGHT_STATES.has(att.transportState)) continue
+      if (!isInFlightState(att.transportState)) continue
       if (!att.sessionKey) {
         liveObservations.push({
           attemptId: att.attemptId,
@@ -1571,8 +1723,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         throw new StoreError("INVALID_PARAMS", `tw-dispatch 的 ${field} 必须是布尔值`)
       }
     }
-    if (args.fresh === true && (args.followupToSessionId !== undefined || args.followup === true)) {
-      throw new StoreError("INVALID_PARAMS", "fresh: true 不可与 followupToSessionId 或 followup: true 同传")
+    if (args.fresh === true && (args.followupToSessionId !== undefined || args.followup === true ||
+        args.followupReviewId !== undefined || args.seatSessionIds !== undefined)) {
+      throw new StoreError("INVALID_PARAMS", "fresh: true 不可与 followupToSessionId、followup: true、followupReviewId 或 seatSessionIds 同传")
     }
 
     if (action === "run") {
@@ -1669,7 +1822,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                 throw new StoreError("SESSION_BUSY", `原会话 ${args.followupToSessionId} 尚未结束，禁止直接续派混淆新旧轮次`)
               }
               const hasActiveAttempt = Object.values(t.attempts ?? {}).some(
-                (a) => a.sessionKey === existingSession.sessionKey && IN_FLIGHT_STATES.has(a.transportState),
+                (a) => a.sessionKey === existingSession.sessionKey && isInFlightState(a.transportState),
               )
               if (hasActiveAttempt) {
                 throw new StoreError("SESSION_BUSY", `原会话 ${args.followupToSessionId} 尚有未结算轮次，禁止复用`)
@@ -2200,8 +2353,14 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     }
 
     if (action === "review") {
-      if (!Array.isArray(args.targetUnitIds) || args.targetUnitIds.length === 0) {
-        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 必须提供非空 targetUnitIds 数组")
+      const mode = args.mode === undefined || args.mode === "cross" ? "single" : args.mode
+      if (mode !== "single" && !isExpertMode(mode)) {
+        throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 mode 须为 single、expert 或 final_expert")
+      }
+      const expectedReviewRole = isExpertMode(mode) ? "expert" : "reviewer"
+      const requestedTargets = args.targetUnitIds === undefined ? [] : args.targetUnitIds
+      if (!Array.isArray(requestedTargets) || (mode !== "final_expert" && requestedTargets.length === 0)) {
+        throw new StoreError("INVALID_PARAMS", "targetUnitIds 须为数组；仅 final_expert 可省略或传空数组")
       }
       if (args.focus !== undefined && typeof args.focus !== "string") {
         throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 focus 必须是字符串")
@@ -2227,35 +2386,37 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         throw new StoreError("INVALID_PARAMS", "tw-dispatch review 的 stations 必须是非空字符串数组")
       }
 
-      const targetIds = [...new Set(args.targetUnitIds)]
-      targetIds.forEach((id) => assertIdentifier(id, "targetUnitIds"))
-      const mode = args.mode ?? "single"
+      const requestedIds = [...new Set(requestedTargets)]
+      requestedIds.forEach((id) => assertIdentifier(id, "targetUnitIds"))
       const parsedModels = normalizeReviewModelsInput(args.models)
       const trimmedFollowupReviewId = typeof args.followupReviewId === "string" ? args.followupReviewId.trim() : null
-      const wantsFollowup =
+      const wantsExplicitFollowup =
         args.followup === true ||
         Boolean(trimmedFollowupReviewId) ||
         (Array.isArray(trimmedSeatSessionIds) && trimmedSeatSessionIds.length > 0)
+      const wantsAutoFollowup = !wantsExplicitFollowup && args.fresh !== true && !(parsedModels?.length > 0)
 
       const defaultSeatCount = Array.isArray(parsedModels) && parsedModels.length > 0
         ? parsedModels.length
         : Array.isArray(args.stations) && args.stations.length > 0
           ? args.stations.length
-          : mode === "cross"
-            ? 2
-            : 1
+          : 1
 
       // 第一段：锁内占用 reviewId、记录单调 createdRevision 并预先分配每席专属 attemptId（同步加入活跃保护）
       let registeredReviewLaunchKeys = []
       let prep
       try {
         prep = await mutateTask(projectRoot, args.taskId, async (t) => {
+          const targetIds = mode === "final_expert" ? resolveFinalExpertTargetsInLock(t, requestedIds) : requestedIds
           const targets = []
           const excludedSessions = new Set()
           for (const uid of targetIds) {
             const u = t.units[uid]
             if (!u) throw new StoreError("UNIT_NOT_FOUND", `审查目标包不存在：${uid}`)
             if (u.status === "cancelled") throw new StoreError("INVALID_STATE", `已作废包不可发起审查：${uid}`)
+            if (mode === "final_expert" && (!u.latestDeliveryId || !t.deliveries?.[u.latestDeliveryId])) {
+              throw new StoreError("FINAL_EXPERT_NOT_READY", `已交卷包 ${uid} 缺少有效交付，请先核实并收口交付`)
+            }
             if (!u.latestDeliveryId) {
               throw new StoreError("NO_DELIVERY_TO_REVIEW", `包 ${uid} 尚无有效交付，无法发起审查`)
             }
@@ -2263,11 +2424,28 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             for (const sid of u.authorSessionIds ?? []) excludedSessions.add(sid)
           }
 
+          const reason = typeof args.reason === "string" ? args.reason.trim() : ""
+          if (mode === "expert" && !reason) {
+            const unreviewed = targetIds.filter((id) => {
+              const unit = t.units[id]
+              return unit.writeScope?.length > 0 && !["design", "spec", "research"].includes(unit.kind) &&
+                !hasValidRegularReview(t, unit)
+            })
+            if (unreviewed.length) {
+              throw new StoreError("EXPERT_REVIEW_REQUIRES_REASON", `写包 ${unreviewed.join(", ")} 的最新交付缺少有效常规审查，请先派 single 或补充非空 reason`)
+            }
+          }
+
           const recentReviewReports = collectRecentReviewReports(t, targetIds, 5)
-          const followupResolution = wantsFollowup
+          const recheckContext = collectRecheckContext(t, { mode, targetIds })
+          const followupResolution = wantsExplicitFollowup || wantsAutoFollowup
             ? resolveReviewFollowupPlanInLock(t, {
                 targetIds,
                 excludedSessions,
+                expectedRole: expectedReviewRole,
+                autoFollowup: wantsAutoFollowup,
+                mode,
+                defaultSeatCount,
                 followupReviewId: trimmedFollowupReviewId,
                 seatSessionIds: trimmedSeatSessionIds,
                 parsedModels,
@@ -2296,7 +2474,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               reviewId,
               seatId,
               sessionKey: fp?.sessionKey ?? null,
-              role: mode === "expert" ? "expert" : "reviewer",
+              role: expectedReviewRole,
               transportState: "prepared",
               launchPending: true,
               launchPid: process.pid,
@@ -2369,6 +2547,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               mode,
               targets,
               expectedSeats: preSeats.length,
+              ...(mode === "expert" && reason ? { reason } : {}),
               ...(followupResolution ? { isFollowup: true } : {}),
             },
             result: {
@@ -2376,9 +2555,11 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               targets,
               excludedSessionIds: [...excludedSessions],
               targetUnits: targetIds.map((id) => structuredClone(t.units[id])),
-              recentReviewReports,
-              preSeats: launchSeats,
+               recentReviewReports,
+               recheckContext,
+               preSeats: launchSeats,
               followupSeatStateByAttempt,
+              autoFollowup: wantsAutoFollowup && Boolean(followupResolution),
             },
           }
         })
@@ -2391,7 +2572,6 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       const expectedByAttempt = new Map(prep.preSeats.map((s) => [s.attemptId, s.seatId]))
       const expectedBySeat = new Map(prep.preSeats.map((s) => [s.seatId, s.attemptId]))
       const expectedAttemptSet = new Set(expectedByAttempt.keys())
-      const expectedReviewRole = mode === "expert" ? "expert" : "reviewer"
       const sessionsToCancel = []
       let receiptValidationError = null
       let reviewRecord
@@ -2411,8 +2591,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             models: parsedModels,
             focus: args.focus ?? "",
             contextFiles: args.contextFiles ?? [],
-            recentReviewReports: prep.recentReviewReports,
-            seats: prep.preSeats,
+             recentReviewReports: prep.recentReviewReports,
+             recheckContext: prep.recheckContext,
+             seats: prep.preSeats,
             ...(leadContext ? { leadContext } : {}),
             onBound: async ({ attemptId, sessionKey, session }) => {
               if (!attemptId || !expectedByAttempt.has(attemptId)) {
@@ -2745,6 +2926,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             excludeAttemptIds: (rev.seats ?? []).map((s) => s.attemptId),
           })
 
+          const modelLabels = new Map()
           for (const item of resolvedPlans) {
             const { sp, targetAttemptId, targetSeatId, isExtra } = item
             let attemptId = targetAttemptId
@@ -2770,7 +2952,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                 reviewId: prep.reviewId,
                 seatId: newSeatId,
                 sessionKey: null,
-                role: mode === "expert" ? "expert" : "reviewer",
+                role: expectedReviewRole,
                 transportState: "prepared",
                 launchPending: false,
                 deliveryId: null,
@@ -2816,6 +2998,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             if (seatEffectiveKey && sp.outcome !== "rejected") {
               bindOrVerifySessionInLock(t, att, { sessionKey: seatEffectiveKey, session: sp.session, seat })
             }
+            if (sp.outcome !== "rejected" && sp.confirmedNotStarted !== true && !att.identityInvalidated && !seat.invalidatedReason) {
+              modelLabels.set(attemptId, formatRosterModel(sp.model ?? t.sessions?.[att.sessionKey]?.model))
+            }
             if (att.submittedDigest) {
               if ((att.transportState === "prepared" || att.transportState === "launching") && sp.outcome === "accepted" && (sp.sessionKey || att.sessionKey)) {
                 att.transportState = "running"
@@ -2851,7 +3036,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           rev.resolved = rev.seats.every((s) => s.status === "completed" || s.status === "failed")
           return {
             auditEvent: { type: "review-started", reviewId: prep.reviewId, stale: rev.stale, seats: rev.seats.length },
-            result: rev,
+            result: { ...rev, seats: rev.seats.map((seat) => ({ ...seat, modelLabel: modelLabels.get(seat.attemptId) ?? "-" })) },
           }
         })
       } finally {
@@ -2871,7 +3056,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         throw new StoreError("NON_AUTHOR_VIOLATION", "检测到候选审查者匹配了目标包历史作者，已拒绝并触发清理")
       }
 
-      return { ok: true, review: reviewRecord }
+      return { ok: true, review: reviewRecord, ...(prep.autoFollowup ? { autoFollowup: true } : {}) }
     }
 
     if (action === "stop") {
@@ -2885,9 +3070,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         const curAtt = unit.currentAttemptId ? t.attempts[unit.currentAttemptId] : null
         const lease = t.writeLeases?.[args.unitId]
         const inFlightAtt =
-          (curAtt && IN_FLIGHT_STATES.has(curAtt.transportState) ? curAtt : null) ??
+          (curAtt && isInFlightState(curAtt.transportState) ? curAtt : null) ??
           Object.values(t.attempts ?? {}).find(
-            (a) => a.role === "owner" && a.unitId === args.unitId && IN_FLIGHT_STATES.has(a.transportState),
+            (a) => a.role === "owner" && a.unitId === args.unitId && isInFlightState(a.transportState),
           )
         const hasActiveLease = lease?.state === "active"
         if (unit.status !== "running" && !inFlightAtt && !hasActiveLease) {
@@ -2901,7 +3086,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(targetAtt.sessionKey ? [targetAtt.sessionKey] : []),
             ...(targetAtt.conflictingSessionKeys ?? []),
           ])
-          if (IN_FLIGHT_STATES.has(targetAtt.transportState)) {
+          if (isInFlightState(targetAtt.transportState)) {
             targetAtt.transportState = "revoked"
             targetAtt.stopReason = args.reason.trim()
           }
@@ -3077,7 +3262,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         }
         unlockRetiredLease(t, args.unitId, { expectedAttemptId })
         if (curAtt) {
-          if (IN_FLIGHT_STATES.has(curAtt.transportState)) {
+          if (isInFlightState(curAtt.transportState)) {
             curAtt.transportState = "unlocked_abandoned"
           }
           if (Array.isArray(curAtt.unverifiedConflictingSessions)) {
@@ -3433,6 +3618,18 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
     })
   }
 
+  // 交付和会话都可能跨轮复用；只允许当前 attempt 的交付、席位或实例报告。
+  function settlementReport(t, att, seat) {
+    if (!att.submittedDigest) return { reportId: null, reportPath: null }
+    if (att.role !== "owner") return { reportId: seat?.reportId ?? null, reportPath: seat?.reportPath ?? null }
+    const latest = t.deliveries?.[t.units?.[att.unitId]?.latestDeliveryId]
+    const delivery = latest?.attemptId === att.attemptId ? latest : null
+    return {
+      reportId: delivery?.reportId ?? att.reportId ?? null,
+      reportPath: delivery?.reportPath ?? att.reportPath ?? null,
+    }
+  }
+
   /**
    * 宿主回合结算收敛回调（幂等且严格校验当前轮次）。
    */
@@ -3449,7 +3646,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       if (!att) throw new StoreError("UNKNOWN_ATTEMPT", `未知执行实例：${attemptId}`)
       const seatMeta =
         att.role === "owner" ? null : ((t.reviews?.[att.reviewId]?.seats ?? []).find((s) => s.attemptId === attemptId) ?? null)
-      if (!IN_FLIGHT_STATES.has(att.transportState)) {
+      const report = settlementReport(t, att, seatMeta)
+      if (!isInFlightState(att.transportState)) {
         return {
           noChange: true,
           result: {
@@ -3457,6 +3655,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(att.launchPending ? { pendingLaunch: true } : {}),
             noop: true,
             attemptId,
+            ...report,
             submitted: Boolean(att.submittedDigest),
             ...(att.failureCode ? { code: att.failureCode } : {}),
             ...(att.role !== "owner"
@@ -3490,6 +3689,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               ...(att.launchPending ? { pendingLaunch: true } : {}),
               unobserved: true,
               attemptId,
+              ...report,
               submitted: true,
               code: att.failureCode,
               ...(att.role !== "owner"
@@ -3522,6 +3722,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(att.launchPending ? { pendingLaunch: true } : {}),
             unobserved: true,
             attemptId,
+            ...report,
             submitted: Boolean(att.submittedDigest),
             code: att.failureCode,
             ...(att.role !== "owner" ? { reviewId: att.reviewId, seatFailed: true, verdict: null } : { unitId: att.unitId }),
@@ -3544,6 +3745,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               ...(att.launchPending ? { pendingLaunch: true } : {}),
               unitId: unit.id,
               attemptId,
+              ...report,
               submitted: true,
               leaseCleared,
             },
@@ -3567,13 +3769,14 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               ...(att.launchPending ? { pendingLaunch: true } : {}),
               unitId: unit.id,
               attemptId,
+              ...report,
               submitted: false,
               code: "NO_SUBMISSION",
               leaseCleared: !t.writeLeases?.[unit.id],
             },
           }
         }
-        return { noChange: true, result: { settled: false, attemptId } }
+        return { noChange: true, result: { settled: false, attemptId, ...report } }
       }
 
       const sess = att.sessionKey ? t.sessions?.[att.sessionKey] : null
@@ -3590,6 +3793,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(att.launchPending ? { pendingLaunch: true } : {}),
             reviewId: att.reviewId,
             attemptId,
+            ...report,
             submitted: true,
             verdict: seat?.verdict ?? null,
           },
@@ -3614,13 +3818,14 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             ...(att.launchPending ? { pendingLaunch: true } : {}),
             reviewId: att.reviewId,
             attemptId,
+            ...report,
             submitted: false,
             verdict: null,
             seatFailed: true,
           },
         }
       }
-      return { noChange: true, result: { settled: false, attemptId } }
+      return { noChange: true, result: { settled: false, attemptId, ...report } }
     })
   }
 
@@ -3645,7 +3850,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       if (filterIds && !filterIds.has(att.attemptId)) continue
       const hasUnverifiedConflicts =
         Array.isArray(att.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0
-      const needsReconcile = IN_FLIGHT_STATES.has(att.transportState) || att.launchPending === true || hasUnverifiedConflicts
+      const needsReconcile = isInFlightState(att.transportState) || att.launchPending === true || hasUnverifiedConflicts
       if (!needsReconcile) continue
       if (att.launchPending === true && isLaunchStillInFlight(att, makeLaunchKey(resolvedRoot, taskId, att.attemptId))) {
         // 本进程或存活父进程仍在途等待启动回执，绝不抢改
@@ -3714,7 +3919,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         const att = t.attempts?.[attemptId]
         const hasUnverifiedConflicts =
           Array.isArray(att?.unverifiedConflictingSessions) && att.unverifiedConflictingSessions.length > 0
-        if (!att || (!IN_FLIGHT_STATES.has(att.transportState) && att.launchPending !== true && !hasUnverifiedConflicts)) {
+        if (!att || (!isInFlightState(att.transportState) && att.launchPending !== true && !hasUnverifiedConflicts)) {
           continue
         }
         if (
@@ -3750,7 +3955,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
         }
 
         // 已被 stop 撤权（revoked）或已非在途态：保留 retired_unsafe 并核销冷预占/已停写冲突会话
-        if (!IN_FLIGHT_STATES.has(att.transportState)) {
+        if (!isInFlightState(att.transportState)) {
           if (hadOrphanLaunchPending || clearedStoppedConflicts) {
             if (att.role === "owner" && t.units?.[att.unitId]?.writeScope?.length > 0 && t.writeLeases?.[att.unitId]?.state === "active") {
               markLeaseRetiredUnsafe(t, att.unitId, "冷恢复清理遗留启动预占或冲突核查，保留危险租约待 unlock", { expectedAttemptId: attemptId })

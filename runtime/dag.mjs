@@ -1,5 +1,6 @@
 import { StoreError } from "../core/fs-atomic.mjs"
 import { assertIdentifier } from "../core/path-guard.mjs"
+import { deliveryForUnit, isDeliveredUnitStatus, reviewNodeState } from "./review-policy.mjs"
 
 /**
  * 校验并去重 dependsOn（必须是数组，绝不把字符串或非数组静默吞掉）。
@@ -113,7 +114,7 @@ export function computeTopologicalLevels(unitsMap) {
 /**
  * 检查单个包的前置依赖状态。
  */
-export function inspectDependencies(unitsMap, unitId) {
+export function inspectDependencies(unitsMap, unitId, { task = null } = {}) {
   const units = unitsMap ?? {}
   const unit = units[unitId]
   if (!unit) {
@@ -130,6 +131,13 @@ export function inspectDependencies(unitsMap, unitId) {
       missingDeps.push(dep)
     } else if (target.status === "cancelled") {
       cancelledDeps.push(dep)
+    } else if (target.kind === "review") {
+      const state = task && reviewNodeState(task, dep)
+      if (!state?.ready) unsatisfied.push({ unitId: dep, status: state?.stale ? "stale" : state?.status ?? target.status })
+    } else if (unit.kind === "review") {
+      if (!isDeliveredUnitStatus(target.status) || !deliveryForUnit(task, dep, target.latestDeliveryId)) {
+        unsatisfied.push({ unitId: dep, status: target.status })
+      }
     } else if (target.status !== "done") {
       unsatisfied.push({ unitId: dep, status: target.status })
     }
@@ -140,10 +148,10 @@ export function inspectDependencies(unitsMap, unitId) {
 }
 
 /**
- * 断言依赖满足；允许通过 force=true 且附带非空 reason 显式绕过未完成/已作废依赖。
+ * force 只绕过依赖状态等待，不把 check 中缺失或未核验的材料变成可用制品。
  */
-export function assertDependenciesSatisfied(unitsMap, unitId, { force = false, reason = "" } = {}) {
-  const check = inspectDependencies(unitsMap, unitId)
+export function assertDependenciesSatisfied(unitsMap, unitId, { force = false, reason = "", task = null } = {}) {
+  const check = inspectDependencies(unitsMap, unitId, { task })
   if (check.missingDeps.length > 0) {
     throw new StoreError(
       "DEPENDENCY_MISSING",

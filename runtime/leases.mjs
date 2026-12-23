@@ -11,8 +11,14 @@ import {
   writableMatch,
   writablePathsOverlap,
 } from "../core/path-guard.mjs"
+import { isInFlightState } from "./review-policy.mjs"
 
-const ACTIVE_ATTEMPT_STATES = new Set(["prepared", "launching", "running", "unknown"])
+// 审查席只占用它所属的审查节点，不占被审执行包。
+function attemptBelongsToUnit(task, att, unitId) {
+  if (att?.unitId !== unitId) return false
+  if (att.role === "owner") return true
+  return (att.role === "reviewer" || att.role === "expert") && task.reviews?.[att.reviewId]?.nodeId === unitId
+}
 
 /**
  * 校验并规范化包声明的 writeScope（冲突去重用当前卷实际大小写语义；授权绝不放大）。
@@ -53,7 +59,7 @@ export function assertUnitLeaseFree(task, unitId, operation = "操作") {
     )
   }
   const activeAttempt = Object.values(task.attempts ?? {}).find(
-    (att) => att && att.role === "owner" && att.unitId === unitId && ACTIVE_ATTEMPT_STATES.has(att.transportState),
+    (att) => attemptBelongsToUnit(task, att, unitId) && (isInFlightState(att.transportState) || att.launchPending === true),
   )
   if (activeAttempt) {
     throw new StoreError(

@@ -56,7 +56,7 @@ test("core/ 层严格保持零业务与外部模块耦合", async () => {
 test("runtime/ 严格保持 100% 平台无关，仅依赖 core/ 与 node 内置", async () => {
   const runtimeDir = path.join(projectRoot, "runtime")
   const files = (await readdir(runtimeDir)).filter((f) => f.endsWith(".mjs"))
-  assert.deepEqual(files.sort(), ["board.mjs", "dag.mjs", "leases.mjs", "store.mjs", "tools.mjs"])
+  assert.deepEqual(files.sort(), ["board.mjs", "dag.mjs", "leases.mjs", "review-policy.mjs", "store.mjs", "tools.mjs"])
 
   const importPattern = /(?:import|from)\s+["']([^"']+)["']/g
   for (const file of files) {
@@ -172,6 +172,11 @@ test("package.json 与 docs/file-inventory.json 严格遵守 v4 发布白名单�
   const sharedSkill = "skills/team-work/SKILL.md"
   const obsoleteSkillDir = "hosts/agy/skills/team-work"
   assert.equal((await lstat(path.join(projectRoot, sharedSkill))).isFile(), true)
+  const skill = await readFile(path.join(projectRoot, sharedSkill), "utf8")
+  const skillLines = skill.replace(/\r?\n$/, "").split(/\r?\n/)
+  if (skillLines.length > 100) {
+    console.warn(`[repository-contract] ${sharedSkill} 当前 ${skillLines.length} 行，已超过 100 行精简提醒线`)
+  }
   assert.ok(inv.newImplementation.includes(sharedSkill))
   assert.ok(!inv.newImplementation.includes(`${obsoleteSkillDir}/SKILL.md`))
   await assert.rejects(lstat(path.join(projectRoot, obsoleteSkillDir)), { code: "ENOENT" })

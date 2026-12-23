@@ -713,7 +713,15 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     const dispatchSchema = listRes.result.tools.find((t) => t.name === "tw-dispatch").inputSchema
     assert.deepEqual(dispatchSchema.properties.mode.enum, ["single", "expert", "final_expert"])
     assert.ok(!dispatchSchema.required.includes("targetUnitIds"))
-    assert.match(dispatchSchema.properties.targetUnitIds.description, /final_expert.*省略.*全部 done/)
+    assert.match(dispatchSchema.properties.targetUnitIds.description, /final_expert.*省略.*必审交付.*排除审查节点.*未写文件的调研/)
+    const unitSchema = listRes.result.tools.find((t) => t.name === "tw-unit").inputSchema
+    assert.ok(unitSchema.properties.action.enum.includes("decide"))
+    assert.deepEqual(unitSchema.properties.decision.properties.choice.enum, ["extend", "accept_risk", "pause"])
+    assert.equal(unitSchema.properties.decision.additionalProperties, false)
+    const submitSchema = listRes.result.tools.find((t) => t.name === "tw-submit").inputSchema
+    assert.match(submitSchema.properties.unitId.description, /审查\/专家席交卷勿传 unitId，改传 reviewId/)
+    assert.match(submitSchema.properties.reviewId.description, /审查\/专家交卷必填 reviewId/)
+    assert.match(submitSchema.properties.verdict.description, /status="completed" 时必填顶层字段.*仅写在正文无效.*status="blocked" 或执行包勿传/)
     for (const key of ["models", "modelOverride"]) {
       assert.match(dispatchSchema.properties[key].description, /工位预设.*provider\/model@effort.*不回填/)
     }
@@ -780,6 +788,10 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     })
     assert.equal(memberTryDispatch.result.isError, true)
     assert.equal(memberTryDispatch.result.structuredContent.code, "FORBIDDEN_FOR_MEMBER")
+    const memberDecision = await callMcpTool(srv, "tw-unit", {
+      projectRoot, taskId: "t-mcp-1", action: "decide", decision: { reviewId: "rev-001", choice: "pause" }, reason: "等待确认",
+    })
+    assert.equal(memberDecision.result.structuredContent.code, "FORBIDDEN_FOR_MEMBER")
 
     // 4. 成员调用 agent-dispatch 亦被拦
     const memberTrySpawn = await srv.handleJsonRpcMessage({
@@ -861,7 +873,7 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
       ),
     )
     const { task: savedTask } = await readTask(projectRoot, "t-mcp-1")
-    assert.equal(savedTask.units["u-scout"].status, "reviewing")
+    assert.equal(savedTask.units["u-scout"].status, "done")
     const attemptId = dispRes.result.structuredContent.attemptId
     const deliveredPath = savedTask.deliveries[savedTask.units["u-scout"].latestDeliveryId].reportPath
     assert.ok(deliveredPath)
@@ -872,16 +884,79 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     assert.equal(settled[0].settlement.reportPath, deliveredPath)
 
     currentCallerConv = "lead-conv-1"
-    const finish = await callMcpTool(srv, "tw-unit", { projectRoot, taskId: "t-mcp-1", action: "finish", unitId: "u-scout" })
-    assert.equal(finish.result.structuredContent.status, "done")
-    const final = await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "review", mode: "final_expert" })
+    const noTargets = await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "review", mode: "final_expert" })
+    assert.equal(noTargets.result.structuredContent.code, "FINAL_EXPERT_NOT_READY")
+    assert.deepEqual((await readTask(projectRoot, "t-mcp-1")).task.reviews, {})
+    const final = await callMcpTool(srv, "tw-dispatch", {
+      projectRoot, taskId: "t-mcp-1", action: "review", mode: "final_expert", targetUnitIds: ["u-scout"],
+    })
     assert.equal(final.result.structuredContent.ok, true)
     const finalReview = final.result.structuredContent.review
     assert.equal(finalReview.mode, "final_expert")
     assert.deepEqual(finalReview.targets.map((t) => t.unitId), ["u-scout"])
     assert.equal(finalReview.seats[0].modelLabel, "agy/gpt-5.3-codex")
 
+    const submitFinding = async (review, extra = {}) => {
+      const [{ sessionKey, attemptId }] = review.seats
+      const host = sessionKey.split(":")[1]
+      const args = { projectRoot, taskId: "t-mcp-1", reviewId: review.reviewId, status: "completed",
+        summary: "需修订调研结论", verdict: "changes_requested", ...extra }
+      await memberRegistry.recordCallerBinding(host, "tw-submit", args, { attemptId })
+      currentCallerConv = null
+      try {
+        const submitted = await callMcpTool(srv, "tw-submit", args)
+        assert.equal(submitted.result.structuredContent.role, "expert")
+        assert.equal(submitted.result.structuredContent.resolved, true)
+        assert.equal(submitted.result.structuredContent.verdict, "changes_requested")
+        return attemptId
+      } finally {
+        currentCallerConv = "lead-conv-1"
+      }
+    }
+    await submitFinding(finalReview)
+    const writeReview = (await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "run",
+      inlineUnit: { id: "write-review", kind: "review", station: "expert", dependsOn: ["u-scout"], writeScope: ["review.md"] },
+    })).result.structuredContent.review
+    await fsp.writeFile(path.join(projectRoot, "review.md"), "# 核验记录\n")
+    const writeAttemptId = await submitFinding(writeReview, { unitId: "write-review", reportPath: "review.md", changedFiles: ["review.md"] })
+    const stored = (await readTask(projectRoot, "t-mcp-1")).task
+    assert.equal(stored.attempts[writeAttemptId].role, "expert")
+    assert.equal(stored.writeLeases["write-review"].attemptId, writeAttemptId)
+    assert.deepEqual(stored.reviews[writeReview.reviewId].seats[0].changedFiles, ["review.md"])
+    const denied = await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "run", unitId: "u-scout", force: true, reason: "核验门禁" })
+    assert.equal(denied.result.isError, true)
+    const failure = denied.result.structuredContent
+    assert.equal(failure.code, "REVIEW_LIMIT_REACHED")
+    assert.equal(Object.hasOwn(failure, "details"), false)
+    assert.match(failure.message, /累计打回 2 轮、已延长 0 次、在途 0 轮，当前上限 2.*契约内真实阻塞.*tw-unit\(action:"decide", unitId:"u-scout".*accept_risk.*pause.*extend.*force 无效/)
+    const extension = await callMcpTool(srv, "tw-unit", { projectRoot, taskId: "t-mcp-1", action: "decide",
+      decision: { reviewId: writeReview.reviewId, choice: "extend" }, reason: "继续核验收敛" })
+    assert.equal(extension.result.structuredContent.ok, true)
+    assert.match(extension.result.structuredContent.message, /累计打回 2 轮、累计延长 1 次/)
+    assert.deepEqual(extension.result.structuredContent.reviewChains, [{ unitId: "u-scout", bucket: "expert", count: 2, extension: 1 }])
+
+    const external = (await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "run",
+      inlineUnit: { id: "external-review", kind: "review", focus: "核对外部报告" },
+    })).result.structuredContent.review
     await srv.close()
+    const cold = createMcpServer({ env, configStore, memberRegistry, autoRecoverRunningSessions: false,
+      runners: [createFakeDshAcpRunner(), new AgyConvRunner({ sidecarClient, stationsPath: () => configStore.configPath })],
+      resolveCallerConvId: () => currentCallerConv,
+    })
+    try {
+      const attached = []
+      const original = cold.orchestrator.reattachManagedAttempt.bind(cold.orchestrator)
+      cold.orchestrator.reattachManagedAttempt = (attempt) => { attached.push(attempt); return original(attempt) }
+      await cold.recoverRunningSessions()
+      for (const [round, role] of [[writeReview, "expert"], [external, "reviewer"]]) {
+        const recovered = attached.find((a) => a.attemptId === round.seats[0].attemptId)
+        assert.equal(recovered?.reviewId, round.reviewId)
+        assert.equal(recovered?.unitId, round.nodeId)
+        assert.equal(recovered?.role, role)
+      }
+    } finally {
+      await cold.close()
+    }
   })
 })
 
@@ -2470,7 +2545,8 @@ test("MCP 看板优先呈现 Markdown 并保留 JSON，AGY 返工默认续派原
       assert.ok(taskBoard.markdown.includes(original.sessionKey))
       const report = await board({ ...scope, reportId: delivery.deliveryId })
       assert.equal(report.report.content, body)
-      assert.equal(report.taskSummary.unitCounts.reviewing, 1)
+      assert.equal(report.taskSummary.unitCounts.done, 1)
+      assert.equal(report.taskSummary.unitCounts.reviewing, 0)
       assert.ok(report.markdown.endsWith("\n\n" + body))
 
       const { structuredContent: rework } = await call("tw-dispatch", runArgs)

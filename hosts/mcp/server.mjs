@@ -106,7 +106,7 @@ export const DIRECT_TOOL_DEFINITIONS = Object.freeze([
 ])
 
 const BASE_INSTRUCTIONS =
-  "Team-Work Runtime v4 MCP Server：共暴露 8 个工具（tw-board/tw-unit/tw-dispatch/tw-submit 控制工作流，agent-dispatch/agent-status 做只读自由探索与纯只读状态查询，tw-config-open/tw-app-config 查看或管理配置）。派发后严禁循环轮询。"
+  "Team-Work Runtime v4 MCP Server：共暴露 8 个工具（tw-board/tw-unit/tw-dispatch/tw-submit 控制工作流，agent-dispatch/agent-status 做只读自由探索与纯只读状态查询，tw-config-open/tw-app-config 查看或管理配置）。审查节点用 tw-dispatch 派发；返工到限按提示用 tw-unit decide，派发后严禁循环轮询。"
 export const MCP_INSTRUCTIONS = `${BASE_INSTRUCTIONS}通用模式无主动唤醒推送，放飞后可在必要时手动调用 tw-board 或 agent-status 查询一次状态。`
 
 function isPlainObject(value) {

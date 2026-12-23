@@ -8,10 +8,224 @@ import vm from "node:vm"
 import { fileURLToPath } from "node:url"
 
 import { apply, Config, name as PLUGIN_NAME, readDshStationsSnapshot } from "../hosts/dsh/index.mjs"
+import { createMemberMessageGuard } from "../hosts/dsh/member-message-guard.mjs"
 import { readTask } from "../runtime/store.mjs"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BADGE_JS_PATH = path.resolve(__dirname, "../hosts/dsh/client/badge.js")
+
+function messageGuardFixture(t, overrides = {}) {
+  const binding = {
+    mode: "managed", hostSessionId: "member-fixture", sessionKey: "dsh:member-fixture",
+    projectRoot: "/fixture", taskId: "fixture-task", attemptId: "att-001", leadConversationId: "lead-fixture",
+  }
+  const task = {
+    attempts: { "att-001": {
+      attemptId: binding.attemptId, sessionKey: binding.sessionKey,
+      role: "owner", unitId: "fixture-unit", transportState: "prepared", launchPending: true,
+    } },
+    units: { "fixture-unit": { currentAttemptId: binding.attemptId, status: "running" } },
+  }
+  const agent = { id: binding.hostSessionId }
+  const state = { activeAttemptId: binding.attemptId, nextCalls: 0 }
+  const signal = new AbortController().signal
+  const guard = createMemberMessageGuard({
+    async resolveName(caller, name, actualSignal) {
+      assert.equal(caller, agent)
+      assert.equal(actualSignal, signal)
+      return name === "lead" ? binding.leadConversationId : name
+    },
+    async readTask(root, id) {
+      assert.equal(root, binding.projectRoot)
+      assert.equal(id, binding.taskId)
+      return task
+    },
+    getActiveAttemptId: () => state.activeAttemptId,
+    ...overrides,
+  })
+  t.after(() => guard.dispose())
+  guard.bind(binding)
+  const event = (type, turn, step) => guard.observe({ id: agent.id }, { type, data: { turn, step } })
+  const send = (recipient = "lead", message = "测试消息", exec = {}, next = () => {
+    state.nextCalls += 1
+    return "native-result"
+  }) => guard.execute({ name: "send_message", agent, arguments: { agent: recipient, message }, signal, ...exec }, next)
+  return { guard, binding, task, agent, state, event, send }
+}
+
+function assertMemberMessageDeferred(result) {
+  const message = result?.error?.message
+  assert.match(message ?? "", /本次未投递.*下一 Step 重发/)
+  assert.deepEqual(result, {
+    isError: true,
+    error: { message, info: { name: "MemberMessageDeferred", code: "TWR_MEMBER_MESSAGE_DEFERRED" } },
+    content: [{ type: "text", text: message }],
+  })
+}
+
+test("DSH 成员消息：同 Step 并发均软拦，下一 Step 并发只投递一次", async (t) => {
+  const { event, send, state } = messageGuardFixture(t)
+  event("step/start", 1, 1)
+  for (const result of await Promise.all([send(), send("lead-fixture", "改了正文")])) {
+    assertMemberMessageDeferred(result)
+  }
+  assert.equal(state.nextCalls, 0)
+  event("step/end", 1, 1)
+  event("step/start", 1, 2)
+  const results = await Promise.all([send("lead-fixture"), send()])
+  assert.equal(results.filter((result) => result === "native-result").length, 1)
+  assertMemberMessageDeferred(results.find((result) => result !== "native-result"))
+  assert.equal(state.nextCalls, 1)
+})
+
+test("DSH 成员消息：缺事件、畸形或其他会话的事件不构成拦截证据", async (t) => {
+  const { guard, event, send, state } = messageGuardFixture(t)
+  assert.equal(await send(), "native-result")
+  guard.observe({ id: "other-fixture" }, { type: "step/start", data: { turn: 1, step: 1 } })
+  event("step/start", "1", 1)
+  event("step/start", 1)
+  event("turn/start", 1, 1)
+  event("step/end", 1, 1)
+  assert.equal(await send(), "native-result")
+  event("step/start", 1, 1)
+  assertMemberMessageDeferred(await send())
+  assert.equal(state.nextCalls, 2)
+})
+
+test("DSH 成员消息：重复及迟到事件不能重开 Step 或重发许可", async (t) => {
+  const { event, send, state } = messageGuardFixture(t)
+  event("step/start", 2, 1)
+  assertMemberMessageDeferred(await send())
+  event("step/end", 2, 1)
+  event("step/start", 2, 1)
+  assert.equal(await send(), "native-result", "已关闭且无法证实的 Step 交回宿主")
+  event("step/start", 2, 2)
+  assert.equal(await send(), "native-result", "正常下一步仍可确认一次")
+  event("step/start", 2, 2)
+  event("step/end", 2, 1)
+  event("turn/end", 1)
+  assertMemberMessageDeferred(await send())
+  assert.equal(state.nextCalls, 2)
+})
+
+test("DSH 成员消息：跳过确认步、跨 turn 或续派都不能沿用旧许可", async (t) => {
+  const { guard, binding, task, event, send, state } = messageGuardFixture(t)
+  event("step/start", 1, 1)
+  assertMemberMessageDeferred(await send())
+  // 重复绑定不更换已冻结的 Lead，也不刷新当前步。
+  guard.bind({ ...binding, leadConversationId: "other-lead" })
+  assertMemberMessageDeferred(await send())
+  event("step/start", 1, 3)
+  assertMemberMessageDeferred(await send())
+  event("turn/end", 1)
+  event("step/start", 1, 4)
+  assert.equal(await send(), "native-result", "回合结束后旧事件不能重开")
+  event("step/start", 2, 4)
+  assertMemberMessageDeferred(await send())
+
+  const attemptId = "att-002"
+  task.attempts[attemptId] = { ...task.attempts[binding.attemptId], attemptId }
+  task.units["fixture-unit"].currentAttemptId = attemptId
+  state.activeAttemptId = attemptId
+  assert.equal(await send(), "native-result", "内存轮次不一致时放行")
+  guard.bind({ ...binding, attemptId })
+  assert.equal(await send(), "native-result", "续派必须重新观察 Step")
+  event("step/start", 2, 5)
+  guard.forget(binding.sessionKey, binding.attemptId)
+  assertMemberMessageDeferred(await send())
+  guard.forget(binding.sessionKey, attemptId)
+  assert.equal(await send(), "native-result", "撤销当前绑定后放行")
+  assert.equal(state.nextCalls, 4)
+})
+
+test("DSH 成员消息：非目标调用和缺失受管资格一律交回原工具", async (t) => {
+  const { guard, binding, task, agent, event, send, state } = messageGuardFixture(t)
+  const attempt = task.attempts[binding.attemptId]
+  event("step/start", 1, 1)
+  assert.equal(await send("peer-fixture"), "native-result")
+  assert.equal(await send("lead", "正文", { name: "other_tool" }), "native-result")
+  assert.equal(await send("", "正文"), "native-result")
+  assert.equal(await send("lead", 42), "native-result")
+  assert.equal(await send("lead", "正文", { signal: AbortSignal.abort() }), "native-result")
+  assert.equal(await send("lead", "正文", { agent: { id: "unbound-fixture" } }), "native-result")
+  agent.session = { header: { parentSession: "other-lead" } }
+  assert.equal(await send(), "native-result")
+  agent.session.header.parentSession = binding.leadConversationId
+  attempt.submittedDigest = "fixture-digest"
+  assert.equal(await send(), "native-result")
+  delete attempt.submittedDigest
+  attempt.identityInvalidated = true
+  assert.equal(await send(), "native-result")
+  delete attempt.identityInvalidated
+  assertMemberMessageDeferred(await send())
+
+  guard.forget(binding.sessionKey, binding.attemptId)
+  guard.bind({ ...binding, mode: "direct" })
+  event("step/start", 1, 2)
+  assert.equal(await send(), "native-result")
+  assert.equal(state.nextCalls, 10)
+})
+
+test("DSH 成员消息：普通审查和专家仅在本轮席位仍有效时软拦", async (t) => {
+  for (const role of ["reviewer", "expert"]) {
+    const { binding, task, event, send, state } = messageGuardFixture(t)
+    const reviewId = "rev-fixture"
+    const seatId = "seat-fixture"
+    const seat = { seatId, attemptId: binding.attemptId, sessionKey: binding.sessionKey, status: "running" }
+    Object.assign(task.attempts[binding.attemptId], { role, reviewId, seatId })
+    task.reviews = { [reviewId]: { seats: [seat] } }
+    event("step/start", 1, 1)
+    assertMemberMessageDeferred(await send())
+    seat.invalidatedReason = "撤销夹具"
+    assert.equal(await send(), "native-result", role)
+    assert.equal(state.nextCalls, 1, role)
+  }
+})
+
+test("DSH 成员消息：解析、读盘及守卫异常 fail-open，下游异常原样传递且不重试", async (t) => {
+  const failure = new Error("夹具故障")
+  for (const [dependency, fail] of [
+    ["resolveName", async () => { throw failure }],
+    ["readTask", async () => { throw failure }],
+    ["getActiveAttemptId", () => { throw failure }],
+  ]) {
+    const { event, send, state } = messageGuardFixture(t, { [dependency]: fail })
+    event("step/start", 1, 1)
+    assert.equal(await send(), "native-result", dependency)
+    assert.equal(state.nextCalls, 1, dependency)
+  }
+
+  const { event, send } = messageGuardFixture(t, { readTask: async () => { throw failure } })
+  event("step/start", 1, 1)
+  const nativeError = new Error("原生工具失败")
+  let nextCalls = 0
+  await assert.rejects(send("lead", "正文", {}, () => {
+    nextCalls += 1
+    throw nativeError
+  }), (error) => error === nativeError)
+  assert.equal(nextCalls, 1)
+})
+
+test("DSH 成员消息：异步读盘期间 Step 结束，不消耗新 Step 的许可", async (t) => {
+  const { promise: reading, resolve: markReading } = Promise.withResolvers()
+  const { promise: release, resolve: finishReading } = Promise.withResolvers()
+  const { task, event, send, state } = messageGuardFixture(t, {
+    async readTask() {
+      markReading()
+      await release
+      return task
+    },
+  })
+  event("step/start", 1, 1)
+  const inFlight = send()
+  await reading
+  event("step/end", 1, 1)
+  event("step/start", 1, 2)
+  finishReading()
+  assert.equal(await inFlight, "native-result")
+  assertMemberMessageDeferred(await send())
+  assert.equal(state.nextCalls, 1)
+})
 
 async function withTempProject(fn) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-hosts-dsh-"))
@@ -92,6 +306,9 @@ function createFakeDshHost({ stations = {}, models = [] } = {}) {
   const eventListeners = new Map()
 
   const subagents = {
+    async resolveName(caller, name) {
+      return name === "lead" ? caller.session.header.parentSession : name
+    },
     listModels: async () => models,
     resolveMaxDepth: () => 2,
     getProvider: (name) =>
@@ -227,6 +444,11 @@ function createFakeDshHost({ stations = {}, models = [] } = {}) {
     registeredSkills,
     promptSections,
     launchedSubagents,
+    eventListeners,
+    dispatchNativeTool(exec, next) {
+      const listeners = [...(eventListeners.get("tools/execute") ?? [])]
+      return listeners.reduceRight((chain, listener) => () => listener(exec, chain), next)()
+    },
     makeExec(agentId, cwd, parentSession = null) {
       if (!activeAgents.has(agentId)) {
         activeAgents.set(agentId, {
@@ -352,6 +574,17 @@ test("hosts/dsh apply 注册精确 4 工具、拦截成员控制权、自动绑�
 
     const child = host.launchedSubagents[0]
     const memberExec = host.makeExec(child.id, projectRoot, "lead-main-1")
+    const sendLead = () => host.dispatchNativeTool({
+      ...memberExec, name: "send_message", arguments: { agent: "lead", message: "阻塞求助" },
+    }, () => "native-result")
+    host.ctx.sessions.currentSessionId = "other-lead-session"
+    host.ctx.emitSessionEvent(child.agent.session, { type: "step/start", data: { turn: 1, step: 1 } })
+    assertMemberMessageDeferred(await sendLead())
+    const failedSubmit = await twSubmit.execute(
+      { taskId: "t-dsh-1", unitId: "wrong-unit", status: "blocked", summary: "无效交卷" }, memberExec,
+    )
+    assert.equal(failedSubmit.code, "UNIT_MISMATCH")
+    assertMemberMessageDeferred(await sendLead())
 
     // 2. 子代理尝试调 tw-unit / tw-dispatch 被拦截 FORBIDDEN_FOR_MEMBER
     const memberUnitTry = await twUnit.execute(
@@ -391,6 +624,7 @@ test("hosts/dsh apply 注册精确 4 工具、拦截成员控制权、自动绑�
       memberExec,
     )
     assert.equal(submitRes.ok, true)
+    assert.equal(await sendLead(), "native-result")
 
     // 5. 模拟用户切走当前焦点会话后子代理才异步结束，仍须准确校验原父会话并触发唤醒
     host.ctx.sessions.currentSessionId = "other-lead-session"
@@ -421,6 +655,9 @@ test("hosts/dsh apply 注册精确 4 工具、拦截成员控制权、自动绑�
     dispose()
     assert.equal(host.registeredTools.size, 0)
     assert.equal(host.registeredSkills.length, 0)
+    for (const event of ["tools/execute", "session/event", "agent/status"]) {
+      assert.equal(host.eventListeners.get(event)?.size, 0, `${event} 监听未清理`)
+    }
   })
 })
 

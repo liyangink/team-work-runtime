@@ -48,8 +48,9 @@ function parseToolResult(result) {
   return { ok: true, markdown: text }
 }
 
-test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉起、防越权拒绝与零手传 attemptId 自动交卷", async (t) => {
-  const { ctx, load } = await requireIsolatedHost()
+async function createRealHostFixture(t) {
+  const { ctx, load, hostVersion } = await requireIsolatedHost()
+  t.diagnostic(`DSH_TEST_HOST: ${hostVersion}`)
   const tmpRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), "twr-v4-dsh-e2e-")))
   const cwd = path.join(tmpRoot, "project")
   await mkdir(path.join(cwd, "src"), { recursive: true })
@@ -152,6 +153,27 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
     },
   })
 
+  let callSeq = 0
+  const execNative = async (agent, name, params) => {
+    const callId = `e2e-call-${++callSeq}`
+    const execOut = await ctx.tools.execute({
+      calls: [{ type: "tool-call", id: callId, name, arguments: JSON.stringify(params) }],
+      signal: new AbortController().signal,
+      agent,
+    })
+    assert.equal(execOut.results.length, 1)
+    return execOut.results[0].result
+  }
+  const execTool = async (...args) => parseToolResult(await execNative(...args))
+  const disposePlugin = async () => {
+    await pluginFiber.dispose()
+    fibers.splice(fibers.indexOf(pluginFiber), 1)
+  }
+  return { ctx, cwd, route, mount, load, execNative, execTool, releasePreStep, disposePlugin }
+}
+
+test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉起、防越权拒绝与零手传 attemptId 自动交卷", async (t) => {
+  const { ctx, cwd, route, execTool, releasePreStep, disposePlugin } = await createRealHostFixture(t)
   // 1. 验证精确注册 4 个 v4 工具、内置 Skill 与 SystemPrompt 段落
   const registeredNames = ctx.tools.getAll().map((d) => d.name).sort()
   assert.deepEqual(registeredNames, ["tw-board", "tw-dispatch", "tw-submit", "tw-unit"])
@@ -173,17 +195,6 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
     agentOptions: route,
   })
   const leadAgent = leadHandle.agent
-  let callSeq = 0
-  const execTool = async (agent, name, params) => {
-    const callId = `e2e-call-${++callSeq}`
-    const execOut = await ctx.tools.execute({
-      calls: [{ type: "tool-call", id: callId, name, arguments: JSON.stringify(params) }],
-      signal: new AbortController().signal,
-      agent,
-    })
-    assert.equal(execOut.results.length, 1)
-    return parseToolResult(execOut.results[0].result)
-  }
 
   const addUnitRes = await execTool(leadAgent, "tw-unit", {
     taskId: "e2e-dsh-real",
@@ -288,10 +299,77 @@ test("L2 DSH 真实隔离宿主：兼容校验、4 工具注册、子代理拉�
   assert.equal(finalTask.writeLeases["u-impl"], undefined, "成员交卷停写结算后写租约必须释放")
 
   // 6. 卸载插件后工具、Skill 与 SystemPrompt 均清理干净
-  await pluginFiber.dispose()
-  fibers.pop()
+  await disposePlugin()
   assert.deepEqual(ctx.tools.getAll().map((d) => d.name), [])
   assert.equal(await ctx.skills.get("team-work"), undefined)
   const assembledAfter = promptToText(await ctx.systemPrompt.assemble())
   assert.doesNotMatch(assembledAfter, /已加载 Team-Work Runtime v4 原生工作流工具/)
+})
+
+test("L2 DSH 真实隔离宿主：成员消息首拦次放、直接 ID、非 Lead、交卷后与卸载复原", async (t) => {
+  const { ctx, cwd, route, mount, load, execNative, execTool, disposePlugin } = await createRealHostFixture(t)
+  await mount(await load("dsh-tool-subagent-control"))
+  const { agent: lead } = await ctx.agents.create({ sessionId: "lead-message-fixture", meta: { cwd }, agentOptions: route })
+  const taskId = "message-fixture"
+  const createMember = async (unitId) => {
+    const add = await execTool(lead, "tw-unit", {
+      taskId, action: "add", unit: { id: unitId, title: "消息守卫夹具", kind: "code", focus: "验证原生消息投递", writeScope: [] },
+    })
+    assert.equal(add.ok, true, JSON.stringify(add))
+    const dispatched = await execTool(lead, "tw-dispatch", { taskId, action: "run", unitId })
+    assert.equal(dispatched.ok, true, JSON.stringify(dispatched))
+    assert.equal(dispatched.outcome, "accepted")
+    assert.match(dispatched.sessionKey, /^dsh:.+$/)
+    const agent = ctx.agents.get(dispatched.sessionKey.slice("dsh:".length))
+    assert.ok(agent, "实际派发必须启动受管成员")
+    return agent
+  }
+  const member = await createMember("u-member")
+  const peer = await createMember("u-peer")
+  const inboxEntries = (agent) => agent.session.ownEvents()
+    .filter((event) => event.type === "agent/inbox/spliced").flatMap((event) => event.data.inserted)
+  const send = (sender, agent, message) => execNative(sender, "send_message", { agent, message })
+  const assertDeferred = (result) => {
+    assert.equal(result.isError, true, JSON.stringify(result))
+    assert.deepEqual(result.error.info, { name: "MemberMessageDeferred", code: "TWR_MEMBER_MESSAGE_DEFERRED" })
+    assert.match(result.error.message, /本次未投递.*下一 Step 重发/)
+    assert.deepEqual(result.content, [{ type: "text", text: result.error.message }])
+    assert.equal(result.value, undefined)
+  }
+  const assertDelivered = (result, target) => {
+    assert.equal(result.isError, false, JSON.stringify(result))
+    assert.equal(typeof result.value.messageId, "string")
+    assert.ok(result.value.messageId)
+    assert.equal(inboxEntries(target).filter((message) => message.id === result.value.messageId).length, 1)
+  }
+
+  // 预步闸门禁止任何模型请求；以真实 append 发布工具调用所在的 Step。
+  const leadBefore = inboxEntries(lead).length
+  member.session.append("step/start", { turn: 1, step: 1 })
+  for (const result of await Promise.all([
+    send(member, "lead", "首次尝试"),
+    send(member, lead.id, "同一步直接 ID 并发重发"),
+  ])) assertDeferred(result)
+  assert.equal(inboxEntries(lead).length, leadBefore)
+  assertDelivered(await send(member, peer.id, "同一步向非 Lead 投递"), peer)
+
+  member.session.append("step/end", { turn: 1, step: 1 })
+  member.session.append("step/start", { turn: 1, step: 2 })
+  assertDelivered(await send(member, lead.id, "下一步确认求助"), lead)
+  assert.equal(inboxEntries(lead).length, leadBefore + 1)
+  assertDeferred(await send(member, "lead", "本步不获第二次投递"))
+  assert.equal(inboxEntries(lead).length, leadBefore + 1)
+
+  const submitted = await execTool(member, "tw-submit", { taskId, unitId: "u-member", status: "completed", summary: "已完成夹具交付" })
+  assert.equal(submitted.ok, true, JSON.stringify(submitted))
+  assertDelivered(await send(member, "lead", "交卷后的正常消息"), lead)
+  assert.equal(inboxEntries(lead).length, leadBefore + 2)
+
+  peer.session.append("step/start", { turn: 1, step: 1 })
+  assertDeferred(await send(peer, "lead", "卸载前受管未交卷"))
+  assert.equal(inboxEntries(lead).length, leadBefore + 2)
+  await disposePlugin()
+  assert.ok(ctx.tools.get("send_message"), "卸载不得移除宿主原生工具")
+  assertDelivered(await send(peer, "lead", "卸载后同一步恢复原生投递"), lead)
+  assert.equal(inboxEntries(lead).length, leadBefore + 3)
 })

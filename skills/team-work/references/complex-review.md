@@ -19,7 +19,7 @@
 3. **默认单席写实 `focus`，特定场景按需拆 ≤2 路**：
    - **默认做法（绝大多数任务）**：从上述清单挑 2~3 个与本次改动最相关的维度写入 **1 席 `mode: "single"`** 的 `focus`，收官由冷视角 `final_expert` 做全局端到端把关，绝不为凑人数重复派多席 `reviewer`；
    - **特定场景（按需启用）**：仅当**用户明确要求多视角交叉审查**，或**超大跨子系统重构单席上下文确实装不下**时，才按互不重叠维度拆 **≤2 路**独立 `single`（例如 A：③④⑤ 正确性与并发内核；B：①②⑥⑦⑧ 边界、兼容与测试），或在同聚焦下显式传多席 `stations`/`models` 并发审查。
-4. **派发参数与报告读取口径**：`mode: "single"` 必传非空 `targetUnitIds`（否则报 `INVALID_PARAMS`）；**默认省略 `models`** 让运行时按工位预设（含 `effort`）与异构优先选模，确需显式指定时，支持独立 `effort` 的宿主（如 DSH）须传完整 `provider/model@effort` 或带 `effort` 对象，**AGY 宿主使用带强度后缀的模型 ID 且严禁另传独立 `effort`（否则报 `AGY_EFFORT_UNSUPPORTED`）**，勿手抄模型名丢掉预设 `effort`（运行时不隐式回填）。读取各席外置报告时优先基于 `projectRoot` 用本地文件工具直读唤醒消息或看板中的 `reportPath`；若经 `tw-board`（需传 `projectRoot + taskId + reportId`）分页读取，注意 `offset` 从 `0` 起、`limit` 默认 `12000`（上限 `48000`），单位均为 UTF-16 字符数（码元，非行数）。
+4. **派发参数与报告读取口径**：只在语法糖 `review(targetUnitIds, mode: "single")` 路径必传非空目标；显式审查节点沿声明依赖。**默认省略 `models`**，沿用工位预设与异构优先；确需覆盖，DSH 可传 `provider/model@effort` 或带 `effort` 的对象，AGY 使用带强度后缀的模型 ID，不另传 `effort`（否则报 `AGY_EFFORT_UNSUPPORTED`），运行时不隐式回填。优先按 `projectRoot` 直读唤醒消息或看板中的 `reportPath`；`tw-board(projectRoot, taskId, reportId)` 按 UTF-16 码元分页，`offset` 从 0 起，`limit` 默认 12000、上限 48000。
 
 ## 2. 多路派发节流与 `expert` / `final_expert` 派单聚焦
 
@@ -31,7 +31,17 @@
 - **`expert` 与 `final_expert` 的 `focus` 精确写法**：
   - **方案定调审（`mode: "expert"`）**：方案/调研/只读包免软拦截；指定对照 `charter.md` 核验数据结构、接缝合理性与 ROI，**明确授权并要求砍掉低收益过度防御**；
   - **局部卡壳/分歧终裁（`mode: "expert"`）**：若针对尚无有效 `single` 审查的实施写包直派 `expert`，必须传入非空 `reason` 才能通过前置软拦截（`EXPERT_REVIEW_REQUIRES_REASON`）；附上双方争议核心与文件路径行号，要求在局部修、系统修与换更简方案间给出单一确定裁决；
-  - **全局终审（`final_expert`）**：默认全 `done` 后冷启首审，一次列全有据阻塞项；准入覆盖全部已交卷活跃包（`done`/`reviewing`，无未释放写租约或在途写者）。按 `affectedUnitIds` 定向返工交卷后，直接联合复验错题本、改动直接影响与新增包，不夹 `single`，批准后再 `finish`。连续两轮有效打回则暂停重复返工，由 Lead 分诊；确认误报、越界或非红线可接受风险，可披露依据与未批准事实后收尾，不以消警为目标。
+  - **全局终审（`final_expert`）**：首轮默认冷开，可在阶段边界派发；必审集排除审查节点、依赖审查且未交卷的阶段后继、已交卷且未写文件的调研。必审包须已交卷、无未释写租约或在途 Owner。后续默认续原终审席，冻结全覆盖范围，但未改版且无新争议的干净批准基线不重审；专家桶当期已明确接受的当前版本风险只作上下文。按 `affectedUnitIds` 定向返工后，直接复验错题、变更直接影响与新增包，再显式结案。
+  - **有界裁决**：若有明确依赖的普通审查或目标当前交付的有效普通审查，专家先裁决其冻结结论与证据，再补查本次变更直接相关的重大漏项。报告路径与字节摘要用于查证，内容漂移不是原报告；技术意见不等于修复授权，不借裁决增加需求。
+
+### 审查节点与 `decide` 示例
+
+以下示例共用 `projectRoot: "/abs/repo"`、`taskId: "fix-x"`，调用时须传这两个字段：
+
+- **外部直审**：`tw-unit({ action: "add", unit: { id: "audit", kind: "review", title: "核查外部变更", focus: "核查状态迁移", contextFiles: ["docs/change.md"] } })`；`tw-dispatch({ action: "run", unitId: "audit" })`。没有上游执行包，不伪造 Owner 交付；本轮冻结外部文件摘要。专家可另建 `kind: "review", station: "expert", dependsOn: ["audit"]` 的节点，显式派发裁决上游报告。
+- **部分失败与重派**：显式传两席 `stations: ["reviewer", "reviewer"]` 时，若一席给有效结论、另一席技术失败，待本轮全部结束后节点为 `done` 并标 `partial`，未过期即可放行依赖，但不能当全席批准。若全席失败或没有有效结论，节点停在 `blocked`；即便是 `review(targetUnitIds, …)` 语法糖生成的节点，也会阻止任务被判完成，须按同依赖、同模式重派，或按 `review.nodeId` 取消该节点，不能用 `finish` 假装完成。
+- **单席写报告**：建 `kind: "review"` 的节点，声明 `dependsOn: ["u1"], writeScope: ["docs/REVIEW.md"]`，按 `unitId` 派 1 席。成员写完后 `tw-submit({ reviewId: "rev-003", status: "completed", verdict: "approved", summary: "已核验状态迁移", changedFiles: ["docs/REVIEW.md"], reportPath: "docs/REVIEW.md" })`。只可写批准范围，交卷后仍须确认停写才解租；只读席可用 `reportMarkdown` 交由 Runtime 落盘。
+- **两桶与裁决**：按被审执行包计数，普通桶 `single`（含旧 `cross`），专家桶 `expert` / `final_expert` 共用。技术失败不计，换版不抹掉有效打回；同桶干净批准截断，覆盖该包的干净专家批准也可截断普通链。到限不会被 `force` 绕过。对最新有效打回发起 `decide` 时先判断真实阻塞再选跳出路径：① 走 `accept_risk` 须先满足共同前提——确认同包无其他未决契约内阻塞、仅余契约外或可下沉项，且**必须显式传单包 `unitId`**（省略会覆盖该轮全部受影响包，且匹配当前交付仍在 `reviewing` 时会直接结案并留永久告警）：`tw-unit({ action: "decide", unitId: "u1", decision: { reviewId: "rev-002", choice: "accept_risk" }, reason: "确认同包无其他未决契约内阻塞，仅余契约外假设反例，记案推进" })`；② 契约边界或方向不明 → `tw-unit({ action: "decide", unitId: "u1", decision: { reviewId: "rev-002", choice: "pause" }, reason: "需确认契约边界后再定修法" })`（仅留审计并请示，不设永久阻断）；③ 确信整体收敛或已切换更简抽象才加轮 → `tw-unit({ action: "decide", unitId: "u1", decision: { reviewId: "rev-002", choice: "extend" }, reason: "已切换更简抽象，准许一轮定向复验" })`（同包、桶、轮只加一次）。没有被审执行包的外部直审不建立虚拟计数桶。
 
 ## 3. 疑难分歧五档精细处置与双环刹车
 
@@ -41,7 +51,7 @@
 - **L2 系统消根（`Fix (Systemic)`）**：保住大方案，修复跨多处的共享根因（用强类型/单一真源/显式传递替代分散空判断与多把防锁）；
 - **L3 挑战方案本身（`Challenge Design`）**：退一步审视是否当前方案设计制造了偶然复杂度，改用更简洁的方案 B 或收紧契约整类消灭问题；
 - **轻量缓解（`Mitigate Lightly`）**：不建重型防御网，仅补 1~3 行 fail-fast 校验或关键诊断日志以便观察；
-- **驳回并接受风险（`Won't Fix / Accept Risk`）**：非四条红线 + 正常场景极低概率 + 既有恢复可兜底 + 补丁过重 → 明确记录**驳回理由、所依赖的既有恢复路径及重访条件**（留待收尾统一向用户说明）。
+- **驳回并接受风险（`Won't Fix / Accept Risk`）**：所有 `accept_risk` 路径共同前提——**先核实同包无其他未决契约内阻塞、确认不触及已确认需求/既有接口契约/真实信任边界内的不可妥协底线（静默错行为、数据损坏、信任越权、恢复受损或可达竞争），仅余契约外或可下沉项（如越出契约前提的反例，或低概率边缘情形且既有恢复可兜底、补丁过重），且必须显式传单包 `unitId`**（边界不明先 `pause` 请示，不擅自判契约外），再走 `decide(accept_risk)` 并明确记录**契约判断依据、驳回理由、所依赖的既有恢复路径及重访条件**（留待收尾统一向用户说明）。
 
 **触发以下任一情形，立即刹车并退回 L2/L3 或升级 `expert` 终裁**：
 - 同一机制连续 **2 轮**审查不断暴露新缺陷或返工回归；

@@ -18,6 +18,7 @@ import {
   readStableFileBytes,
   resolveProjectRoot,
 } from "../core/path-guard.mjs"
+import { unitProgress } from "./review-policy.mjs"
 
 export const TASK_SCHEMA = "twr/v4"
 
@@ -153,16 +154,14 @@ export async function listTasks(projectRoot) {
     try {
       const parsed = await readJsonIfExists(taskFile, null)
       if (parsed && typeof parsed === "object" && parsed.schema === TASK_SCHEMA) {
-        const unitValues = Object.values(parsed.units ?? {})
-        const activeUnits = unitValues.filter((u) => u.status !== "cancelled")
-        const doneUnits = activeUnits.filter((u) => u.status === "done")
+        const { activeCount, doneCount } = unitProgress(parsed)
         out.push({
           taskId: parsed.taskId ?? entry.name,
           schema: TASK_SCHEMA,
           title: parsed.title ?? "",
           revision: parsed.revision ?? 0,
-          unitCount: activeUnits.length,
-          doneCount: doneUnits.length,
+          unitCount: activeCount,
+          doneCount,
           updatedAt: parsed.updatedAt ?? null,
         })
       } else {

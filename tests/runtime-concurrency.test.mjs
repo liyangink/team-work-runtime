@@ -28,6 +28,233 @@ if (process.argv.includes("--runtime-worker")) {
   process.exit(0)
 }
 
+if (process.argv.includes("--review-worker")) {
+  const rt = createRuntimeTools({ orchestrator: {
+    async launchReviewSeats(req) {
+      return req.seats.map((seat) => ({ ...seat, outcome: "accepted", sessionKey: `fixture:${seat.attemptId}` }))
+    },
+  } })
+  const { RT_WS: projectRoot, RT_TASK_ID: taskId, RT_TAG: unitId } = process.env
+  const outcome = await rt.executeTool("tw-dispatch", { projectRoot, taskId, action: "run", unitId, fresh: true })
+    .then(({ review }) => ({ reviewId: review.reviewId }), (error) => ({ code: error.code, message: error.message }))
+  await new Promise((resolve) => process.stdout.write(JSON.stringify(outcome), resolve))
+  process.exit(0)
+}
+
+test("两个进程争用最后一轮和同路径报告租约，失败不留下审查或尝试", async () => {
+  const projectRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-review-workers-"))
+  const taskId = "review-workers"
+  const rt = createRuntimeTools({ orchestrator: {
+    async readRoster() { return null },
+    async launchOwner() { return { outcome: "accepted", sessionKey: "fixture:owner" } },
+    async launchReviewSeats(req) { return req.seats.map((seat) => ({ ...seat, outcome: "accepted", sessionKey: `fixture:${seat.attemptId}` })) },
+  } })
+  const call = (name, args, caller) => rt.executeTool(name, { projectRoot, taskId, ...args }, caller)
+  const worker = (unitId) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--review-worker"], {
+      env: { ...process.env, RT_WS: projectRoot, RT_TASK_ID: taskId, RT_TAG: unitId }, stdio: ["ignore", "pipe", "inherit"],
+    })
+    let text = ""
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { text += chunk })
+    child.once("error", reject)
+    child.once("close", (code) => {
+      if (code !== 0) return reject(new Error(`review worker exit ${code}`))
+      try { resolve(JSON.parse(text)) } catch (err) { reject(err) }
+    })
+  })
+  try {
+    await call("tw-unit", { action: "add", units: [
+      { id: "owner" }, ...["qa", "qb"].map((id) => ({ id, kind: "review", dependsOn: ["owner"] })),
+      ...["wa", "wb"].map((id) => ({ id, kind: "review", writeScope: ["report.md"] })),
+    ] })
+    const owner = await call("tw-dispatch", { action: "run", unitId: "owner" })
+    await call("tw-submit", { status: "completed", summary: "完成交付" }, {
+      boundAttemptId: owner.attemptId, callerSessionKey: owner.sessionKey, hostSettled: true,
+    })
+    const rejectRound = (round) => call("tw-submit", { status: "completed", verdict: "changes_requested", summary: "发现问题" }, {
+      boundAttemptId: round.seats[0].attemptId, callerSessionKey: round.seats[0].sessionKey, hostSettled: true,
+    })
+    await rejectRound((await call("tw-dispatch", { action: "review", targetUnitIds: ["owner"] })).review)
+    const [capacity, written] = [await Promise.all([worker("qa"), worker("qb")]), await Promise.all([worker("wa"), worker("wb")])]
+    for (const [results, expected] of [[capacity, "REVIEW_LIMIT_REACHED"], [written, "WRITE_SCOPE_CONFLICT"]]) {
+      assert.equal(results.filter((r) => r.reviewId).length, 1)
+      assert.equal(results.find((r) => !r.reviewId)?.code, expected)
+    }
+    const { task } = await readTask(projectRoot, taskId)
+    assert.equal(Object.keys(task.reviews).length, 3)
+    assert.equal(Object.keys(task.attempts).length, 4)
+    assert.equal(Object.keys(task.writeLeases).length, 1)
+    const capacityRound = task.reviews[capacity.find((r) => r.reviewId).reviewId]
+    await rt.settleAttempt(projectRoot, taskId, capacityRound.seats[0].attemptId, { exitedWithoutSubmit: true })
+    assert.ok((await call("tw-dispatch", { action: "run", unitId: capacityRound.nodeId === "qa" ? "qb" : "qa", fresh: true })).ok)
+  } finally {
+    await fsp.rm(projectRoot, { recursive: true, force: true })
+  }
+})
+
+test("写审早交、撤权、迟回执和冷恢复只操作当前写租约", async () => {
+  const projectRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-write-review-"))
+  const taskId = "write-review"
+  const dirty = []
+  let launchHook, skipBind = false, inspectState = "stopped"
+  const orchestrator = {
+    async readRoster() { return null },
+    async inspectSession() { return { state: inspectState } },
+    async cancelSession() { return { state: "unknown", hostStopRequired: true } },
+    async launchReviewSeats(req) {
+      const [seat] = req.seats
+      const sessionKey = `dsh:review-${seat.attemptId}`
+      const session = { sessionKey, runner: "dsh-local", hostSessionId: seat.attemptId, mode: "managed", status: "running" }
+      const receipt = { ...seat, sessionKey, session, outcome: "accepted" }
+      if (!skipBind) await req.onBound(receipt)
+      return launchHook ? launchHook(req, receipt) : [receipt]
+    },
+  }
+  const rt = createRuntimeTools({ orchestrator, inspectWorkspaceDirty: async () => dirty })
+  const call = (name, args, ctx) => rt.executeTool(name, { projectRoot, taskId, ...args }, ctx)
+  const read = async () => (await readTask(projectRoot, taskId)).task
+  const run = (extra = {}) => call("tw-dispatch", { action: "run", unitId: "writer", fresh: true, ...extra })
+  const submission = { status: "completed", verdict: "approved", summary: "写入审查报告", unitId: "writer", reportPath: "report.md", changedFiles: ["report.md"] }
+  const submit = (seat, fields = {}, ctx = {}) => call("tw-submit", { ...submission, ...fields }, { boundAttemptId: seat.attemptId, callerSessionKey: seat.sessionKey, ...ctx })
+  try {
+    await call("tw-unit", { action: "add", units: [{ id: "writer", kind: "review", writeScope: ["report.md"] }, { id: "same-path", writeScope: ["report.md"] }] })
+    const untouched = await read()
+    for (const options of [{ stations: ["reviewer", "reviewer"] }, { models: ["fixture/a", "fixture/b"] }, { fresh: false, seatSessionIds: ["fixture:a", "fixture:b"] }]) {
+      await assert.rejects(() => run(options), { code: "INVALID_PARAMS" })
+    }
+    assert.deepEqual(await read(), untouched)
+    launchHook = async (req, seat) => {
+      await assert.rejects(() => submit(seat, { changedFiles: "report.md" }), { code: "INVALID_CHANGED_FILES" })
+      await assert.rejects(() => submit(seat, { changedFiles: ["outside.md"] }), { code: "WRITE_SCOPE_VIOLATION" })
+      await fsp.writeFile(path.join(projectRoot, "report.md"), "原始字节")
+      dirty.push("report.md")
+      assert.equal((await submit(seat, {}, { hostSettled: true })).resolved, false)
+      const early = await read()
+      assert.equal(early.attempts[seat.attemptId].launchPending, true)
+      assert.equal(early.writeLeases.writer.state, "active")
+      assert.equal(early.units.writer.status, "running")
+      await assert.rejects(() => call("tw-dispatch", { action: "run", unitId: "same-path" }), { code: "WRITE_SCOPE_CONFLICT" })
+      return [seat]
+    }
+    const first = (await run()).review
+    assert.equal(first.resolved, true)
+    const frozen = await read()
+    const [firstSeat] = frozen.reviews[first.reviewId].seats
+    assert.equal(frozen.writeLeases.writer, undefined)
+    assert.equal(firstSeat.reportDigest, firstSeat.fileDigests["report.md"])
+    assert.equal(firstSeat.submittedRevision, frozen.attempts[firstSeat.attemptId].submittedRevision)
+    assert.equal((await submit(firstSeat)).idempotent, true)
+    assert.deepEqual(await read(), frozen)
+    assert.equal((await call("tw-board", {})).projection.alerts.some((a) => a.code === "workspace_dirty"), false)
+    await fsp.writeFile(path.join(projectRoot, "report.md"), "已篡改")
+    await assert.rejects(() => submit(firstSeat), { code: "DUPLICATE_SUBMIT_CONFLICT" })
+    assert.ok((await call("tw-board", {})).projection.alerts.some((a) => a.code === "workspace_dirty"))
+
+    launchHook = async (req, seat) => {
+      await call("tw-dispatch", { action: "stop", unitId: "writer", reason: "撤销在途审查" })
+      await assert.rejects(() => call("tw-dispatch", { action: "unlock", unitId: "writer", verificationNote: "尝试提前解锁" }), { code: "LAUNCH_STILL_IN_FLIGHT" })
+      await assert.rejects(() => submit(seat), { code: "ATTEMPT_REVOKED" })
+      await assert.rejects(() => req.onBound({ attemptId: seat.attemptId, sessionKey: "dsh:late-writer",
+        session: { sessionKey: "dsh:late-writer", hostSessionId: "late-writer", runner: "dsh-acp" } }), { code: "ATTEMPT_REVOKED" })
+      return [seat]
+    }
+    const revoked = (await run()).review
+    assert.equal(revoked.seats[0].status, "failed")
+    assert.equal((await read()).writeLeases.writer.state, "retired_unsafe")
+    assert.ok((await read()).attempts[revoked.seats[0].attemptId].conflictingSessionKeys.includes("dsh:late-writer"))
+    const cold = createRuntimeTools({ orchestrator })
+    inspectState = "running"
+    const unlock = () => cold.executeTool("tw-dispatch", { projectRoot, taskId, action: "unlock", unitId: "writer", verificationNote: "核验无停写残留" })
+    await assert.rejects(unlock, { code: "SESSION_STILL_RUNNING" })
+    inspectState = "stopped"
+    await unlock()
+
+    launchHook = (_req, seat) => [seat, { seatId: "extra", sessionKey: "dsh:foreign-write", outcome: "accepted" }]
+    await assert.rejects(() => run(), { code: "INVALID_REVIEW_RECEIPT" })
+    const invalid = await read()
+    const last = Object.values(invalid.reviews).at(-1)
+    assert.equal(last.seats.length, 1)
+    assert.equal(invalid.writeLeases.writer.state, "retired_unsafe")
+    assert.ok(invalid.attempts[last.seats[0].attemptId].conflictingSessionKeys.includes("dsh:foreign-write"))
+    await unlock()
+
+    launchHook = null
+    const orphan = (await run()).review.seats[0]
+    await mutateTask(projectRoot, taskId, (task) => {
+      Object.assign(task.attempts[orphan.attemptId], { launchPending: true, launchPid: null })
+      return { auditEvent: { type: "test-orphan-launch" } }
+    })
+    inspectState = "unknown"
+    assert.equal((await cold.reconcileTask(projectRoot, taskId)).reconciled, 1)
+    const reconciled = await read()
+    assert.equal(reconciled.writeLeases.writer.state, "retired_unsafe")
+    assert.equal(reconciled.units.writer.status, "blocked")
+    assert.equal((await cold.reconcileTask(projectRoot, taskId)).reconciled, 0)
+    assert.deepEqual(await read(), reconciled)
+    inspectState = "stopped"
+    await unlock()
+    const next = (await run()).review.seats[0]
+    await cold.settleAttempt(projectRoot, taskId, orphan.attemptId, { exitedWithoutSubmit: true })
+    assert.equal((await read()).writeLeases.writer.attemptId, next.attemptId)
+    await cold.settleAttempt(projectRoot, taskId, next.attemptId, { exitedWithoutSubmit: true })
+    assert.equal((await read()).writeLeases.writer, undefined)
+
+    skipBind = true
+    launchHook = (_req, seat) => [{ seatId: seat.seatId, attemptId: seat.attemptId, outcome: "rejected", confirmedNotStarted: true }]
+    assert.equal((await run()).review.seats[0].status, "failed")
+    assert.equal((await read()).writeLeases.writer, undefined, "只有确认未启动且无绑定证据才释放")
+    launchHook = () => { throw new Error("启动结果未知") }
+    await assert.rejects(() => run(), /启动结果未知/)
+    assert.equal((await read()).writeLeases.writer.state, "retired_unsafe", "异常不能冒充确认未启动")
+    await unlock()
+
+    launchHook = async (_req, seat) => {
+      await fsp.writeFile(path.join(projectRoot, "report.md"), "尚未申报的写入")
+      return [{ seatId: seat.seatId, attemptId: seat.attemptId, outcome: "unknown", error: "宿主创建会话超时" }]
+    }
+    const timeout = await run()
+    assert.equal(timeout.ok, false)
+    assert.equal(timeout.outcome, "unknown")
+    assert.match(timeout.message, /核实未运行或已停写.*tw-dispatch\(action:"unlock".*unitId:"writer"/)
+    assert.equal(timeout.review.resolved, true)
+    assert.equal(timeout.review.seats[0].status, "failed")
+    assert.equal(timeout.review.seats[0].error, "LAUNCH_UNKNOWN_LOST")
+    const timedOut = await read()
+    assert.equal(timedOut.attempts[timeout.attemptId].sessionKey, null)
+    assert.equal(timedOut.units.writer.status, "blocked")
+    assert.equal(timedOut.writeLeases.writer.state, "retired_unsafe")
+    assert.equal(timedOut.writeLeases.writer.attemptId, timeout.attemptId)
+    await assert.rejects(() => run(), { code: "LEASE_LOCKED" })
+    await assert.rejects(() => call("tw-dispatch", { action: "run", unitId: "same-path" }), { code: "WRITE_SCOPE_CONFLICT" })
+    assert.ok((await call("tw-board", {})).projection.alerts.some((a) => a.code === "workspace_dirty" && a.files?.includes("report.md")))
+    // 不借额外 stop 或对账把租约改为危险锁，核对宿主与工作区后即可直接解锁。
+    assert.equal((await unlock()).leaseCleared, true)
+    assert.equal((await read()).writeLeases.writer, undefined)
+
+    skipBind = false
+    launchHook = (_req, seat) => [{ ...seat, outcome: "unknown" }]
+    const bound = (await run()).review.seats[0]
+    const stillObserved = await read()
+    assert.equal(stillObserved.attempts[bound.attemptId].transportState, "unknown")
+    assert.equal(stillObserved.units.writer.status, "running")
+    assert.equal(stillObserved.writeLeases.writer.state, "active")
+    await submit(bound)
+    inspectState = "running"
+    assert.equal((await cold.reconcileTask(projectRoot, taskId)).reconciled, 1)
+    const observed = await read()
+    assert.equal(observed.attempts[bound.attemptId].observedRunning, true)
+    assert.equal(observed.attempts[bound.attemptId].transportState, "unknown", "探测不能覆盖已交卷的事实")
+    assert.equal(observed.writeLeases.writer.state, "active")
+    assert.equal((await cold.reconcileTask(projectRoot, taskId)).reconciled, 0)
+    assert.deepEqual(await read(), observed, "无新增事实不应推进修订")
+    inspectState = "stopped"
+    assert.equal((await cold.reconcileTask(projectRoot, taskId)).reconciled, 1)
+    assert.equal((await read()).writeLeases.writer, undefined)
+  } finally {
+    await fsp.rm(projectRoot, { recursive: true, force: true })
+  }
+})
+
 test("runtime 多 OS 进程并发首次建新 taskId 与并发追加包：零 LEGACY 误判且零丢写", async () => {
   const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-rt-multi-"))
   try {
@@ -427,39 +654,59 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
     assert.ok(bAfterEarlyRev.projection.alerts.some((a) => a.code === "open_critical_findings"), "早交 P0 告警绝不可丢失")
     await rtStrict.settleAttempt(ws, "race-t", earlyRevRes.review.seats[0].attemptId)
 
-    // 无 verdict 复审提交后 verdict=null，不能消解 P0
-    const noVerdictRev = await rtStrict.executeTool("tw-dispatch", {
-      projectRoot: ws,
-      taskId: "race-t",
-      action: "review",
-      fresh: true,
-      targetUnitIds: ["wr-early"],
-      focus: "recheck-no-verdict",
-    })
-    const noVerdictSeatAtt = noVerdictRev.review.seats[0].attemptId
-    await rtStrict.executeTool(
-      "tw-submit",
-      { projectRoot: ws, taskId: "race-t", status: "completed", summary: "缺少材料未给通过裁决", severityCounts: { p0: 0, p1: 0, p2: 0 } },
-      { isMember: true, boundAttemptId: noVerdictSeatAtt, callerSessionKey: `dsh:rev-${noVerdictSeatAtt}`, hostSettled: true },
-    )
-    const bStillOpen = await rtStrict.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
-    assert.ok(bStillOpen.projection.alerts.some((a) => a.code === "open_critical_findings"), "省略 verdict 不得消解旧 P0")
+    const startRecheck = async () => (await rtStrict.executeTool("tw-dispatch", {
+      projectRoot: ws, taskId: "race-t", action: "review", fresh: true, targetUnitIds: ["wr-early"],
+    })).review
+    const submitRecheck = (round, args, hostSettled = false) => {
+      const { attemptId, sessionKey } = round.seats[0]
+      return rtStrict.executeTool("tw-submit", { projectRoot: ws, taskId: "race-t", ...args },
+        { isMember: true, boundAttemptId: attemptId, callerSessionKey: sessionKey, hostSettled })
+    }
+    const assertP0Open = async () => {
+      const board = await rtStrict.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
+      assert.ok(board.projection.alerts.some((a) => a.code === "open_critical_findings"), "无技术裁决不得消解旧 P0")
+    }
 
-    // 显式 verdict: approved 后方能消解
-    const okRev = await rtStrict.executeTool("tw-dispatch", {
-      projectRoot: ws,
-      taskId: "race-t",
-      action: "review",
-      fresh: true,
-      targetUnitIds: ["wr-early"],
-      focus: "recheck-explicit-approved",
-    })
-    const okSeatAtt = okRev.review.seats[0].attemptId
-    await rtStrict.executeTool(
-      "tw-submit",
-      { projectRoot: ws, taskId: "race-t", status: "completed", verdict: "approved", summary: "明确复核通过", severityCounts: { p0: 0, p1: 0, p2: 0 } },
-      { isMember: true, boundAttemptId: okSeatAtt, callerSessionKey: `dsh:rev-${okSeatAtt}`, hostSettled: true },
-    )
+    const blockedRound = await startRecheck()
+    const blockedArgs = { status: "blocked", summary: "缺少材料，无法复核" }
+    const blocked = await submitRecheck(blockedRound, blockedArgs, true)
+    assert.equal(blocked.seatStatus, "failed")
+    assert.equal(blocked.verdict, null)
+    assert.equal((await submitRecheck(blockedRound, blockedArgs)).verdict, null)
+    const { task: afterBlocked } = await readTask(ws, "race-t")
+    const [blockedSeat] = afterBlocked.reviews[blockedRound.reviewId].seats
+    assert.equal(blockedSeat.status, "failed")
+    assert.equal(blockedSeat.verdict, null)
+    await assertP0Open()
+
+    const round = await startRecheck()
+    const { task: beforeInvalidSubmit } = await readTask(ws, "race-t")
+    const completed = { status: "completed", summary: "明确复核通过", reportMarkdown: "正文写 approved 不能代替顶层字段" }
+    for (const args of [completed, { ...completed, verdict: "invalid" }]) {
+      await assert.rejects(() => submitRecheck(round, args, true), {
+        code: "INVALID_PARAMS", message: /必须提供顶层 verdict.*status="blocked"/,
+      })
+    }
+    assert.deepEqual((await readTask(ws, "race-t")).task, beforeInvalidSubmit)
+    assert.equal(beforeInvalidSubmit.attempts[round.seats[0].attemptId].submittedDigest ?? null, null)
+    await assert.rejects(fsp.access(path.join(ws, ".team-work", "tasks", "race-t", "reports", `rpt-${round.seats[0].attemptId}.md`)), { code: "ENOENT" })
+    await assertP0Open()
+
+    // 同一 attempt 补传，首交、幂等结算和普通幂等回执都读取实际登记的裁决。
+    const approvedArgs = { ...completed, verdict: "approved" }
+    const first = await submitRecheck(round, approvedArgs)
+    assert.equal(first.idempotent, false)
+    assert.equal(first.verdict, "approved")
+    const withSettle = await submitRecheck(round, approvedArgs, true)
+    assert.equal(withSettle.idempotent, true)
+    assert.equal(withSettle.settledNow, true)
+    assert.equal(withSettle.verdict, "approved")
+    const replay = await submitRecheck(round, approvedArgs)
+    assert.equal(replay.idempotent, true)
+    assert.equal(replay.verdict, "approved")
+    const { task: afterApproved } = await readTask(ws, "race-t")
+    assert.ok(afterApproved.attempts[round.seats[0].attemptId].submittedDigest)
+    assert.equal(afterApproved.reviews[round.reviewId].seats[0].verdict, "approved")
     const bClosed = await rtStrict.executeTool("tw-board", { projectRoot: ws, taskId: "race-t" })
     assert.equal(bClosed.projection.alerts.some((a) => a.code === "open_critical_findings"), false)
 
@@ -1877,8 +2124,19 @@ test("runtime 并发交错闭环：onBound 未结算早交不倒退、stop+在�
         },
       },
     })
+    // 前面的异常回执有两个合法未交席仍在途；先验证预占门禁，再按宿主停写收口。
+    const batchHostDispatch = () => rtBatchHost.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review",
+      mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["early-rej"] })
+    const pressure = (await readTask(ws, "race-t")).task
+    await assert.rejects(batchHostDispatch, { code: "REVIEW_LIMIT_REACHED" })
+    assert.deepEqual((await readTask(ws, "race-t")).task, pressure)
+    for (const round of Object.values(pressure.reviews).filter((r) => r.targets.some((t) => t.unitId === "early-rej"))) {
+      for (const seat of round.seats.filter((s) => s.status === "running")) {
+        await rtBatchHost.settleAttempt(ws, "race-t", seat.attemptId, { exitedWithoutSubmit: true })
+      }
+    }
     await assert.rejects(
-      () => rtBatchHost.executeTool("tw-dispatch", { projectRoot: ws, taskId: "race-t", action: "review", mode: "single", stations: ["reviewer", "reviewer"], targetUnitIds: ["early-rej"] }),
+      batchHostDispatch,
       (e) => e.code === "SESSION_IDENTITY_MISMATCH",
     )
     const { task: afterBh } = await readTask(ws, "race-t")

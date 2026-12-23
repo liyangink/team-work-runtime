@@ -788,6 +788,7 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
     assert.equal(agyRun.outcome, "accepted")
     assert.equal(createLeadId, "conv-lead-real-1")
     assert.ok(capturedPrompts[0].includes("docs/design.md"))
+    assert.match(capturedPrompts[0], /非阻塞、非答询时不要中途播报进度。\s+交付约定：完成后必须调用 tw-submit/)
     assert.equal(capturedPrompts[0].includes("undefined"), false)
 
     // P1-05：AGY 观察 sawRunning=true 后回到 idle（即使 stepCount=1 未涨），仍正确收敛结算
@@ -837,6 +838,7 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
       { leadConversationId: "conv-lead-real-1" },
     )
     assert.ok(capturedPrompts.at(-1).includes("changes_requested"))
+    assert.match(capturedPrompts.at(-1), /非阻塞、非答询时不要中途播报进度。[\s\S]*交卷要求：完成核验后必须调用 tw-submit/)
     assert.equal(capturedPrompts.at(-1).includes('verdict="approved"|"rework"'), false)
     const revSeat = revRes.review.seats[0]
     await rt.executeTool(
@@ -2533,7 +2535,7 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
     assert.deepEqual(rosterReads, { dsh: 1, agy: 1 })
     const ownerPrompt = launches.get("att-owner").prompt
     assert.deepEqual(ownerPrompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [dshHint])
-    assert.ok(ownerPrompt.includes(`执行规范:\n### 规范\n使用测试规则\n\n${dshHint}\n\n交付约定：`))
+    assert.ok(ownerPrompt.includes(`非阻塞、非答询时不要中途播报进度。\n\n执行规范:\n### 规范\n使用测试规则\n\n${dshHint}\n\n交付约定：`))
 
     await orch.launchOwner({
       ...common, unit: { ...unit, kind: "research", writeScope: [] }, attemptId: "att-scout",
@@ -2551,7 +2553,7 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
       const launch = launches.get(id)
       assert.equal(launch.platform, platform)
       assert.deepEqual(launch.prompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [hint])
-      assert.ok(launch.prompt.includes(`审查规范:\n### 规范\n使用测试规则\n\n${hint}\n\n交卷要求：`))
+      assert.ok(launch.prompt.includes(`非阻塞、非答询时不要中途播报进度。\n\n审查规范:\n### 规范\n使用测试规则\n\n${hint}\n\n本席只读，禁止修改文件。\n交卷要求：`))
     }
 
     const members = Object.freeze([
@@ -2810,6 +2812,149 @@ test("终审复验只下发定向指令，错题本区分冻结交付、包摘�
   assert.doesNotMatch(prompt, /REVIEW_REPORT_BODY_NOT_INLINE|DELIVERY_REPORT_BODY_NOT_INLINE/)
 })
 
+test("专家只裁冻结的正式对象，基线和已接受风险不因无错题而重审", async (t) => {
+  const launches = []
+  const runner = makeStubRunner({
+    id: "dsh-local", platform: "dsh",
+    stations: { expert: [{ provider: "test-provider", model: "expert-test" }] },
+  })
+  const orch = createOrchestrator({
+    runners: [{ ...runner, launch(req) { launches.push(req); return runner.launch(req) } }],
+    watchdogIntervalMs: 0,
+  })
+  t.after(() => orch.close())
+  const frozen = {
+    projectRoot: os.tmpdir(), taskId: "t-adjudication", mode: "final_expert",
+    targets: [
+      { unitId: "u-old", deliveryId: "del-1" },
+      { unitId: "u-risk", deliveryId: "del-2" },
+      { unitId: "u-new", deliveryId: "del-3" },
+    ],
+    targetUnits: [
+      { id: "u-old", title: "已通过包" }, { id: "u-risk", title: "带风险包" }, { id: "u-new", title: "新增包" },
+    ],
+    adjudicationReports: [
+      {
+        reviewId: "rev-formal", seatId: "seat-1", attemptId: "att-upstream", submittedRevision: 8,
+        verdict: "changes_requested", severityCounts: { p0: 0, p1: 1, p2: 0 }, summary: "正式技术结论",
+        unitIds: ["u-new"], targets: [{ unitId: "u-new", deliveryId: "del-3" }],
+        reportPath: "reports/formal.md", reportDigest: "frozen-digest", reportAvailable: false,
+        reportMarkdown: "DO_NOT_INLINE_FORMAL_BODY",
+      },
+      { reviewId: "rev-no-path", seatId: "seat-2", verdict: "approved", summary: "只有登记结论" },
+    ],
+    recentReviewReports: Array.from({ length: 6 }, (_, idx) => ({
+      reviewId: `rev-history-${idx + 1}`, seatId: "seat-1", reportPath: `reports/history-${idx + 1}.md`,
+    })),
+    baselineReviewId: "rev-baseline", baselineUnitIds: ["u-old"], focusUnitIds: ["u-new"],
+    acceptedRiskItems: [{ unitId: "u-risk", deliveryId: "del-2", reviewId: "rev-risk", reason: "已接受的恢复成本" }],
+    onBound: async () => {},
+  }
+  const launch = async (reviewId, extra, followupSession) => {
+    const [result] = await orch.launchReviewSeats({
+      ...frozen, ...extra, reviewId,
+      seats: [{ seatId: "seat-1", attemptId: `att-${reviewId}`, followupSession }],
+    })
+    assert.equal(result.outcome, "accepted")
+    return result.session
+  }
+  const first = await launch("rev-incremental")
+  const { prompt: cold } = launches.at(-1)
+  assert.match(cold, /增量核验.*聚焦新增、改版/)
+  assert.match(cold, /已通过基线来源: rev-baseline\n- 已通过基线，无需重审: u-old\n- 本轮重点包: u-new/)
+  assert.match(cold, /已接受风险项（仅作只读上下文，未改版不重复审查或打回[^\n]*\n- unitId=u-risk .*deliveryId=del-2 .*reviewId=rev-risk .*已接受的恢复成本/)
+  assert.match(cold, /unitId=u-risk \(deliveryId=del-2\)/)
+  assert.doesNotMatch(cold, /端到端核验跨包接口|本轮全部冻结交付|DO_NOT_INLINE_FORMAL_BODY|history-6\.md/)
+  const formal = cold.split("\n\n").find((block) => block.startsWith("正式裁决对象"))
+  assert.match(formal, /先裁决.*技术结论、证据与分级，再核.*重大漏项/)
+  assert.match(formal, /\[rev-formal\/seat-1\].*attemptId=att-upstream.*submittedRevision=8.*verdict=changes_requested.*severityCounts=.*"p1":1.*targets=u-new\/del-3.*reportPath=reports\/formal\.md.*reportDigest=frozen-digest.*原报告证据不可用.*正式技术结论/)
+  assert.match(formal, /\[rev-no-path\/seat-2\].*verdict=approved.*无外置报告.*只有登记结论/)
+  assert.doesNotMatch(formal, /rev-history-|reportPath=undefined/)
+  const index = cold.split("\n\n").find((block) => block.startsWith("近期历史审查报告路径索引"))
+  assert.equal([...index.matchAll(/reportPath=/g)].length, 5)
+  assert.doesNotMatch(index, /rev-formal|rev-no-path/)
+
+  await launch("rev-recheck", {
+    recheckContext: { anchorReviewId: "rev-incremental", blockingSeats: [], unitChanges: [] },
+  }, first)
+  const { prompt: continued, mode } = launches.at(-1)
+  assert.equal(mode, "followup")
+  assert.match(continued, /定向复验.*逐项核对打回项/)
+  assert.match(continued, /anchorReviewId=rev-incremental/)
+  assert.match(continued, /已通过基线，无需重审: u-old/)
+  assert.match(continued, /已接受风险项（仅作只读上下文/)
+  assert.ok(continued.includes(formal))
+  assert.doesNotMatch(continued, /近期历史审查报告路径索引|端到端核验跨包接口|本轮全部冻结交付|增量核验/)
+
+  await launch("rev-local", { mode: "expert", baselineReviewId: null, baselineUnitIds: [], acceptedRiskItems: [] })
+  const { prompt: local } = launches.at(-1)
+  assert.ok(local.includes(formal))
+  assert.doesNotMatch(local, /最终全局专家终审/)
+
+  await launch("rev-risk-only", { baselineReviewId: null, baselineUnitIds: [], acceptedRiskItems: frozen.acceptedRiskItems })
+  const { prompt: riskOnly } = launches.at(-1)
+  assert.match(riskOnly, /增量核验[\s\S]*已接受风险项（仅作只读上下文/)
+  assert.doesNotMatch(riskOnly, /端到端核验跨包接口|已通过基线来源/)
+})
+
+test("审查节点单席报告写界及绑定、原生回调和轮询唤醒保留节点身份", async (t) => {
+  const launches = new Map()
+  const bindings = []
+  const wakes = []
+  const runner = makeStubRunner({
+    id: "dsh-local", platform: "dsh",
+    stations: {
+      expert: [{ provider: "test-provider", model: "expert-test" }],
+      reviewer: [{ provider: "test-provider", model: "reviewer-test" }],
+    },
+    onInspect: () => ({ state: "stopped" }),
+  })
+  const orch = createOrchestrator({
+    runners: [{ ...runner, async launch(req) {
+      launches.set(req.attemptId, req)
+      return { ...await runner.launch(req), needsPolling: req.attemptId === "poll" }
+    } }],
+    watchdogIntervalMs: 0, onSessionBound: (event) => bindings.push(event), onWakeLead: (event) => wakes.push(event),
+  })
+  orch.attachRuntime({ settleAttempt: async () => ({ settled: true, submitted: true }) })
+  t.after(async () => { orch.close(); await orch.drain() })
+  const bound = []
+  const launch = (req) => orch.launchReviewSeats({
+    projectRoot: os.tmpdir(), taskId: "t-node", mode: "expert", onBound: (event) => bound.push(event), ...req,
+  })
+  const seats = (id) => [{ seatId: "seat-1", attemptId: id }]
+  const [writer] = await launch({ reviewId: "rev-write", nodeId: "review-write", writeScope: ["reports/REVIEW.md"], seats: seats("native") })
+  const [reader] = await launch({ reviewId: "rev-read", nodeId: "review-read", writeScope: [], seats: seats("poll"), mode: "single" })
+  const [legacy] = await launch({ reviewId: "rev-legacy", seats: seats("legacy") })
+  assert.deepEqual([writer.outcome, reader.outcome, legacy.outcome], ["accepted", "accepted", "accepted"])
+  assert.match(launches.get("native").prompt, /^- 审查节点: review-write（拓扑节点标识；tw-submit 请传 reviewId，勿传 unitId）$/m)
+  assert.doesNotMatch(launches.get("native").prompt, /^- unitId: review-write/m)
+  assert.match(launches.get("native").prompt, /获批单席写报告：仅可在明确可写范围 \(writeScope\) 内写报告（reports\/REVIEW\.md），交卷时以 changedFiles 如实申报/)
+  assert.match(launches.get("native").prompt, /必须调用 tw-submit.*reviewId="rev-write".*summary, changedFiles, reportPath 或 reportMarkdown.*禁止改动业务源码/)
+  assert.match(launches.get("native").prompt, /勿传 unitId。status="completed" 时必传顶层 JSON 字段 verdict="approved"\|"changes_requested"（仅写在报告正文里无效）.*缺失无法完成审查时传 status="blocked"（不传 verdict）/)
+  for (const id of ["poll", "legacy"]) {
+    assert.match(launches.get(id).prompt, /本席只读，禁止修改文件/)
+    assert.doesNotMatch(launches.get(id).prompt, /获批单席写报告|changedFiles|reports\/REVIEW\.md/)
+  }
+  assert.doesNotMatch(launches.get("legacy").prompt, /审查节点/)
+  assert.deepEqual(bound.map(({ attemptId, unitId }) => [attemptId, unitId]), [
+    ["native", "review-write"], ["poll", "review-read"], ["legacy", undefined],
+  ])
+  const identities = [
+    ["native", "review-write", "rev-write", "expert"],
+    ["poll", "review-read", "rev-read", "reviewer"],
+    ["legacy", undefined, "rev-legacy", "expert"],
+  ]
+  const identity = ({ attemptId, unitId, reviewId, role }) => [attemptId, unitId, reviewId, role]
+  assert.deepEqual(bindings.map(identity), identities)
+  assert.deepEqual(bindings.map(({ seatId }) => seatId), ["seat-1", "seat-1", "seat-1"])
+  await launches.get("native").onSettled({ confirmedStopped: true })
+  await orch.tickPollers()
+  await launches.get("legacy").onSettled({ confirmedStopped: false })
+  assert.deepEqual(wakes.map(identity), [...identities.slice(0, 2), ["legacy", null, "rev-legacy", "expert"]])
+  assert.deepEqual(wakes.map(({ event }) => event), ["twr-attempt-settled", "twr-attempt-settled", "twr-attempt-unobserved"])
+})
+
 test("三种审查模式：复验错题本随锚点注入，近期报告索引仅随新席注入", async (t) => {
   for (const mode of ["single", "expert", "final_expert"]) {
     for (const anchored of [false, true]) {
@@ -2850,11 +2995,17 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
         })
         await invoke("tw-unit", { action: "add", unit: { id: "u1", kind: "code", title: "矩阵测试包", writeScope: ["source.mjs"] } })
         const owner = await invoke("tw-dispatch", { action: "run", unitId: "u1" })
+        const ownerPrompt = launched.at(-1).prompt
+        assert.match(ownerPrompt, /非阻塞、非答询时不要中途播报进度。\s+执行规范:[\s\S]*交付约定：完成后必须调用 tw-submit/)
+        assert.equal(ownerPrompt.split("非阻塞、非答询时不要中途播报进度。").length, 2)
         await invoke("tw-submit", { unitId: "u1", status: "completed", changedFiles: [], summary: "交付状态标记" }, member(owner))
         await launched.at(-1).onSettled({ confirmedStopped: true })
 
         const { review: previous } = await dispatch()
         const previousSeat = previous.seats[0]
+        if (mode === "final_expert") {
+          assert.match(launched.at(-1).prompt, /最终全局专家终审的首审.*本轮全部冻结交付，端到端核验跨包接口/)
+        }
         await invoke("tw-submit", {
           reviewId: previous.reviewId, status: "completed",
           verdict: anchored ? "changes_requested" : "approved",
@@ -2875,21 +3026,32 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
             const before = launched.length
             const { review } = await dispatch(options)
             assert.equal(launched.length, before + 1)
-            const { prompt, mode: launchMode } = launched.at(-1)
+            const { prompt, mode: launchMode, onSettled } = launched.at(-1)
+            // 本轮只采集提示，不产生技术结论；先交卷结算，既释放在途预占，也保留原锚点或基线。
+            await invoke("tw-submit", {
+              reviewId: review.reviewId, status: "blocked", summary: "提示词采集完成，未准备本轮复核材料",
+            }, member(review.seats[0]))
+            await onSettled({ confirmedStopped: true })
             assert.equal(launchMode, isFollowup ? "followup" : "new")
             assert.equal(review.seats[0].sessionKey === previousSeat.sessionKey, isFollowup)
             assert.equal(prompt.includes("近期历史审查报告路径索引"), !isFollowup)
             assert.equal(prompt.includes("上轮打回错题本与期间变更"), anchored)
             assert.equal(prompt.includes(`anchorReviewId=${previous.reviewId}`), anchored)
             assert.equal(prompt.includes("上轮阻塞标记"), anchored)
+            assert.match(prompt, /审查目标包:\n- unitId=u1 \(deliveryId=[^,]+, kind=code\): 矩阵测试包/)
             assert.match(prompt, /包最近状态摘要（非该交付报告摘要）: 交付状态标记/)
+            assert.match(prompt, /非阻塞、非答询时不要中途播报进度。\s+审查规范:[\s\S]*交卷要求：完成核验后必须调用 tw-submit/)
+            assert.equal(prompt.split("非阻塞、非答询时不要中途播报进度。").length, 2)
             assert.doesNotMatch(prompt, /MATRIX_HISTORY_REPORT_BODY_NOT_INLINE|全部已结案包/)
-            assert.equal(prompt.includes("端到端核验跨包接口"), mode === "final_expert" && !anchored)
+            assert.doesNotMatch(prompt, /端到端核验跨包接口/)
+            assert.equal(prompt.includes("最终全局专家终审的增量核验"), mode === "final_expert" && !anchored)
             assert.equal(prompt.includes("逐项核对打回项、期间修改及新增包"), mode === "final_expert" && anchored)
             if (mode === "final_expert") {
-              assert.match(prompt, /审查规范:[\s\S]*全局端到端终审（`final_expert`）/)
-              if (!anchored) assert.match(prompt, /全部已交卷包的冻结交付，端到端核验/)
-              else assert.doesNotMatch(prompt, /从零独立核验/)
+              assert.match(prompt, /审查规范:[\s\S]*先裁正式对象，再核重大漏项[\s\S]*不因没有错题本而重扫/)
+              if (!anchored) {
+                assert.ok(prompt.includes(`已通过基线来源: ${previous.reviewId}\n- 已通过基线，无需重审: u1`))
+                assert.doesNotMatch(prompt, /^正式裁决对象/m, "近期索引不能填补空缺的正式裁决对象")
+              } else assert.doesNotMatch(prompt, /从零独立核验/)
             }
           })
         }

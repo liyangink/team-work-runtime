@@ -7,188 +7,53 @@ import {
   writableMatch,
 } from "../core/path-guard.mjs"
 import { computeTopologicalLevels, inspectDependencies } from "./dag.mjs"
+import {
+  affectedIds,
+  collectAncestorIds,
+  compareReviewNewestFirst,
+  deliveryForUnit,
+  deriveFinalExpert,
+  finalScope,
+  findInFlightOwner,
+  hasValidNonAuthorReview,
+  isReviewStale,
+  isVerifiedSeatBinding,
+  latestNodeReview,
+  parseSeq,
+  reviewApprovalCoversUnit,
+  reviewAuthorTokens,
+  reviewBucket,
+  reviewChain,
+  reviewHistoryFacts,
+  reviewNodeState,
+  unitProgress,
+} from "./review-policy.mjs"
 import { TASK_SCHEMA } from "./store.mjs"
 
+// 保留原调用方的导入位置；判断本身全部来自共享规则。
+export {
+  compareReviewNewestFirst, findInFlightOwner, hasValidNonAuthorReview, hasValidRegularReview,
+  isDeliveredUnitStatus, isInFlightState, parseSeq, reviewHistoryFacts, stableHostIdentity,
+} from "./review-policy.mjs"
+
 const ROSTER_STATIONS = ["scout", "architect", "builder", "reviewer", "expert", "default"]
-const REGULAR_REVIEW_MODES = new Set(["single", "cross"])
-const IN_FLIGHT_STATES = new Set(["prepared", "launching", "running", "unknown"])
-
-export function isInFlightState(state) {
-  return IN_FLIGHT_STATES.has(state)
-}
-
-/** 终审看交卷，不要求包已经结案。 */
-export function isDeliveredUnitStatus(status) {
-  return status === "done" || status === "reviewing"
-}
-
-/** Owner 即使已撤权或失败，启动回执未收口时仍阻止终审。 */
-export function findInFlightOwner(task) {
-  return Object.values(task.attempts ?? {}).find(
-    (att) => att?.role === "owner" && (isInFlightState(att.transportState) || att.launchPending === true),
-  )
-}
-
-/** 审查按创建序取最新，不能使用对象插入顺序或席位完成顺序。 */
-export function compareReviewNewestFirst(a, b) {
-  const revisionDiff = (b.createdRevision ?? 0) - (a.createdRevision ?? 0)
-  if (revisionDiff) return revisionDiff
-  const aId = a.reviewId ?? ""
-  const bId = b.reviewId ?? ""
-  const sequenceDiff = Number(/\d+$/.exec(bId)?.[0] ?? 0) - Number(/\d+$/.exec(aId)?.[0] ?? 0)
-  return sequenceDiff || (aId < bId ? 1 : aId > bId ? -1 : 0)
-}
-
-/** 读取历史记录的数字序号，未匹配时返回 0。 */
-export function parseSeq(id, prefix) {
-  const m = new RegExp(`^${prefix}-(\\d+)$`).exec(String(id ?? ""))
-  return m ? Number(m[1]) : 0
-}
-
-function isReviewStaleLive(review, units) {
-  if (review?.stale) return true
-  for (const target of review?.targets ?? []) {
-    const unit = units?.[target.unitId]
-    if (!unit || unit.latestDeliveryId !== target.deliveryId) return true
-  }
-  return false
-}
-
-function hasCriticalFindingInReview(review) {
-  for (const seat of review?.seats ?? []) {
-    if (seat.status !== "completed") continue
-    const p0 = seat.severityCounts?.p0 ?? 0
-    const p1 = seat.severityCounts?.p1 ?? 0
-    if (p0 > 0 || p1 > 0) return true
-  }
-  return false
-}
-
-function normalizeRunnerNamespace(runner, fallbackKey = null) {
-  const rawRunner = typeof runner === "string" ? runner.trim().toLowerCase() : ""
-  if (rawRunner) {
-    if (rawRunner === "dsh" || rawRunner.startsWith("dsh-")) return "dsh"
-    if (rawRunner === "agy" || rawRunner.startsWith("agy-")) return "agy"
-    return rawRunner
-  }
-  if (typeof fallbackKey === "string" && fallbackKey.includes(":")) {
-    const prefix = fallbackKey.split(":")[0].trim().toLowerCase()
-    if (prefix === "dsh" || prefix.startsWith("dsh-")) return "dsh"
-    if (prefix === "agy" || prefix.startsWith("agy-")) return "agy"
-    if (prefix) return prefix
-  }
-  return "__unscoped__"
-}
-
-/**
- * 提取带宿主平台/Runner 命名空间的稳定宿主身份，防止跨平台局部 ID 同号误判。
- */
-export function stableHostIdentity(session, fallbackKey = null) {
-  const hostId = typeof session?.hostSessionId === "string" ? session.hostSessionId.trim() : ""
-  if (!hostId) return null
-  return `${normalizeRunnerNamespace(session?.runner, fallbackKey)}::${hostId}`
-}
-
-function collectAuthorIdsForUnit(unit, sessions = {}) {
-  const ids = new Set()
-  for (const sid of unit?.authorSessionIds ?? []) {
-    if (!sid) continue
-    ids.add(sid)
-    const hostToken = stableHostIdentity(sessions?.[sid], sid)
-    if (hostToken) ids.add(hostToken)
-  }
-  return ids
-}
-
-function isValidAuthorIndependentSeat(seat, unitAuthorIds, sessions = {}) {
-  // 强制要求存在真实绑定会话身份，绝不允许空会话或同平台同 hostSessionId 冒充非作者独立审查
-  if (seat?.status !== "completed" || typeof seat.sessionKey !== "string" || !seat.sessionKey.trim()) return false
-  if (unitAuthorIds.has(seat.sessionKey)) return false
-  const seatHostToken = stableHostIdentity(sessions?.[seat.sessionKey], seat.sessionKey)
-  if (seatHostToken && unitAuthorIds.has(seatHostToken)) return false
-  return true
-}
-
-function collectReviewAuthorIds(review, units, sessions) {
-  const targetAuthors = new Set()
-  for (const t of review.targets ?? []) {
-    for (const id of collectAuthorIdsForUnit(units?.[t.unitId], sessions)) {
-      targetAuthors.add(id)
-    }
-  }
-  return targetAuthors
-}
-
-function isVerifiedReviewSeat(task, seat, authors) {
-  const att = task.attempts?.[seat.attemptId]
-  return !seat.invalidatedReason && !att?.identityInvalidated && att?.launchPending !== true &&
-    isValidAuthorIndependentSeat(seat, authors, task.sessions)
-}
-
-/** 判断最新交付是否有已核验的非作者审查；有效改动意见也是审查证据。 */
-export function hasValidNonAuthorReview(task, unit, { modes = null } = {}) {
-  if (!unit.latestDeliveryId) return false
-  return Object.values(task.reviews ?? {}).some((review) => {
-    if ((modes !== null && !modes.has(review.mode)) || isReviewStaleLive(review, task.units) ||
-        !(review.targets ?? []).some((target) => target.unitId === unit.id && target.deliveryId === unit.latestDeliveryId)) return false
-    const authors = collectReviewAuthorIds(review, task.units, task.sessions)
-    return (review.seats ?? []).some((seat) => isVerifiedReviewSeat(task, seat, authors))
-  })
-}
-
-/** 常规审查包含历史 cross，仅用于直派局部专家的前置判断。 */
-export function hasValidRegularReview(task, unit) {
-  return hasValidNonAuthorReview(task, unit, { modes: REGULAR_REVIEW_MODES })
-}
-
-/** 核验历史轮的非作者席位与完整批准；历史结论不因交付换版而消失。 */
-export function reviewHistoryFacts(task, review, authors = null) {
-  if (!review) return { verifiedSeats: [], cleanApproved: false }
-  const seats = review.seats ?? []
-  authors ??= collectReviewAuthorIds(review, task.units, task.sessions)
-  const verifiedSeats = seats.filter((s) => isVerifiedReviewSeat(task, s, authors))
-  const cleanApproved = review.resolved === true && seats.length > 0 &&
-    (review.expectedSeats === undefined || review.expectedSeats === seats.length) &&
-    verifiedSeats.length === seats.length && verifiedSeats.every((s) =>
-      s.verdict === "approved" && (s.severityCounts?.p0 ?? 0) === 0 && (s.severityCounts?.p1 ?? 0) === 0,
-    )
-  return { verifiedSeats, cleanApproved }
-}
+const array = (value) => Array.isArray(value) ? value : []
 
 function isCleanApprovedReview(task, review, targetAuthors = null) {
   // 历史批准可截断复验链，但消解当前发现仍要求批准未过期。
-  return !isReviewStaleLive(review, task.units) && reviewHistoryFacts(task, review, targetAuthors).cleanApproved
+  return !isReviewStale(task, review) && reviewHistoryFacts(task, review, targetAuthors).cleanApproved
 }
 
-/** 只计终审的有效打回轮；技术失败和未定论不计数，历史干净批准截断。 */
+/** 仅保留旧的全局统计接口；门禁及提示按包分桶，不用这个汇总。 */
 export function countConsecutiveFinalExpertRejections(task) {
   let count = 0
-  const reviews = Object.values(task.reviews ?? {}).filter((r) => r.mode === "final_expert").sort(compareReviewNewestFirst)
+  const reviews = Object.values(task.reviews ?? {}).filter((r) => r?.mode === "final_expert").sort(compareReviewNewestFirst)
   for (const review of reviews) {
-    const { verifiedSeats, cleanApproved } = reviewHistoryFacts(task, review)
+    const { verifiedSeats, cleanApproved, ended } = reviewHistoryFacts(task, review)
     if (cleanApproved) break
-    if (verifiedSeats.some((s) => s.verdict === "changes_requested")) count += 1
+    if (ended && verifiedSeats.some((s) => s.verdict === "changes_requested")) count += 1
   }
   return count
-}
-
-function deriveFinalExpert(task) {
-  const review = Object.values(task.reviews ?? {}).filter((r) => r.mode === "final_expert").sort(compareReviewNewestFirst)[0]
-  if (!review) return { finalExpertStatus: "none", finalExpertReviewId: null }
-  const result = (status) => ({ finalExpertStatus: status, finalExpertReviewId: review.reviewId })
-  const active = Object.values(task.units ?? {}).filter((u) => u.status !== "cancelled")
-  const targets = new Set((review.targets ?? []).map((t) => t.unitId))
-  if (isReviewStaleLive(review, task.units) || active.length === 0 || targets.size !== active.length ||
-      active.some((u) => !isDeliveredUnitStatus(u.status) || !targets.has(u.id) || !u.latestDeliveryId || !task.deliveries?.[u.latestDeliveryId])) {
-    return result("stale")
-  }
-  const seats = review.seats ?? []
-  if (!seats.length) return result("failed")
-  if (seats.some((s) => s.status === "running" || task.attempts?.[s.attemptId]?.launchPending === true)) return result("running")
-  const authors = collectReviewAuthorIds(review, task.units, task.sessions)
-  if (seats.some((s) => s.verdict === "changes_requested" && isVerifiedReviewSeat(task, s, authors))) return result("changes_requested")
-  if (isCleanApprovedReview(task, review, authors)) return result("approved")
-  return result("failed")
 }
 
 export function computeRosterCoverageAlert(rosterSummary) {
@@ -217,30 +82,106 @@ async function currentFileDigestOrMissing(projectRoot, relPath) {
   }
 }
 
+/** 同一路径只认最后一次真实申报；旧 Owner 交付按全任务 del 序号兜底。 */
+function collectDeliveredDigests(task, keyOf, caseInsensitive) {
+  const writes = []
+  for (const [id, delivery] of Object.entries(task.deliveries ?? {})) {
+    const unit = task.units?.[delivery?.unitId]
+    if (!unit || unit.kind === "review" || !deliveryForUnit(task, delivery.unitId, id)) continue
+    writes.push({ revision: delivery.submittedRevision, sequence: parseSeq(id, "del"), id, digests: Object.entries(delivery.fileDigests ?? {}) })
+  }
+  for (const review of Object.values(task.reviews ?? {})) {
+    const scope = array(review?.inputs?.writeScope)
+    if (!review?.nodeId || !scope.length) continue
+    const authors = reviewAuthorTokens(task, review)
+    for (const seat of array(review.seats)) {
+      if (!Number.isSafeInteger(seat?.submittedRevision) || seat.submittedRevision <= 0 ||
+          !task.attempts?.[seat.attemptId]?.submittedDigest || !["completed", "failed"].includes(seat.status) ||
+          !isVerifiedSeatBinding(task, review, seat, authors)) continue
+      const digests = array(seat.changedFiles).filter((file) => typeof file === "string" &&
+        writableMatch(scope, file, { caseInsensitive })).map((file) => [file, seat.fileDigests?.[file]])
+      writes.push({ revision: seat.submittedRevision, sequence: 0, id: seat.attemptId, digests })
+    }
+  }
+  writes.sort((a, b) => (a.revision ?? 0) - (b.revision ?? 0) || a.sequence - b.sequence || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const result = new Map()
+  for (const { digests } of writes) {
+    for (const [file, digest] of digests) {
+      if (digest === "deleted" || /^sha256:[a-f0-9]{64}$/.test(digest ?? "")) result.set(keyOf(file), digest)
+    }
+  }
+  return result
+}
+
+function acceptedDecisions(review) {
+  const bucket = reviewBucket(review?.mode)
+  return array(review?.decisions).filter((decision) => bucket && decision?.choice === "accept_risk" &&
+    decision.bucket === bucket && array(review.targets).some((target) => target?.unitId === decision.unitId))
+}
+
+function decisionAlerts(task) {
+  return Object.values(task.reviews ?? {}).flatMap((review) => acceptedDecisions(review).map((decision) => ({
+    code: "risk_accepted",
+    severity: "info",
+    reviewId: review.reviewId,
+    unitId: decision.unitId,
+    bucket: decision.bucket,
+    reason: decision.reason,
+    message: `包 ${decision.unitId} 明示接受审查 ${review.reviewId} 的风险（不是批准）：${decision.reason}`,
+  })))
+}
+
+/** 看板与派发拒绝共享分诊提示；动作顺序不是额外门禁。 */
+export function formatReviewDecisionHint(unitId, latestReviewId, { canExtend = true, canUpgrade = false } = {}) {
+  return [
+    "先判断后选动作：① 契约内真实阻塞先修根因或换更简抽象",
+    `② 确认同包无其他未决契约内阻塞、仅剩契约外或可下沉项，再显式传单包 unitId 调用 tw-unit(action:"decide", unitId:"${unitId}", decision:{reviewId:"${latestReviewId}", choice:"accept_risk"}, reason:非空理由)`,
+    "③ 边界或方向不明，用 pause 请示",
+    canExtend && "④ 确信整体收敛或已切换抽象，才用 extend",
+    canUpgrade && "普通审查也可升级 expert",
+    "force 无效",
+  ].filter(Boolean).join("；")
+}
+
+function reviewLimitHint(task, unitId) {
+  for (const bucket of ["expert", "regular"]) {
+    const { count, latestReviewId, extension } = reviewChain(task, unitId, bucket)
+    if (count < 2 + extension) continue
+    return `包 ${unitId} 的${bucket === "regular" ? "普通" : "专家"}审查已累计打回 ${count} 轮、已延长 ${extension} 次；${formatReviewDecisionHint(unitId, latestReviewId, { canUpgrade: bucket === "regular" })}`
+  }
+  return null
+}
+
 /**
  * 纯只读计算当前任务的全部实时告警（绝不写入或修改磁盘）。
  */
 export async function computeAlerts(
   task,
-  { projectRoot, liveObservations = [], rosterSummary = null, workspaceDirtyFiles = null } = {},
+  { projectRoot = task.projectRoot, liveObservations = [], rosterSummary = null, workspaceDirtyFiles = null } = {},
 ) {
-  const alerts = []
+  const alerts = decisionAlerts(task)
   const units = task.units ?? {}
   const reviews = task.reviews ?? {}
   const leases = task.writeLeases ?? {}
   const attempts = task.attempts ?? {}
   const deliveries = task.deliveries ?? {}
-  const rejectionCount = countConsecutiveFinalExpertRejections(task)
-  const hasFinalExpertEvidence = Object.values(reviews).some((rev) =>
-    rev.mode === "final_expert" && reviewHistoryFacts(task, rev).verifiedSeats.length > 0,
-  )
-  const repeatedRejectionHint = `终审连续打回 ${rejectionCount} 轮，请暂停重复返工，由 Lead 分诊裁决`
+  const { completed, statusById } = unitProgress(task)
+  const scope = finalScope(task)
+  const staleNodes = new Map()
 
   // 1. doc_drifted：优先核对当前最近一次派发快照，尚未派发时核对 unit.contextDigest
   for (const unit of Object.values(units)) {
     if (unit.status === "cancelled") continue
     const curAtt = unit.currentAttemptId ? attempts[unit.currentAttemptId] : null
-    const digests = curAtt?.inputSnapshot?.contextDigest ?? unit.contextDigest ?? {}
+    const review = unit.kind === "review" ? latestNodeReview(task, unit.id) : null
+    const digests = review?.inputs?.contextDigest ?? curAtt?.inputSnapshot?.contextDigest ?? unit.contextDigest ?? {}
+    if (review && isReviewStale(task, review)) {
+      staleNodes.set(unit.id, review.reviewId)
+      alerts.push({
+        code: "upstream_stale", severity: "warning", unitId: unit.id, reviewId: review.reviewId,
+        message: `审查节点 ${unit.id} 的轮次 ${review.reviewId} 已过期；保留原状态和结论，不能作为就绪的依赖`,
+      })
+    }
     for (const [relPath, expected] of Object.entries(digests)) {
       if (!expected) continue
       try {
@@ -251,6 +192,7 @@ export async function computeAlerts(
             code: "doc_drifted",
             severity: "warning",
             unitId: unit.id,
+            ...(review ? { reviewId: review.reviewId } : {}),
             path: relPath,
             message: `包 ${unit.id} 引用文档 ${relPath} 磁盘内容已变更（摘要漂移）`,
           })
@@ -260,25 +202,38 @@ export async function computeAlerts(
           code: "doc_drifted",
           severity: "warning",
           unitId: unit.id,
+          ...(review ? { reviewId: review.reviewId } : {}),
           path: relPath,
           message: `包 ${unit.id} 引用文档 ${relPath} 当前无法读取：${error.message}`,
         })
       }
     }
   }
+  for (const unit of Object.values(units)) {
+    if (unit.kind === "review" || !["running", "reviewing", "done"].includes(unit.status)) continue
+    for (const id of collectAncestorIds(units, array(unit.dependsOn))) {
+      const reviewId = staleNodes.get(id)
+      if (!reviewId) continue
+      alerts.push({
+        code: "upstream_stale", severity: "warning", unitId: unit.id, upstreamUnitId: id, reviewId,
+        message: `包 ${unit.id} 的上游审查节点 ${id}（${reviewId}）已过期；不回滚已开始的执行`,
+      })
+    }
+  }
 
   // 2. review_stale
   for (const rev of Object.values(reviews)) {
-    if (isReviewStaleLive(rev, units)) {
-      if ((rev.targets ?? []).every(({ unitId }) => {
-        const unit = units[unitId]
+    if (rev && isReviewStale(task, rev)) {
+      const targets = array(rev.targets)
+      if (targets.every((target) => {
+        const unit = units[target?.unitId]
         return unit && (unit.status === "cancelled" || hasValidNonAuthorReview(task, unit))
       })) continue
       alerts.push({
         code: "review_stale",
         severity: "warning",
         reviewId: rev.reviewId,
-        targetUnitIds: (rev.targets ?? []).map((t) => t.unitId),
+        targetUnitIds: targets.map((t) => t?.unitId).filter(Boolean),
         message: `审查 ${rev.reviewId} 所绑定的交付已被新版替换（已过期，不代表新版已审）`,
       })
     }
@@ -300,14 +255,7 @@ export async function computeAlerts(
     const activeScopes = Object.values(leases)
       .filter((l) => l && l.state === "active")
       .flatMap((l) => l.paths ?? [])
-    const deliveredDigests = new Map()
-    for (const u of Object.values(units)) {
-      if (u.status === "cancelled" || !u.latestDeliveryId) continue
-      const del = deliveries[u.latestDeliveryId]
-      for (const [f, d] of Object.entries(del?.fileDigests ?? {})) {
-        deliveredDigests.set(keyOf(f), d)
-      }
-    }
+    const deliveredDigests = collectDeliveredDigests(task, keyOf, authCaseInsensitive)
 
     const unownedDirty = []
     for (const file of workspaceDirtyFiles) {
@@ -319,7 +267,7 @@ export async function computeAlerts(
       const expectedDeliveryDigest = deliveredDigests.get(lookupKey)
       if (expectedDeliveryDigest && curDigest === expectedDeliveryDigest) continue
 
-      if (baselineMap.has(lookupKey) && curDigest === baselineMap.get(lookupKey)) continue
+      if (!expectedDeliveryDigest && baselineMap.has(lookupKey) && curDigest === baselineMap.get(lookupKey)) continue
 
       unownedDirty.push(file)
     }
@@ -343,13 +291,12 @@ export async function computeAlerts(
         severity: "warning",
         unitId: unit.id,
         reworkCount: unit.reworkCount,
-        message: `包 ${unit.id} 有效返工已达 ${unit.reworkCount} 次，${hasFinalExpertEvidence
-          ? "建议结合终审结论分诊收敛，或重新核对 charter.md / 拆包边界"
-          : '建议升级 mode="expert" 裁决或重新核对 charter.md / 拆包边界'}`,
+        message: `包 ${unit.id} 有效返工已达 ${unit.reworkCount} 次；${reviewLimitHint(task, unit.id) ??
+          "建议结合实际审查结论分诊，或重新核对 charter.md / 拆包边界"}`,
       })
     }
-    if (unit.status !== "done") {
-      const depCheck = inspectDependencies(units, unit.id)
+    if (statusById[unit.id] !== "done") {
+      const depCheck = inspectDependencies(units, unit.id, { task })
       if (depCheck.cancelledDeps.length > 0) {
         alerts.push({
           code: "dependency_cancelled",
@@ -373,7 +320,7 @@ export async function computeAlerts(
 
   // 5. unreviewed_done（基于 Delivery 冻结时的 hadWriteScope 与真实非作者会话）
   for (const unit of Object.values(units)) {
-    if (unit.status !== "done") continue
+    if (unit.status !== "done" || unit.kind === "review" || unit.kind === "research") continue
     const del = unit.latestDeliveryId ? deliveries[unit.latestDeliveryId] : null
     const wasWriteUnit = del ? Boolean(del.hadWriteScope) : Array.isArray(unit.writeScope) && unit.writeScope.length > 0
     if (!wasWriteUnit) continue
@@ -389,18 +336,13 @@ export async function computeAlerts(
 
   // 6. open_critical_findings（仅认 P0/P1；要求完整干净复审，且复审创建晚于该问题提交修订版本，防止并行审查误消解）
   for (const rev of Object.values(reviews)) {
-    if (!hasCriticalFindingInReview(rev)) continue
-    const targetIdSet = new Set((rev.targets ?? []).map((t) => t.unitId))
     const affectedMaxRev = new Map()
-    for (const seat of rev.seats ?? []) {
-      if (seat.status !== "completed") continue
+    for (const seat of reviewHistoryFacts(task, rev).verifiedSeats) {
       const p0 = seat.severityCounts?.p0 ?? 0
       const p1 = seat.severityCounts?.p1 ?? 0
       if (p0 > 0 || p1 > 0) {
         const subRev = seat.submittedRevision ?? rev.createdRevision ?? parseSeq(rev.reviewId, "rev")
-        const list = seat.affectedUnitIds?.length ? seat.affectedUnitIds : [...targetIdSet]
-        for (const uid of list) {
-          if (!targetIdSet.has(uid)) continue
+        for (const uid of affectedIds(rev, seat)) {
           affectedMaxRev.set(uid, Math.max(affectedMaxRev.get(uid) ?? 0, subRev))
         }
       }
@@ -410,53 +352,31 @@ export async function computeAlerts(
     for (const [uid, criticalSubRev] of affectedMaxRev.entries()) {
       const unit = units[uid]
       if (!unit || unit.status === "cancelled") continue
-      const deliveryId = unit.latestDeliveryId
-      const coveredByCleanReReview = Boolean(
-        deliveryId &&
-          Object.values(reviews).some((other) => {
-            if (other.reviewId === rev.reviewId) return false
-          const otherCreatedRev = other.createdRevision ?? parseSeq(other.reviewId, "rev")
-          return (
-            otherCreatedRev > criticalSubRev &&
-            isCleanApprovedReview(task, other) &&
-              (other.targets ?? []).some((t) => t.unitId === uid && t.deliveryId === deliveryId)
-            )
-          }),
-      )
-      const coveredByFixUnit = Object.values(units).some((fixUnit) => {
-        if (fixUnit.status !== "done" || fixUnit.kind !== "fix" || !fixUnit.latestDeliveryId) return false
-        const linked = Array.isArray(fixUnit.fixesReviewIds) && fixUnit.fixesReviewIds.includes(rev.reviewId)
-        if (!linked) return false
-        return Object.values(reviews).some((other) => {
-          const otherCreatedRev = other.createdRevision ?? parseSeq(other.reviewId, "rev")
-          return (
-             otherCreatedRev > criticalSubRev &&
-             isCleanApprovedReview(task, other) &&
-            (other.targets ?? []).some((t) => t.unitId === fixUnit.id && t.deliveryId === fixUnit.latestDeliveryId)
-          )
-        })
-      })
-      if (!coveredByCleanReReview && !coveredByFixUnit) stillOpenUnits.push(uid)
+      const followupUnits = [unit, ...Object.values(units).filter((fix) => fix.status === "done" &&
+        fix.kind === "fix" && array(fix.fixesReviewIds).includes(rev.reviewId))]
+      const resolved = Object.values(reviews).some((other) => other && other.reviewId !== rev.reviewId &&
+        (other.createdRevision ?? parseSeq(other.reviewId, "rev")) > criticalSubRev &&
+        array(other.targets).some((target) => target && followupUnits.some((u) =>
+          target.unitId === u.id && target.deliveryId === u.latestDeliveryId && reviewApprovalCoversUnit(other, u.id))) &&
+        isCleanApprovedReview(task, other))
+      if (!resolved) stillOpenUnits.push(uid)
     }
 
-    if (stillOpenUnits.length > 0) {
-      const isFinalExpert = rev.mode === "final_expert"
-      // 包在终审前就已结案，不能据此推断 Lead 接受了终审新发现的风险。
-      const riskAccepted = !isFinalExpert && stillOpenUnits.every((uid) => units[uid]?.status === "done")
-      const affected = stillOpenUnits.join(", ")
+    const acceptedIds = new Set(acceptedDecisions(rev).map((decision) => decision.unitId))
+    for (const riskAccepted of [false, true]) {
+      const unitIds = stillOpenUnits.filter((id) => acceptedIds.has(id) === riskAccepted)
+      if (!unitIds.length) continue
+      const hint = unitIds.map((id) => reviewLimitHint(task, id)).filter(Boolean).join("；")
+      const affected = unitIds.join(", ")
       alerts.push({
         code: "open_critical_findings",
         severity: riskAccepted ? "info" : "warning",
         reviewId: rev.reviewId,
-        unitIds: stillOpenUnits,
+        unitIds,
         riskAccepted,
-        message: isFinalExpert
-          ? `终审 ${rev.reviewId} 存在未闭环 P0/P1 问题（影响包：${affected}）；${rejectionCount >= 2
-              ? repeatedRejectionHint
-              : "定向修复后直接发起 final_expert 联合复验，无需重复 single；确认误报、越界或非红线风险可接受时，可停止返工并在结项汇报中明示"}`
-          : riskAccepted
-            ? `审查 ${rev.reviewId} 发现的 P0/P1 尚未复审修复（包 ${affected} 已由 Lead 接受风险结案）`
-            : `审查 ${rev.reviewId} 存在未闭环 P0/P1 问题（影响包：${affected}）；若 Lead 基于源码复核确认为误报或越界，可直接驳回后调用 tw-unit(finish) 结案`,
+        message: riskAccepted
+          ? `审查 ${rev.reviewId} 发现的 P0/P1 尚未修复（包 ${affected} 已明示接受风险）`
+          : `审查 ${rev.reviewId} 存在未闭环 P0/P1 问题（影响包：${affected}）；${hint || "可定向修复后复验，或用 tw-unit(decide) 明示接受风险"}`,
       })
     }
   }
@@ -471,23 +391,25 @@ export async function computeAlerts(
       alerts.push({
         code: "live_recovery_needed",
         severity: "warning",
-        role: "owner",
+        role: attempts[lease.attemptId]?.role ?? "owner",
         unitId: uid,
         message: `包 ${uid} 写租约处于 retired_unsafe，核查工作区并确认旧写者停写后需调用 tw-dispatch unlock`,
       })
     }
   }
-  const activeUnits = Object.values(units).filter((u) => u.status !== "cancelled")
-  if (activeUnits.length > 0 && activeUnits.every((u) => isDeliveredUnitStatus(u.status))) {
-    const { finalExpertStatus, finalExpertReviewId } = deriveFinalExpert(task)
-    if (finalExpertStatus !== "approved" && (finalExpertStatus !== "none" || activeUnits.every((u) => u.status === "done"))) {
+  const { finalExpertStatus, finalExpertReviewId } = deriveFinalExpert(task)
+  const latestFinal = finalExpertReviewId ? reviews[finalExpertReviewId] : null
+  const finalNode = latestFinal?.nodeId ? units[latestFinal.nodeId] : null
+  const activeExternalFinal = finalNode?.kind === "review" && finalNode.status !== "cancelled" &&
+    array(latestFinal.inputs?.upstream).length > 0
+  if (finalExpertStatus !== "approved" && !scope.notReadyIds.length && (scope.requiredIds.length > 0 || activeExternalFinal)) {
+    if (finalExpertReviewId || scope.requiredIds.every((id) => statusById[id] === "done")) {
       const hint = Object.keys(leases).length > 0 || findInFlightOwner(task)
         ? "请先收口未释放写租约或在途执行实例"
         : finalExpertStatus === "running"
           ? "请等待本轮终审收口"
-          : rejectionCount >= 2
-            ? repeatedRejectionHint
-            : "请处理已有结论或发起覆盖全部已交卷活跃包的 final_expert"
+          : scope.requiredIds.map((id) => reviewLimitHint(task, id)).filter(Boolean).join("；") ||
+            "请处理已有结论或发起覆盖当前必审范围的 final_expert"
       alerts.push({
         code: "final_expert_pending",
         severity: "warning",
@@ -496,11 +418,10 @@ export async function computeAlerts(
       })
     }
   }
-  if (activeUnits.length > 0 && activeUnits.every((u) => u.status === "done") && Object.keys(leases).length > 0) {
+  if (completed && Object.keys(leases).length > 0) {
     alerts.push({
       code: "live_recovery_needed",
       severity: "warning",
-      role: "owner",
       message: `全部包已标为 done，但尚有未释放的写租约（${Object.keys(leases).join(", ")}），请等待结算或调用 stop/unlock`,
     })
   }
@@ -508,7 +429,7 @@ export async function computeAlerts(
     if (!obs) continue
     if (["prepared", "launching", "unknown_no_session", "stopped", "missing", "error", "unknown"].includes(obs.state)) {
       const hint =
-        obs.role === "owner"
+        obs.role === "owner" || Object.values(leases).some((lease) => lease?.attemptId === obs.attemptId)
           ? "可通过 tw-dispatch stop/unlock 或 reconcileTask 对账收敛"
           : "属于审查/专家席位异常，可直接重派补充席位或结案，不影响业务包"
       alerts.push({
@@ -527,49 +448,71 @@ export async function computeAlerts(
   return alerts
 }
 
+function reviewBadge(task, review, nodeState = null) {
+  if (!review) return "-"
+  const { verifiedSeats, cleanApproved, partial } = reviewHistoryFacts(task, review)
+  const seats = array(review.seats)
+  const progress = `${verifiedSeats.length}/${review.expectedSeats ?? seats.length}`
+  const rejected = verifiedSeats.some((seat) => seat.verdict === "changes_requested")
+  const parts = []
+  if (nodeState) parts.push(review.mode)
+  if (rejected) parts.push("changes_requested")
+  if (cleanApproved) parts.push("approved")
+  if (partial) parts.push(`partial:${progress}`)
+  else if (rejected || cleanApproved) {
+    if (nodeState) parts.push(progress)
+  } else if (seats.some((seat) => seat?.status === "running")) {
+    parts.push(progress)
+  } else {
+    // 早交待核不等于还有席位在跑，不能用纯进度掩盖结论未通过核验。
+    const showProgress = nodeState || (!verifiedSeats.length && seats.some((seat) => seat?.status === "failed"))
+    parts.push(showProgress ? `unverified:${progress}` : "unverified")
+  }
+  const stale = (nodeState?.stale ?? isReviewStale(task, review)) ? "(过期)" : ""
+  return `${review.reviewId}(${parts.join("; ")})${stale}`
+}
+
+function reviewNodeRow(task, unit, state) {
+  const { review, verdict, partial, stale, ready, validCount, expectedSeats } = state
+  const seats = array(review?.seats).filter(Boolean).map((seat) => {
+    const session = task.sessions?.[seat.sessionKey]
+    return {
+      seatId: seat.seatId,
+      status: seat.status,
+      sessionKey: seat.sessionKey ?? null,
+      station: session?.station ?? unit.preferredStation ?? "-",
+      modelLabel: formatRosterModel(session?.model),
+    }
+  })
+  return {
+    reviewId: review?.reviewId ?? null, reviewMode: review?.mode ?? null,
+    verdict, partial, stale, ready, validCount, expectedSeats, reviewSeats: seats,
+  }
+}
+
 /**
  * 构建完整只读看板投影对象（tw-board 与外部 UI 共用同一份纯数据视图）。
  */
 export async function projectBoard(task, options = {}) {
   const { levels, orderedIds } = computeTopologicalLevels(task.units ?? {})
+  const { statusById, completed: taskCompleted } = unitProgress(task)
   const rows = orderedIds.map((id) => {
     const unit = task.units[id]
     const lease = task.writeLeases?.[id] ?? null
-    const unitReviews = Object.values(task.reviews ?? {}).filter((rev) =>
-      (rev.targets ?? []).some((t) => t.unitId === id),
-    )
-    const latestReview = unitReviews.sort(compareReviewNewestFirst)[0] ?? null
-    const latestAttempt = unit.currentAttemptId ? task.attempts?.[unit.currentAttemptId] : null
+    const nodeState = unit.kind === "review" ? reviewNodeState(task, id) : null
+    const latestReview = nodeState ? nodeState.review : Object.values(task.reviews ?? {}).filter((rev) =>
+      array(rev?.targets).some((t) => t?.unitId === id)).sort(compareReviewNewestFirst)[0] ?? null
+    const attemptId = nodeState ? array(latestReview?.seats).find((seat) => seat?.attemptId === unit.currentAttemptId)?.attemptId ??
+      array(latestReview?.seats).find((seat) => seat?.sessionKey)?.attemptId : unit.currentAttemptId
+    const latestAttempt = task.attempts?.[attemptId]
     const session = latestAttempt?.sessionKey ? task.sessions?.[latestAttempt.sessionKey] : null
-
-    let reviewBadge = "-"
-    if (latestReview) {
-      const staleMark = isReviewStaleLive(latestReview, task.units) ? "(过期)" : ""
-      const seats = latestReview.seats ?? []
-      const completedSeats = seats.filter((s) => s.status === "completed")
-      const progress = `${completedSeats.length}/${latestReview.expectedSeats ?? seats.length}`
-      const hasFailure = seats.some((s) => s.status === "failed")
-      const authors = collectReviewAuthorIds(latestReview, task.units, task.sessions)
-      const hasReject = completedSeats.some((s) => s.verdict === "changes_requested" && isVerifiedReviewSeat(task, s, authors))
-      let verdictText
-      if (hasReject) {
-        verdictText = hasFailure ? `changes_requested; partial:${progress}` : "changes_requested"
-      } else if (latestReview.resolved && hasFailure) {
-        verdictText = `partial:${progress}`
-      } else if (latestReview.resolved && completedSeats.length === seats.length && seats.length > 0) {
-        verdictText = isCleanApprovedReview(task, latestReview, authors) ? "approved" : "unverified"
-      } else {
-        verdictText = progress
-      }
-      reviewBadge = `${latestReview.reviewId}(${verdictText})${staleMark}`
-    }
 
     return {
       level: `L${levels[id]}`,
       unitId: id,
       title: unit.title ?? "",
       kind: unit.kind ?? "code",
-      status: unit.status,
+      status: statusById[id],
       dependsOn: unit.dependsOn ?? [],
       writeScope: unit.writeScope ?? [],
       leaseState: lease?.state ?? null,
@@ -581,15 +524,15 @@ export async function projectBoard(task, options = {}) {
       latestDeliveryId: unit.latestDeliveryId ?? null,
       latestReportPath: task.deliveries?.[unit.latestDeliveryId]?.reportPath || null,
       latestSummary: unit.latestSummary ?? "",
-      latestReviewSummary: reviewBadge,
-      latestReviewReportPaths: [...new Set((latestReview?.seats ?? []).map((s) => s.reportPath).filter((p) => typeof p === "string" && p.trim()))],
+      latestReviewSummary: reviewBadge(task, latestReview, nodeState),
+      latestReviewReportPaths: [...new Set(array(latestReview?.seats).map((s) => s?.reportPath).filter((p) => typeof p === "string" && p.trim()))],
+      ...(nodeState ? reviewNodeRow(task, unit, nodeState) : {}),
     }
   })
 
   const cancelledIds = Object.keys(task.units ?? {})
     .filter((id) => task.units[id]?.status === "cancelled")
     .sort()
-  const taskCompleted = rows.length > 0 && rows.every((row) => row.status === "done")
   const alerts = await computeAlerts(task, options)
 
   return {
@@ -695,9 +638,11 @@ export function renderBoardMarkdown(projection) {
       ...(r.latestReportPath ? [`交付报告：${r.latestReportPath}`] : []),
       ...(r.latestReviewReportPaths?.length ? [`审查报告：${r.latestReviewReportPaths.join(", ")}`] : []),
     ].join("；")
-    const sessionTag = r.latestSessionKey ? ` · ${escapeCell(r.latestSessionKey)}` : ""
+    const stations = r.reviewSeats?.length
+      ? r.reviewSeats.map((seat) => `${seat.station} (${seat.modelLabel})${seat.sessionKey ? ` · ${seat.sessionKey}` : ""}`).join("；")
+      : `${r.station} (${r.modelLabel})${r.latestSessionKey ? ` · ${r.latestSessionKey}` : ""}`
     lines.push(
-      `| ${r.level} | ${escapeCell(r.unitId)} | ${escapeCell(r.kind)} | ${escapeCell(r.status + leaseTag + forcedTag)} | ${escapeCell(deps)} | ${escapeCell(`${r.station} (${r.modelLabel})`)}${sessionTag} | ${scope} | ${escapeCell(summary)} |`,
+      `| ${r.level} | ${escapeCell(r.unitId)} | ${escapeCell(r.kind)} | ${escapeCell(r.status + leaseTag + forcedTag)} | ${escapeCell(deps)} | ${escapeCell(stations)} | ${scope} | ${escapeCell(summary)} |`,
     )
   }
 

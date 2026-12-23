@@ -7,7 +7,7 @@ import test from "node:test"
 import { fileURLToPath } from "node:url"
 
 import { validateStationsConfig } from "../../transport/runner.mjs"
-import { digestBytes, digestValue } from "../../core/digest.mjs"
+import { BYTES_DIGEST_ALGORITHM, digestBytes, digestValue } from "../../core/digest.mjs"
 import { calculateUsageCostUsd, MODEL_PRICING_PER_1M } from "./pricing.mjs"
 import {
   aggregateByRole,
@@ -432,6 +432,309 @@ async function preFinalFixture(t, { trap = false } = {}) {
   return { root, workspaceDir, snapshotDir, task, audit, flush, report, start }
 }
 
+const byteHash = (text) => `sha256:${digestBytes(Buffer.from(text))}`
+
+function snapshotReviewDigest(seat) {
+  return digestValue({ status: "completed", summary: seat.summary, changedFiles: seat.changedFiles, fileDigests: seat.fileDigests,
+    externalReportPath: seat.reportId ? null : seat.reportPath, externalReportDigest: seat.reportId ? null : seat.reportDigest,
+    reportMarkdownDigest: seat.reportId ? seat.reportDigest : null, verdict: seat.verdict, affectedUnitIds: null, severityCounts: null })
+}
+
+async function externalSnapshotFixture(t) {
+  const f = await preFinalFixture(t)
+  const { task } = f
+  const sessionKey = "dsh:fixture-external"
+  const context = { "code.txt": byteHash("首交文件") }
+  const report = { reportPath: "REVIEW.md", reportDigest: byteHash("外部审查正文") }
+  await writeFile(path.join(f.workspaceDir, report.reportPath), "外部审查正文")
+  const inputs = { digestAlgorithm: BYTES_DIGEST_ALGORITHM, contextFiles: ["code.txt"], contextDigest: context,
+    upstream: [], ancestorUnitIds: [], reportRefs: [], writeScope: ["REVIEW.md"] }
+  const fileDigests = { "REVIEW.md": report.reportDigest }
+  const seat = { seatId: "seat-1", attemptId: "att-1", sessionKey, status: "completed", verdict: "changes_requested",
+    summary: "外部审查摘要", submittedRevision: 6, changedFiles: ["REVIEW.md"], fileDigests, ...report }
+  const attempt = { attemptId: "att-1", unitId: "external", reviewId: "rev-1", seatId: seat.seatId, role: "reviewer",
+    sessionKey, transportState: "settled", submittedRevision: 6, ...report,
+    submittedDigest: snapshotReviewDigest(seat) }
+  task.units = {
+    external: { id: "external", kind: "review", status: "done", dependsOn: [], contextFiles: inputs.contextFiles,
+      authorSessionIds: [sessionKey], writeScope: ["REVIEW.md"] },
+    final: { id: "final", kind: "review", status: "running", dependsOn: ["external"] },
+  }
+  task.deliveries = {}
+  task.sessions[sessionKey] = { runner: "dsh-local", hostSessionId: "fixture-external" }
+  task.attempts["att-1"] = attempt
+  task.attempts["att-3"].unitId = "final"
+  const review = task.reviews["rev-1"] = { reviewId: "rev-1", nodeId: "external", mode: "single", targets: [],
+    inputs, expectedSeats: 1, seats: [seat], createdRevision: 4, resolved: true }
+  const final = task.reviews["rev-2"]
+  Object.assign(final, { nodeId: "final", targets: [], inputs: { ...inputs, contextFiles: [], contextDigest: {}, writeScope: [],
+    upstream: [{ nodeId: "external", reviewId: "rev-1" }], ancestorUnitIds: ["external"],
+    reportRefs: [{ reviewId: "rev-1", seatId: seat.seatId, attemptId: seat.attemptId, submittedRevision: seat.submittedRevision, ...report }],
+  } })
+  f.audit.splice(0, 1, { type: "review-seat-submitted", rev: 6, reviewId: "rev-1", seatId: seat.seatId,
+    attemptId: seat.attemptId, seatStatus: seat.status, verdict: seat.verdict })
+  return { ...f, review, final, seat, attempt, inputs }
+}
+
+async function changeExternalContext(f) {
+  const text = "第二轮参考材料"
+  const file = "next.txt"
+  await writeFile(path.join(f.workspaceDir, file), text)
+  const context = { contextFiles: [file], contextDigest: { [file]: byteHash(text) } }
+  Object.assign(f.task.units.external, context)
+  return context
+}
+
+function addSnapshotOwnerDelivery(f, { unitId = "u1", kind = "code", n, rev }) {
+  const attemptId = `att-${n}`, deliveryId = `del-${n}`
+  f.task.units[unitId] = { id: unitId, kind, status: kind === "research" ? "done" : "reviewing", latestDeliveryId: deliveryId }
+  f.task.attempts[attemptId] = { role: "owner", attemptId, unitId, transportState: "settled", deliveryId, submittedDigest: "recorded" }
+  f.task.deliveries[deliveryId] = { deliveryId, unitId, attemptId, changedFiles: [], fileDigests: {} }
+  f.audit.push({ type: "owner-submit-completed", rev, unitId, attemptId, deliveryId })
+  return { unitId, deliveryId }
+}
+
+async function addReviewOverwrite(f, { chain = "same", managed = false, oldManaged = false, mixed = false, declared = true } = {}) {
+  // 给界前的第二轮写审及可选 Owner 返工留出真实的递增编号。
+  const terminal = f.task.attempts["att-3"]
+  delete f.task.attempts["att-3"]
+  delete f.task.reviews["rev-2"]
+  f.final.reviewId = terminal.reviewId = "rev-3"
+  f.final.seats[0].attemptId = terminal.attemptId = "att-5"
+  f.task.attempts[terminal.attemptId] = terminal
+  f.task.reviews[f.final.reviewId] = f.final
+  const reviewId = "rev-2", attemptId = "att-4", sessionKey = "dsh:fixture-revision"
+  const nodeId = chain === "same" ? "external" : "revision"
+  const upstream = chain === "downstream" ? [{ nodeId: "external", reviewId: "rev-1" }] : []
+  const targets = []
+  if (mixed) {
+    delete f.task.attempts["att-1"]
+    f.attempt.attemptId = f.seat.attemptId = f.audit[0].attemptId = "att-2"
+    f.task.attempts["att-2"] = f.attempt
+    f.review.targets = [addSnapshotOwnerDelivery(f, { n: 1, rev: 3 })]
+    f.task.units.external.dependsOn = ["u1"]
+    targets.push(addSnapshotOwnerDelivery(f, { n: 3, rev: 7 }))
+    f.final.targets = targets
+  }
+  if (chain !== "same") f.task.units[nodeId] = { ...f.task.units.external, id: nodeId,
+    dependsOn: upstream.map((ref) => ref.nodeId), authorSessionIds: [sessionKey] }
+  if (oldManaged) {
+    const reportId = `rpt-${f.attempt.attemptId}`
+    const original = { ...(await f.report(reportId, "首轮受管正文")), reportId }
+    Object.assign(f.seat, original)
+    Object.assign(f.attempt, original, { submittedDigest: snapshotReviewDigest(f.seat) })
+  }
+  const reportPath = "REVIEW.md"
+  const updated = "第二版工作区报告"
+  const report = managed ? { ...(await f.report(`rpt-${attemptId}`, "第二版受管正文")), reportId: `rpt-${attemptId}` }
+    : { reportPath, reportDigest: byteHash(updated) }
+  await writeFile(path.join(f.workspaceDir, reportPath), updated)
+  const seat = { ...f.seat, reportId: null, ...report, attemptId, sessionKey, submittedRevision: 9, verdict: "approved", summary: "第二版摘要",
+    changedFiles: declared ? [reportPath] : [], fileDigests: declared ? { [reportPath]: byteHash(updated) } : {} }
+  f.task.sessions[sessionKey] = { runner: "dsh-local", hostSessionId: "fixture-revision" }
+  f.task.attempts[attemptId] = { ...f.attempt, reportId: null, ...report, attemptId, sessionKey, reviewId, unitId: nodeId,
+    submittedRevision: seat.submittedRevision, submittedDigest: snapshotReviewDigest(seat) }
+  f.task.reviews[reviewId] = { ...f.review, reviewId, nodeId, targets, createdRevision: 8, seats: [seat],
+    inputs: { ...f.inputs, upstream, ancestorUnitIds: upstream.map((ref) => ref.nodeId) } }
+  f.task.units.final.dependsOn = [nodeId]
+  Object.assign(f.final.inputs, { upstream: [{ nodeId, reviewId }], ancestorUnitIds: [nodeId],
+    reportRefs: [{ reviewId, seatId: seat.seatId, attemptId, submittedRevision: seat.submittedRevision,
+      reportPath: report.reportPath, reportDigest: report.reportDigest }] })
+  return updated
+}
+
+test("零交付首交：只认已核外部直审并只发布一次", async (t) => {
+  for (const [name, mutate] of [
+    ["有效非作者打回", null],
+    ["节点回指伪造", (f) => { f.attempt.unitId = "final" }],
+    ["冻结摘要与原件不符", (f) => { f.inputs.contextDigest["code.txt"] = byteHash("错误原件") }],
+    ["改配后篡改首轮材料仍拒绝", async (f) => {
+      await changeExternalContext(f)
+      await writeFile(path.join(f.workspaceDir, "code.txt"), "篡改首轮原件")
+    }],
+    ["未核验启动", (f) => { f.attempt.launchPending = true }],
+    ["拒启作废", (f) => { f.attempt.transportState = "rejected" }],
+    ["无提交摘要", (f) => { delete f.attempt.submittedDigest }],
+    ["提交摘要不对应结论", (f) => { f.attempt.submittedDigest = digestValue("其他结论") }],
+    ["提交修订错配", (f) => { f.attempt.submittedRevision++ }],
+    ["旧席作废后保留结论", (f) => { f.attempt.transportState = "revoked" }],
+    ["纯预占", (f) => { f.seat.status = "running" }],
+    ["全席失败", (f) => { f.seat.status = "failed" }],
+    ["落盘报告换字节", (f) => writeFile(path.join(f.workspaceDir, "REVIEW.md"), "不同报告")],
+  ]) {
+    await t.test(name, async (sub) => {
+      const f = await externalSnapshotFixture(sub)
+      await mutate?.(f)
+      await f.flush()
+      const watcher = startFirstDeliverySnapshotWatcher({ workspaceDir: f.workspaceDir, snapshotDir: f.snapshotDir, intervalMs: null })
+      sub.after(() => watcher.stop())
+      await watcher.tick()
+      if (mutate) {
+        assert.equal(watcher.getCapturedInfo(), null)
+        await assert.rejects(access(f.snapshotDir), { code: "ENOENT" })
+      } else {
+        const { capturedAt, ...info } = watcher.getCapturedInfo()
+        assert.deepEqual(info, { taskId: "fixture", deliveryCount: 0, firstDeliveryId: null, firstReviewId: "rev-1",
+          firstSeatId: "seat-1", firstAttemptId: "att-1" })
+        assert.equal(await readFile(path.join(f.snapshotDir, "REVIEW.md"), "utf8"), "外部审查正文")
+        assert.equal((await inspectV4TaskArtifacts(f.workspaceDir)).deliveryCount, 0)
+        await writeFile(path.join(f.workspaceDir, "REVIEW.md"), "界后报告")
+        await watcher.tick()
+        assert.equal(watcher.getCapturedInfo().capturedAt, capturedAt)
+        assert.equal(await readFile(path.join(f.snapshotDir, "REVIEW.md"), "utf8"), "外部审查正文")
+      }
+    })
+  }
+})
+
+test("零交付首交：节点改配后仍捕获首轮，第二轮不覆盖快照", async (t) => {
+  const f = await externalSnapshotFixture(t)
+  const nextContext = await changeExternalContext(f)
+  const watcher = startFirstDeliverySnapshotWatcher({ workspaceDir: f.workspaceDir, snapshotDir: f.snapshotDir, intervalMs: null })
+  t.after(() => watcher.stop())
+  await f.flush()
+  await watcher.tick()
+  const info = watcher.getCapturedInfo()
+  assert.equal(info?.firstReviewId, "rev-1")
+  assert.equal(info.firstDeliveryId, null)
+  assert.equal(await readFile(path.join(f.snapshotDir, "code.txt"), "utf8"), "首交文件")
+
+  const updated = await addReviewOverwrite(f)
+  Object.assign(f.task.reviews["rev-2"].inputs, nextContext)
+  await f.flush()
+  await watcher.tick()
+  assert.deepEqual(watcher.getCapturedInfo(), info)
+  assert.equal(await readFile(path.join(f.workspaceDir, "REVIEW.md"), "utf8"), updated)
+  assert.equal(await readFile(path.join(f.snapshotDir, "REVIEW.md"), "utf8"), "外部审查正文")
+})
+
+test("零交付前测：外部审查链有界、复查绑定与副本字节", async (t) => {
+  for (const [name, setup, duringCopy, reason] of [
+    ["合法报告链放行，阶段后继不冒充目标", (f) => {
+      f.task.units.later = { id: "later", kind: "code", status: "pending", dependsOn: ["final"] }
+      f.task.units.external.latestSummary = "未取证的节点汇总"
+    }],
+    ["上游节点改配后仍读取历史冻结材料", changeExternalContext],
+    ["复制中上游改配不改变历史绑定", null, changeExternalContext],
+    ["改配后篡改上游历史材料仍拒绝", async (f) => {
+      await changeExternalContext(f)
+      await writeFile(path.join(f.workspaceDir, "code.txt"), "篡改首轮原件")
+    }, null, "external_review_file_unproven"],
+    ["改配后复制期间篡改历史材料副本仍拒绝", changeExternalContext,
+      (_f, dest) => writeFile(path.join(dest, "code.txt"), "篡改首轮副本"), "external_review_file_unproven"],
+    ["空目标没有冻结上游", (f) => { f.final.inputs.upstream = [] }, null, "frozen_deliveries_changed_or_missing"],
+    ["零写 research 保留真实交付却无需终审", (f) => { addSnapshotOwnerDelivery(f, { kind: "research", n: 2, rev: 7 }) }],
+    ["遗漏必审执行包仍拒空目标", (f) => { addSnapshotOwnerDelivery(f, { n: 2, rev: 7 }) }, null, "frozen_deliveries_changed_or_missing"],
+    ["上游交卷晚于边界", (f) => {
+      f.attempt.submittedRevision = f.seat.submittedRevision = f.final.inputs.reportRefs[0].submittedRevision = 11
+    }, null, "frozen_deliveries_changed_or_missing"],
+    ["中间裁决席与上游作者是同一宿主身份", (f) => {
+      const alias = "dsh:fixture-alias"
+      f.task.sessions[alias] = { ...f.task.sessions[f.seat.sessionKey], runner: "dsh-acp" }
+      f.task.units.middle = { id: "middle", kind: "review", status: "done", dependsOn: ["external"] }
+      f.task.reviews["rev-3"] = { ...f.review, reviewId: "rev-3", nodeId: "middle", createdRevision: 7,
+        inputs: { ...f.final.inputs, reportRefs: [] },
+        seats: [{ ...f.seat, attemptId: "att-2", sessionKey: alias, submittedRevision: 8 }],
+      }
+      f.task.attempts["att-2"] = { ...f.attempt, reviewId: "rev-3", unitId: "middle", attemptId: "att-2",
+        sessionKey: alias, submittedRevision: 8 }
+      f.task.units.final.dependsOn = ["middle"]
+      f.final.inputs.upstream = [{ nodeId: "middle", reviewId: "rev-3" }]
+    }, null, "frozen_deliveries_changed_or_missing"],
+    ["其他任务仍有写审记录", async (f) => {
+      const other = { ...f.task, taskId: "other", reviews: { "rev-1": f.review } }
+      const dir = path.join(f.workspaceDir, ".team-work/tasks/other")
+      await mkdir(dir)
+      await writeFile(path.join(dir, "task.json"), JSON.stringify(other))
+    }, null, "other_task_writer_unexcluded"],
+    ["复制中终审换绑", null, (f) => { f.final.inputs.contextDigest = { "code.txt": byteHash("替换") } }, "first_round_changed_or_unreadable"],
+    ["复制后报告副本不符", null, (_f, dest) => writeFile(path.join(dest, "REVIEW.md"), "篡改副本"), "external_review_file_unproven"],
+  ]) {
+    await t.test(name, async (sub) => {
+      const f = await externalSnapshotFixture(sub)
+      await setup?.(f)
+      await f.flush()
+      const watcher = f.start({ requireText: true, async copy(src, dest, opts) {
+        await cp(src, dest, opts)
+        await duringCopy?.(f, dest)
+        await f.flush()
+      } })
+      await watcher.tick()
+      const info = watcher.getCapturedInfo()
+      assert.equal(info.status, reason ? "insufficient_evidence" : "captured")
+      assert.equal(info.reason, reason)
+      if (reason) await assert.rejects(access(f.snapshotDir), { code: "ENOENT" })
+      else assert.equal(watcher.getFrozenText(), "外部审查摘要\n外部审查正文")
+    })
+  }
+})
+
+test("前测选取界前合法写审产出的最新版本，不替换冻结输入", async (t) => {
+  for (const [name, options, beforeCopy, duringCopy, reason] of [
+    ["外部同节点两轮工作区报告"],
+    ["外部同节点受管报告加工作区产出", { managed: true }],
+    ["两轮均为受管报告，只更新工作区产出", { managed: true, oldManaged: true }],
+    ["显式上游链的下游覆写", { chain: "downstream" }],
+    ["常规执行包返工后的写审覆写", { mixed: true }],
+    ["回滚到旧版", {}, (f) => writeFile(path.join(f.workspaceDir, "REVIEW.md"), "外部审查正文"), null, "report_digest_mismatch"],
+    ["复制期间篡改原件", { mixed: true }, null, (src) => writeFile(path.join(src, "REVIEW.md"), "篡改原件"), "external_review_file_unproven"],
+    ["复制期间回滚副本", { managed: true }, null, (_src, dest) => writeFile(path.join(dest, "REVIEW.md"), "外部审查正文"), "external_review_file_unproven"],
+    ["无关节点不能覆写", { chain: "unrelated" }, null, null, "report_digest_mismatch"],
+    ["仅引用新版而未申报写入不能覆写", { declared: false }, null, null, "report_digest_mismatch"],
+    ["作废写审有提交摘要却缺失修订", {}, (f) => {
+      f.attempt.identityInvalidated = true
+      delete f.attempt.submittedRevision
+    }, null, "review_writer_after_boundary_or_unbound"],
+    ["合法写审覆写不能抹消冻结输入", {}, (f) => {
+      f.review.inputs.contextFiles = ["code.txt", "REVIEW.md"]
+      f.review.inputs.contextDigest = { ...f.review.inputs.contextDigest, "REVIEW.md": byteHash("外部审查正文") }
+    }, null, "external_review_file_unproven"],
+  ]) {
+    await t.test(name, async (sub) => {
+      const f = await externalSnapshotFixture(sub)
+      const updated = await addReviewOverwrite(f, options)
+      await beforeCopy?.(f)
+      await f.flush()
+      const watcher = f.start({ requireText: true, async copy(src, dest, opts) {
+        await cp(src, dest, opts)
+        await duringCopy?.(src, dest)
+      } })
+      await watcher.tick()
+      const info = watcher.getCapturedInfo()
+      assert.equal(info.status, reason ? "insufficient_evidence" : "captured")
+      assert.equal(info.reason, reason)
+      if (reason) {
+        assert.equal(watcher.getFrozenText(), null)
+        await assert.rejects(access(f.snapshotDir), { code: "ENOENT" })
+      } else {
+        assert.equal(await readFile(path.join(f.snapshotDir, "REVIEW.md"), "utf8"), updated)
+        assert.match(watcher.getFrozenText(), options?.managed ? /第二版受管正文/ : /第二版工作区报告/)
+        assert.doesNotMatch(watcher.getFrozenText(), /外部审查正文/)
+        if (options?.oldManaged) assert.match(watcher.getFrozenText(), /首轮受管正文/)
+      }
+    })
+  }
+})
+
+test("混合前测：审查节点不计作 Owner，仍核执行交付及界前审查文字", async (t) => {
+  const f = await externalSnapshotFixture(t)
+  const owner = { role: "owner", attemptId: "att-2", unitId: "u1", transportState: "settled", deliveryId: "del-1", submittedDigest: "recorded" }
+  f.task.attempts[owner.attemptId] = owner
+  f.task.units.u1 = { id: "u1", kind: "code", status: "reviewing", latestDeliveryId: "del-1", latestSummary: "界前交付摘要" }
+  f.task.deliveries[owner.deliveryId] = { deliveryId: owner.deliveryId, unitId: "u1", attemptId: owner.attemptId }
+  f.final.targets = [{ unitId: "u1", deliveryId: owner.deliveryId }]
+  f.audit.push({ type: "owner-submit-completed", rev: 7, unitId: "u1", attemptId: owner.attemptId, deliveryId: owner.deliveryId })
+  await f.flush()
+  const first = startFirstDeliverySnapshotWatcher({ workspaceDir: f.workspaceDir, snapshotDir: path.join(f.root, "first"), intervalMs: null })
+  t.after(() => first.stop())
+  await first.tick()
+  assert.equal(first.getCapturedInfo().firstDeliveryId, "del-1")
+  const watcher = f.start({ requireText: true })
+  await watcher.tick()
+  assert.equal(watcher.getCapturedInfo().status, "captured")
+  assert.equal(watcher.getFrozenText(), "界前交付摘要\n外部审查摘要\n外部审查正文")
+})
+
 async function addSnapshotReview(f, { rev, n, mode = "single", status = "completed", summary, text }) {
   const id = `rev-${n}`
   const attemptId = `att-${n + 10}`
@@ -803,6 +1106,51 @@ async function roleFixture(t) {
   return { ...f, log, bill }
 }
 
+test("分账：带 unitId 的写审按席位摘要分配，不改总账", async (t) => {
+  for (const [name, mutate] of [
+    ["写审、局部及全局专家分桶", null],
+    ["缺写审文件申报", (args) => { delete args.changedFiles }],
+    ["写审文件申报不同", (args) => { args.changedFiles = ["other.md"] }],
+    ["写审文件路径非法", (args) => { args.changedFiles = ["./REVIEW.md"] }],
+    ["席位摘要与提交摘要不符", (_args, seat) => { seat.fileDigests["REVIEW.md"] = byteHash("其他正文") }],
+    ["调用节点归属错误", (args) => { args.unitId = "u1" }],
+    ["缺 reviewId 不认领", (args) => { delete args.reviewId }],
+  ]) {
+    await t.test(name, async (sub) => {
+      const f = await roleFixture(sub)
+      const hostId = "fixture-shared-session"
+      const owner = addRoleBinding(f, { n: 1, hostId, mode: "owner" })
+      const reviewArgs = addRoleBinding(f, { n: 2, hostId, mode: "single" })
+      const expert = addRoleBinding(f, { n: 3, hostId, mode: "expert" })
+      const final = addRoleBinding(f, { n: 4, hostId, mode: "final_expert" })
+      for (const [n, args] of [[2, reviewArgs], [3, expert], [4, final]]) {
+        args.unitId = `node-${n}`
+        f.task.units[args.unitId] = { id: args.unitId, kind: "review" }
+        f.task.reviews[args.reviewId].nodeId = f.task.attempts[`att-${n}`].unitId = args.unitId
+      }
+      const review = f.task.reviews[reviewArgs.reviewId]
+      review.inputs = { writeScope: ["REVIEW.md"] }
+      const [seat] = review.seats
+      const reportDigest = byteHash("写审正文")
+      Object.assign(seat, { changedFiles: ["REVIEW.md"], fileDigests: { "REVIEW.md": reportDigest } })
+      Object.assign(reviewArgs, { reportPath: "REVIEW.md", changedFiles: ["REVIEW.md"] })
+      Object.assign(f.task.attempts["att-2"], { reportPath: "REVIEW.md", reportDigest, submittedDigest: digestValue({
+        status: reviewArgs.status, summary: reviewArgs.summary, changedFiles: seat.changedFiles, fileDigests: seat.fileDigests,
+        externalReportPath: "REVIEW.md", externalReportDigest: reportDigest, reportMarkdownDigest: null,
+        verdict: reviewArgs.verdict, affectedUnitIds: null, severityCounts: null,
+      }) })
+      mutate?.(reviewArgs, seat)
+      await f.log(hostId, [owner, reviewArgs, expert, final].flatMap((args, turn) => [request(turn, 1000), submit(turn, args)]))
+      const { byRole, roleAttribution } = await f.bill()
+      assert.equal(byRole.owner.requests, 1)
+      assert.equal(byRole.reviewer.requests, mutate ? 0 : 1)
+      assert.equal(byRole.expert.requests, 1)
+      assert.equal(byRole.final_expert.requests, 1)
+      assert.equal(roleAttribution.mixed.requests, mutate ? 1 : 0)
+    })
+  }
+})
+
 test("分账：常规 40000、终审 10200 微美元，流式失败保留原账且不抬升前轮峰值", async (t) => {
   for (const withExpert of [false, true]) {
     await t.test(withExpert ? "single → expert → final_expert" : "single → final_expert", async (sub) => {
@@ -1150,6 +1498,19 @@ test("getSessionToolProfile 记录脱敏工具调用画像与请求曲线，不�
   assert.equal(serialized.includes("secret_mode"), false)
   assert.equal(serialized.includes("/secret/custom/tool"), false)
   assert.equal(serialized.includes("__proto__"), false)
+})
+
+test("工具计量单列 tw-unit:decide，未知动作仍归 unknown", () => {
+  const summary = summarizeSessionEvents([
+    { type: "session/header", id: "unit-actions", origin: "root" },
+    ...["decide", "private_action"].map((action, step) => ({
+      type: "tool/call", data: { turn: 0, step, callId: `unit-${step}`, name: "tw-unit", arguments: { action } },
+    })),
+  ])
+  const { byToolAction } = getSessionToolProfile(summary)
+  assert.equal(byToolAction["tw-unit:decide"].calls, 1)
+  assert.equal(byToolAction["tw-unit:unknown"].calls, 1)
+  assert.equal(Object.hasOwn(byToolAction, "tw-unit:private_action"), false)
 })
 
 test("前测：工作区旧交付被界前更新交付覆写时不误报，最新与受管报告篡改仍严格拒绝", async (t) => {

@@ -202,6 +202,7 @@ function formatReferenceFilesSection(charterRel, files, emptyLabel) {
 }
 
 const UNIT_STATUS_SUMMARY_LABEL = "包最近状态摘要（非该交付报告摘要）"
+const MEMBER_PROGRESS_GUIDANCE = "非阻塞、非答询时不要中途播报进度。"
 
 // 锚点与变更并集由请求提供；此处只渲染元数据，不读取报告正文或推导审批状态。
 function formatRecheckSection(context) {
@@ -235,6 +236,71 @@ function formatRecheckSection(context) {
     "期间逐包变更:",
     ...changes,
   ].join("\n")
+}
+
+// 正式对象来自冻结请求，不读取报告正文，也不从近期历史索引补造裁决对象。
+function formatAdjudicationSection(reports) {
+  if (!Array.isArray(reports) || reports.length === 0) return ""
+  return [
+    "正式裁决对象（本轮冻结的上游审查结论与证据引用）:",
+    "先裁决下列报告在本轮核验范围内的技术结论、证据与分级，再核本次变更直接相关的重大漏项；历史索引不是裁决对象。",
+    ...reports.map((r) => [
+      `- [${r.reviewId}/${r.seatId}]`,
+      r.nodeId && `nodeId=${r.nodeId}`,
+      r.attemptId && `attemptId=${r.attemptId}`,
+      r.submittedRevision != null && `submittedRevision=${r.submittedRevision}`,
+      r.verdict && `verdict=${r.verdict}`,
+      r.severityCounts && `severityCounts=${JSON.stringify(r.severityCounts)}`,
+      r.unitIds?.length > 0 && `unitIds=${r.unitIds.join(", ")}`,
+      r.targets?.length > 0 && `targets=${r.targets.map(({ unitId, deliveryId }) => `${unitId}/${deliveryId}`).join(", ")}`,
+      r.reportPath && `reportPath=${r.reportPath}`,
+      r.reportDigest && `reportDigest=${r.reportDigest}`,
+      r.reportAvailable === false
+        ? "原报告证据不可用，不将路径上的当前内容当作原文"
+        : r.reportPath ? "按冻结路径及登记摘要核查原报告" : "无外置报告，仅核冻结结论与摘要",
+      r.summary && `summary: ${r.summary}`,
+    ].filter(Boolean).join(" | ")),
+  ].join("\n")
+}
+
+// 基线、重点包与风险接受均由上游冻结；无错题不等于需要重扫基线。
+function formatFinalScope(req) {
+  if (req.mode !== "final_expert") return ""
+  const { baselineReviewId, focusUnitIds, recheckContext } = req
+  const baselineUnitIds = req.baselineUnitIds ?? []
+  const acceptedRiskItems = req.acceptedRiskItems ?? []
+  const hasIncrementalScope = Boolean(baselineReviewId || baselineUnitIds.length || acceptedRiskItems.length)
+  let instruction
+  if (recheckContext) {
+    instruction = "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。"
+  } else if (hasIncrementalScope) {
+    instruction = "本轮是最终全局专家终审的增量核验：对照任务宪章（若有），聚焦新增、改版及本轮明确待核的包，核查与变更直接相关的跨包契约、整体行为及回归证据；不从头重审。"
+  } else {
+    instruction = "本轮是最终全局专家终审的首审：对照可用的任务宪章与本轮全部冻结交付，端到端核验跨包接口、整体行为、回归证据及未闭环风险。"
+  }
+  return [
+    instruction,
+    baselineReviewId && `- 已通过基线来源: ${baselineReviewId}`,
+    baselineUnitIds.length > 0 && `- 已通过基线，无需重审: ${baselineUnitIds.join(", ")}`,
+    Array.isArray(focusUnitIds) && `- 本轮重点包: ${focusUnitIds.join(", ") || "（无）"}`,
+    acceptedRiskItems.length > 0 && [
+      "已接受风险项（仅作只读上下文，未改版不重复审查或打回；原风险不因此消除）:",
+      ...acceptedRiskItems.map((item) => [
+        `- unitId=${item.unitId}`,
+        item.deliveryId && `deliveryId=${item.deliveryId}`,
+        item.reviewId && `reviewId=${item.reviewId}`,
+        item.reason && `reason: ${item.reason}`,
+      ].filter(Boolean).join(" | ")),
+    ].join("\n"),
+  ].filter(Boolean).join("\n")
+}
+
+function formatReviewSubmission(req) {
+  const canWriteReport = req.seats?.length === 1 && req.writeScope?.length > 0
+  const boundary = canWriteReport
+    ? `获批单席写报告：仅可在明确可写范围 (writeScope) 内写报告（${req.writeScope.join(", ")}），交卷时以 changedFiles 如实申报实际修改路径。`
+    : "本席只读，禁止修改文件。"
+  return `${boundary}\n交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", summary, ${canWriteReport ? "changedFiles, " : ""}reportPath 或 reportMarkdown），勿传 unitId。status="completed" 时必传顶层 JSON 字段 verdict="approved"|"changes_requested"（仅写在报告正文里无效），并按核验结果填写 affectedUnitIds、severityCounts: { p0, p1, p2 }。仅因环境或材料缺失无法完成审查时传 status="blocked"（不传 verdict）。禁止改动业务源码，禁止不调 tw-submit 直接退出。`
 }
 
 function markConfirmedNotStarted(err) {
@@ -548,6 +614,7 @@ export function createOrchestrator({
       `- 任务目标: ${unit.title}${unit.focus ? ` — ${unit.focus}` : ""}`,
       focusLine,
       `参考文件（按需自行读取，不在派单内全量展开）:\n${ctxStr}`,
+      MEMBER_PROGRESS_GUIDANCE,
       ruleText ? `执行规范:\n${ruleText}` : "",
       scoutHint,
       `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit。`,
@@ -562,39 +629,37 @@ export function createOrchestrator({
     const charterRel = await resolveOptionalCharterRelPath(req.projectRoot, req.taskId)
     const targetLines = (req.targetUnits ?? []).map((u) => {
       const snap = req.targets?.find((t) => t.unitId === u.id)
-      return `- unitId=${u.id} (deliveryId=${snap?.deliveryId ?? u.latestDeliveryId ?? "none"}): ${u.title}${u.latestSummary ? ` | ${UNIT_STATUS_SUMMARY_LABEL}: ${u.latestSummary}` : ""}`
+      const kind = u.kind ? `, kind=${u.kind}` : ""
+      return `- unitId=${u.id} (deliveryId=${snap?.deliveryId ?? u.latestDeliveryId ?? "none"}${kind}): ${u.title}${u.latestSummary ? ` | ${UNIT_STATUS_SUMMARY_LABEL}: ${u.latestSummary}` : ""}`
     })
     const ctxStr = formatReferenceFilesSection(charterRel, req.contextFiles, "- （无额外附带文档）")
-    const isSeatFollowup = Boolean(seat?.followupSession)
+    const isSeatFollowup = Boolean(seat?.followupSession?.hostSessionId)
     let recentReportsSection = ""
     if (!isSeatFollowup && Array.isArray(req.recentReviewReports) && req.recentReviewReports.length > 0) {
-      const reportLines = req.recentReviewReports.map((r) => {
+      const reportLines = req.recentReviewReports.slice(0, 5).map((r) => {
         const units = Array.isArray(r.unitIds) && r.unitIds.length > 0 ? r.unitIds.join(", ") : "-"
         return `- [${r.reviewId}/${r.seatId}] verdict=${r.verdict ?? "unknown"} units=${units} reportPath=${r.reportPath}`
       })
-      recentReportsSection = `近期历史审查报告路径索引（按需自行读取，不在此展开）:\n${reportLines.join("\n")}`
-    }
-    let finalExpertInstruction = ""
-    if (req.mode === "final_expert") {
-      finalExpertInstruction = req.recheckContext
-        ? "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与本轮全部冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。"
-        : "本轮是最终全局专家终审：对照可用的任务宪章与全部已交卷包的冻结交付，端到端核验跨包接口、整体行为、回归证据及未闭环风险。"
+      recentReportsSection = `近期历史审查报告路径索引（仅供冷启动参考，不是正式裁决对象）:\n${reportLines.join("\n")}`
     }
     return [
       `你是独立非作者审查席位（mode=${req.mode}，seatId=${seat.seatId}，模型=${distinctModelKey(modelEntry)}）。`,
-      finalExpertInstruction,
+      formatFinalScope(req),
       `- projectRoot: ${req.projectRoot}`,
       `- taskId: ${req.taskId}`,
       `- reviewId: ${req.reviewId}`,
+      req.nodeId ? `- 审查节点: ${req.nodeId}（拓扑节点标识；tw-submit 请传 reviewId，勿传 unitId）` : "",
       `- attemptId: ${seat.attemptId}`,
       req.focus ? `- 审查重点: ${req.focus}` : "",
-      `审查目标包:\n${targetLines.join("\n")}`,
+      `审查目标包:\n${targetLines.join("\n") || "- （无执行交付目标，按本轮冻结的参考材料核验）"}`,
       `附加参考文档:\n${ctxStr}`,
+      isExpertMode(req.mode) ? formatAdjudicationSection(req.adjudicationReports) : "",
       formatRecheckSection(req.recheckContext),
       recentReportsSection,
+      MEMBER_PROGRESS_GUIDANCE,
       ruleText ? `审查规范:\n${ruleText}` : "",
       scoutHint,
-      `交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", status="completed"|"blocked", verdict="approved"|"changes_requested", affectedUnitIds, severityCounts: { p0, p1, p2 }, summary, reportPath 或 reportMarkdown）。禁止改动业务源码，禁止不调 tw-submit 直接退出。`,
+      formatReviewSubmission(req),
     ]
       .filter(Boolean)
       .join("\n\n")
@@ -758,6 +823,7 @@ export function createOrchestrator({
             projectRoot: tr.projectRoot,
             taskId: tr.taskId,
             attemptId: tr.attemptId,
+            ...(tr.unitId && tr.reviewId ? { unitId: tr.unitId, reviewId: tr.reviewId, role: tr.role } : {}),
             sessionKey: tr.sessionKey,
             ...(tr.leadConversationId ? { conversationId: tr.leadConversationId } : {}),
             idleSec: Math.round(idleMs / 1000),
@@ -1728,6 +1794,7 @@ export function createOrchestrator({
 
   async function launchReviewSeats(req) {
     const seats = req.seats ?? []
+    const nodeIdentity = req.nodeId ? { unitId: req.nodeId } : {}
     let roster
     let leadContext
     const seatModelPlan = new Array(seats.length).fill(null)
@@ -1775,6 +1842,14 @@ export function createOrchestrator({
     const frozenReviewLeadConvId = leadContext?.conversationId ?? null
 
     return runWithConcurrency(seats, launchConcurrency, async (seat, idx) => {
+      const attemptMeta = {
+        projectRoot: req.projectRoot,
+        taskId: req.taskId,
+        attemptId: seat.attemptId,
+        ...nodeIdentity,
+        reviewId: req.reviewId,
+        role,
+      }
       const isSeatFollowup = Boolean(seat?.followupSession?.hostSessionId)
       const seatPrevAttemptId = seat?.prevAttemptId ?? seat?.followupSession?.prevAttemptId ?? seat?.followupSession?.attemptId ?? null
       const model = seatModelPlan[idx] ?? null
@@ -1833,12 +1908,8 @@ export function createOrchestrator({
         await Promise.resolve().then(() =>
           onSessionBound({
             mode: "managed",
-            role,
-            projectRoot: req.projectRoot,
-            taskId: req.taskId,
-            reviewId: req.reviewId,
+            ...attemptMeta,
             seatId: seat.seatId,
-            attemptId: seat.attemptId,
             station: stationName,
             runnerId: runner.id,
             platform: runner.platform,
@@ -1852,9 +1923,7 @@ export function createOrchestrator({
       }
 
       managedTrackers.set(tKey, {
-        projectRoot: req.projectRoot,
-        taskId: req.taskId,
-        attemptId: seat.attemptId,
+        ...attemptMeta,
         sessionKey: boundRef?.sessionKey ?? null,
         leadConversationId: frozenReviewLeadConvId,
         startedAtMs: Date.now(),
@@ -1886,14 +1955,10 @@ export function createOrchestrator({
             boundRef = enriched
             const tr = managedTrackers.get(tKey)
             if (tr) tr.sessionKey = enriched.sessionKey
-            await req.onBound({ attemptId: seat.attemptId, sessionKey: enriched.sessionKey, session: enriched })
+            await req.onBound({ attemptId: seat.attemptId, ...nodeIdentity, sessionKey: enriched.sessionKey, session: enriched })
             boundConfirmed = true
             recordManagedSession(enriched, {
-              projectRoot: req.projectRoot,
-              taskId: req.taskId,
-              attemptId: seat.attemptId,
-              reviewId: req.reviewId,
-              role,
+              ...attemptMeta,
               runnerId: runner.id,
               platform: runner.platform,
             })
@@ -1907,11 +1972,7 @@ export function createOrchestrator({
           onSettled: async (outcome) => {
             const resolvedOutcome = await resolveTransportLostOutcome({ outcome, runner, sessionRef: boundRef })
             await settleManagedAttempt({
-              projectRoot: req.projectRoot,
-              taskId: req.taskId,
-              attemptId: seat.attemptId,
-              reviewId: req.reviewId,
-              role,
+              ...attemptMeta,
               sessionKey: boundRef?.sessionKey ?? null,
               sessionRef: boundRef,
               runner,
@@ -1950,11 +2011,7 @@ export function createOrchestrator({
             })
           } else if (unacceptedRef?.sessionKey) {
             recordManagedSession(unacceptedRef, {
-              projectRoot: req.projectRoot,
-              taskId: req.taskId,
-              attemptId: seat.attemptId,
-              reviewId: req.reviewId,
-              role,
+              ...attemptMeta,
               runnerId: runner.id,
               platform: runner.platform,
             })
@@ -1978,11 +2035,7 @@ export function createOrchestrator({
         )
         if (activeRef?.sessionKey) {
           recordManagedSession(activeRef, {
-            projectRoot: req.projectRoot,
-            taskId: req.taskId,
-            attemptId: seat.attemptId,
-            reviewId: req.reviewId,
-            role,
+            ...attemptMeta,
             runnerId: runner.id,
             platform: runner.platform,
           })
@@ -2005,11 +2058,7 @@ export function createOrchestrator({
               },
               onSettledCallback: async (outcome) => {
                 await settleManagedAttempt({
-                  projectRoot: req.projectRoot,
-                  taskId: req.taskId,
-                  attemptId: seat.attemptId,
-                  reviewId: req.reviewId,
-                  role,
+                  ...attemptMeta,
                   sessionKey: activeRef.sessionKey,
                   leadConversationId: frozenReviewLeadConvId,
                   confirmedStopped: outcome?.confirmedStopped === true,
@@ -2053,11 +2102,7 @@ export function createOrchestrator({
           })
         } else if (boundConfirmed && boundRef?.sessionKey) {
           recordManagedSession(boundRef, {
-            projectRoot: req.projectRoot,
-            taskId: req.taskId,
-            attemptId: seat.attemptId,
-            reviewId: req.reviewId,
-            role,
+            ...attemptMeta,
             runnerId: runner.id,
             platform: runner.platform,
           })

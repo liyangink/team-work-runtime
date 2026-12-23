@@ -1,7 +1,7 @@
-# team-work-runtime v4 架构设计（拟议基线）
+# team-work-runtime v4 架构设计
 
 > [!NOTE]
-> 本文档描述 **拟议中的 v4 架构设计与演进方向**，尚未在仓库中实现。文中所有目录结构、工具 Schema、配置格式与存储结构均为拟议设计；涉及现有代码的引用均基于当前仓库实际文件。配置与示例均已脱敏。
+> 本文描述 v4 架构与当前审查 DAG 契约；§8 是历史迁移背景，验收回执见 [Roadmap](runtime-roadmap.md)。配置与示例均已脱敏。
 
 ---
 
@@ -56,7 +56,7 @@ v4 的目标是在顶尖大模型原生能力已经成熟的前提下，剥离�
 v4 不设预设的固定阶段机（无 `proposal -> design -> implement -> e2e` 强制状态链），Lead 根据任务性质自由组合包序列：
 
 - **大型任务流**：Lead 与用户对齐需求后（可选派多路 `scout` 并行调研）-> 派 `architect` 产出一份完整设计文档 -> 派多视角异构 `reviewer` 审设计 -> Lead 依方案拆分为基础层包、并行模块包、联调集成包派发 `builder` -> 发起整体代码审查（多视角 `reviewer` + 关键处 `expert`）-> 定向修复包与回归 -> 完成向用户汇报。
-- **探索调研流**：直接并发多路 `scout` 或 `architect` 从不同视角查代码、查可行性并输出报告，Lead 综合结论后调用 `tw-unit(action: "finish")` 结案或免拆包直接答复用户。
+- **探索调研流**：并发 `research` 包，从不同视角调查并交卷，`completed` 直达 `done`；无需正式拓扑时可用宿主自由探索，Lead 综合结论直接答复。
 - **快速问题定位与修复流**：`architect` 或 `scout` 定位并给出小改动方案（可选异构速审）-> `builder` 修复与自测 -> `reviewer` 走查确认 -> `tw-unit(action: "finish")` 结案交付。
 
 ### 2.2 以「包（Unit）」为一等单位，取消刚性波次
@@ -64,18 +64,29 @@ v4 不设预设的固定阶段机（无 `proposal -> design -> implement -> e2e`
 v4 彻底取消跨阶段的“波（Wave）”状态机与刚性门禁集合：
 
 - **包（Unit）** 是唯一调度、写界分配与审查挂载的一等工作单元。
-- 每个包通过 `kind` 描述其当前任务属性（如 `research` / `design` / `code` / `integration` / `test` / `fix`），可按需随运行随时 `add`、`update`、`finish` 或 `cancel`。
+- `kind` 区分执行节点（如 `research` / `design` / `code` / `integration` / `test` / `fix`）与 `review` 审查节点；审查节点用相同包字段，不额外保存审查模式、结论或许可。
 - 依赖关系由包上的 `dependsOn` 构成有向无环图（DAG），自然形成可并行推进的拓扑层级（`L0`, `L1`, `L2`...），无需人工维护“波”容器。
+
+| 上游 → 下游 | 默认依赖就绪条件 |
+| :--- | :--- |
+| 执行 → 执行 | 上游 `done`。 |
+| 执行 → 审查 | 上游 `reviewing` 或 `done`，且有属于该包的当前交付。 |
+| 审查 → 执行或审查 | 当前轮结束，至少一席有有效非作者结论，且该轮未过期；打回也是有效结论，`partial` 不是完整批准。 |
+| 无上游的审查 | 可直接审外部材料，本轮冻结 `contextFiles` 字节摘要，不生成 Owner 交付。 |
+
+原路返工重开执行包，不加反向边。上游换版标记受影响旧审查 `stale`，看板提示 `upstream_stale`；不强杀或回滚正在执行或已完成的下游。过期的 `done` 审查不能作为可用依赖。
 
 ### 2.3 包生命周期状态机（闭环修正版）
 
 ```mermaid
 flowchart LR
   pending["pending 等待依赖或首次派发"] -->|"tw-dispatch run"| running["running 执行中"]
-  running -->|"tw-submit completed"| reviewing["reviewing 待审或待结案"]
+  running -->|"非调研执行包 completed"| reviewing["reviewing 待审或待结案"]
+  running -->|"research completed 或审查轮结束且有有效结论"| done["done 已完成"]
+  running -->|"审查轮结束但无有效结论"| blocked
   running -->|"tw-submit blocked / 异常退出 / stop"| blocked["blocked 异常暂停"]
   blocked -->|"无 retired_unsafe 锁: tw-dispatch run"| running
-  reviewing -->|"tw-unit finish"| done["done 已完成"]
+  reviewing -->|"tw-unit finish 或当前交付 accept_risk"| done
   reviewing -->|"tw-dispatch run 返工"| running
   done -->|"tw-dispatch run 重新打开返工"| running
   pending -->|"tw-unit cancel"| cancelled["cancelled 已作废"]
@@ -85,18 +96,17 @@ flowchart LR
 
 **完整合法迁移与核心语义区分**：
 
-- **`tw-dispatch stop`（撤销当前执行资格并设写防）**：仅对 `running` 生效。立即撤销当前 `attemptId` 的有效交卷资格（拒收迟到提交），向宿主发出取消请求并释放活跃槽位；只要该包持有写界，立即将包状态置为 `blocked` 并置写租约为 `retired_unsafe`。若宿主不支持外部物理强杀（如 AGY 返回 `hostStopRequired: true`），Runtime 如实提示 Lead/用户在宿主 UI 手动点击停止。
-- **`tw-dispatch unlock`（仅解除危险写锁，绝不伪造运行态）**：Lead 检查工作区（并经宿主确认停止或人工确认已停写）后调用 `unlock`。**`unlock` 仅清除 `retired_unsafe` 租约锁，包状态保持无锁 `blocked`（待重新派发或作废）**；只有再次调用 `tw-dispatch run` 成功启动新 `attemptId` 后，包才进入 `running`。禁止在 `retired_unsafe` 未解除前直接重派或作废。
-- **`tw-unit finish`（显式结案出口）**：将 `reviewing` 态包推进至 `done`。无论是免审调研包、还是经过审查且 Lead 判断风险可接受的包，均由此统一收尾；遗漏审查或未闭环 `P0/P1` 继续靠看板软告警保持对用户的完全透明，不设卡死门。
+- **`tw-dispatch stop` / `unlock`**：执行与写审共用撤权、停写核验和危险锁恢复；`stop` 拒收被撤权轮的迟到交卷，未确认停写的写者由 `retired_unsafe` 保护。若宿主要求手动停止（如 `hostStopRequired: true`），不得把请求当作停写。`unlock` 不新开实例、不补造交卷；审查节点按席位证据派生状态，不清除已核验结论。
+- **`tw-unit finish`**：只显式结案 `reviewing` 的执行包；`research` 已 `done` 时幂等。不会自动派审、改变审查结论或把未闭环风险算成已接受。审查节点不走 `finish`；全席失败的显式或语法糖节点停在 `blocked`，由 Lead 重派或取消。
 - **`tw-unit cancel`（作废包）**：要求包当前无活跃会话且无 `retired_unsafe` 锁（若在 `running` 须先 `stop` 并 `unlock`）。`cancelled` 包退出活跃写界互斥与常规看板推进；若下游仍有依赖该包的未完成节点，下游显式标出“依赖已失效”告警由 Lead 决定改依赖或绕过，不静默删边。
-- **任务完成推导**：任务整体是否完成直接由全部非 `cancelled` 包是否均到达 `done` 推导（含未闭环软告警汇总）。
+- **任务完成推导**：至少有一个非取消节点且全部为 `done`；看板、列表与工具回执共用此投影。完成不等于全局批准、无风险或已释锁。
 
 ### 2.4 内容零搬运与「方案 → 包」关联机制（输入输出双向零搬运）
 
 针对 v3 中最耗 Token 的内容重复搬运问题，v4 将目标确立为 **长文单次生产、多处引用**：
 
 1. **输入端按引用传递（Read by Path）**：方案设计文档、调研综述、长篇审查报告均以磁盘文件形式存在（项目文档路径或 `reports/<id>.md`）。派发成员与审查者时，仅传文件路径（`contextFiles: [...]`）由成员按需直接读取全文。**不强行按包切分方案章节锚点**，也不强绑 OpenSpec 式的多副本维护，提倡大任务维护单份设计方案并在文档集中章节统一定义参数/契约。
-2. **输出端零二次序列化（`reportPath | reportMarkdown`）**：`tw-submit` 支持互斥的 `reportPath` 与 `reportMarkdown`。若成员（如 `architect`）已用原生文件工具将方案直接写入项目文件，交卷时只需传入 `reportPath` 与简短 `summary`，Runtime 校验路径合法性并计算字节摘要，彻底免除“写完文件再在工具入参全文吐一遍”的浪费；无产品写权的只读成员（如 `scout` / `reviewer`）传 `reportMarkdown`，由 Runtime 原子落盘至 `reports/<id>.md`。
+2. **输出端零二次序列化（`reportPath | reportMarkdown`）**：两字段互斥；已获写权的成员可交项目内 `reportPath` 与简短 `summary`，新写入的文件仍须列在 `changedFiles`。只读成员可用 `reportMarkdown` 由 Runtime 落盘；引用已有文件不授予写权。专家取得正式冻结报告的引用与摘要，不跨会话内联长正文。
 3. **本包私有聚焦信息按值传（`focus`）**：派单参数仅保留 2–4 行本包聚焦目标（`focus`）、写界（`writeScope`）与前置依赖（`dependsOn`）。
 4. **三方配合保障“方案 → 包”不漏项**：Architect 规则引导末尾附《改动面与模块依赖清单》 -> Lead 拆包映射 `writeScope` 与 `dependsOn` -> Runtime 守住同任务物理写界互斥与无环 -> Reviewer 在总体/关键审查时对照方案全文核对边界完整性。
 
@@ -118,12 +128,15 @@ Runtime 仅保留以下核心强拦截，其余一律不阻断流程：
 2. **非作者审查与三模式门禁**
    - 每个包持久化记录历史全部产出者 `authorSessionIds[]`（带宿主命名空间限定）与 `authorModels[]`。
    - `tw-dispatch review` 收敛为三语义模式 **`single`（常规非作者审查，显式 `stations`/`models` 支持多席） / `expert`（局部专家裁决） / `final_expert`（最终全局专家终审）**；历史 `cross` 仅在运行期兼容归一或只读等同 `single`。
-   - 发起审查时，强制拦截任何曾为目标包产出者的历史作者会话参与；`single` 新席未显式指定 `models` 时按**异构优先**选路（① 非作者键且异于全部作者家族 → ② 同家族不同模型键 → ③ 仅无非作者候选时回原池同模独立会话兜底，零报错降级），**不设单独的单模审查告警**，模型多样性缺口统一由花名册级 `station_coverage_weak` 提示。
+   - 排除目标及上游祖先的历史作者会话，包括审查节点已交卷的报告作者；会话身份（含同宿主别名）是硬约束，模型异构只是选路偏好。`single` 未显式指定 `models` 时优先异家族、再同家族异模，最后同模独立会话；花名册通过 `station_coverage_weak` 提示配置缺口。
    - **局部 `expert` 事前软拦截**：对实施写包（`writeScope.length > 0` 且 `kind` 非 `design`/`spec`/`research`），若其最新交付尚无有效 `single`（兼容历史 `cross`）常规审查，直派 `expert` 且未提供非空 `reason` 时在锁内前置拒发（`EXPERT_REVIEW_REQUIRES_REASON`，零持久化残留、不启动会话）；补传非空 `reason` 后放行并在审计中留痕。
-   - **`final_expert` 锁内准入**：非取消包非空，均为 `done` 或 `reviewing` 且有对应的最新交付；无未释放写租约、无在途 `owner`（含 `launchPending`）。`targetUnitIds` 省略或传 `[]` 时自动全选活跃包；显式非空去重后须恰好全覆盖。不就绪报 `FINAL_EXPERT_NOT_READY`，`reason`/`force`/续派不可绕过。
+   - **`final_expert` 锁内准入**：排除取消包、审查节点、依赖审查且尚未交卷的阶段后继，以及最新交付可证未写文件的调研；其余必审包须有当前交付且处于 `done` 或 `reviewing`，全任务无未释放写租约、无在途 `owner`（含 `launchPending`）。语法糖省略 `targetUnitIds` 或传 `[]` 自动选必审集；显式点名须覆盖必审集，可额外选已交卷的无写调研。无可审目标时不派空轮；显式终审节点可依赖有效的无 Owner 外部审查链。准入不满足报 `FINAL_EXPERT_NOT_READY`，`force` 不绕过。
 3. **DAG 无环与依赖守护（可显式绕过）**
    - `tw-unit add / update` 修改 `dependsOn` 时硬检环路。
-   - `tw-dispatch run` 若前置依赖尚未 `done` 默认拦截；允许 Lead 显式传入 `force: true` 与 `reason` 强行启动并在看板与审计历史留痕。**`force` 仅能绕过依赖就绪，绝不可绕过写界互斥与非作者检查。**
+   - 默认按 §2.2 检查依赖。`force: true` 加非空 `reason` 可绕过依赖状态等待，不伪造缺失交付或过期报告，也不绕过写租约、非作者、终审准入或两轮门禁。
+4. **按被审执行包分桶的两轮门禁**
+   - 普通桶为 `single`（兼容历史 `cross`）；专家桶由 `expert` / `final_expert` 共享。只从审查账本按包推导；同一轮多席有效打回对该包计一次，技术失败、身份失效或无结论不计，换版过期不抹掉历史打回。覆盖该包的干净批准截断同桶链；干净专家批准也可截断普通链。外部直审无被审执行包，不建立虚拟计数。
+   - 基础上限 2，加该链有效 `extend` 数。派审锁内用“已确认打回 + 同桶在途轮”比较上限，在途轮本身即预占；Owner `run` 只看专家桶已确认打回。普通到限只拦继续普通审，可升专家；专家到限拦继续返工与重复派审。拒绝报 `REVIEW_LIMIT_REACHED`，错误正文直接给合法的 `decide` 或等待等出口，换会话、节点、模型或 `force` 均不能重置。
 
 ### 3.2 软高亮与看板留痕（Soft Alerts，不建死门）
 
@@ -133,10 +146,12 @@ Runtime 仅保留以下核心强拦截，其余一律不阻断流程：
 | :--- | :--- | :--- |
 | `doc_drifted` | 派发时冻结的 `contextFiles` 磁盘字节摘要发生变化 | 标红受影响包与变更文件，由 Lead 决定放行、补充通知或停跑重派。 |
 | `review_stale` | 冻结交付已过期，且有旧目标包缺失，或其未取消的最新交付尚无有效非作者审查 | 仅当每个旧目标均已取消或其最新交付已有有效非作者审查时省略旧告警；有效打回也算已审，不等于批准，不改变旧审查的过期事实。 |
+| `upstream_stale` | 审查节点所用上游版本过期 | 标出节点与旧轮，不回滚执行态；重新派审需重新冻结有效输入。 |
+| `risk_accepted` | Lead 明示 `decide(accept_risk)` | 永久保留原打回轮、范围与理由；`done` 本身不推断风险接受。 |
 | `workspace_dirty` | 写包启动前后工作区出现未归属脏文件（排除同任务其他 `running` 包的 `writeScope`） | 仅提醒 Lead 用原生 Git 核查或清理，不误杀同任务并行包，不阻断交卷。 |
 | `rework_high` | 同一活跃包的有效返工次数 ≥ 2 | 首跑、启动失败、重复投递、审查重跑不计；已有有效终审席时提示结合终审分诊或核对边界，不再催派局部 `expert`。仅告警，不锁重试。 |
 | `unreviewed_done` | 写包经 `tw-unit finish` 结案但尚无针对其最新 `deliveryId` 的有效非作者审查（**不限审查模式**，`single` / 历史 `cross` / `expert` / `final_expert` 的有效独立审查均可消除，但不免除再次直派 `expert` 时的常规审查理由检查） | 看板及收尾汇报显式标明未独立审查，对用户透明。 |
-| `final_expert_pending` | 活跃包非空；`none` 时仅全 `done` 提醒，已有终审但未批准时全为 `done`/`reviewing` 即提示，`approved` 不提示 | 常驻 `finalExpertStatus` 与 `finalExpertReviewId`；按序提示先收口租约/写者、等待本轮、连续有效打回 ≥ 2 轮则分诊，否则覆盖全部已交卷活跃包派审。批准仍要求最新轮完整收口、目标与当前最新交付一致、未过期、有效非作者席齐全且全席批准、P0/P1 为零。 |
+| `final_expert_pending` | 按当前必审范围及最新终审状态提示收口，不用审查节点冒充必审交付 | 常驻 `finalExpertStatus` 与 `finalExpertReviewId`；完整批准要求目标覆盖当前范围、版本未过期、所有预期席有效且批准、P0/P1 为零。 |
 | `open_critical_findings` | `P0/P1` 尚未被较晚发起的干净复审消解；复审可覆盖受影响包最新交付，或覆盖已 `done` 的关联 `fix` 包最新交付 | 保留问题包与 `reviewId`；终审未闭环为警告，不推断已接受风险。定向返工交卷后直接联合复验，无需重复 `single`；连续有效打回 ≥ 2 轮暂停重复返工，转 Lead 分诊。确认误报、越界或非红线可接受风险可明示依据和未批准事实后收尾，不消警、不改判。 |
 | `dependency_cancelled` | 某活跃包前置依赖列表中的包已被 `cancelled` | 提醒 Lead 修改 `dependsOn` 或在 `run` 时用 `force + reason` 绕过。 |
 | `station_coverage_weak` | `reviewer` / `expert` 未显式配置，或全局可区分独立模型 `< 3` 个 | `tw-board` 与配置检查显式提醒用户补充独立模型配置，保障异构审查质量。 |
@@ -153,6 +168,7 @@ v4 严格划清**业务通用层**、**DSH 原生集成**与**MCP/AGY 宿主集�
 flowchart TB
   subgraph host_dsh ["hosts/dsh/ (仅 DSH 原生集成，零 MCP)"]
     dsh_entry["index.mjs：读 DSH 配置，注册原生 4 工具与身份绑定"]
+    dsh_guard["member-message-guard.mjs：受管成员消息软延迟"]
     dsh_ui["client/badge.js：DSH 配置页与徽标"]
   end
 
@@ -163,12 +179,13 @@ flowchart TB
 
   subgraph shared ["全仓唯一通用层（既不懂 MCP 协议，也不懂 DSH 插件 API）"]
     rt_tools["runtime/tools.mjs：3+1 工具的唯一定义、Schema 与业务入口"]
-    rt_core["runtime/：store(task.json) / dag / leases / board 投影"]
+    rt_core["runtime/：store(task.json) / dag / leases / review-policy / board 投影"]
     trans["transport/：orchestrator 调度 + dsh-local / dsh-acp / agy-conv 三个 Runner"]
     infra["core/：原子写、文件锁、物理路径防护、摘要、三层规则合并"]
   end
 
   dsh_entry --> rt_tools
+  dsh_entry --> dsh_guard
   mcp_bin --> rt_tools
   rt_tools --> rt_core
   rt_tools --> trans
@@ -176,7 +193,7 @@ flowchart TB
   trans --> infra
 ```
 
-### 4.2 拟议目录树与职责边界
+### 4.2 目录树与职责边界
 
 ```text
 core/                        # 通用底层原语（不含任何 TWR 业务概念）
@@ -189,6 +206,7 @@ runtime/                     # 全仓唯一的 TWR 控制面实现（废除 v3 �
   store.mjs                  # task.json 唯一权威态读写、三步落盘提交、history.jsonl 追加、reports 管理
   dag.mjs                    # 拓扑分层 (L0/L1...)、环路校验、依赖失效与前置守护
   leases.mjs                 # 同任务写界互斥矩阵、retired_unsafe 锁管理
+  review-policy.mjs          # 共用纯规则：席位有效性、过期、节点/任务状态、分桶及终审范围
   board.mjs                  # 共享只读 projectBoard(task) 投影函数 + GFM Markdown 渲染
   tools.mjs                  # tw-board / tw-unit / tw-dispatch / tw-submit 唯一 Schema 与纯 JS 执行器
 
@@ -203,6 +221,7 @@ transport/                   # 跨平台执行抽象与调度（不含 MCP 协�
 hosts/
   dsh/                       # 仅 DSH 原生集成（完全不碰 MCP）
     index.mjs                # 读取 DSH profile stations、注入 dsh-local、直接注册 runtime/tools.mjs
+    member-message-guard.mjs # 基于真实绑定与公开 Step 事件的 send_message 守卫
     client/badge.js          # DSH 设置页（stations 编辑）与输入栏席位徽标（无额外自定义侧栏）
   mcp/                       # 唯一懂 MCP 协议的薄壳（服务 AGY 或任意 MCP 宿主）
     server.mjs               # 装配 dsh-acp + agy-conv，把 runtime/tools.mjs + agent-* + App 工具转成 MCP
@@ -231,24 +250,28 @@ bin/
 - **不改造 `dsh-acp` 职责**：保持 `dsh-acp` 仅做 ACP 会话连接、配置屏蔽与收发调度，不把“注入临时 MCP Server”强塞进 `dsh-acp`。
 - **首选纯工具零 CLI 通路**：
   - `hosts/dsh/index.mjs` 向 DSH 宿主同时注册 4 个原生工具；DSH 同进程内由 `dsh-local` 拉起的子代理同样可见该 4 工具，因此在 `hosts/dsh/index.mjs`（或统一入口）按 `parentSession` / 归属表强制拦截成员自调 `tw-unit` 与 `tw-dispatch`。当经 `dsh-acp` 跨进程拉起 DSH 成员时，继续复用现有 `dsh/configure_connection` 的 `denyTools` 能力，**只屏蔽 Lead 管理工具 `["tw-board", "tw-unit", "tw-dispatch"]`，天然放行原生 `tw-submit`**，由 DSH 原生执行上下文 `exec.agent.id` 直接锁定调用身份。
-  - AGY 成员会话共享全局 MCP 工具，沿用并更新 `hosts/agy/hooks/record-conv.mjs` + `member-convs.json` + `direct-call-bind.json`：对成员会话采取 Fail-Closed 白名单策略，**仅放行 `tw-submit`（及只读 `tw-board`），一并拦截 `tw-unit`、`tw-dispatch`、`tw-config-open`、`tw-app-config` 与 `agent-spawn` / `agent-followup`**，同步将原派发绑定字段从 `args.task` 切至 `taskId`，在 `tw-submit` 调用瞬间锁定真实成员会话与初始 `attemptId`。
-- **极薄 CLI 兜底预案**：如果实施前的最小验证证明某些运行环境下 ACP 成员无法调用原生 `tw-submit`，才退回保留一个**仅含成员交卷单入口的极薄 CLI（`tw submit`）** 供其经终端调用；绝不重新引入任何给 Lead 用的复杂 CLI 工具链。
+  - AGY 成员会话共享全局 MCP 工具，由 `hosts/agy/hooks/record-conv.mjs` 与成员表、调用绑定实现受管白名单：仅放行 `tw-submit` 与只读 `tw-board`；交卷按真实会话与原始 `attemptId` 核验。
+- **不提供控制面或交卷 CLI**：唯一可执行入口 `tw-mcp` 用于启动 MCP 服务器，不是 `tw submit` 的替代命令。
 
 ### 4.5 自由探索工具（`agent-*`）与 MCP 10 工具预算
 
-- **工具数严格控制在 `<= 10`**：
+- **MCP 共 8 个工具，不超过 10 个预算**：
   - `runtime/tools.mjs` 暴露 `4` 个（`tw-board` / `tw-unit` / `tw-dispatch` / `tw-submit`）；
-  - 纯异构自由探索组 `4` 个（`agent-models` / `agent-spawn` / `agent-followup` / `agent-status`）；
-  - MCP 配置页 App 工具合并状态读/写接口后收口为 `2` 个（`tw-config-open` + `tw-app-config`）；合计 **10 个**，严格不超客户端限制。
+  - 自由探索组 `2` 个：`agent-dispatch`（`spawn` / `followup` / `cancel`）、`agent-status`（只读 `status` / `result`）；查模统一进 `tw-board`。
+  - MCP 配置页 `2` 个：`tw-config-open` 与 `tw-app-config`。
 - **配置统一与会话隔离**：
   - `agent-*` 全面废除 `tier:<tier>`，同步改用 `station:<station>` 或精确模型标识。
-  - 所有受 `tw-dispatch` 派发的会话在注册表标记 `mode: "managed"`，自由探索会话标记 `mode: "direct"`；**严禁通过 `agent-followup` 或 `agent-status(cancel)` 介入 `managed` 会话**，杜绝绕过写界锁偷改工作区。
+  - 受管会话标记 `mode: "managed"`，自由探索标记 `mode: "direct"`；`agent-dispatch` 的续派或取消不得介入受管会话。
 
 ### 4.6 hosts/mcp 多宿主 Adapter 边界
 
 [`hosts/mcp/server.mjs`](../hosts/mcp/server.mjs) 只负责通用 MCP 协议、工具注册和调度，不引用 AGY 或 DSH 宿主目录。宿主差异通过 `hostAdapter` 注入：选择默认平台、解析宿主会话身份、构造运行依赖、补充握手说明和装饰工具回执；不在 MCP 层复制控制面业务。
 
 [`bin/tw-mcp.mjs`](../bin/tw-mcp.mjs) 在 `--host agy` 时才懒加载 [AGY Adapter](../hosts/agy/mcp-adapter.mjs)，接入配置、Hook 会话绑定、Sidecar 唤醒和观战链接。不带 `--host` 时仍暴露同一组 8 个工具，但没有宿主主动唤醒，配置只读且禁止保存；成员交卷仍要求可验证的会话身份和绑定。
+
+### 4.7 DSH 成员消息守卫
+
+双宿主的受管派单提示均提醒“非阻塞、非答询时不要中途播报进度”；仅 DSH 原生壳在公开 `tools/execute` 与 `session/event` 接缝执行软延迟。守卫用 `subagents.resolveName` 对照本轮绑定的 Lead 会话 ID，且只在公开 `step/start`、`step/end`、`turn/end` 提供足够位置证据，且成员仍受管、当前轮尚未交卷时干预 `send_message`。首次及同一 Step 重发均不投递，返回可恢复的 `TWR_MEMBER_MESSAGE_DEFERRED`（无 `messageId`）；同一回合下一 Step 确认重发放行一次，不缓存正文、不代发。换轮、交卷、撤权或卸载不继承许可；非受管、自由探索、非 Lead 收信人或守卫判定异常回原工具链。无需 `exec.deferContext` 或私有 `agent.phase`，不吞原工具错误；AGY 不安装此守卫。
 
 ---
 
@@ -261,25 +284,26 @@ bin/
 | 工具名称 | 调用方 | 职责定位 |
 | :--- | :--- | :--- |
 | **`tw-board`** | Lead / 观察者 | 只读查询：在线模型目录与合并花名册 + 活跃任务、单任务 Markdown 拓扑看板、或外置报告分页读取。 |
-| **`tw-unit`** | Lead | 包拓扑管理：批量/单条 `add`、`update`，显式结案 `finish`，以及 `cancel`；支持增量回吐变更结果。 |
-| **`tw-dispatch`** | Lead | 调度与安全控制：`run`（支持 `inlineUnit` 与 `modelOverride`）、`review`（常规 `single`[支持显式多席] / 局部 `expert` 裁决 / 覆盖全部已交卷活跃包的 `final_expert`）、`stop`、`unlock`。 |
-| **`tw-submit`** | 所有协作成员 | 统一交卷出口：无论调研、方案、编码还是审查/专家结论，均通过同一入口凭真实绑定身份与 `attemptId` 提交。 |
+| **`tw-unit`** | Lead | 拓扑与结案：`add`、`update`、`finish`、`cancel`；`decide` 处理有效打回。 |
+| **`tw-dispatch`** | Lead | 调度与安全：`run` / `review` 可派审查节点，`review` 也可按目标生成节点；`stop` 与 `unlock` 恢复。 |
+| **`tw-submit`** | 所有协作成员 | 统一交卷，宿主绑定原始 `attemptId`；不要求成员把 `attemptId` 写入工具参数。 |
 
-### 5.2 各工具详细契约（拟议 Schema）
+### 5.2 各工具详细契约
 
 #### 1. `tw-board`（只读查询）
 - **入参**：
-  - `{}` 或 `{ projectRoot? }`：返回① 各在线宿主的可用模型目录（用于 `agent-*` 直派或 `modelOverride`）；② 合并后的 `stations` 花名册（含缺项及 `< 3` 区分模型提醒 `station_coverage_weak`）；③ 若传 `projectRoot`，附带当前项目活跃任务列表。
+  - `{ projectRoot?, refresh? }`：在线模型目录与合并工位；`refresh: true` 强刷缓存，传项目根可附带活跃任务列表。
   - `{ projectRoot, taskId }`：严守**纯只读**约定——若检测到存在非本进程当前内存托管的遗留 `running` 会话，可按需调用 `runner.inspect` 获取实时存活观察，但**仅在返回的实时告警与看板视图中展示异常及待恢复提示，绝不修改 `task.json`**（实际状态收敛由启动恢复流程或下一次 `tw-dispatch` 写操作在锁内完成），确保与外部 UI 复用 `projectBoard(task)` 的结果完全一致。投影顶部常驻只读派生字段 `finalExpertStatus`（`none | running | changes_requested | failed | stale | approved`）与 `finalExpertReviewId`，包行模型透出 `latestReportPath`、`latestReviewReportPaths` 与带 `@effort` 的 `modelLabel`，生成包含实时 `alerts` 与 `L0 / L1 / L2...` 拓扑层级的 **标准 GFM Markdown 表格**。
   - `{ projectRoot, taskId, reportId, offset?, limit? }`：按段读取 `reports/<reportId>.md` 外置正文，`offset`（从 0 起）与 `limit`（默认 `12000`、上限 `48000`）单位均为 **UTF-16 字符数（码元），非行数**；本地具备读文件工具时可直接读取 `reportPath`（同步透传于 `settleAttempt`、唤醒事件与看板行）；当 `truncated && limit < 2000` 时在页眉附带单位防误用提示。
 - **明确裁剪**：不使用 ASCII 树状图；不提供 `format: "json"` 参数，也不写 `board.json` 中间缓存——AGY 右侧栏等可视化面板直接复用只读投影函数 `projectBoard(task)` 读取 `task.json`。
 
 #### 2. `tw-unit`（包拓扑与结案管理）
-- **入参**：`{ projectRoot, taskId, action: "add" | "update" | "finish" | "cancel", units?: [...], unit?: {...}, unitId?, reason? }`
+- **入参**：`{ projectRoot, taskId, action: "add" | "update" | "finish" | "cancel" | "decide", taskTitle?, units?, unit?, unitId?, reason?, decision? }`。`unit`（也用于 `inlineUnit`）只接受 `id/title/kind/focus/station/writeScope/dependsOn/fixesReviewIds/contextFiles`；审查节点不新增包字段。
   - `taskId` 强制校验安全命名白名单 `/^[a-z0-9][a-z0-9-]{0,63}$/`。
   - 首次 `add` 时采用独占建目录与锁初始化，免除前置空开单命令，并剔除冗余的任务级 `baselineDocs`（统一由各包 `contextFiles` 与字节摘要负责漂移监测）。
   - 支持 `units: [...]` 单次批量增改多包，默认仅返回**本次变更包、受影响依赖边与新增告警**，避免连续单加 `N` 个包累计回吐 `O(N^2)` 行冗余看板；完整全局拓扑按需调 `tw-board`。
   - `action: "finish"`：允许将 `reviewing` 态包显式推进至 `done`；遗漏审查或未消解 `P0/P1` 保留在实时告警内。
+  - `action: "decide"`：`decision` 严格只含 `{ reviewId, choice: "extend" | "accept_risk" | "pause" }`，顶层 `reason` 必须非空，`unitId` 可限定多目标中的一个被审包。`extend` 对每包每桶的当前最新有效打回至多记一次；`accept_risk` 允许留存未决 P0（不改判），只在版本匹配且包仍 `reviewing` 时推进到 `done`；`pause` 只写审计并请示，不新增永久停止标记。接受风险或暂停不赋予额外派审额度。
 - **包属性可变性矩阵**：
 
 | 属性 | 可变条件 | 说明 |
@@ -291,31 +315,32 @@ bin/
 
 #### 3. `tw-dispatch`（调度、多席审查与租约控制）
 - **入参**：
-  - `action: "run"`：`{ projectRoot, taskId, unitId?, inlineUnit?, station?, modelOverride?, force?, reason?, followupToSessionId? }`
+  - `action: "run"`：`{ projectRoot, taskId, unitId?, inlineUnit?, station?, modelOverride?, force?, reason?, followupToSessionId?, fresh?, followup?, focus? }`。`unitId` 与 `inlineUnit` 二选一；若为审查节点可同时使用下述审查参数，直接派审查席，不建 Owner。
     - `inlineUnit` 支持小任务一步建包并起跑（重名即报错拒绝）；`modelOverride` 默认省略以沿用工位预设（含 `effort`），确需覆盖时按宿主能力传入——支持独立 `effort` 的宿主（如 DSH）按需传 `provider/model@effort` 或带 `effort` 对象，**AGY 宿主使用带强度后缀的精确模型 ID 且禁止另传独立 `effort`（否则报 `AGY_EFFORT_UNSUPPORTED`）**；显式缺 `effort` 时不隐式回填。
     - **防崩溃两段落盘与最小补偿**：在锁内先行生成递增 `attemptId` 预置 `prepared` 记录并抢占 `writeLeases`，再释放锁调 `Runner.launch` 异步回填 `sessionRef`（状态机 `prepared -> launching -> running -> settled | unknown`）。启动结果按三类处理：① `rejected`（确认未起）-> 锁内撤销预占、恢复原态且**不计返工**；② `unknown` 且已有 `sessionRef` -> 保留租约按原会话 `inspect` 对账；③ `unknown` 且未拿到 `sessionRef`（如 AGY 创建超时 `AGY_CREATE_UNKNOWN`）-> 写包转 `blocked + retired_unsafe`，给出宿主核查指引，核实后走既有 `unlock` 恢复（禁止盲目自动重投）。
-  - `action: "review"`：`{ projectRoot, taskId, targetUnitIds?, mode?: "single" | "expert" | "final_expert", stations?, models?, focus?, contextFiles?, reason?, fresh?, followup?, followupReviewId?, seatSessionIds? }`
-    - **三模式与目标**：`single` 常规非作者审查（默认单席、异构优先，显式 `stations`/`models` 可多席）；`expert` 局部专家裁决（理由软拦截见 §3.1）。两者均须传非空 `targetUnitIds`，否则报 `INVALID_PARAMS`；历史 `cross` 兼容为 `single`。`final_expert` 默认全 `done` 后冷启首审，实际准入与全量目标见 §3.1；打回后定向返工交卷即按准入直接联合复验，不重复 `single`，批准后再 `finish` 待结案包。`models` 默认走工位预设；显式覆盖遵循宿主 `effort` 规则（AGY 禁传独立 `effort`，否则报 `AGY_EFFORT_UNSUPPORTED`），不隐式回填。
-    - **冻结目标与统一复验上下文**：冻结 `targets: [{ unitId, deliveryId }]`，逐席分配 `seatId`/`attemptId`，注入 `reviewId` 并排除历史作者。复审默认续原席，可显式指定 `followupReviewId`/`seatSessionIds`；`fresh: true` 仅强制新开，与显式续派互斥。锁内按同模式族（`single`/历史 `cross` 同族，局部与终审专家各自独立）及目标交集倒查，跳过无有效结论的轮次，遇历史完整干净批准截断，否则取最近有效打回为锚，不因过期丢弃。三模式的新席与续席均带错题本（打回席与交付差异，不代表当前批准、不落盘）；近期报告索引仍仅新席可见。终审有锚时用定向复验替换全局首审指令，只核原阻塞闭环、期间改动直接影响与新增包。回显 `review.seats[].modelLabel`（含 `@effort`），结算与唤醒透传 `reportId`/`reportPath`。
+  - `action: "review"`：`{ projectRoot, taskId, unitId?, targetUnitIds?, mode?: "single" | "expert" | "final_expert", stations?, models?, focus?, contextFiles?, reason?, fresh?, followup?, followupReviewId?, seatSessionIds? }`
+    - **显式与语法糖**：指定 `unitId` 时沿节点 `dependsOn`，不得再传 `targetUnitIds`；默认 `single`，节点工位为 `expert` 时默认局部专家，`final_expert` 必须显式。未指定节点时，`single` / `expert` 需非空 `targetUnitIds`，运行时自动生成或复用同模式、同依赖且空闲的只读语法糖节点；全局见 §3.1。公开 Schema 三模式不列 `cross`，Runtime 兼容归一旧值。返回 `review.nodeId`。
+    - **席位、续派与冻结**：默认一席；`stations` / `models` 指定多席，`models` 可为数组或序列化 JSON，未传走工位。审查路径可把 `station` / `modelOverride` / `followupToSessionId` 归为相应的单席参数，不能与相应多席参数冲突。审查节点 `writeScope` 默认为空，有写界严格限一席。复审默认尝试续原席，支持 `followupReviewId` / `seatSessionIds`，`fresh: true` 与显式续派互斥。派前冻结真实 `targets`、上游轮次及上下文，逐席分配 `seatId`、`attemptId`；旧 `targets` 不混用报告 ID。
+    - **增量终审与有界裁决**：首次默认冷开，后续默认续健康的原终审席；`fresh` 不丢基线和复验材料。最近一次全席干净批准的全局终审提供未改版、无新争议的基线；仍冻结全覆盖范围，但只审新增、改版及明确待核项。专家桶最新有效打回若已明示接受当前版本风险，仅作只读上下文。终审省略 `affectedUnitIds` 时按本轮实际焦点定位打回，不计给未点名的基线包。专家先裁冻结的有效普通审查技术结论，再核本次变更直接相关的重大漏项；报告路径字节漂移时只可按原登记结论与摘要核查，不能用新正文替代原证据。正式裁决对象也随续派传递，近期报告索引不替代它；专家不授权修复或扩大需求。
   - `action: "stop"`：`{ projectRoot, taskId, unitId, reason }`
-    - 立即撤销目标包当前活跃 `attemptId` 的提交资格，向 Runner 发送 `cancel(sessionRef)`，有写界者置 `blocked` + `retired_unsafe`。若 Runner 返回 `hostStopRequired: true`（如 AGY），明示要求在宿主 UI 手动停止，绝不假装已停写。
+    - 撤销当前活跃实例的提交资格；审查节点按本轮席位定位，不撤销被审业务包。请求 Runner 取消，写者未确认停写时保留危险锁，不把取消请求当停写回执。
   - `action: "unlock"`：`{ projectRoot, taskId, unitId, verificationNote }`
-    - 解锁前尽量经 `runner.inspect` 确认对应会话已不在 `running` 态（若 Runner 无法确认停写则要求显式人机确认后清除）。清除 `retired_unsafe` 租约锁，**包保留在 `blocked` 态**等待后续 `run` 或 `cancel`。
+    - 经宿主探测与 `verificationNote` 核验停写后清除原 `retired_unsafe` 锁；进行中的或无法安全归属的实例不能被当作已停写。不改结论，不派新实例。
 
 #### 4. `tw-submit`（全成员统一交卷）
 - **入参**：
   - `{ projectRoot, taskId, unitId?, reviewId?, status: "completed" | "blocked", summary, changedFiles?, reportPath?, reportMarkdown?, verdict?, affectedUnitIds?, severityCounts?: { p0, p1, p2 } }`
 - **锁内核心校验与幂等收敛**：
   - **绑定原始 `attemptId` 与防迟到覆写**：宿主绑定回调必须锁定发起该次调用时的**原始 `attemptId`**（禁止仅凭 `sessionKey` 事后反查最新轮次）；对于无法可靠区分旧轮与新轮的宿主，旧轮尚未确认结算前禁止直接复用原会话。旧轮次迟到交卷当场拒绝；同一 `attemptId` 重复交卷仅在摘要与产出一致时幂等通过，内容冲突则拒绝。
-  - **写包强校验与 `Delivery` 边界**：**只有 Owner 的 `completed` 交卷才生成不可变 `deliveryId`**（附按路径记录的产品文件字节摘要及删除标记）并将包转入 `reviewing`；`blocked` 交卷仅记录在对应 `Attempt` 中，保留上一版 `latestDeliveryId` 不破坏已有成果与旧审查状态。写包（`writeScope.length > 0`）强制 `changedFiles` 为数组（允许 `[]`），联合 `path-guard` 拒绝越界交付；若此时宿主该轮已确认结束，锁内同步释放 `writeLeases`（否则保留租约至 `onSettled` 确认停写后释放）。
-  - **多席审查交卷定位**：审查/专家角色凭 `reviewId` 归档到对应审查席位（`seatId + attemptId + status`，不要求强传单数 `unitId`），可选注明 `affectedUnitIds` 精确定位多包联审里具体哪个包有缺陷。**Reviewer 异常退出或未交卷仅标记对应审查席位失败，绝不逆转或阻塞目标业务包状态**；所有席位进入终态后汇总标记本次审查结束（区分完整收卷与部分失败）。
+  - **写包强校验与 `Delivery` 边界**：只有 Owner 的 `completed` 交卷生成 `deliveryId`，`research` 直达 `done`，其他执行包进 `reviewing`；`blocked` 保留上一版 `latestDeliveryId`。有写界的执行与审查均要求 `changedFiles` 数组（可空）；按冻结写界拒绝越界，记录字节摘要及删除证据。写审的摘要记在席位，不生成 `Delivery`；合法申报写入参与工作区脏文件归属计算，不给未申报或后续篡改免责。
+  - **审查席交卷**：由宿主绑定的实例和 `reviewId` 归档到对应席位，可选 `unitId` 只能指该节点，`affectedUnitIds` 指真正被打回的目标执行包；`verdict` 为 `approved` 或 `changes_requested`，缺结论的提交不算有效席。已交席登记为审查节点作者。席位失败不改被审包状态，也不会把部分失败包装为完整批准；早交且启动回执未核实不放行依赖。写审租约由审查节点和唯一席实例持有，非被审包持有。
   - **输出零搬运**：`reportPath` 与 `reportMarkdown` 互斥；传 `reportPath` 时检验在 `projectRoot` 内存在并算字节摘要；传 `reportMarkdown` 时落盘 `reports/<id>.md`。
 - **宿主结算 vs 交卷收敛表**：
 
 | 宿主观察状态 | `tw-submit` 事实 | Runtime 处理 |
 | :--- | :--- | :--- |
 | 会话已结束 | 已有效交卷 | 锁内确认交付并释放活跃写租约，记录 `deliveryId` / 审查席位并唤醒 Lead。 |
-| 会话已结束 | **未调 `tw-submit`** | Owner 标记 `attempt` 失败、包转 `blocked (NO_SUBMISSION)`、写包保留 `retired_unsafe`；Reviewer 仅标记对应 `seatId` 为 `failed`（不改目标包态）；均仅保留末轮文本供诊断，绝不伪造正式交卷，立即唤醒 Lead。 |
+| 会话确认结束 | **未调 `tw-submit`** | Owner 失败并转 `blocked`，审查席失败且不改被审包；处置活跃租约以停写事实和原持有实例为准，普通结算不清危险锁，不伪造交卷。 |
 | 仍在运行 | 已调 `tw-submit` | 锁内登记业务结果并保留活跃 `writeLeases`，待 `onSettled` 确认该轮结束后释放写租约。 |
 | 断连/重启 | 未知 | 保留租约与 `unknown` 态，在视图暴露异常并在下次写操作或启动恢复时经 `runner.inspect` 对账。 |
 
@@ -339,8 +364,8 @@ bin/
 - **工位未配置选模规则**：
   - `scout` / `architect` / `builder` 若未单独配置，先尝试回落到 `default`；若 `default` 也未配置，则显式报错 `MODEL_UNRESOLVED` 并返回当前在线可用模型清单，供 Lead 用 `modelOverride` 显式顶岗或引导用户补配。
   - **独立审查与专家提醒**：若 `reviewer` 或 `expert` 未显式配置，或全局花名册中**可区分的独立模型总数少于 3 个**，`tw-board` 与配置状态返回显式软提醒（`station_coverage_weak`），提示用户补足多视角区分度（至少 3 个区分模型以发挥异构纠错效力）。
-- **纯异构 `agent-models` 与真实可用性裁决**：
-  - `agent-models` 与无参 `tw-board` 同时返回两类信息：**① 各在线宿主的实时/可用模型目录**（允许 Lead 显式传入直派，哪怕不在 `stations` 内）与 **② 按工位归类的合并 `stations` 花名册**；
+- **在线目录与真实可用性裁决**：
+  - 无参 `tw-board` 返回各宿主可用模型目录和合并工位花名册，允许 Lead 点名已发现但未进工位配置的模型；
   - 通道连通性与参数格式由 `Runner` 检验，模型在目标宿主上是否真正可用由目标宿主在启动会话切换模型时最终裁决（失败立即销毁空会话报错，绝不静默换模）。
 
 ### 6.2 统一模型对象格式与双宿主各自管各自
@@ -407,8 +432,11 @@ AGY 宿主配置片段：
 - `core/fs-atomic.mjs` 采用带 `pid` 探活的跨 OS 进程文件锁并统一 `realpath(projectRoot)`（覆盖 AGY `tw-mcp` 进程与 DSH 原生插件跨进程同时读写同一任务的场景）。
 - 任何异步回调（含 `onSettled`）写盘前必须在文件锁内**重读最新 `task.json`** 再合并提交，绝不拿内存旧快照覆写。
 - 每次锁内写操作严格按 **① 原子写入不可变报告文件 -> ② 原子替换 `task.json`（携带最新 `revision` 与 `lastOpId`，作为唯一业务提交点） -> ③ 按 `revision` 追加一条 `history.jsonl`**。若在②前崩溃，仅留孤儿报告可安全忽略；若在③前崩溃，以 `task.json` 为准，支持诊断补齐或幂等重试。
+- 审查派发按 **锁内准备 → 锁外启动 → 锁内收回执**：首段冻结输入、校验非作者与额度、创建审查轮和逐席实例，有写界时同事务取租约；宿主 `onBound` 按原实例单独核验身份；回执阶段核验席位和启动归属，同步最新节点状态。迟到旧轮不得覆写新轮或释放新锁；停写不明时保留保护，非普通结算可解的危险锁须走 `unlock`。若审计追加失败但任务已提交，应重读账本，不盲目重派或重复授权。
 
-### 7.2 `task.json` 完整脱敏结构示例（拟议）
+### 7.2 `task.json` 审查账本与脱敏结构示例
+
+`task.units` 存拓扑和已有节点字段；`task.reviews` 是唯一审查账本。下方仅示意和审查相关的字段：`nodeId` 指向审查节点，语法糖创建的轮带 `implicitNode: true`；审查实例的 `unitId` 回指该节点，`deliveryId` 始终为空。`inputs` 冻结 `contextFiles` / `contextDigest`、`writeScope`、`ancestorUnitIds`、`upstream: [{ nodeId, reviewId }]`、`reportRefs` 和可选终审 `baselineReviewId` / `baselineUnitIds` / `focusUnitIds`。写审在对应 `seats[]` 记 `changedFiles`、`fileDigests`，结论也只记席位；Lead 的 `extend` / `accept_risk` 写入原轮 `decisions: [{ unitId, bucket, choice, reason, revision }]`，`pause` 只追加审计。沿用 `twr/v4`，旧轮缺 `nodeId` 不回填虚构拓扑。
 
 ```json
 {
@@ -437,6 +465,16 @@ AGY 宿主配置片段：
       "currentAttemptId": "att-001",
       "latestDeliveryId": "del-001",
       "latestSummary": "已完成核心类型拆分与 12 项契约单测，全部通过。"
+    },
+    "review-001": {
+      "id": "review-001",
+      "title": "审查核心类型",
+      "kind": "review",
+      "status": "done",
+      "dependsOn": ["base-types"],
+      "writeScope": [],
+      "latestDeliveryId": null,
+      "authorSessionIds": ["agy:sess-r01", "dsh:sess-r02"]
     },
     "token-svc": {
       "id": "token-svc",
@@ -483,19 +521,21 @@ AGY 宿主配置片段：
       "transportState": "running",
       "deliveryId": null
     },
-    "att-r01": {
-      "attemptId": "att-r01",
-      "unitId": null,
+    "att-003": {
+      "attemptId": "att-003",
+      "unitId": "review-001",
       "reviewId": "rev-001",
+      "seatId": "seat-1",
       "sessionKey": "agy:sess-r01",
       "role": "reviewer",
       "transportState": "settled",
       "deliveryId": null
     },
-    "att-r02": {
-      "attemptId": "att-r02",
-      "unitId": null,
+    "att-004": {
+      "attemptId": "att-004",
+      "unitId": "review-001",
       "reviewId": "rev-001",
+      "seatId": "seat-2",
       "sessionKey": "dsh:sess-r02",
       "role": "reviewer",
       "transportState": "settled",
@@ -512,7 +552,7 @@ AGY 宿主配置片段：
         "src/auth/types/index.mjs": "sha256:7c3d8a01...",
         "tests/auth/types.test.mjs": "sha256:1b4ef920..."
       },
-      "reportPath": "reports/rpt-001.md",
+      "reportPath": ".team-work/tasks/auth-refactor/reports/rpt-att-001.md",
       "reportDigest": "sha256:41a2b90c...",
       "createdAt": "2026-12-13T11:05:00Z"
     }
@@ -558,42 +598,50 @@ AGY 宿主配置片段：
   "reviews": {
     "rev-001": {
       "reviewId": "rev-001",
+      "nodeId": "review-001",
+      "implicitNode": true,
       "mode": "single",
+      "createdRevision": 8,
       "targets": [{ "unitId": "base-types", "deliveryId": "del-001" }],
+      "inputs": {
+        "contextFiles": [],
+        "contextDigest": {},
+        "writeScope": [],
+        "ancestorUnitIds": ["base-types"],
+        "upstream": [],
+        "reportRefs": [],
+        "forcedReason": null
+      },
       "expectedSeats": 2,
       "stale": false,
       "resolved": true,
       "seats": [
         {
           "seatId": "seat-1",
-          "attemptId": "att-r01",
+          "attemptId": "att-003",
           "sessionKey": "agy:sess-r01",
           "status": "completed",
           "verdict": "approved",
           "affectedUnitIds": [],
           "severityCounts": { "p0": 0, "p1": 0, "p2": 1 },
-          "reportPath": "reports/rpt-r01.md"
+          "submittedRevision": 10,
+          "reportPath": ".team-work/tasks/auth-refactor/reports/rpt-att-003.md"
         },
         {
           "seatId": "seat-2",
-          "attemptId": "att-r02",
+          "attemptId": "att-004",
           "sessionKey": "dsh:sess-r02",
           "status": "completed",
           "verdict": "approved",
           "affectedUnitIds": [],
           "severityCounts": { "p0": 0, "p1": 0, "p2": 0 },
-          "reportPath": "reports/rpt-r02.md"
+          "submittedRevision": 11,
+          "reportPath": ".team-work/tasks/auth-refactor/reports/rpt-att-004.md"
         }
       ],
       "createdAt": "2026-12-13T11:15:00Z"
     }
-  },
-  "pendingWake": {
-    "targetEndpoint": "agy:lead-conv-id",
-    "revision": 14,
-    "status": "sent"
-  },
-  "alerts": []
+  }
 }
 ```
 
@@ -622,7 +670,7 @@ cancel(sessionRef: HostSessionRef): Promise<{ state: "stopped" | "requested" | "
 
 ---
 
-## 8. 现有仓库资产复用、清理与前置验证矩阵
+## 8. v3 迁移的历史资产、清理与前置验证矩阵
 
 ### 8.1 精确可剥离复用资产
 

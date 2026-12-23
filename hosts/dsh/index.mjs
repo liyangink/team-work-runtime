@@ -4,6 +4,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { StoreError } from "../../core/fs-atomic.mjs"
+import { readTask } from "../../runtime/store.mjs"
 import { createRuntimeTools } from "../../runtime/tools.mjs"
 import { createOrchestrator } from "../../transport/orchestrator.mjs"
 import { DshLocalRunner } from "../../transport/runners/dsh-local.mjs"
@@ -13,6 +14,7 @@ import {
   recordHostAttemptBinding,
   resolveBoundAttemptForSession,
 } from "../shared/attempt-binding.mjs"
+import { createMemberMessageGuard } from "./member-message-guard.mjs"
 import { Config, readDshStationsSnapshot, renderDshSystemPromptSection, SETTINGS_NS } from "./settings.mjs"
 import { registerDshSkill } from "./skill.mjs"
 
@@ -81,6 +83,12 @@ export async function apply(ctx, config = {}, deps = {}) {
   const activeAttemptBySessionKey = new Map()
   const parentAgentBySessionId = new Map()
   const execStorage = new AsyncLocalStorage()
+  const messageGuard = createMemberMessageGuard({
+    resolveName: (agent, name, signal) => ctx.subagents.resolveName(agent, name, signal),
+    readTask: async (projectRoot, taskId) => (await readTask(projectRoot, taskId)).task,
+    getActiveAttemptId: (sessionKey) => activeAttemptBySessionKey.get(sessionKey),
+  })
+  disposers.push(messageGuard.dispose)
 
   try {
     const settings = optional("settings")
@@ -194,6 +202,7 @@ export async function apply(ctx, config = {}, deps = {}) {
           activeAttemptBySessionKey.set(boundInfo.sessionKey, boundInfo.attemptId)
           if (boundInfo.mode === "managed" && boundInfo.projectRoot && boundInfo.taskId) {
             await recordHostAttemptBinding(boundInfo.projectRoot, boundInfo.taskId, boundInfo.sessionKey, boundInfo.attemptId)
+            messageGuard.bind(boundInfo)
           }
         }
       }
@@ -203,6 +212,7 @@ export async function apply(ctx, config = {}, deps = {}) {
     },
     onSessionRevoked: async (revoked) => {
       if (!revoked?.sessionKey) return
+      messageGuard.forget(revoked.sessionKey, revoked.attemptId)
       if (!revoked.isFollowup) {
         managedSessionKeys.delete(revoked.sessionKey)
       }
@@ -219,6 +229,7 @@ export async function apply(ctx, config = {}, deps = {}) {
         event?.settlement?.unobserved !== true &&
         event.sessionKey
       ) {
+        messageGuard.forget(event.sessionKey, event.attemptId)
         if (!event.attemptId || activeAttemptBySessionKey.get(event.sessionKey) === event.attemptId) {
           activeAttemptBySessionKey.delete(event.sessionKey)
         }
@@ -292,7 +303,11 @@ export async function apply(ctx, config = {}, deps = {}) {
             }
           }
 
-          return await execStorage.run(invokeScope, () => runtimeTools.executeTool(def.name, inputArgs, callerContext))
+          const result = await execStorage.run(invokeScope, () => runtimeTools.executeTool(def.name, inputArgs, callerContext))
+          if (def.name === "tw-submit" && result?.ok === true) {
+            messageGuard.forget(callerSessionKey, callerContext.boundAttemptId)
+          }
+          return result
         } catch (err) {
           return normalizeStructuredError(err)
         }
@@ -321,6 +336,7 @@ export async function apply(ctx, config = {}, deps = {}) {
     if (typeof ctx?.on === "function") {
       const offSessionEvent = ctx.on("session/event", (session, event) => {
         dshLocalRunner.observeSessionEvent(session, event)
+        messageGuard.observe(session, event)
       })
       if (typeof offSessionEvent === "function") disposers.push(offSessionEvent)
       const offAgentStatus = ctx.on("agent/status", (payload) => {
@@ -330,6 +346,15 @@ export async function apply(ctx, config = {}, deps = {}) {
     }
   } catch (err) {
     logger?.warn?.(`team-work-dsh: session/event 监听未启用：${String(err?.message ?? err)}`)
+  }
+
+  try {
+    if (typeof ctx?.on === "function") {
+      const offToolsExecute = ctx.on("tools/execute", messageGuard.execute)
+      if (typeof offToolsExecute === "function") disposers.push(offToolsExecute)
+    }
+  } catch (err) {
+    logger?.warn?.(`team-work-dsh: 成员消息守卫未启用：${String(err?.message ?? err)}`)
   }
 
   try {

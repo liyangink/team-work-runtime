@@ -174,6 +174,10 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
     const pack = packForTest(projectRoot, packEnv)
     const packedSet = new Set(pack.files.map((f) => f.path))
     const pkg = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8"))
+    const reviewModules = [
+      ["runtime/review-policy.mjs", "reviewChain"],
+      ["hosts/dsh/member-message-guard.mjs", "createMemberMessageGuard"],
+    ]
 
     assert.equal(pkg.bin?.tw, undefined, "v4 禁止保留旧 tw CLI 入口")
     assert.equal(pkg.bin?.["tw-mcp"], "bin/tw-mcp.mjs")
@@ -186,6 +190,7 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
     for (const required of ["skills/team-work/SKILL.md", "hosts/agy/mcp-adapter.mjs", "hosts/agy/install.mjs", "hosts/agy/install.sh"]) {
       assert.ok(packedSet.has(required), `发布包缺少 ${required}`)
     }
+    for (const [rel] of reviewModules) assert.ok(packedSet.has(rel), `发布包缺少 ${rel}`)
     assert.ok(!packedSet.has("hosts/agy/skills/team-work/SKILL.md"))
 
     if (!process.env.TWR_TEST_PACK_RECEIPT) {
@@ -204,6 +209,15 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
       await copyFile(srcPath, destPath)
     }
     await symlink(path.join(projectRoot, "node_modules"), path.join(installDir, "node_modules"), "dir")
+
+    // 从实际打包清单安装并装载，不能让源码树已有模块掩盖漏包。
+    for (const [rel, exportName] of reviewModules) {
+      const installedModule = path.join(installDir, rel)
+      assert.ok((await lstat(installedModule)).isFile(), `安装副本缺少实体文件 ${rel}`)
+      assert.equal(await realpath(installedModule), installedModule)
+      const loaded = await import(pathToFileURL(installedModule).href)
+      assert.equal(typeof loaded[exportName], "function", `${rel} 缺少导出 ${exportName}`)
+    }
 
     // 从独立安装副本读取包内清单、badge.js 与 MCP 工具列表
     const installedPkg = JSON.parse(await readFile(path.join(installDir, "package.json"), "utf8"))

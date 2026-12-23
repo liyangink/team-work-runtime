@@ -4,9 +4,10 @@ import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } f
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { digestBytes, digestValue } from "../../core/digest.mjs"
+import { BYTES_DIGEST_ALGORITHM, digestBytes, digestValue } from "../../core/digest.mjs"
 import { normalizeProjectPath, readStableFileBytes, resolveProjectRoot } from "../../core/path-guard.mjs"
 import { findInFlightOwner, isInFlightState, stableHostIdentity } from "../../runtime/board.mjs"
+import { finalScope, isReviewStale, reviewAuthorTokens, reviewHistoryFacts } from "../../runtime/review-policy.mjs"
 import { readTask } from "../../runtime/store.mjs"
 import {
   gradeDevBenchTask,
@@ -204,8 +205,9 @@ function indexRoleAttempts(index, task, projectRoots) {
     const expectedAttemptRole = role === "final_expert" ? "expert" : role
     const bound = attempt.attemptId === attemptId && attempt.role === expectedAttemptRole && !isInvalidatedReviewBinding(seat, attempt) &&
       attempt.launchPending !== true && (role === "owner"
-      ? Boolean(task.units?.[attempt.unitId])
-      : Boolean(role && review.reviewId === attempt.reviewId && seat?.sessionKey === attempt.sessionKey))
+      ? Boolean(task.units?.[attempt.unitId] && task.units[attempt.unitId].kind !== "review")
+      : Boolean(role && review.reviewId === attempt.reviewId && seat?.sessionKey === attempt.sessionKey &&
+        (review.nodeId ?? null) === (attempt.unitId ?? null) && (!review.nodeId || task.units?.[review.nodeId]?.kind === "review")))
     if (!index.has(hostId)) index.set(hostId, [])
     index.get(hostId).push({ role: bound ? role : null, task, attempt, seat, projectRoots })
   }
@@ -237,12 +239,16 @@ function couldMatchSubmission(args, { role, task, attempt, seat, projectRoots })
     } else if (args.status !== "blocked" || attempt.deliveryId || attempt.blockedReason !== args.summary.trim()) return false
   } else {
     if (!sameId(args.reviewId, attempt.reviewId) || (args.seatId !== undefined && args.seatId !== seat.seatId)) return false
+    if (args.unitId !== undefined && args.unitId !== attempt.unitId) return false
     if (args.status === "completed" ? seat.status !== "completed" : args.status !== "blocked" || seat.status !== "failed") return false
     if (seat.summary !== args.summary.trim() || (seat.status === "completed" && seat.verdict !== (args.verdict ?? null))) return false
   }
-  if ((args.changedFiles !== undefined && !Array.isArray(args.changedFiles)) || (delivery?.hadWriteScope && !Array.isArray(args.changedFiles))) return false
+  const fileRecord = role === "owner" ? delivery : seat
+  const hadWriteScope = role === "owner" ? delivery?.hadWriteScope : task.reviews?.[attempt.reviewId]?.inputs?.writeScope?.length > 0
+  if ((args.changedFiles !== undefined && !Array.isArray(args.changedFiles)) || (hadWriteScope && !Array.isArray(args.changedFiles))) return false
+  if (role !== "owner" && hadWriteScope && (!Array.isArray(seat.changedFiles) || !seat.fileDigests)) return false
   const files = [...new Set((args.changedFiles ?? []).map((f) => normalizeProjectPath(f)))]
-  if (JSON.stringify(files) !== JSON.stringify(delivery?.changedFiles ?? [])) return false
+  if (files.includes(null) || JSON.stringify(files) !== JSON.stringify(fileRecord?.changedFiles ?? [])) return false
   const externalReportPath = typeof args.reportPath === "string" && args.reportPath.trim()
     ? normalizeProjectPath(args.reportPath.trim(), { allowControl: true }) : null
   if (args.reportPath?.trim() && !externalReportPath) return false
@@ -250,8 +256,8 @@ function couldMatchSubmission(args, { role, task, attempt, seat, projectRoots })
   return digestValue({
     status: args.status,
     summary: args.summary.trim(),
-    changedFiles: delivery?.changedFiles ?? [],
-    fileDigests: delivery?.fileDigests ?? {},
+    changedFiles: fileRecord?.changedFiles ?? [],
+    fileDigests: fileRecord?.fileDigests ?? {},
     externalReportPath,
     externalReportDigest: externalReportPath ? attempt.reportDigest : null,
     reportMarkdownDigest: typeof args.reportMarkdown === "string" ? `sha256:${digestBytes(Buffer.from(args.reportMarkdown))}` : null,
@@ -408,7 +414,7 @@ function startSnapshotPolling(check, intervalMs) {
   return { stop, tick }
 }
 
-/** 外置只读首交监视器；保留首交触发条件和公开结果。 */
+/** 外置只读首交监视器；保留 Owner 首交路径，零交付时另核外部直审证据。 */
 export function startFirstDeliverySnapshotWatcher({ workspaceDir, snapshotDir, intervalMs = 400 }) {
   let capturedInfo = null
   const polling = startSnapshotPolling(async (stop) => {
@@ -419,12 +425,33 @@ export function startFirstDeliverySnapshotWatcher({ workspaceDir, snapshotDir, i
         if (!ent.isDirectory() || ent.name.startsWith(".")) continue
         const task = await readFile(path.join(tasksDir, ent.name, "task.json"), "utf8").then(JSON.parse).catch(() => null)
         const deliveryKeys = Object.keys(task?.deliveries ?? {})
-        if (deliveryKeys.length === 0) continue
-        await publishSnapshot(workspaceDir, snapshotDir)
+        let external = null
+        if (deliveryKeys.length === 0) {
+          try {
+            const root = await resolveProjectRoot(workspaceDir)
+            if (task?.schema !== "twr/v4" || task.taskId !== ent.name || task.projectRoot !== root) continue
+            external = firstReviewEvidence(task)
+            if (!external) continue
+            await verifyExternalFiles(root, external.files)
+            await publishSnapshot(workspaceDir, snapshotDir, { validate: async (tmp) => {
+              const current = await readTask(root, ent.name)
+              const evidence = firstReviewEvidence(current.task)
+              if (Object.keys(current.task.deliveries ?? {}).length || evidence?.binding !== external.binding) {
+                throw snapshotError("external_review_binding_changed")
+              }
+              await verifyExternalFiles(root, external.files)
+              await verifyExternalFiles(tmp, external.files, { copy: true })
+            } })
+          } catch {
+            // 单任务证据不可用，不阻断其他目录的首交探测。
+            continue
+          }
+        } else await publishSnapshot(workspaceDir, snapshotDir)
         capturedInfo = {
           taskId: ent.name,
           deliveryCount: deliveryKeys.length,
-          firstDeliveryId: deliveryKeys[0],
+          firstDeliveryId: deliveryKeys[0] ?? null,
+          ...(external?.ids ?? {}),
           capturedAt: new Date().toISOString(),
         }
         stop()
@@ -447,6 +474,157 @@ function sequenceOf(id, prefix) {
   const match = new RegExp(`^${prefix}-(\\d+)$`).exec(id ?? "")
   const value = Number(match?.[1])
   return positiveSequence(value) ? value : null
+}
+
+const bytesDigest = (value) => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value)
+
+// 席位将省略的计数补为零；只接受能还原为同一份已落盘提交摘要的声明。
+function matchesReviewSeatDigest(review, seat, attempt) {
+  let counts = [null, {}]
+  for (const key of ["p0", "p1", "p2"]) {
+    const value = seat.severityCounts?.[key] ?? 0
+    if (!Number.isSafeInteger(value) || value < 0) return false
+    const provided = counts.filter(Boolean).map((partial) => ({ ...partial, [key]: value }))
+    counts = value === 0 ? [...counts, ...provided] : provided
+  }
+  const affected = seat.affectedUnitIds ?? []
+  if (!Array.isArray(affected) || affected.some((id) => !review.targets.some((target) => target.unitId === id)) ||
+      typeof seat.summary !== "string" || !seat.summary.trim()) return false
+  const affectedOptions = affected.length ? [[...new Set(affected)].sort()] : [null, []]
+  return affectedOptions.some((affectedUnitIds) => counts.some((severityCounts) => digestValue({
+    status: "completed", summary: seat.summary, changedFiles: seat.changedFiles ?? [], fileDigests: seat.fileDigests ?? {},
+    externalReportPath: seat.reportId ? null : seat.reportPath ?? null,
+    externalReportDigest: seat.reportId ? null : seat.reportDigest ?? null,
+    reportMarkdownDigest: seat.reportId ? seat.reportDigest : null,
+    verdict: seat.verdict, affectedUnitIds, severityCounts,
+  }) === attempt.submittedDigest))
+}
+
+function verifiedReviewOutputs(task, review, { ended = false } = {}) {
+  const facts = reviewHistoryFacts(task, review)
+  if (ended && !facts.ended) return []
+  return facts.verifiedSeats.flatMap((seat) => {
+    const attempt = task.attempts?.[seat.attemptId]
+    const rev = seat.submittedRevision
+    if (!sequenceOf(seat.seatId, "seat") || !sequenceOf(seat.attemptId, "att") || attempt?.deliveryId ||
+        attempt?.attemptId !== seat.attemptId || !positiveSequence(review.createdRevision) ||
+        ["revoked", "failed", "unlocked_abandoned"].includes(attempt?.transportState) ||
+        !/^[a-f0-9]{64}$/.test(attempt?.submittedDigest ?? "") || attempt.submittedRevision !== rev ||
+        !positiveSequence(rev) || rev <= review.createdRevision || rev > task.revision ||
+        seat.reportId !== attempt.reportId || seat.reportPath !== attempt.reportPath || seat.reportDigest !== attempt.reportDigest ||
+        (seat.reportId && (seat.reportId !== `rpt-${seat.attemptId}` ||
+          seat.reportPath !== `.team-work/tasks/${task.taskId}/reports/${seat.reportId}.md`))) return []
+    const binding = reviewSeatBinding(task, review, seat, attempt)
+    if (!binding) return []
+    const writes = Object.entries(seat.fileDigests ?? {})
+    const changed = seat.changedFiles ?? []
+    if (!Array.isArray(changed) || writes.length !== changed.length || new Set(changed).size !== changed.length ||
+        (writes.length && !(Array.isArray(review.inputs?.writeScope) && review.inputs.writeScope.length)) ||
+        writes.some(([file, hash]) => !changed.includes(file) || normalizeProjectPath(file) !== file ||
+          !(bytesDigest(hash) || hash === "deleted")) || !matchesReviewSeatDigest(review, seat, attempt)) return []
+    const files = [...writes]
+    if (seat.reportPath != null || seat.reportDigest != null) {
+      if (!seat.reportPath || normalizeProjectPath(seat.reportPath, { allowControl: true }) !== seat.reportPath || !bytesDigest(seat.reportDigest)) return []
+      if (Object.hasOwn(seat.fileDigests ?? {}, seat.reportPath) && seat.fileDigests[seat.reportPath] !== seat.reportDigest) return []
+      files.push([seat.reportPath, seat.reportDigest])
+    }
+    return [{ review, seat, attempt, rev, binding, files, writes: new Map(writes) }]
+  }).sort((a, b) => a.seat.submittedRevision - b.seat.submittedRevision ||
+    sequenceOf(a.seat.attemptId, "att") - sequenceOf(b.seat.attemptId, "att"))
+}
+
+// 空 targets 不等于外部直审：必须追溯到真实冻结的外部材料，上游须在派发前交出有效结论。
+function isExternalReviewInput(task, review, seen = new Set()) {
+  const node = task.units?.[review?.nodeId]
+  const inputs = review?.inputs
+  if (!node || node.id !== review.nodeId || node.kind !== "review" || node.status === "cancelled" ||
+      task.reviews?.[review.reviewId] !== review || !sequenceOf(review.reviewId, "rev") || !REVIEW_ROLES.has(review.mode) ||
+      !positiveSequence(review.createdRevision) || review.createdRevision > task.revision || seen.has(review) ||
+      !Array.isArray(review.targets) || review.targets.length || isReviewStale(task, review) ||
+      !Array.isArray(inputs?.contextFiles) || !Array.isArray(inputs.upstream) || !Array.isArray(node.dependsOn) ||
+      inputs.upstream.length !== node.dependsOn.length || new Set(inputs.upstream.map((ref) => ref.nodeId)).size !== node.dependsOn.length) return null
+  const { contextFiles, contextDigest, digestAlgorithm, upstream } = inputs
+  // 当轮参考材料以派发时冻结的 inputs 为准，节点后续改配不否定历史证据。
+  if (!contextDigest || typeof contextDigest !== "object" || Array.isArray(contextDigest) ||
+      digestAlgorithm !== BYTES_DIGEST_ALGORITHM || Object.keys(contextDigest).length !== contextFiles.length ||
+      new Set(contextFiles).size !== contextFiles.length ||
+      contextFiles.some((file) => !file || normalizeProjectPath(file, { allowControl: true }) !== file ||
+        !Object.hasOwn(contextDigest, file) || !bytesDigest(contextDigest[file])) ||
+      (!contextFiles.length && !upstream.length)) return null
+  const context = Object.entries(contextDigest)
+  const outputs = []
+  const bindings = []
+  for (const ref of upstream) {
+    const source = task.reviews?.[ref.reviewId]
+    if (!node.dependsOn.includes(ref.nodeId) || source?.nodeId !== ref.nodeId || source.createdRevision >= review.createdRevision) return null
+    const input = isExternalReviewInput(task, source, new Set([...seen, review]))
+    if (!input) return null
+    const conclusion = verifiedReviewOutputs(task, source, { ended: true }).find(({ rev }) => rev < review.createdRevision)
+    if (!conclusion) return null
+    context.push(...input.context)
+    outputs.push(...input.outputs, conclusion)
+    bindings.push(input.binding, conclusion.binding)
+  }
+  return { context, outputs, binding: digestValue({ reviewId: review.reviewId, nodeId: review.nodeId,
+    createdRevision: review.createdRevision, inputs, bindings }) }
+}
+
+function firstReviewEvidence(task) {
+  if (!positiveSequence(task.revision)) return null
+  const candidates = Object.values(task.reviews ?? {}).flatMap((review) => {
+    const input = isExternalReviewInput(task, review)
+    if (!input) return []
+    return verifiedReviewOutputs(task, review).map((evidence) => ({ ...evidence, input }))
+  })
+  candidates.sort((a, b) => a.seat.submittedRevision - b.seat.submittedRevision ||
+    sequenceOf(a.review.reviewId, "rev") - sequenceOf(b.review.reviewId, "rev") ||
+    sequenceOf(a.attempt.attemptId, "att") - sequenceOf(b.attempt.attemptId, "att"))
+  const first = candidates[0]
+  return first ? {
+    ids: { firstReviewId: first.review.reviewId, firstSeatId: first.seat.seatId, firstAttemptId: first.attempt.attemptId },
+    // 首交仍须读到首次交卷字节，不拿界前最新版本冒充历史首交。
+    binding: digestValue([first.input.binding, first.binding]),
+    files: [...first.input.context, ...first.input.outputs.flatMap(({ files }) => files), ...first.files],
+  } : null
+}
+
+async function verifyExternalFiles(root, files, { copy = false } = {}) {
+  const expectations = new Map()
+  for (const [file, expected] of files) {
+    if (expectations.has(file) && expectations.get(file) !== expected) throw snapshotError("external_review_file_unproven")
+    expectations.set(file, expected)
+  }
+  for (const [file, expected] of expectations) {
+    // 控制目录材料只在原件复核；副本按既有规则排除控制目录。
+    if (copy && file.split("/").some((part) => part === ".team-work" || part === ".git")) continue
+    const bytes = await readStableFileBytes(root, file, { allowControl: true }).catch((error) => {
+      if (expected !== "deleted" || error.code !== "ARTIFACT_MISSING") throw snapshotError("external_review_file_unproven")
+      return null
+    })
+    if (bytes && `sha256:${digestBytes(bytes)}` !== expected) throw snapshotError("external_review_file_unproven")
+  }
+}
+
+// 只有已核、界前申报的写产出能取代旧产出；引用同一路径或仅有共同祖先均不授予覆写资格。
+function resolveReviewVersions(outputs) {
+  const records = [...new Map(outputs.map((output) => [output.attempt.attemptId, output])).values()]
+  function descendsFrom(later, earlier) {
+    if (later.review.nodeId === earlier.review.nodeId) return true
+    return (later.review.inputs?.upstream ?? []).some((ref) => records.some((source) =>
+      source.review.reviewId === ref.reviewId && source.review.nodeId === ref.nodeId &&
+      source.rev >= earlier.rev && source.rev < later.review.createdRevision && descendsFrom(source, earlier)))
+  }
+  function successor(output, file) {
+    const candidates = records.filter((later) => later.rev > output.rev && later.writes.has(file) && descendsFrom(later, output))
+    const latest = Math.max(...candidates.map(({ rev }) => rev))
+    const winners = candidates.filter(({ rev }) => rev === latest)
+    if (winners.length > 1) throw snapshotError("report_digest_mismatch")
+    return winners[0]
+  }
+  return {
+    successor,
+    files: records.flatMap((output) => output.files.map(([file, digest]) => [file, successor(output, file)?.writes.get(file) ?? digest])),
+  }
 }
 
 async function scanSnapshotTasks(workspaceDir) {
@@ -494,11 +672,16 @@ function findFirstFinalExpertRound({ tasks }) {
   return { taskId, review, task }
 }
 
-function inspectPreFinalBoundary(scan, { taskId, review: boundary }, initialOwners = null, audit = []) {
+function isWritingReviewAttempt(task, attempt) {
+  return attempt?.role !== "owner" && task.reviews?.[attempt?.reviewId]?.inputs?.writeScope?.length > 0
+}
+
+function inspectPreFinalBoundary(scan, { taskId, review: boundary }, initial = null, audit = []) {
   const first = findFirstFinalExpertRound(scan)
   const { review, task } = first ?? {}
   if (scan.incomplete || first?.taskId !== taskId || review.reviewId !== boundary.reviewId ||
-      review.createdRevision !== boundary.createdRevision || digestValue(review.targets) !== digestValue(boundary.targets)) {
+      review.createdRevision !== boundary.createdRevision || review.nodeId !== boundary.nodeId ||
+      digestValue([review.targets, review.inputs ?? null]) !== digestValue([boundary.targets, boundary.inputs ?? null])) {
     throw snapshotError("first_round_changed_or_unreadable")
   }
   const attempts = task.attempts ?? {}
@@ -512,18 +695,29 @@ function inspectPreFinalBoundary(scan, { taskId, review: boundary }, initialOwne
       seats.some((s) => {
         const a = attempts[s.attemptId]
         return s.status !== "running" || !a || a.attemptId !== s.attemptId || a.seatId !== s.seatId ||
-          a.reviewId !== review.reviewId || a.role !== "expert" || !isInFlightState(a.transportState)
+          a.reviewId !== review.reviewId || a.role !== "expert" || !isInFlightState(a.transportState) ||
+          (review.nodeId && a.unitId !== review.nodeId)
       })) throw snapshotError("final_expert_seats_not_in_review")
-  if (review.stale || Object.keys(task.writeLeases ?? {}).length || findInFlightOwner(task)) {
+  if (review.stale || Object.keys(task.writeLeases ?? {}).length || findInFlightOwner(task) ||
+      Object.values(attempts).some((a) => isWritingReviewAttempt(task, a) && (isInFlightState(a.transportState) || a.launchPending))) {
     throw snapshotError("stale_or_writer_active")
   }
-  const active = Object.entries(task.units ?? {}).filter(([, u]) => u.status !== "cancelled")
   const targets = review.targets ?? []
-  if (!active.length || targets.length !== active.length || new Set(targets.map((t) => t.unitId)).size !== active.length ||
-      active.some(([id, u]) => {
+  const { requiredIds, optionalResearchIds } = review.nodeId ? finalScope(task) : {
+    requiredIds: Object.keys(task.units ?? {}).filter((id) => task.units[id].status !== "cancelled"), optionalResearchIds: [],
+  }
+  const targetIds = new Set(targets.map((t) => t.unitId))
+  const external = !targets.length && !requiredIds.length && review.inputs?.upstream?.length > 0
+    ? isExternalReviewInput(task, review) : null
+  if ((!targets.length && !external) || (initial && initial.external?.binding !== external?.binding) ||
+      (review.nodeId && (task.units?.[review.nodeId]?.id !== review.nodeId || isReviewStale(task, review))) ||
+      targetIds.size !== targets.length || requiredIds.some((id) => !targetIds.has(id)) ||
+      targets.some(({ unitId: id, deliveryId }) => {
+        const u = task.units?.[id]
+        if (!u || (!requiredIds.includes(id) && !optionalResearchIds.includes(id))) return true
         const d = task.deliveries?.[u.latestDeliveryId]
         return u.id !== id || !["done", "reviewing"].includes(u.status) || !d || d.deliveryId !== u.latestDeliveryId || d.unitId !== id ||
-          !targets.some((t) => t.unitId === id && t.deliveryId === d.deliveryId)
+          deliveryId !== d.deliveryId
       })) throw snapshotError("frozen_deliveries_changed_or_missing")
   const firstSeat = Math.min(...seatNumbers)
   const owners = Object.entries(attempts).filter(([, a]) => a?.role === "owner").map(([id, a]) => {
@@ -531,14 +725,24 @@ function inspectPreFinalBoundary(scan, { taskId, review: boundary }, initialOwne
     if (seq === null || seq >= firstSeat || a.attemptId !== id || !task.units?.[a.unitId]) throw snapshotError("owner_after_boundary_or_unbound")
     return id
   }).sort()
-  if (initialOwners && JSON.stringify(initialOwners) !== JSON.stringify(owners)) throw snapshotError("owner_set_changed")
+  if (initial && JSON.stringify(initial.owners) !== JSON.stringify(owners)) throw snapshotError("owner_set_changed")
+  const reviewWriters = Object.entries(attempts).filter(([, a]) => isWritingReviewAttempt(task, a)).map(([id, a]) => {
+    const seq = sequenceOf(id, "att")
+    if (seq === null || seq >= firstSeat || a.attemptId !== id ||
+        (a.submittedDigest && !positiveSequence(a.submittedRevision)) || a.submittedRevision >= review.createdRevision) {
+      throw snapshotError("review_writer_after_boundary_or_unbound")
+    }
+    return id
+  }).sort()
+  if (initial && JSON.stringify(initial.reviewWriters) !== JSON.stringify(reviewWriters)) throw snapshotError("review_writer_set_changed")
   for (const [id, { task: other }] of scan.tasks) {
     // 跨任务修订号不具可比性。存在其他写者记录时无法排除界后并写，不猜测其时序。
-    if (id !== taskId && (Object.keys(other.writeLeases ?? {}).length || Object.values(other.attempts ?? {}).some((a) => a?.role === "owner"))) {
+    if (id !== taskId && (Object.keys(other.writeLeases ?? {}).length ||
+        Object.values(other.attempts ?? {}).some((a) => a?.role === "owner" || isWritingReviewAttempt(other, a)))) {
       throw snapshotError("other_task_writer_unexcluded")
     }
   }
-  return owners
+  return { owners, reviewWriters, external }
 }
 
 async function readSubmissionHistory(file) {
@@ -570,20 +774,42 @@ function assertNoFinalSubmission(task, audit = []) {
   }
 }
 
-function reviewTextBinding(task, review, seat, attempt) {
+function reviewSeatBinding(task, review, seat, attempt) {
   if (isInvalidatedReviewBinding(seat, attempt) || attempt?.launchPending === true || !seat?.sessionKey ||
-      seat.sessionKey !== attempt?.sessionKey || !Array.isArray(review.targets) || review.targets.length === 0) return null
+      seat.sessionKey !== attempt?.sessionKey || !Array.isArray(review.targets)) return null
   const identity = stableHostIdentity(task.sessions?.[seat.sessionKey], seat.sessionKey)
   if (!identity || review.targets.some(({ unitId }) => {
     const unit = task.units?.[unitId]
     return !unit || (unit.authorSessionIds ?? []).some((key) => key === seat.sessionKey ||
       stableHostIdentity(task.sessions?.[key], key) === identity)
   })) return null
+  if (review.nodeId) {
+    const role = REVIEW_ROLES.get(review.mode)
+    const authors = reviewAuthorTokens(task, review)
+    if (task.units?.[review.nodeId]?.kind !== "review" || attempt.unitId !== review.nodeId ||
+        attempt.role !== (role === "final_expert" ? "expert" : role) || authors.has(seat.sessionKey) || authors.has(identity)) return null
+  }
   // 仅冻结入选席位的已提交材料和身份，不绑定整个任务修订或其他席位的启动状态。
   return digestValue({ identity, mode: review.mode, createdRevision: review.createdRevision,
+    reviewId: review.reviewId, seatId: seat.seatId, attemptId: seat.attemptId,
     sessionKey: seat.sessionKey, status: seat.status, verdict: seat.verdict, submittedRevision: seat.submittedRevision,
     summary: seat.summary, reportPath: seat.reportPath, reportDigest: seat.reportDigest, submittedDigest: attempt.submittedDigest,
-    attemptReportPath: attempt.reportPath, attemptReportDigest: attempt.reportDigest, targets: review.targets })
+    reportId: seat.reportId, attemptReportPath: attempt.reportPath, attemptReportDigest: attempt.reportDigest, targets: review.targets,
+    nodeId: review.nodeId, inputs: review.inputs, changedFiles: seat.changedFiles, fileDigests: seat.fileDigests })
+}
+
+function reviewTextBinding(task, review, seat, attempt) {
+  if (review.targets?.length) {
+    const binding = reviewSeatBinding(task, review, seat, attempt)
+    if (!binding) return null
+    const output = review.nodeId && verifiedReviewOutputs(task, review, { ended: true }).find((entry) => entry.seat === seat)
+    return { binding: digestValue([binding, output?.binding ?? null]), output, context: [], upstreamOutputs: [] }
+  }
+  const input = isExternalReviewInput(task, review)
+  if (!input) return null
+  const output = seat.status === "completed" ? verifiedReviewOutputs(task, review).find((entry) => entry.seat === seat) : null
+  const binding = seat.status === "completed" ? output?.binding : reviewSeatBinding(task, review, seat, attempt)
+  return binding ? { binding: digestValue([input.binding, binding]), output, context: input.context, upstreamOutputs: input.outputs } : null
 }
 
 function recheckReviewTextBindings(task, references) {
@@ -593,17 +819,19 @@ function recheckReviewTextBindings(task, references) {
     const attempt = task.attempts?.[attemptId]
     if (seats.length !== 1 || review.reviewId !== reviewId || !REVIEW_ROLES.has(review.mode) || review.mode === "final_expert" ||
         attempt?.attemptId !== attemptId || attempt.reviewId !== reviewId || attempt.seatId !== seatId ||
-        reviewTextBinding(task, review, seats[0], attempt) !== binding) throw snapshotError("review_text_binding_changed")
+        reviewTextBinding(task, review, seats[0], attempt)?.binding !== binding) throw snapshotError("review_text_binding_changed")
   }
 }
 
-async function freezePreFinalReports({ task, paths }, boundary) {
+async function freezePreFinalReports({ task, paths }, boundary, external) {
   const cutoff = boundary.createdRevision
   const audit = await readSubmissionHistory(paths.historyFile)
   assertNoFinalSubmission(task, audit)
   const reports = []
   const summaries = []
   const references = []
+  const externalContext = [...(external?.context ?? [])]
+  const reviewOutputs = [...(external?.outputs ?? [])]
   const latestOwner = new Map()
   const preCutoffDeliveriesByUnit = new Map()
   if (Object.values(task.deliveries ?? {}).some((delivery) => {
@@ -652,7 +880,7 @@ async function freezePreFinalReports({ task, paths }, boundary) {
     }
   }
   for (const unit of Object.values(task.units ?? {})) {
-    if (!unit.latestSummary) continue
+    if (unit.kind === "review" || !unit.latestSummary) continue
     const rev = latestOwner.get(unit.id)
     if (!rev) throw snapshotError("owner_summary_unproven")
     if (rev < cutoff) summaries.push(unit.latestSummary)
@@ -676,13 +904,18 @@ async function freezePreFinalReports({ task, paths }, boundary) {
       if (!positiveSequence(rev) || rev > task.revision) throw snapshotError("review_submission_unproven")
       if (rev >= cutoff) continue
       if (!seat.summary && !seat.reportPath && !seat.reportDigest) continue
-      const binding = reviewTextBinding(task, review, seat, attempt)
-      if (!binding) continue
+      const material = reviewTextBinding(task, review, seat, attempt)
+      if (!material) continue
+      const { binding, output, context, upstreamOutputs } = material
+      externalContext.push(...context)
+      reviewOutputs.push(...upstreamOutputs)
+      if (output) reviewOutputs.push(output)
       references.push({ reviewId: id, seatId: seat.seatId, attemptId: seat.attemptId, binding })
       if (seat.summary) summaries.push(seat.summary)
       if (seat.reportPath || seat.reportDigest) {
         reports.push({
           source: "review",
+          output,
           unitId: null,
           deliveryId: null,
           rev,
@@ -716,8 +949,11 @@ async function freezePreFinalReports({ task, paths }, boundary) {
   }
   const seen = new Set()
   const workspaceReportDigests = new Map()
+  const versions = resolveReviewVersions(reviewOutputs)
   for (const entry of normalizedReports) {
     const { normalized, reportDigest, isManagedReport } = entry
+    // 已被合法替换的工作区报告不再提供旧正文；最新产出会在原件和副本上核验。
+    if (entry.output && !isManagedReport && versions.successor(entry.output, normalized)) continue
     // 仅认同包该路径 rev 最大的界前 completed 后继证据；盘上摘要不匹配直接拒绝，且登记至临时副本复核表。
     if (entry.source === "owner" && !isManagedReport && entry.deliveryId) {
       const successors = (preCutoffDeliveriesByUnit.get(entry.unitId) ?? []).filter((d) => {
@@ -759,7 +995,8 @@ async function freezePreFinalReports({ task, paths }, boundary) {
     if (!seen.has(reportDigest)) summaries.push(disk.bytes.toString("utf8").trim())
     seen.add(reportDigest)
   }
-  return { text: [...new Set(summaries.filter(Boolean))].join("\n"), references, workspaceReportDigests }
+  return { text: [...new Set(summaries.filter(Boolean))].join("\n"), references, workspaceReportDigests,
+    externalFiles: [...externalContext, ...versions.files] }
 }
 
 /** 仅运行期首次终审可发布前测。收尾补查只读任务元数据，不拍照、不补读正文。 */
@@ -780,16 +1017,18 @@ export function startPreFinalExpertSnapshotWatcher({ workspaceDir, snapshotDir, 
       boundary = findFirstFinalExpertRound(scan)
       if (!boundary) return
       if (isStopped()) throw snapshotError("only_seen_at_shutdown", "late_capture")
-      const owners = inspectPreFinalBoundary(scan, boundary)
+      const evidence = inspectPreFinalBoundary(scan, boundary)
       const initial = scan.tasks.get(boundary.taskId)
-      const { text, references, workspaceReportDigests } = await freezePreFinalReports(initial, boundary.review)
+      const { text, references, workspaceReportDigests, externalFiles } = await freezePreFinalReports(initial, boundary.review, evidence.external)
       if (requireText && !text.trim()) throw snapshotError("no_verified_pre_final_text")
       // 读报告可能耗时；复制前后检查当前写者/终审状态，且发布前在临时副本上复核工作区报告摘要。
       const recheck = async (tmpDir = null) => {
         const audit = await readSubmissionHistory(initial.paths.historyFile)
         const latest = await scanSnapshotTasks(workspaceDir)
-        inspectPreFinalBoundary(latest, boundary, owners, audit)
+        inspectPreFinalBoundary(latest, boundary, evidence, audit)
         recheckReviewTextBindings(latest.tasks.get(boundary.taskId).task, references)
+        await verifyExternalFiles(initial.paths.projectRoot, externalFiles)
+        if (tmpDir) await verifyExternalFiles(tmpDir, externalFiles, { copy: true })
         if (tmpDir) {
           for (const [relPath, expectedDigest] of workspaceReportDigests) {
             const copyBytes = await readStableFileBytes(tmpDir, relPath, { allowControl: false }).catch(() => {

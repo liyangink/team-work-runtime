@@ -140,7 +140,7 @@ const KNOWN_TOOL_NAMES = new Set([
   "web_search",
   "todo_write",
 ])
-const KNOWN_UNIT_ACTIONS = new Set(["add", "update", "finish", "cancel"])
+const KNOWN_UNIT_ACTIONS = new Set(["add", "update", "finish", "cancel", "decide"])
 const KNOWN_DISPATCH_ACTIONS = new Set(["run", "review", "stop", "unlock"])
 const KNOWN_REVIEW_MODES = new Set(["single", "cross", "expert", "final_expert"])
 

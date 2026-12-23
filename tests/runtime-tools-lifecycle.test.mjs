@@ -528,7 +528,7 @@ test("tools v4.1 收敛：tw-board(reportId) 附带只读 taskSummary 与 board 
       }
     }
 
-    // 开启审查提交 P0 -> 告警降噪为 warning 且提示驳回后 tw-unit(finish)
+    // 开启审查提交 P0：仅显式 decide 可登记接受风险。
     const rev = await rt.executeTool("tw-dispatch", {
       projectRoot: ws,
       taskId: "t-sum",
@@ -556,13 +556,13 @@ test("tools v4.1 收敛：tw-board(reportId) 附带只读 taskSummary 与 board 
     const reworkAlert = bOpen.projection.alerts.find((a) => a.code === "rework_high")
     assert.ok(reworkAlert, "reworkCount >= 2 必须触发 rework_high")
     assert.equal(reworkAlert.severity, "warning")
-    assert.match(reworkAlert.message, /mode="expert"/)
+    assert.match(reworkAlert.message, /实际审查结论分诊/)
     assert.match(reworkAlert.message, /charter\.md/)
 
     const critWarning = bOpen.projection.alerts.find((a) => a.code === "open_critical_findings")
     assert.equal(critWarning.severity, "warning")
     assert.equal(critWarning.riskAccepted, false)
-    assert.match(critWarning.message, /tw-unit\(finish\)/)
+    assert.match(critWarning.message, /tw-unit\(decide\)/)
 
     // 查 reportId 不调 inspectSession 与 inspectWorkspaceDirty，且附带准确 taskSummary
     const inspectBefore = inspectCalls
@@ -583,10 +583,17 @@ test("tools v4.1 收敛：tw-board(reportId) 附带只读 taskSummary 与 board 
     assert.equal(rptRes.taskSummary.activeAttemptCount, 0)
     assert.equal(rptRes.taskSummary.openReviewCount, 0)
 
-    // Lead 结案后 riskAccepted 的 open_critical_findings 降为 info 且 taskSummary.completed = true
+    // 普通结案不会将发现洗白；明示接受未决 P0 后仍独立保留永久记录。
     await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-sum", action: "finish", unitId: "u1" })
     const bDone = await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-sum" })
-    const critInfo = bDone.projection.alerts.find((a) => a.code === "open_critical_findings")
+    assert.equal(bDone.projection.alerts.find((a) => a.code === "open_critical_findings").riskAccepted, false)
+    assert.equal(bDone.projection.alerts.find((a) => a.code === "open_critical_findings").severity, "warning")
+    assert.equal(bDone.projection.alerts.some((a) => a.code === "risk_accepted"), false)
+    await rt.executeTool("tw-unit", { projectRoot: ws, taskId: "t-sum", action: "decide",
+      decision: { reviewId: rev.review.reviewId, choice: "accept_risk" }, reason: "记录未修复风险" })
+    const bAccepted = await rt.executeTool("tw-board", { projectRoot: ws, taskId: "t-sum" })
+    assert.ok(bAccepted.projection.alerts.some((a) => a.code === "risk_accepted" && a.reviewId === rev.review.reviewId))
+    const critInfo = bAccepted.projection.alerts.find((a) => a.code === "open_critical_findings")
     assert.equal(critInfo.severity, "info")
     assert.equal(critInfo.riskAccepted, true)
 
@@ -596,7 +603,7 @@ test("tools v4.1 收敛：tw-board(reportId) 附带只读 taskSummary 与 board 
       reportId: `rpt-${rev.review.seats[0].attemptId}`,
     })
     assert.equal(rptAfterFinish.taskSummary.completed, true)
-    assert.equal(rptAfterFinish.taskSummary.unitCounts.done, 1)
+    assert.equal(rptAfterFinish.taskSummary.unitCounts.done, 2)
   } finally {
     await fsp.rm(ws, { recursive: true, force: true })
   }
@@ -1029,6 +1036,160 @@ function assertAutoReview(result, original) {
   for (const [i, seat] of result.review.seats.entries()) assert.notEqual(seat.attemptId, original.seats[i].attemptId)
 }
 
+test("审查节点冻结独立材料和正式裁决对象，祖先作者与换版沿 DAG 穿透", async () => {
+  await withReviewFixture(async ({ scope, run, deliver, invoke, requests, snapshot, submitSeat, board }) => {
+    const dispatch = (args) => invoke("tw-dispatch", args)
+    const contextPath = path.join(scope.projectRoot, "external.md")
+    const reportPath = path.join(scope.projectRoot, "assessment.md")
+    await fsp.writeFile(contextPath, "早期材料")
+    const { review: external } = await dispatch({ action: "run", inlineUnit: {
+      id: "external", kind: "review", contextFiles: ["external.md"], focus: "核对外部材料",
+    }, modelOverride: '{"provider":"fixture","model":"external"}' })
+    assert.deepEqual(external.targets, [])
+    assert.equal(requests.at(-1).nodeId, "external")
+    assert.deepEqual(requests.at(-1).models, [{ provider: "fixture", model: "external" }])
+    assert.equal((await snapshot()).attempts[external.seats[0].attemptId].role, "reviewer")
+    await fsp.writeFile(reportPath, "原审查证据")
+    await submitSeat(external, { verdict: "changes_requested", reportPath: "assessment.md" })
+    const original = await snapshot()
+    assert.equal(original.units.external.status, "done")
+    assert.equal(original.units.external.latestDeliveryId, null)
+    assert.deepEqual(original.units.external.authorSessionIds, [external.seats[0].sessionKey])
+    assert.equal(Object.values(original.attempts).some((a) => a.unitId === "external" && a.role === "owner"), false)
+
+    // 下游既能依据打回结论启动，也不能把上游自己的报告交给同一作者裁决。
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "decision", kind: "review", station: "expert", dependsOn: ["external"] },
+      { id: "phase-b", kind: "design", dependsOn: ["decision"] },
+    ] })
+    await assert.rejects(() => dispatch({ action: "review", unitId: "decision", targetUnitIds: ["u1"] }), { code: "INVALID_PARAMS" })
+    await assert.rejects(() => dispatch({ action: "run", unitId: "decision", followupToSessionId: external.seats[0].sessionKey }), { code: "AUTHOR_REVIEW_FORBIDDEN" })
+    await fsp.writeFile(reportPath, "原文已漂移")
+    const { review: adjudication } = await dispatch({ action: "review", unitId: "decision" })
+    assert.equal(adjudication.mode, "expert")
+    assert.deepEqual(adjudication.inputs.upstream, [{ nodeId: external.nodeId, reviewId: external.reviewId }])
+    const [report] = requests.at(-1).adjudicationReports
+    const source = original.reviews[external.reviewId].seats[0]
+    assert.deepEqual(report, { reviewId: external.reviewId, seatId: source.seatId, attemptId: source.attemptId,
+      unitIds: [], reportPath: "assessment.md", reportDigest: source.reportDigest, submittedRevision: source.submittedRevision,
+      verdict: "changes_requested", summary: source.summary, reportAvailable: false })
+    await assert.rejects(() => run({ unitId: "phase-b" }), { code: "DEPENDENCIES_UNSATISFIED" })
+    await submitSeat(adjudication)
+    await deliver(await run({ unitId: "phase-b" }))
+    const { review: followOn } = await dispatch({ action: "review", targetUnitIds: ["phase-b"] })
+    await submitSeat(followOn)
+    await fsp.writeFile(contextPath, "替换材料")
+    assert.ok((await board()).projection.alerts.some((a) => a.code === "doc_drifted" && a.unitId === "external"))
+    const { review: fresh } = await dispatch({ action: "review", unitId: "external", fresh: true })
+    assert.notDeepEqual(fresh.inputs.contextDigest, external.inputs.contextDigest)
+    await submitSeat(fresh)
+    const replaced = await snapshot()
+    assert.equal(replaced.reviews[adjudication.reviewId].stale, true)
+    assert.equal(replaced.reviews[followOn.reviewId].stale, true)
+    assert.equal(replaced.units[adjudication.nodeId].status, "done")
+    assert.equal(replaced.units["phase-b"].status, "reviewing")
+    await assert.rejects(() => run({ unitId: "phase-b" }), { code: "DEPENDENCIES_UNSATISFIED" })
+  })
+})
+
+test("阶段终审只占用复核焦点；基线和专家桶接受风险分开冻结，改版仍回到焦点", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, requests, snapshot }) => {
+    await deliver(await run())
+    const base = await review("final_expert")
+    assert.deepEqual(base.inputs.baselineUnitIds, [])
+    assert.deepEqual(base.inputs.focusUnitIds, ["u1"])
+    await submitSeat(base)
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "phase-b", dependsOn: [base.nodeId] },
+      { id: "phase-c", dependsOn: [base.nodeId] },
+      { id: "notes", kind: "research", writeScope: ["deleted.md"] },
+      { id: "scout", kind: "research" },
+    ] })
+    await deliver(await run({ unitId: "phase-b" }))
+    await deliver(await run({ unitId: "notes" }), { changedFiles: ["deleted.md"] })
+    await deliver(await run({ unitId: "scout" }), { status: "blocked" })
+    await assert.rejects(() => review("final_expert"), { code: "FINAL_EXPERT_NOT_READY" })
+    await deliver(await run({ unitId: "scout" }))
+    const second = await review("final_expert")
+    assert.deepEqual(second.targets.map((t) => t.unitId), ["notes", "phase-b", "u1"])
+    assert.notEqual(second.seats[0].sessionKey, base.seats[0].sessionKey, "前一阶段专家成为新目标的祖先作者，必须冷开")
+    assert.equal(second.inputs.baselineReviewId, base.reviewId)
+    assert.deepEqual(second.inputs.baselineUnitIds, ["u1"])
+    assert.deepEqual(second.inputs.focusUnitIds, ["notes", "phase-b"])
+    await submitSeat(second, { verdict: "changes_requested", severityCounts: { p0: 1 } })
+    await assert.rejects(() => invoke("tw-unit", { action: "decide", unitId: "u1", decision: { reviewId: second.reviewId, choice: "accept_risk" }, reason: "基线不在默认受影响范围" }), { code: "INVALID_STATE" })
+    const accepted = await invoke("tw-unit", { action: "decide", unitId: "phase-b", decision: { reviewId: second.reviewId, choice: "accept_risk" }, reason: "由 Lead 明示接受" })
+    assert.deepEqual(accepted.changedUnitIds, ["phase-b"])
+    assert.equal((await snapshot()).units["phase-b"].status, "done")
+
+    await deliver(await run({ unitId: "phase-c" }))
+    const third = await review("final_expert", { fresh: true })
+    assert.notEqual(third.seats[0].sessionKey, second.seats[0].sessionKey)
+    assert.deepEqual(third.inputs.baselineUnitIds, ["u1"])
+    assert.deepEqual(third.inputs.focusUnitIds, ["notes", "phase-c"])
+    assert.deepEqual(requests.at(-1).acceptedRiskItems, [{ ...third.targets.find((t) => t.unitId === "phase-b"), reviewId: second.reviewId, reason: "由 Lead 明示接受" }])
+    assert.equal(requests.at(-1).recheckContext.anchorReviewId, second.reviewId)
+    await submitSeat(third)
+    await deliver(await run({ unitId: "phase-b" }))
+    const revised = await review("final_expert")
+    assert.deepEqual(revised.inputs.focusUnitIds, ["phase-b"])
+    assert.deepEqual(requests.at(-1).acceptedRiskItems, [])
+    assert.equal((await snapshot()).reviews[second.reviewId].decisions[0].choice, "accept_risk")
+  })
+})
+
+test("按目标与审查桶记轮；延长累加、批量原子拒绝、专家批准单向截断普通桶", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, snapshot }) => {
+    await invoke("tw-unit", { action: "add", unit: { id: "u2" } })
+    await deliver(await run())
+    await deliver(await run({ unitId: "u2" }))
+    const full = { targetUnitIds: ["u1", "u2"] }
+    const reject = (round) => submitSeat(round, { verdict: "changes_requested", affectedUnitIds: ["u1"] })
+    for (const mode of ["single", "cross"]) await reject(await review(mode, full))
+    const scoped = await snapshot()
+    await assert.rejects(() => review("single", { ...full, fresh: true }), { code: "REVIEW_LIMIT_REACHED" })
+    assert.deepEqual(await snapshot(), scoped)
+    await submitSeat(await review("single", { targetUnitIds: ["u2"] }))
+    await deliver(await run()) // 普通桶到限不拦 Owner；新交付也不清掉打回次数。
+    await assert.rejects(() => review("single"), { code: "REVIEW_LIMIT_REACHED" })
+    const decide = (decision, reason = "定向处理审查链") => invoke("tw-unit", { action: "decide", decision, reason })
+    for (const [decision, reason] of [[[], "原因"], [{ reviewId: "rev-002", choice: "reset" }, "原因"],
+      [{ reviewId: "rev-002", choice: "extend", unitId: "u1" }, "原因"], [{ reviewId: "rev-002", choice: "extend" }, " "]]) {
+      await assert.rejects(() => decide(decision, reason), { code: "INVALID_PARAMS" })
+    }
+    const firstExtension = await decide({ reviewId: "rev-002", choice: "extend" })
+    assert.deepEqual(firstExtension.reviewChains, [{ unitId: "u1", bucket: "regular", count: 2, extension: 1 }])
+    assert.match(firstExtension.message, /累计打回 2 轮、累计延长 1 次/)
+    assert.equal(firstExtension.warning, undefined)
+    const third = await review("single")
+    await assert.rejects(() => review("single", { fresh: true }), (err) => {
+      assert.equal(err.code, "REVIEW_LIMIT_REACHED")
+      assert.match(err.message, /累计打回 2 轮、已延长 1 次、在途 1 轮，当前上限 3.*accept_risk.*pause/)
+      assert.doesNotMatch(err.message, /extend/)
+      return true
+    })
+    await reject(third)
+    await assert.rejects(() => review("single"), (err) => err.code === "REVIEW_LIMIT_REACHED" &&
+      /累计打回 3 轮、已延长 1 次、在途 0 轮，当前上限 3.*accept_risk.*pause.*extend.*可升级 expert/.test(err.message))
+    const secondExtension = await decide({ reviewId: third.reviewId, choice: "extend" })
+    assert.deepEqual(secondExtension.reviewChains, [{ unitId: "u1", bucket: "regular", count: 3, extension: 2 }])
+    assert.match(secondExtension.message, /累计打回 3 轮、累计延长 2 次/)
+    assert.match(secondExtension.warning, /旧反例关闭不等于整体收敛.*停止逐例修补.*换更简抽象.*accept_risk.*pause/)
+    const fourth = await review("single")
+    await reject(fourth)
+    await assert.rejects(() => review("single"), (err) => err.code === "REVIEW_LIMIT_REACHED" && /累计打回 4 轮、已延长 2 次、在途 0 轮，当前上限 4/.test(err.message))
+
+    const expert = await review("expert", { reason: "升级独立裁决" })
+    await reject(expert)
+    const final = await review("final_expert")
+    await reject(final)
+    await assert.rejects(() => run({ force: true, reason: "不能越过专家桶" }), { code: "REVIEW_LIMIT_REACHED" })
+    await decide({ reviewId: final.reviewId, choice: "extend" })
+    await submitSeat(await review("expert", { reason: "按批准额度复核" }))
+    assert.equal((await review("single")).mode, "single")
+  })
+})
+
 function assertNewReview(result, request, ...originals) {
   assert.equal(Object.hasOwn(result, "autoFollowup"), false)
   assert.equal(Object.hasOwn(result.review, "isFollowup"), false)
@@ -1371,7 +1532,7 @@ test("审查证据绑定整轮最新交付和全部目标作者，早交或失�
 })
 
 test("终审目标、租约和在途 owner 必须在锁内同时就绪", async () => {
-  await withReviewFixture(async ({ run, deliver, review, amend, snapshot, requests, invoke, board }) => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, amend, snapshot, requests, invoke, board }) => {
     const denied = async (options = {}, code = "FINAL_EXPERT_NOT_READY") => {
       const before = await snapshot()
       const launches = requests.length
@@ -1430,10 +1591,13 @@ test("终审目标、租约和在途 owner 必须在锁内同时就绪", async (
       assert.match((await board()).projection.alerts.find((a) => a.code === "final_expert_pending").message, /先收口/)
     }
     await amend((t) => { t.attempts[t.units.u2.currentAttemptId].launchPending = false })
+    await submitSeat(allReviewing)
+    await submitSeat(mixed)
     for (const [input, expected] of [[{}, ["u1", "u2"]], [{ targetUnitIds: [] }, ["u1", "u2"]], [{ targetUnitIds: ["u2", "u1", "u2"] }, ["u2", "u1"]]]) {
       const result = await review("final_expert", input)
       assert.deepEqual(result.targets.map((target) => target.unitId), expected)
       assert.equal((await snapshot()).attempts[result.seats[0].attemptId].role, "expert")
+      await submitSeat(result)
     }
   })
 })
@@ -1466,21 +1630,21 @@ test("终审六态按优先表派生；新结案、返工和新版交付正确�
       ["stale", (t, r) => { t.units.u1.status = "running"; r.seats = [] }],
       ["stale", (t) => { t.units.u2 = { id: "u2", status: "pending" } }],
       ["stale", (t, r) => { r.targets = [] }],
-      ["stale", (t, r) => { r.targets[0].deliveryId = "del-old"; r.seats[0].status = "running" }, "(1/2)(过期)"],
+      ["stale", (t, r) => { r.targets[0].deliveryId = "del-old"; r.seats[0].status = "running" }, "(0/2)(过期)"],
       ["stale", (t) => { t.units.u1.status = "cancelled" }],
       ["stale", (t) => { delete t.deliveries[t.units.u1.latestDeliveryId] }],
       ["failed", (_t, r) => { r.seats = [] }],
       ["running", (t, r, a, b) => { a.verdict = "changes_requested"; t.attempts[b.attemptId].launchPending = true }],
       ["changes_requested", (_t, _r, a, b) => { a.verdict = "changes_requested"; b.status = "failed" }, "(changes_requested; partial:1/2)"],
-      ["failed", (_t, _r, a, b) => { a.verdict = "changes_requested"; a.invalidatedReason = "已作废"; b.status = "failed" }, "(partial:1/2)"],
+      ["failed", (_t, _r, a, b) => { a.verdict = "changes_requested"; a.invalidatedReason = "已作废"; b.status = "failed" }, "(unverified:0/2)"],
       ["failed", (_t, r) => { r.resolved = false }],
       ["failed", (_t, r) => { r.expectedSeats += 1 }, "(unverified)"],
       ["failed", (_t, _r, a) => { a.status = "failed" }],
       ["failed", (_t, _r, a) => { a.verdict = null }],
       ["failed", (_t, _r, a) => { a.severityCounts.p0 = 1 }, "(unverified)"],
       ["failed", (_t, _r, a) => { a.severityCounts.p1 = 1 }, "(unverified)"],
-      ["failed", (_t, _r, a) => { a.invalidatedReason = "已作废" }, "(unverified)"],
-      ["failed", (t, _r, a) => { t.attempts[a.attemptId].identityInvalidated = true }, "(unverified)"],
+      ["failed", (_t, _r, a) => { a.invalidatedReason = "已作废" }, "(partial:1/2)"],
+      ["failed", (t, _r, a) => { t.attempts[a.attemptId].identityInvalidated = true }, "(partial:1/2)"],
     ]
     for (const [status, mutate, badge] of matrix) {
       const task = structuredClone(base)
@@ -1489,7 +1653,8 @@ test("终审六态按优先表派生；新结案、返工和新版交付正确�
       const view = await projectBoard(task)
       assert.equal(view.finalExpertStatus, status, mutate.toString())
       assert.equal(view.finalExpertReviewId, final.reviewId)
-      assert.equal(view.alerts.filter((a) => a.code === "final_expert_pending").length, status !== "approved" && task.units.u1.status === "done" && !task.units.u2 ? 1 : 0)
+      const ready = ["reviewing", "done"].includes(task.units.u1.status) && task.deliveries[task.units.u1.latestDeliveryId] && !task.units.u2
+      assert.equal(view.alerts.filter((a) => a.code === "final_expert_pending").length, status !== "approved" && ready ? 1 : 0, mutate.toString())
       if (badge) assert.equal(view.rows[0].latestReviewSummary, `${final.reviewId}${badge}`, mutate.toString())
     }
     const rejected = await review("final_expert", { focus: "拒启" })
@@ -1522,8 +1687,7 @@ test("终审发现 P0/P1 不视为已接受风险，返工并通过新终审后�
     assert.equal(alert?.severity, "warning")
     assert.equal(alert.riskAccepted, false)
     assert.deepEqual(alert.unitIds, ["u1"])
-    assert.match(alert.message, /定向修复.*直接.*final_expert.*联合复验.*无需重复 single/)
-    assert.match(alert.message, /误报、越界或非红线风险可接受.*停止返工.*结项汇报.*明示/)
+    assert.match(alert.message, /定向修复后复验.*tw-unit\(decide\).*明示接受风险/)
     assert.doesNotMatch(alert.message, /force\s*:|tw-dispatch run|tw-unit\(finish\)|续派或重派|结案后重新/)
     assert.ok(markdown.includes(alert.message))
 
@@ -1531,7 +1695,7 @@ test("终审发现 P0/P1 不视为已接受风险，返工并通过新终审后�
     assert.notEqual(revised.deliveryId, original.deliveryId)
     const revisedView = (await board()).projection
     assert.equal(revisedView.alerts.some(isFinding), true)
-    assert.match(revisedView.alerts.find((a) => a.code === "final_expert_pending").message, /覆盖全部已交卷活跃包/)
+    assert.match(revisedView.alerts.find((a) => a.code === "final_expert_pending").message, /覆盖当前必审范围/)
     assert.ok(revisedView.alerts.some((a) => a.code === "review_stale" && a.reviewId === finding.reviewId))
     const clean = await review("final_expert")
     assert.deepEqual(clean.targets, [{ unitId: "u1", deliveryId: revised.deliveryId }])
@@ -1573,15 +1737,16 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
       const history = (i, options = {}, seat = {}) => {
         const reviewId = `rev-${100 + i}`
         const attemptId = `att-${100 + i}`
+        // 这些是兼容历史，缺 nodeId 的旧轮不要求审查节点绑定。
         t.attempts[attemptId] = { attemptId }
         t.reviews[reviewId] = {
-          ...structuredClone(old), reviewId, createdRevision: old.createdRevision + i, mode: "single",
+          ...structuredClone(old), nodeId: undefined, implicitNode: undefined, reviewId, createdRevision: old.createdRevision + i, mode: "single",
           expectedSeats: 1, seats: [{ ...old.seats[0], attemptId, reportPath: null, ...seat }], ...options,
         }
         return t.attempts[attemptId]
       }
       history(9, { mode: "expert" })
-      history(8, { mode: "final_expert" })
+      history(8, { mode: "final_expert" }, { status: "failed" })
       history(7, { targets: [{ unitId: "other-u", deliveryId: "del-003" }] })
       history(6, {}, { status: "failed" })
       history(5, {}, { invalidatedReason: "作废" })
@@ -1591,7 +1756,7 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
       history(1, { expectedSeats: 2 }, { verdict: "approved" })
       history(10, {}, { sessionKey: " " })
       history(11, {}, { verdict: null })
-      history(12, { createdRevision: old.createdRevision - 1 })
+      history(12, { createdRevision: old.createdRevision - 1 }, { status: "failed" })
       history(13, { seats: [
         { ...old.seats[0], verdict: "approved" }, old.seats[1],
       ], expectedSeats: 2 })
@@ -1611,7 +1776,11 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
     const { verifiedSeats, cleanApproved } = reviewHistoryFacts(before, before.reviews[anchor.reviewId])
     assert.equal(verifiedSeats.length, 1)
     assert.equal(cleanApproved, false)
-    await dispatchReview("cross", { fresh: true, targetUnitIds: ids })
+    await assert.rejects(() => dispatchReview("cross", { fresh: true, targetUnitIds: ids }), { code: "NO_DELIVERY_TO_REVIEW" })
+    assert.deepEqual(await snapshot(), before)
+    await amend((t) => { t.units.u1.status = "reviewing" })
+    await invoke("tw-unit", { action: "decide", decision: { reviewId: anchor.reviewId, choice: "extend" }, reason: "允许已存在待核轮时继续复验" })
+    const regularRecheck = await dispatchReview("cross", { fresh: true, targetUnitIds: ids })
     assert.deepEqual(requests.at(-1).recentReviewReports, [])
     assert.deepEqual(requests.at(-1).recheckContext, {
       anchorReviewId: anchor.reviewId, mode: "single",
@@ -1622,6 +1791,7 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
         { unitId: "same-u", kind: "unchanged", fromDeliveryId: unchanged.deliveryId, toDeliveryId: unchanged.deliveryId, changedFiles: [], reportPath: null, summary: "完成本轮" },
       ],
     })
+    await submitSeat(regularRecheck.review, { status: "blocked" })
     const expert = await dispatchReview("expert", { reason: "专项复验", fresh: true })
     assert.equal(requests.at(-1).recheckContext.anchorReviewId, "rev-109")
     assert.equal(requests.at(-1).recheckContext.mode, "expert")
@@ -1640,8 +1810,8 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
   })
 })
 
-test("终审仅按有效打回轮计数，复验中先等待，连续打回后暂停并分诊", async () => {
-  await withReviewFixture(async ({ run, deliver, review, submitSeat, amend, snapshot, board }) => {
+test("终审仅按有效打回轮计数，force 不绕过门禁，明示延长后才复验", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, amend, snapshot, board, invoke, requests }) => {
     await deliver(await run())
     await amend((t) => { t.units.u1.reworkCount = 2 })
     const alert = async (code) => (await board()).projection.alerts.find((a) => a.code === code)
@@ -1649,9 +1819,9 @@ test("终审仅按有效打回轮计数，复验中先等待，连续打回后�
     await submitSeat(first, { verdict: "changes_requested", severityCounts: { p0: 1 } })
     const failed = await review("final_expert", { fresh: true, focus: "拒启" })
     await amend((t) => { t.reviews[first.reviewId].seats[0].invalidatedReason = "作废" })
-    assert.match((await alert("rework_high")).message, /mode="expert"/)
+    assert.match((await alert("rework_high")).message, /实际审查结论分诊/)
     await amend((t) => { delete t.reviews[first.reviewId].seats[0].invalidatedReason })
-    assert.match((await alert("rework_high")).message, /结合终审结论分诊/)
+    assert.match((await alert("rework_high")).message, /实际审查结论分诊/)
     assert.doesNotMatch((await alert("rework_high")).message, /mode="expert"/)
     assert.equal(countConsecutiveFinalExpertRejections(await snapshot()), 1)
     assert.equal(failed.seats[0].status, "failed")
@@ -1661,15 +1831,30 @@ test("终审仅按有效打回轮计数，复验中先等待，连续打回后�
     const critical = await alert("open_critical_findings")
     assert.equal(critical.severity, "warning")
     assert.equal(critical.riskAccepted, false)
-    assert.match(critical.message, /连续打回 2 轮.*暂停重复返工.*Lead 分诊裁决/)
+    assert.match(critical.message, /累计打回 2 轮、已延长 0 次.*契约内真实阻塞.*tw-unit.*decide.*accept_risk.*pause.*extend.*force 无效/)
     assert.doesNotMatch(critical.message, /force\s*:|续派或重派|直接发起/)
-    assert.match((await alert("final_expert_pending")).message, /连续打回 2 轮.*分诊裁决/)
+    assert.match((await alert("final_expert_pending")).message, /2.*tw-unit.*decide/)
+    const frozen = await snapshot()
+    const beforeLaunches = requests.length
+    for (const operation of [() => review("final_expert", { fresh: true, force: true, reason: "不绕过" }), () => run({ force: true, reason: "不绕过" }), () => review("single")]) {
+      await assert.rejects(operation, (err) => err.code === "REVIEW_LIMIT_REACHED" &&
+        /累计打回 2 轮、已延长 0 次、在途 0 轮，当前上限 2.*契约内真实阻塞.*accept_risk.*pause.*extend.*force 无效/.test(err.message))
+    }
+    assert.deepEqual(await snapshot(), frozen)
+    assert.equal(requests.length, beforeLaunches)
+    const decide = (reviewId, choice, reason = "锁内记录本轮决定") => invoke("tw-unit", { action: "decide", decision: { reviewId, choice }, reason })
+    await assert.rejects(() => decide(first.reviewId, "extend"), { code: "INVALID_STATE" })
+    assert.match((await decide(second.reviewId, "pause")).message, /请示用户/)
+    await decide(second.reviewId, "extend")
+    const afterDecision = await snapshot()
+    assert.equal((await decide(second.reviewId, "extend", "理由变化也不能新增一轮")).idempotent, true)
+    assert.deepEqual(await snapshot(), afterDecision)
     const clean = await review("final_expert", { fresh: true })
     assert.match((await alert("final_expert_pending")).message, /等待本轮终审/)
     await submitSeat(clean)
     const task = await snapshot()
     assert.equal(countConsecutiveFinalExpertRejections(task), 0)
-    assert.match((await alert("rework_high")).message, /结合终审结论分诊/, "有效终审不依赖打回轮数")
+    assert.match((await alert("rework_high")).message, /实际审查结论分诊/, "有效终审不依赖打回轮数")
     task.reviews[clean.reviewId].stale = true
     assert.equal(countConsecutiveFinalExpertRejections(task), 0)
     assert.ok((await projectBoard(task)).alerts.some((a) => a.code === "open_critical_findings"), "过期干净批准截断历史计数，但不消解当前发现")
@@ -1756,14 +1941,20 @@ test("自动复审只选当前角色匹配的历史轮；拒启不改变同会�
       await deliver(await run())
       const first = await review(firstMode, { reason: "显式局部裁决" })
       await submitSeat(first)
-      const next = await review(changedMode, { followupReviewId: first.reviewId })
+      if (firstMode === "single") {
+        await assert.rejects(() => review("expert", { followupReviewId: first.reviewId }), { code: "AUTHOR_REVIEW_FORBIDDEN" })
+      }
+      const next = firstMode === "single" ? await review(changedMode, { fresh: true })
+        : await review(changedMode, { followupReviewId: first.reviewId })
       await submitSeat(next)
-      const key = first.seats[0].sessionKey
-      assert.equal(next.seats[0].sessionKey, key)
-      assert.equal((await snapshot()).sessions[key].station, firstMode === "single" ? "reviewer" : "expert")
-      const rejected = await review(firstMode, { seatSessionIds: [key], focus: "拒启" })
+      const key = next.seats[0].sessionKey
+      assert.equal((await snapshot()).sessions[key].station, "expert")
+      if (firstMode === "single") assert.notEqual(next.seats[0].sessionKey, first.seats[0].sessionKey)
+      else assert.equal(next.seats[0].sessionKey, first.seats[0].sessionKey)
+      if (firstMode === "expert") await assert.rejects(() => review(firstMode, { seatSessionIds: [key], focus: "拒启" }), { code: "AUTHOR_REVIEW_FORBIDDEN" })
+      const rejected = await review("single", { seatSessionIds: [key], focus: "拒启" })
       assert.equal(rejected.seats[0].status, "failed")
-      await assert.rejects(() => review(firstMode, { followup: true }), { code: "REVIEW_FOLLOWUP_NOT_FOUND" })
+      if (firstMode === "expert") await assert.rejects(() => review(firstMode, { followup: true }), { code: "REVIEW_FOLLOWUP_NOT_FOUND" })
       const automatic = await review(changedMode, { followup: true })
       assert.equal(automatic.followupFromReviewId, next.reviewId)
       assert.equal(automatic.seats[0].sessionKey, key)
@@ -1771,8 +1962,9 @@ test("自动复审只选当前角色匹配的历史轮；拒启不改变同会�
       await submitSeat(automatic)
       await invoke("tw-unit", { action: "finish", unitId: "u1" })
       if (changedMode === "expert") {
-        const final = await review("final_expert", { followup: true })
-        assert.equal(final.seats[0].sessionKey, key)
+        // 普通报告的历史作者不能显式续派终审，仍可复用上一轮独立专家。
+        await assert.rejects(() => review("final_expert", { seatSessionIds: [first.seats[0].sessionKey] }), { code: "AUTHOR_REVIEW_FORBIDDEN" })
+        assert.equal((await review("final_expert", { followup: true })).seats[0].sessionKey, key)
       } else {
         await assert.rejects(() => review("final_expert", { followup: true }), { code: "REVIEW_FOLLOWUP_NOT_FOUND" })
       }
@@ -1923,8 +2115,8 @@ test("报告分页按 UTF-16 码元，路径只引用最新创建轮并单次转
     }
 
     const old = await review("single")
-    await submitSeat(old, { reportMarkdown: "旧报告" })
     const latest = await review("single", { stations: ["reviewer", "reviewer", "reviewer", "reviewer"] })
+    await submitSeat(old, { reportMarkdown: "旧报告" })
     for (const i of [0, 1, 2]) await submitSeat(latest, { reportMarkdown: `报告 ${i}` }, i)
     await rt.settleAttempt(scope.projectRoot, scope.taskId, latest.seats[3].attemptId, { exitedWithoutSubmit: true })
     const task = await snapshot()
@@ -1932,6 +2124,7 @@ test("报告分页按 UTF-16 码元，路径只引用最新创建轮并单次转
     const newRev = task.reviews[latest.reviewId]
     oldRev.reviewId = "rev-99"
     newRev.reviewId = "rev-100"
+    for (const round of [oldRev, newRev]) for (const seat of round.seats) task.attempts[seat.attemptId].reviewId = round.reviewId
     oldRev.createdRevision = newRev.createdRevision
     newRev.seats[0].reportPath = "docs/含|路径.md"
     newRev.seats[1].reportPath = newRev.seats[0].reportPath
@@ -1945,7 +2138,8 @@ test("报告分页按 UTF-16 码元，路径只引用最新创建轮并单次转
     const markdown = renderBoardMarkdown(projection)
     assert.ok(markdown.includes("docs/含\\|路径.md"))
     assert.ok(!markdown.includes("docs/含\\\\|路径.md"))
-    assert.ok(!markdown.includes(oldRev.seats[0].reportPath))
+    assert.ok(!projection.rows.find((r) => r.unitId === "u1").latestReviewReportPaths.includes(oldRev.seats[0].reportPath))
+    assert.deepEqual(projection.rows.find((r) => r.unitId === old.nodeId).latestReviewReportPaths, [oldRev.seats[0].reportPath])
     oldRev.createdRevision += 1
     assert.deepEqual((await projectBoard(task)).rows[0].latestReviewReportPaths, [oldRev.seats[0].reportPath])
   })

@@ -5,6 +5,7 @@ import path from "node:path"
 import test from "node:test"
 
 import { countConsecutiveFinalExpertRejections, hasValidNonAuthorReview, hasValidRegularReview, projectBoard, renderBoardMarkdown, reviewHistoryFacts } from "../runtime/board.mjs"
+import { finalScope } from "../runtime/review-policy.mjs"
 import { mutateTask, readTask } from "../runtime/store.mjs"
 import { createRuntimeTools } from "../runtime/tools.mjs"
 
@@ -1093,7 +1094,7 @@ test("审查节点冻结独立材料和正式裁决对象，祖先作者与换�
 })
 
 test("阶段终审只占用复核焦点；基线和专家桶接受风险分开冻结，改版仍回到焦点", async () => {
-  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, requests, snapshot }) => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, requests, snapshot, board }) => {
     await deliver(await run())
     const base = await review("final_expert")
     assert.deepEqual(base.inputs.baselineUnitIds, [])
@@ -1130,6 +1131,10 @@ test("阶段终审只占用复核焦点；基线和专家桶接受风险分开�
     assert.deepEqual(requests.at(-1).acceptedRiskItems, [{ ...third.targets.find((t) => t.unitId === "phase-b"), reviewId: second.reviewId, reason: "由 Lead 明示接受" }])
     assert.equal(requests.at(-1).recheckContext.anchorReviewId, second.reviewId)
     await submitSeat(third)
+    assert.equal((await board()).projection.finalExpertStatus, "stale", "只读风险项不是全局批准证据")
+    const beforeNoFocus = await snapshot()
+    await assert.rejects(() => review("final_expert"), { code: "FINAL_EXPERT_NOT_READY", message: /无待核验焦点包.*先提交新交付/ })
+    assert.deepEqual(await snapshot(), beforeNoFocus)
     await deliver(await run({ unitId: "phase-b" }))
     const revised = await review("final_expert")
     assert.deepEqual(revised.inputs.focusUnitIds, ["phase-b"])
@@ -1138,54 +1143,303 @@ test("阶段终审只占用复核焦点；基线和专家桶接受风险分开�
   })
 })
 
-test("按目标与审查桶记轮；延长累加、批量原子拒绝、专家批准单向截断普通桶", async () => {
-  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, snapshot }) => {
-    await invoke("tw-unit", { action: "add", unit: { id: "u2" } })
+test("风险包已硬停时无实质焦点原子拒发，不催交新交付", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, board, requests, scope }) => {
     await deliver(await run())
+    const reject = (round) => submitSeat(round, { verdict: "changes_requested", severityCounts: { p1: 1 } })
+    await reject(await review("expert", { reason: "核对范围争议" }))
+    const last = await review("expert")
+    await reject(last)
+    await invoke("tw-unit", { action: "decide", unitId: "u1", decision: { reviewId: last.reviewId, choice: "accept_risk" },
+      reason: "确认疑点只涉及约定外输入" })
+    await invoke("tw-unit", { action: "add", unit: { id: "u2" } })
+    await deliver(await run({ unitId: "u2" }))
+    const final = await review("final_expert")
+    assert.deepEqual(final.inputs.focusUnitIds, ["u2"])
+    await submitSeat(final)
+    assert.equal((await board()).projection.finalExpertStatus, "stale")
+    const dir = path.join(scope.projectRoot, ".team-work", "tasks", scope.taskId)
+    const originals = await Promise.all(["task.json", "history.jsonl"].map((f) => fsp.readFile(path.join(dir, f), "utf8")))
+    const launches = requests.length
+    await assert.rejects(() => review("final_expert", { force: true, reason: "测试强派" }), (e) => {
+      assert.equal(e.code, "FINAL_EXPERT_NOT_READY")
+      assert.match(e.message, /无待核验焦点包/)
+      assert.doesNotMatch(e.message, /先提交新交付/)
+      return true
+    })
+    assert.equal(requests.length, launches)
+    assert.deepEqual(await Promise.all(["task.json", "history.jsonl"].map((f) => fsp.readFile(path.join(dir, f), "utf8"))), originals)
+  })
+})
+
+test("专家末轮预占拒绝再审，但不拦 Owner；零必审可显式批准可选包", async (t) => {
+  await t.test("在途返工", async () => withReviewFixture(async ({ run, deliver, review, submitSeat, hooks, board }) => {
+    await deliver(await run())
+    const first = await review("expert", { reason: "核验接口" })
+    await submitSeat(first, { verdict: "changes_requested", severityCounts: { p1: 1 } })
+    let owner
+    const duringLaunch = async () => {
+      const alert = (await board()).projection.alerts.find((a) => a.code === "review_limit")
+      assert.match(alert.message, /末轮专家复审已在途.*等待在途审查收口/)
+      assert.doesNotMatch(alert.message, /先修根因|action:"decide"|可升级 expert/)
+      await assert.rejects(() => review("single", { fresh: true }), { code: "REVIEW_LIMIT_REACHED", message: /专家桶已累计打回 1 轮、在途 1 轮.*等待在途审查收口/ })
+      owner = await run()
+    }
+    hooks.beforeReviewReceipt = duringLaunch
+    const pending = await review("expert", { fresh: true })
+    assert.ok(owner?.attemptId)
+    await submitSeat(pending, { status: "blocked" })
+    await deliver(owner)
+  }))
+  await t.test("显式可选目标", async () => withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, board }) => {
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", unit: { id: "notes", kind: "research", station: "builder" } })
+    await deliver(await run({ unitId: "notes" }))
+    assert.equal((await board()).projection.finalExpertStatus, "none")
+    await assert.rejects(() => review("final_expert"), { code: "FINAL_EXPERT_NOT_READY" })
+    const explicit = await review("final_expert", { targetUnitIds: ["notes"] })
+    await submitSeat(explicit)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+  }))
+})
+
+test("零必审点名仍逐包取证：风险上下文和先建晚交不能变为批准", async (t) => {
+  for (const risk of [true, false]) await t.test(risk ? "风险混合" : "旧席晚交", () => withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, board, snapshot }) => {
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    const targetUnitIds = ["a", "b"]
+    for (const id of targetUnitIds) {
+      await invoke("tw-unit", { action: "add", unit: { id, kind: "research", station: "builder" } })
+      await deliver(await run({ unitId: id }))
+    }
+    const a = { targetUnitIds: ["a"] }
+    const reject = (round) => submitSeat(round, { verdict: "changes_requested", severityCounts: { p1: 1 } })
+    let pending
+    if (risk) {
+      await reject(await review("expert", a))
+      const last = await review("expert", a)
+      await reject(last)
+      await invoke("tw-unit", { action: "decide", unitId: "a", decision: { reviewId: last.reviewId, choice: "accept_risk" }, reason: "已确认仅余约定外风险" })
+    } else pending = await review("single", a)
+    const final = await review("final_expert", { targetUnitIds })
+    assert.deepEqual(final.inputs.focusUnitIds, risk ? ["b"] : targetUnitIds)
+    await submitSeat(final)
+    if (pending) {
+      assert.equal((await board()).projection.finalExpertStatus, "approved")
+      await reject(pending)
+    }
+    assert.equal((await board()).projection.finalExpertStatus, "stale")
+    if (risk) {
+      const before = await snapshot()
+      await assert.rejects(() => review("final_expert", { targetUnitIds }), { code: "FINAL_EXPERT_NOT_READY", message: /无待核验焦点包/ })
+      assert.deepEqual(await snapshot(), before)
+    }
+  }))
+})
+
+test("同节点专家可裁决普通报告，但下轮不得重新冻结已替换的来源", async (t) => {
+  for (const [mode, sameNode, rejected] of [["expert", true, false], ["final_expert", true, true],
+    ["expert", false, false], ["final_expert", false, false]]) {
+    await t.test(`${mode} / ${sameNode ? "同节点" : "独立节点"}`, () => withReviewFixture(async ({ run, deliver, submitSeat, invoke, requests, board, snapshot, review }) => {
+      await deliver(await run())
+      const add = (id) => invoke("tw-unit", { action: "add", unit: { id, kind: "review", dependsOn: ["u1"] } })
+      await add("g")
+      if (!sameNode) await add("expert-node")
+      const dispatch = async (unitId, mode, options = {}) => (await invoke("tw-dispatch", { action: "review", unitId, mode, fresh: true, ...options })).review
+      const original = await dispatch("g", "single")
+      await submitSeat(original, { reportMarkdown: "# 普通审查证据" })
+      const evidence = (await snapshot()).reviews[original.reviewId].seats[0]
+      const failed = await dispatch("g", "single", { focus: "拒启" })
+      assert.equal(failed.seats[0].status, "failed")
+      const expertNode = sameNode ? "g" : "expert-node"
+      const expert = await dispatch(expertNode, mode)
+      assert.deepEqual(expert.inputs.reportRefs.map((r) => [r.reviewId, r.reportPath, r.reportDigest]),
+        [[original.reviewId, evidence.reportPath, evidence.reportDigest]])
+      assert.ok(requests.at(-1).excludedSessionIds.includes(evidence.sessionKey))
+      await submitSeat(expert, rejected ? { verdict: "changes_requested", severityCounts: { p1: 1 } } : {})
+      assert.equal((await board()).projection.finalExpertStatus, rejected ? "changes_requested" : "approved")
+      const next = await dispatch(expertNode, mode)
+      assert.deepEqual(next.inputs.reportRefs.map((r) => r.reviewId), sameNode ? [] : [original.reviewId])
+      await submitSeat(next)
+      assert.equal((await board()).projection.finalExpertStatus, "approved")
+      await invoke("tw-unit", { action: "add", unit: { id: "u2" } })
+      await deliver(await run({ unitId: "u2" }))
+      const incremental = await review("final_expert", { fresh: true })
+      assert.deepEqual(incremental.inputs.baselineUnitIds, ["u1"])
+      assert.deepEqual(incremental.inputs.focusUnitIds, ["u2"])
+      if (!sameNode && mode === "expert") {
+        await submitSeat(incremental)
+        const partial = await dispatch("g", "single", { stations: ["reviewer", "reviewer"] })
+        await submitSeat(partial, { reportMarkdown: "# 新一轮有效席" })
+        await submitSeat(partial, { status: "blocked" }, 1)
+        const state = await snapshot()
+        assert.equal(reviewHistoryFacts(state, state.reviews[partial.reviewId]).partial, true)
+        assert.equal(state.reviews[next.reviewId].stale, true)
+        assert.equal((await board()).projection.finalExpertStatus, "stale")
+        const recomputed = await review("final_expert", { fresh: true })
+        assert.deepEqual(recomputed.inputs.reportRefs.map((r) => r.reviewId), [partial.reviewId])
+      }
+    }))
+  }
+})
+
+test("普通在途先等待，等结算后才能给专家末轮分诊", async (t) => {
+  for (const count of [0, 1]) await t.test(`普通 ${count}+1`, () => withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, board }) => {
+    await deliver(await run())
+    await invoke("tw-unit", { action: "finish", unitId: "u1" })
+    const reject = (round) => submitSeat(round, { verdict: "changes_requested", severityCounts: { p1: 1 } })
+    if (count) await reject(await review("single"))
+    const pending = await review("single", { fresh: true })
+    await reject(await review("expert", { reason: "裁决共同根因" }))
+    const view = (await board()).projection
+    const noNudge = /先修根因|action:"decide"|可升级 expert|定向修复后复验|仅剩 1 次专家复审额度/
+    for (const code of ["review_limit", "open_critical_findings", "final_expert_pending"]) {
+      const alerts = view.alerts.filter((a) => a.code === code)
+      assert.ok(alerts.length)
+      for (const { message } of alerts) {
+        assert.match(message, /等待在途审查收口/)
+        assert.doesNotMatch(message, noNudge)
+      }
+    }
+    if (count) await assert.rejects(() => review("single", { fresh: true }), (e) => {
+      assert.equal(e.code, "REVIEW_LIMIT_REACHED")
+      assert.match(e.message, /普通桶已累计打回 1 轮、在途 1 轮.*等待在途审查收口/)
+      assert.doesNotMatch(e.message, noNudge)
+      return true
+    })
+    else {
+      // 0+1 可继续派审；只提示等待，不把提示当拒发门禁。
+      const allowed = await review("single", { fresh: true })
+      await submitSeat(allowed, { status: "blocked" })
+    }
+    await submitSeat(pending, { status: "blocked" })
+    assert.match((await board()).projection.alerts.find((a) => a.code === "review_limit").message, /仅剩 1 次专家复审额度/)
+  }))
+})
+
+test("联合告警按包分离等待与分诊，不把无在途包的动作发给在途包", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, board, amend }) => {
+    await invoke("tw-unit", { action: "add", unit: { id: "u2" } })
+    const targetUnitIds = ["u1", "u2"]
+    for (const unitId of targetUnitIds) {
+      await deliver(await run({ unitId }))
+      await invoke("tw-unit", { action: "finish", unitId })
+    }
+    const shared = await review("single", { targetUnitIds })
+    await submitSeat(shared, { verdict: "changes_requested", affectedUnitIds: targetUnitIds, severityCounts: { p1: 1 } })
+    const pending = await review("expert")
+    await amend((t) => { t.units.u1.reworkCount = 2 })
+    const view = (await board()).projection
+    const related = view.alerts.filter((a) => a.code === "open_critical_findings" && a.reviewId === shared.reviewId)
+    assert.deepEqual(related.map((a) => a.unitIds), [["u1"], ["u2"]])
+    const noNudge = /先修根因|action:"decide"|可升级 expert|定向修复后复验/
+    for (const alert of [related[0], view.alerts.find((a) => a.code === "rework_high"), view.alerts.find((a) => a.code === "final_expert_pending")]) {
+      assert.match(alert.message, /包 u1.*等待在途审查收口/)
+      assert.doesNotMatch(alert.message, noNudge)
+    }
+    assert.match(related[1].message, /影响包：u2.*定向修复后复验/)
+    assert.doesNotMatch(related[1].message, /等待在途审查收口/)
+    await submitSeat(pending, { status: "blocked" })
+    const after = (await board()).projection.alerts.find((a) => a.code === "open_critical_findings" && a.reviewId === shared.reviewId)
+    assert.deepEqual(after.unitIds, targetUnitIds)
+    assert.match(after.message, /定向修复后复验/)
+  })
+})
+
+test("有效显式终审未通过时兜底不把局部专家当作等效动作", async (t) => {
+  for (const status of ["failed", "changes_requested"]) await t.test(status, () => withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, board }) => {
+    await deliver(await run())
+    await invoke("tw-unit", { action: "finish", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", unit: { id: "notes", kind: "research", station: "builder" } })
+    await deliver(await run({ unitId: "notes" }))
+    assert.match((await board()).projection.alerts.find((a) => a.code === "final_expert_pending").message, /补齐 expert/)
+    const final = await review("final_expert", { targetUnitIds: ["u1", "notes"] })
+    await submitSeat(final, status === "failed" ? { status: "blocked" }
+      : { verdict: "changes_requested", affectedUnitIds: ["notes"], severityCounts: { p1: 1 } })
+    const local = await review("expert", { reason: "核验其它交付" })
+    await submitSeat(local)
+    const view = (await board()).projection
+    assert.equal(view.finalExpertStatus, status)
+    const alert = view.alerts.find((a) => a.code === "final_expert_pending")
+    assert.match(alert.message, /处理原终审结论.*重派显式 final_expert/)
+    assert.doesNotMatch(alert.message, /补齐 expert/)
+  }))
+})
+
+test("专家派发安全继承参考路径，显式路径仍严查，瞬态数据不进入账本", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, scope, requests, snapshot, amend }) => {
+    const root = scope.projectRoot
+    await deliver(await run())
+    await fsp.mkdir(path.join(root, "docs"), { recursive: true })
+    await fsp.writeFile(path.join(root, "docs/design.md"), "# 设计\n")
+    await fsp.writeFile(path.join(root, "docs/constraints.md"), "# 约束\n")
+    await fsp.symlink("design.md", path.join(root, "docs/link.md"))
+    await fsp.symlink("../..", path.join(root, "docs/out"))
+    await amend((t) => { t.units.u1.contextFiles = ["docs/design.md", "docs/design.md", "docs/constraints.md",
+      "docs/missing.md", "docs", "docs/link.md", "docs/out/hidden.md", "../escape.md", 42] })
+    const before = await snapshot()
+    for (const [file, code] of [["docs/missing.md", "ARTIFACT_MISSING"], ["../escape.md", "ARTIFACT_PATH_ESCAPE"],
+      ["docs/link.md", "ARTIFACT_PATH_ESCAPE"], ["docs", "ARTIFACT_NOT_FILE"]]) {
+      await assert.rejects(() => review("expert", { reason: "直接核验", contextFiles: [file] }), { code })
+    }
+    assert.equal(requests.length, 0)
+    assert.deepEqual(await snapshot(), before)
+    const round = await review("expert", { reason: "直接核验", contextFiles: ["docs/design.md"] })
+    const req = requests.at(-1)
+    assert.deepEqual(req.contextFiles, ["docs/design.md", "docs/constraints.md"])
+    assert.deepEqual(Object.keys(round.inputs.contextDigest), req.contextFiles)
+    assert.deepEqual(req.expertRoundContext.units.map((u) => [u.unitId, u.round, u.isFinalRound]), [["u1", 1, false]])
+    await submitSeat(round)
+    const dir = path.join(root, ".team-work", "tasks", scope.taskId)
+    for (const name of ["task.json", "history.jsonl"]) {
+      assert.doesNotMatch(await fsp.readFile(path.join(dir, name), "utf8"), /"(?:expertRoundContext|recheckContext|anchors|coveredFocusUnitIds)"\s*:/)
+    }
+  })
+})
+
+test("按目标与审查桶记轮；普通桶固定两轮、批量原子拒绝、专家批准单向截断普通桶", async () => {
+  await withReviewFixture(async ({ run, deliver, review, submitSeat, invoke, snapshot, amend, board }) => {
+    await invoke("tw-unit", { action: "add", unit: { id: "u2" } })
+    await deliver(await run(), { changedFiles: ["src/shared.mjs"] })
     await deliver(await run({ unitId: "u2" }))
     const full = { targetUnitIds: ["u1", "u2"] }
-    const reject = (round) => submitSeat(round, { verdict: "changes_requested", affectedUnitIds: ["u1"] })
+    const reject = (round) => submitSeat(round, { verdict: "changes_requested", affectedUnitIds: ["u1"], severityCounts: { p1: 2 } })
     for (const mode of ["single", "cross"]) await reject(await review(mode, full))
     const scoped = await snapshot()
     await assert.rejects(() => review("single", { ...full, fresh: true }), { code: "REVIEW_LIMIT_REACHED" })
     assert.deepEqual(await snapshot(), scoped)
     await submitSeat(await review("single", { targetUnitIds: ["u2"] }))
-    await deliver(await run()) // 普通桶到限不拦 Owner；新交付也不清掉打回次数。
-    await assert.rejects(() => review("single"), { code: "REVIEW_LIMIT_REACHED" })
+    // 普通桶到限不拦 Owner；新交付也不清掉打回次数。
+    await deliver(await run(), { changedFiles: ["src/shared.mjs", "src/once.mjs"] })
     const decide = (decision, reason = "定向处理审查链") => invoke("tw-unit", { action: "decide", decision, reason })
     for (const [decision, reason] of [[[], "原因"], [{ reviewId: "rev-002", choice: "reset" }, "原因"],
-      [{ reviewId: "rev-002", choice: "extend", unitId: "u1" }, "原因"], [{ reviewId: "rev-002", choice: "extend" }, " "]]) {
-      await assert.rejects(() => decide(decision, reason), { code: "INVALID_PARAMS" })
+      [{ reviewId: "rev-002", choice: "accept_risk", unitId: "u1" }, "原因"], [{ reviewId: "rev-002", choice: "pause" }, " "]]) {
+      await assert.rejects(() => decide(decision, reason), { code: "INVALID_PARAMS", message: /accept_risk\|pause/ })
     }
-    const firstExtension = await decide({ reviewId: "rev-002", choice: "extend" })
-    assert.deepEqual(firstExtension.reviewChains, [{ unitId: "u1", bucket: "regular", count: 2, extension: 1 }])
-    assert.match(firstExtension.message, /累计打回 2 轮、累计延长 1 次/)
-    assert.equal(firstExtension.warning, undefined)
-    const third = await review("single")
-    await assert.rejects(() => review("single", { fresh: true }), (err) => {
+    await assert.rejects(() => decide({ reviewId: "rev-002", choice: "extend" }), { code: "INVALID_PARAMS", message: /accept_risk\|pause/ })
+    await amend((t) => { t.reviews["rev-002"].decisions = [{ unitId: "u1", bucket: "regular", choice: "extend" }] })
+    const afterLegacy = await snapshot()
+    const trend = /rev-001\(0P0\/2P1，按席位\/轮次口径\) → rev-002\(0P0\/2P1，按席位\/轮次口径\)/
+    await assert.rejects(() => review("single"), (err) => {
       assert.equal(err.code, "REVIEW_LIMIT_REACHED")
-      assert.match(err.message, /累计打回 2 轮、已延长 1 次、在途 1 轮，当前上限 3.*accept_risk.*pause/)
-      assert.doesNotMatch(err.message, /extend/)
+      assert.deepEqual(err.details, [{ unitId: "u1", bucket: "regular", count: 2, limit: 2, inFlight: 0, latestReviewId: "rev-002" }])
+      assert.match(err.message, /固定上限 2.*契约内真实阻塞.*accept_risk.*pause.*可升级 expert.*force 无效/)
+      assert.match(err.message, trend)
+      assert.match(err.message, /连续修改热点：src\/shared\.mjs；累计耗时 \d+m/)
+      assert.doesNotMatch(err.message, /extend|已延长|once\.mjs/)
       return true
     })
-    await reject(third)
-    await assert.rejects(() => review("single"), (err) => err.code === "REVIEW_LIMIT_REACHED" &&
-      /累计打回 3 轮、已延长 1 次、在途 0 轮，当前上限 3.*accept_risk.*pause.*extend.*可升级 expert/.test(err.message))
-    const secondExtension = await decide({ reviewId: third.reviewId, choice: "extend" })
-    assert.deepEqual(secondExtension.reviewChains, [{ unitId: "u1", bucket: "regular", count: 3, extension: 2 }])
-    assert.match(secondExtension.message, /累计打回 3 轮、累计延长 2 次/)
-    assert.match(secondExtension.warning, /旧反例关闭不等于整体收敛.*停止逐例修补.*换更简抽象.*accept_risk.*pause/)
-    const fourth = await review("single")
-    await reject(fourth)
-    await assert.rejects(() => review("single"), (err) => err.code === "REVIEW_LIMIT_REACHED" && /累计打回 4 轮、已延长 2 次、在途 0 轮，当前上限 4/.test(err.message))
+    const limitAlert = (await board()).projection.alerts.find((alert) => alert.code === "review_limit" && alert.unitId === "u1")
+    assert.match(limitAlert.message, trend)
+    assert.match(limitAlert.message, /连续修改热点：src\/shared\.mjs；累计耗时 \d+m/)
+    assert.deepEqual(await snapshot(), afterLegacy)
 
-    const expert = await review("expert", { reason: "升级独立裁决" })
+    const expert = await review("expert")
+    assert.match((await board()).projection.alerts.find((a) => a.code === "review_limit" && a.unitId === "u1").message,
+      /专家审查已在途 1 轮.*专家桶已打回 0\/2 轮，普通桶已打回 2\/2 轮.*等待在途审查收口/)
+    // 升级首轮在途的看板动作是等待，但专家桶 0+1 尚未触限。
+    await assert.rejects(() => review("single", { fresh: true }), { code: "REVIEW_LIMIT_REACHED", message: /普通桶已累计打回 2 轮、在途 0 轮.*等待在途审查收口/ })
     await reject(expert)
-    const final = await review("final_expert")
-    await reject(final)
-    await assert.rejects(() => run({ force: true, reason: "不能越过专家桶" }), { code: "REVIEW_LIMIT_REACHED" })
-    await decide({ reviewId: final.reviewId, choice: "extend" })
-    await submitSeat(await review("expert", { reason: "按批准额度复核" }))
+    await submitSeat(await review("expert"))
     assert.equal((await review("single")).mode, "single")
   })
 })
@@ -1255,15 +1509,19 @@ test("常规与局部专家按模式和全覆盖选席，超集续审使用会�
   })
 })
 
-test("首次全局终审不复用同席数局部专家，新增结案修复包后仍续终审原席", async () => {
+test("首次全局终审可续局部专家，fresh 冷开，新增结案修复包仍优先续终审席", async () => {
   await withReviewFixture(async ({ run, deliver, dispatchReview, submitSeat, requests, invoke }) => {
     await deliver(await run())
     const local = await dispatchReview("expert", { reason: "局部裁决" })
     await submitSeat(local.review)
     await invoke("tw-unit", { action: "finish", unitId: "u1" })
     const first = await dispatchReview("final_expert")
-    assertNewReview(first, requests.at(-1), local.review)
+    assertAutoReview(first, local.review)
+    assert.deepEqual(requests.at(-1).focusUnitIds, ["u1"])
     await submitSeat(first.review, { verdict: "changes_requested", severityCounts: { p0: 0, p1: 1, p2: 0 } })
+    const fresh = await dispatchReview("expert", { fresh: true })
+    assertNewReview(fresh, requests.at(-1), first.review)
+    await submitSeat(fresh.review, { status: "blocked" })
     await invoke("tw-unit", { action: "add", unit: {
       id: "fix-u", kind: "fix", focus: "修复终审发现", writeScope: ["fix/"], fixesReviewIds: [first.review.reviewId],
     } })
@@ -1275,7 +1533,7 @@ test("首次全局终审不复用同席数局部专家，新增结案修复包�
   })
 })
 
-test("跨子集最近实例失败或换成局部专家后，不回用旧轮已完成席位", async (t) => {
+test("跨子集最近实例失败不回用，健康实例可跨专家模式自动续派", async (t) => {
   for (const scenario of ["退出未交卷", "阻塞交卷", "显式转局部专家"]) {
     await t.test(scenario, () => withReviewFixture(async ({ scope, rt, run, deliver, dispatchReview, submitSeat, snapshot, requests, invoke }) => {
       await deliver(await run())
@@ -1288,9 +1546,9 @@ test("跨子集最近实例失败或换成局部专家后，不回用旧轮已�
       const first = await dispatchReview(mode, all)
       await submitSeat(first.review)
       const subset = changedMode
-        ? await dispatchReview("expert", { reason: "局部裁决", followupReviewId: first.review.reviewId })
+        ? await dispatchReview("expert", { reason: "局部裁决" })
         : await dispatchReview("single")
-      if (!changedMode) assertAutoReview(subset, first.review)
+      assertAutoReview(subset, first.review)
       const { sessionKey, attemptId } = subset.review.seats[0]
       assert.equal(sessionKey, first.review.seats[0].sessionKey)
       if (scenario === "退出未交卷") {
@@ -1308,7 +1566,10 @@ test("跨子集最近实例失败或换成局部专家后，不回用旧轮已�
       assert.equal(state.attempts[attemptId].transportState, scenario === "退出未交卷" ? "failed" : "settled")
       if (scenario === "退出未交卷") assert.equal(state.attempts[attemptId].failureCode, "NO_SUBMISSION")
       const next = await dispatchReview(mode, all)
-      assertNewReview(next, requests.at(-1), first.review)
+      if (changedMode) {
+        assertAutoReview(next, first.review)
+        assert.equal(requests.at(-1).seats[0].prevAttemptId, attemptId)
+      } else assertNewReview(next, requests.at(-1), first.review)
     }))
   }
 })
@@ -1460,9 +1721,12 @@ test("局部专家事前门禁无残留；结案未审告警不限模式，理�
     const finish = await invoke("tw-unit", { action: "finish", unitId: "u1" })
     for (const alerts of [finish.alerts, (await board()).projection.alerts]) {
       assert.equal(alerts.some((a) => a.code === "unreviewed_done"), false)
-      assert.equal(alerts.filter((a) => a.code === "final_expert_pending").length, 1)
+      assert.equal(alerts.filter((a) => a.code === "final_expert_pending").length, 0)
     }
-    assert.match(finish.markdown, /final_expert_pending/)
+    assert.match((await board()).markdown, /全局专家终审：approved/)
+    assert.equal((await board()).projection.finalExpertReviewId, expert.reviewId)
+    await assert.rejects(() => review("expert"), { code: "EXPERT_REVIEW_REQUIRES_REASON" })
+    await deliver(await run({ force: true, reason: "交付新版" }))
     await assert.rejects(() => review("expert"), { code: "EXPERT_REVIEW_REQUIRES_REASON" })
 
     const regular = await review("cross")
@@ -1472,7 +1736,9 @@ test("局部专家事前门禁无残留；结案未审告警不限模式，理�
     await submitSeat(regular, { verdict: "changes_requested" })
     for (const mode of ["single", "cross"]) {
       await amend((task) => { task.reviews[regular.reviewId].mode = mode })
-      assert.equal((await review("expert")).mode, "expert")
+      const allowed = await review("expert")
+      assert.equal(allowed.mode, "expert")
+      await submitSeat(allowed, { status: "blocked" })
       assert.equal((await snapshot()).reviews[regular.reviewId].mode, mode)
     }
     await amend((task) => { task.reviews[regular.reviewId].stale = true })
@@ -1605,7 +1871,7 @@ test("终审目标、租约和在途 owner 必须在锁内同时就绪", async (
 test("终审六态按优先表派生；新结案、返工和新版交付正确增减提醒", async () => {
   await withReviewFixture(async ({ run, deliver, review, submitSeat, snapshot, invoke, board, requests }) => {
     await deliver(await run())
-    const local = await review("expert", { reason: "局部裁决" })
+    const local = await review("single")
     await submitSeat(local, { reportMarkdown: "局部审查报告" })
     const finish = await invoke("tw-unit", { action: "finish", unitId: "u1" })
     assert.ok(finish.alerts.some((a) => a.code === "final_expert_pending"))
@@ -1687,7 +1953,7 @@ test("终审发现 P0/P1 不视为已接受风险，返工并通过新终审后�
     assert.equal(alert?.severity, "warning")
     assert.equal(alert.riskAccepted, false)
     assert.deepEqual(alert.unitIds, ["u1"])
-    assert.match(alert.message, /定向修复后复验.*tw-unit\(decide\).*明示接受风险/)
+    assert.match(alert.message, /仅剩 1 次专家复审额度.*共同根因一次修透.*tw-unit\(action:"decide".*accept_risk/)
     assert.doesNotMatch(alert.message, /force\s*:|tw-dispatch run|tw-unit\(finish\)|续派或重派|结案后重新/)
     assert.ok(markdown.includes(alert.message))
 
@@ -1695,7 +1961,7 @@ test("终审发现 P0/P1 不视为已接受风险，返工并通过新终审后�
     assert.notEqual(revised.deliveryId, original.deliveryId)
     const revisedView = (await board()).projection
     assert.equal(revisedView.alerts.some(isFinding), true)
-    assert.match(revisedView.alerts.find((a) => a.code === "final_expert_pending").message, /覆盖当前必审范围/)
+    assert.match(revisedView.alerts.find((a) => a.code === "final_expert_pending").message, /仅剩 1 次专家复审额度/)
     assert.ok(revisedView.alerts.some((a) => a.code === "review_stale" && a.reviewId === finding.reviewId))
     const clean = await review("final_expert")
     assert.deepEqual(clean.targets, [{ unitId: "u1", deliveryId: revised.deliveryId }])
@@ -1779,7 +2045,6 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
     await assert.rejects(() => dispatchReview("cross", { fresh: true, targetUnitIds: ids }), { code: "NO_DELIVERY_TO_REVIEW" })
     assert.deepEqual(await snapshot(), before)
     await amend((t) => { t.units.u1.status = "reviewing" })
-    await invoke("tw-unit", { action: "decide", decision: { reviewId: anchor.reviewId, choice: "extend" }, reason: "允许已存在待核轮时继续复验" })
     const regularRecheck = await dispatchReview("cross", { fresh: true, targetUnitIds: ids })
     assert.deepEqual(requests.at(-1).recentReviewReports, [])
     assert.deepEqual(requests.at(-1).recheckContext, {
@@ -1805,12 +2070,13 @@ test("复验只取同族相交的有效历史轮，按数字序合并期间交�
     })
     await dispatchReview("expert", { reason: "重新首审", fresh: true })
     assert.equal(requests.at(-1).recheckContext, null, "过期干净批准仍截断旧打回")
+    await amend((t) => { t.reviews[anchor.reviewId].seats[0].submittedRevision = 1001 })
     await dispatchReview("single", { fresh: true })
-    assert.deepEqual(requests.at(-1).recheckContext.unitChanges[0].changedFiles, ["src/b", "src/shared"], "排除 del-999，包含 del-1000")
+    assert.deepEqual(requests.at(-1).recheckContext.unitChanges[0].changedFiles, ["src/b", "src/shared"], "晚交普通打回仍在，排除 del-999，包含 del-1000")
   })
 })
 
-test("终审仅按有效打回轮计数，force 不绕过门禁，明示延长后才复验", async () => {
+test("终审仅按有效打回轮计数，1/2 分诊、预占纯等待，2/2 连 force 也不绕过", async () => {
   await withReviewFixture(async ({ run, deliver, review, submitSeat, amend, snapshot, board, invoke, requests }) => {
     await deliver(await run())
     await amend((t) => { t.units.u1.reworkCount = 2 })
@@ -1821,36 +2087,36 @@ test("终审仅按有效打回轮计数，force 不绕过门禁，明示延长�
     await amend((t) => { t.reviews[first.reviewId].seats[0].invalidatedReason = "作废" })
     assert.match((await alert("rework_high")).message, /实际审查结论分诊/)
     await amend((t) => { delete t.reviews[first.reviewId].seats[0].invalidatedReason })
-    assert.match((await alert("rework_high")).message, /实际审查结论分诊/)
-    assert.doesNotMatch((await alert("rework_high")).message, /mode="expert"/)
+    assert.match((await alert("rework_high")).message, /专家审查已累计打回 1\/2 轮.*共同根因一次修透.*accept_risk.*pause/)
+    assert.doesNotMatch((await alert("rework_high")).message, /可升级 expert/)
     assert.equal(countConsecutiveFinalExpertRejections(await snapshot()), 1)
     assert.equal(failed.seats[0].status, "failed")
-    const second = await review("final_expert", { fresh: true, stations: ["expert", "expert"] })
-    for (const index of [0, 1]) await submitSeat(second, { verdict: "changes_requested" }, index)
-    assert.equal(countConsecutiveFinalExpertRejections(await snapshot()), 2)
     const critical = await alert("open_critical_findings")
     assert.equal(critical.severity, "warning")
     assert.equal(critical.riskAccepted, false)
-    assert.match(critical.message, /累计打回 2 轮、已延长 0 次.*契约内真实阻塞.*tw-unit.*decide.*accept_risk.*pause.*extend.*force 无效/)
+    assert.match(critical.message, /专家审查已累计打回 1\/2 轮（仅剩 1 次专家复审额度）.*rev-001\(1P0\/0P1\).*共同根因.*契约内真实阻塞.*accept_risk.*pause.*force 无效/)
     assert.doesNotMatch(critical.message, /force\s*:|续派或重派|直接发起/)
-    assert.match((await alert("final_expert_pending")).message, /2.*tw-unit.*decide/)
+    assert.match((await alert("final_expert_pending")).message, /1\/2.*tw-unit.*decide/)
     const frozen = await snapshot()
-    const beforeLaunches = requests.length
-    for (const operation of [() => review("final_expert", { fresh: true, force: true, reason: "不绕过" }), () => run({ force: true, reason: "不绕过" }), () => review("single")]) {
-      await assert.rejects(operation, (err) => err.code === "REVIEW_LIMIT_REACHED" &&
-        /累计打回 2 轮、已延长 0 次、在途 0 轮，当前上限 2.*契约内真实阻塞.*accept_risk.*pause.*extend.*force 无效/.test(err.message))
-    }
-    assert.deepEqual(await snapshot(), frozen)
-    assert.equal(requests.length, beforeLaunches)
     const decide = (reviewId, choice, reason = "锁内记录本轮决定") => invoke("tw-unit", { action: "decide", decision: { reviewId, choice }, reason })
-    await assert.rejects(() => decide(first.reviewId, "extend"), { code: "INVALID_STATE" })
-    assert.match((await decide(second.reviewId, "pause")).message, /请示用户/)
-    await decide(second.reviewId, "extend")
+    await assert.rejects(() => decide(first.reviewId, "extend"), { code: "INVALID_PARAMS" })
+    assert.match((await decide(first.reviewId, "pause")).message, /保留当前已交卷的最佳交付.*核实停写.*已完成成果、未决卡点及可选方案.*结束本轮等待用户裁决/)
     const afterDecision = await snapshot()
-    assert.equal((await decide(second.reviewId, "extend", "理由变化也不能新增一轮")).idempotent, true)
-    assert.deepEqual(await snapshot(), afterDecision)
+    for (const key of ["units", "reviews", "deliveries", "writeLeases"]) assert.deepEqual(afterDecision[key], frozen[key])
     const clean = await review("final_expert", { fresh: true })
     assert.match((await alert("final_expert_pending")).message, /等待本轮终审/)
+    const noNudge = /先修根因|action:"decide"|可升级 expert|定向修复后复验/
+    for (const code of ["rework_high", "open_critical_findings", "final_expert_pending"]) {
+      assert.match((await alert(code)).message, /等待.*收口/)
+      assert.doesNotMatch((await alert(code)).message, noNudge)
+    }
+    for (const mode of ["expert", "final_expert", "single"]) await assert.rejects(() => review(mode, { fresh: true }), (e) => {
+      assert.equal(e.code, "REVIEW_LIMIT_REACHED")
+      assert.deepEqual(e.details, [{ unitId: "u1", bucket: "expert", count: 1, limit: 2, inFlight: 1, latestReviewId: first.reviewId }])
+      assert.match(e.message, /累计打回 1 轮、在途 1 轮，固定上限 2.*等待在途审查收口/)
+      assert.doesNotMatch(e.message, noNudge)
+      return true
+    })
     await submitSeat(clean)
     const task = await snapshot()
     assert.equal(countConsecutiveFinalExpertRejections(task), 0)
@@ -1858,6 +2124,26 @@ test("终审仅按有效打回轮计数，force 不绕过门禁，明示延长�
     task.reviews[clean.reviewId].stale = true
     assert.equal(countConsecutiveFinalExpertRejections(task), 0)
     assert.ok((await projectBoard(task)).alerts.some((a) => a.code === "open_critical_findings"), "过期干净批准截断历史计数，但不消解当前发现")
+    await deliver(await run())
+    await submitSeat(await review("final_expert"), { verdict: "changes_requested", severityCounts: { p1: 1 } })
+    const second = await review("final_expert", { fresh: true, stations: ["expert", "expert"] })
+    await submitSeat(second, { verdict: "changes_requested", severityCounts: { p1: 1 } })
+    assert.equal(countConsecutiveFinalExpertRejections(await snapshot()), 1, "未收口不计轮")
+    await submitSeat(second, { verdict: "changes_requested" }, 1)
+    assert.equal(countConsecutiveFinalExpertRejections(await snapshot()), 2)
+    assert.match((await alert("final_expert_pending")).message, /累计打回 2 轮，固定上限 2.*打回趋势.*均已硬停/)
+    const capped = await snapshot()
+    const beforeLaunches = requests.length
+    for (const operation of [() => review("final_expert", { fresh: true, force: true, reason: "不绕过" }), () => run({ force: true, reason: "不绕过" }), () => review("single")]) {
+      await assert.rejects(operation, (e) => {
+        assert.equal(e.code, "REVIEW_LIMIT_REACHED")
+        assert.match(e.message, /累计打回 2 轮、在途 0 轮，固定上限 2.*均已硬停.*accept_risk.*pause.*force 无效/)
+        assert.doesNotMatch(e.message, /先修根因|可升级 expert/)
+        return true
+      })
+    }
+    assert.deepEqual(await snapshot(), capped)
+    assert.equal(requests.length, beforeLaunches)
   })
 })
 
@@ -2266,5 +2552,198 @@ test("tw-board 投影三分支：合并模型、折叠旧目录、显示作者�
     const page = await rt.executeTool("tw-board", { ...query, offset: 2, limit: 5 })
     assert.match(page.markdown.split("\n")[0], /偏移 2.*offset=7/)
     assert.ok(page.markdown.endsWith("\n\n" + body.slice(2, 7)))
+  })
+})
+
+test("终审 finalScope 生命周期：已承接只读前置设计默认排除、显式点名兼容、D1->I2->approved->D3->I4 与先写后空交/强跑先交", async () => {
+  await withReviewFixture(async ({ scope, run, deliver, review, submitSeat, snapshot, board, requests, invoke }) => {
+    // 清理默认 u1 以便构建干净的只读前置设计 -> 审查节点 -> 实施包拓扑
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "d0", kind: "design", title: "只读前置设计", focus: "输出方案报告" },
+      { id: "rev-d0", kind: "review", title: "设计审查", focus: "审设计", dependsOn: ["d0"] },
+      { id: "impl", kind: "code", title: "编码实施", focus: "按设计实施", writeScope: ["src/"], dependsOn: ["rev-d0"] },
+    ] })
+
+    // 阶段一：仅 d0 交卷，impl 仍在 waitingIds，纯设计阶段终审绝不排空
+    const d0First = await run({ unitId: "d0" })
+    await deliver(d0First, { reportMarkdown: "# D1 方案正文" })
+    const stage1 = await review("final_expert")
+    assert.deepEqual(stage1.targets.map((t) => t.unitId), ["d0"])
+    await submitSeat(stage1)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+
+    // 完成设计审查后，impl 交卷 I2（晚于 D1）
+    const d0Review = await invoke("tw-dispatch", { action: "run", unitId: "rev-d0" })
+    await submitSeat(d0Review.review)
+    const implI2 = await run({ unitId: "impl" })
+    await fsp.mkdir(path.join(scope.projectRoot, "src"), { recursive: true })
+    await fsp.writeFile(path.join(scope.projectRoot, "src/app.mjs"), "export const v = 1\n")
+    await deliver(implI2, { changedFiles: ["src/app.mjs"] })
+
+    // 1. 自动终审仅覆盖 impl，排除已承接的只读前置 d0，同时继续硬拦截 d0 作者会话
+    const autoFinal = await review("final_expert")
+    assert.deepEqual(autoFinal.targets.map((t) => t.unitId), ["impl"])
+    assert.ok(requests.at(-1).excludedSessionIds.includes(d0First.sessionKey))
+    await submitSeat(autoFinal)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+
+    // 2. 显式点名 [d0, impl] 合法放行并保持 approved；漏必审仅传 [d0] 报 FINAL_EXPERT_NOT_READY
+    await assert.rejects(() => review("final_expert", { targetUnitIds: ["d0"] }), { code: "FINAL_EXPERT_NOT_READY" })
+    const explicitBoth = await review("final_expert", { targetUnitIds: ["d0", "impl"], fresh: true })
+    assert.deepEqual(explicitBoth.targets.map((t) => t.unitId), ["d0", "impl"])
+    await submitSeat(explicitBoth)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+
+    // 显式终审节点（dependsOn 含 d0 与 impl）同样保留显式点名的可选设计包
+    await invoke("tw-unit", { action: "add", unit: {
+      id: "final-explicit", kind: "review", title: "显式终审", focus: "终审全量", dependsOn: ["d0", "impl"],
+    } })
+    const explicitNodeRound = (await invoke("tw-dispatch", { action: "review", unitId: "final-explicit", mode: "final_expert" })).review
+    assert.deepEqual(explicitNodeRound.targets.map((t) => t.unitId), ["impl", "d0"])
+    await submitSeat(explicitNodeRound)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+
+    // 3. D1 -> I2 -> approved -> D3 -> I4：设计重开交只读 D3 后必须回归焦点，I4 后退回可选
+    const baseClean = await review("final_expert", { fresh: true })
+    assert.deepEqual(baseClean.targets.map((t) => t.unitId), ["impl"])
+    await submitSeat(baseClean)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+
+    const d0Reopen = await run({ unitId: "d0" })
+    await deliver(d0Reopen, { reportMarkdown: "# D3 修订方案" })
+    assert.equal((await board()).projection.finalExpertStatus, "stale")
+    const afterD3 = await review("final_expert")
+    assert.deepEqual(afterD3.targets.map((t) => t.unitId), ["d0", "impl"])
+    const afterD3Inputs = (await snapshot()).reviews[afterD3.reviewId].inputs
+    assert.deepEqual(afterD3Inputs.baselineUnitIds, [])
+    assert.deepEqual(afterD3Inputs.focusUnitIds, ["d0", "impl"])
+    await submitSeat(afterD3)
+    assert.equal((await board()).projection.finalExpertStatus, "stale", "上游审查未就绪时不接受全局批准")
+
+    // D3 换版使设计审查节点 rev-d0 过期，先重审 rev-d0 放行依赖，再重派 impl 产出 I4
+    const d0ReviewV2 = await invoke("tw-dispatch", { action: "run", unitId: "rev-d0" })
+    await submitSeat(d0ReviewV2.review)
+
+    const implI4 = await run({ unitId: "impl" })
+    await fsp.writeFile(path.join(scope.projectRoot, "src/app.mjs"), "export const v = 2\n")
+    await deliver(implI4, { changedFiles: ["src/app.mjs"] })
+    const afterI4 = await review("final_expert")
+    assert.deepEqual(afterI4.targets.map((t) => t.unitId), ["impl"])
+    const afterI4Inputs = (await snapshot()).reviews[afterI4.reviewId].inputs
+    assert.deepEqual(afterI4Inputs.focusUnitIds, ["impl"])
+    await submitSeat(afterI4)
+    assert.equal((await board()).projection.finalExpertStatus, "approved")
+  })
+
+  // 4. 先写后空交：历史曾写文件的设计包不因末轮空交脱离必审
+  await withReviewFixture(async ({ scope, run, deliver, review, submitSeat, invoke }) => {
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "d-write", kind: "design", title: "写文档设计", focus: "写设计稿", writeScope: ["docs/"] },
+      { id: "impl-w", kind: "code", title: "依赖实现", focus: "按文档实现", writeScope: ["src/"], dependsOn: ["d-write"] },
+    ] })
+    await fsp.mkdir(path.join(scope.projectRoot, "docs"), { recursive: true })
+    await fsp.writeFile(path.join(scope.projectRoot, "docs/plan.md"), "# 初稿\n")
+    await deliver(await run({ unitId: "d-write" }), { changedFiles: ["docs/plan.md"] })
+    // 次轮返工仅补报告、空数组交卷
+    await deliver(await run({ unitId: "d-write" }), { changedFiles: [], reportMarkdown: "补充说明，无源码变更" })
+    await invoke("tw-unit", { action: "finish", unitId: "d-write" })
+    await fsp.mkdir(path.join(scope.projectRoot, "src"), { recursive: true })
+    await fsp.writeFile(path.join(scope.projectRoot, "src/w.mjs"), "export const w = 1\n")
+    await deliver(await run({ unitId: "impl-w" }), { changedFiles: ["src/w.mjs"] })
+
+    const final = await review("final_expert")
+    assert.deepEqual(final.targets.map((t) => t.unitId), ["d-write", "impl-w"])
+    await submitSeat(final)
+  })
+
+  // 4b. 阻塞轮写文件后再空交（rev-004 P1）：有写授权阻塞轮无 deliveryId，仍不得判定为只读；同时核验不误杀真只读 blocked 与首轮直交空写包
+  await withReviewFixture(async ({ scope, run, deliver, review, submitSeat, snapshot, invoke }) => {
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "d-blk", kind: "design", title: "阻塞写文档设计", focus: "写 plan.md", writeScope: ["plan.md"] },
+      { id: "impl-blk", kind: "code", title: "依赖实现", focus: "按 plan.md 实现", writeScope: ["src/"], dependsOn: ["d-blk"] },
+    ] })
+    await fsp.writeFile(path.join(scope.projectRoot, "plan.md"), "# 初版设计文档\n")
+    const blockedRes = await deliver(await run({ unitId: "d-blk" }), {
+      status: "blocked",
+      summary: "已写 plan.md，待确认细节",
+      changedFiles: ["plan.md"],
+      reportPath: "plan.md",
+    })
+    assert.equal(blockedRes.deliveryId, null)
+
+    const completedRes = await deliver(await run({ unitId: "d-blk" }), {
+      status: "completed",
+      summary: "确认无需改动，按原 plan.md 交付",
+      changedFiles: [],
+      reportPath: "plan.md",
+    })
+    const dBlkDelivery = (await snapshot()).deliveries[completedRes.deliveryId]
+    assert.equal(dBlkDelivery.hadWriteScope, true)
+    assert.deepEqual(dBlkDelivery.changedFiles, [])
+    assert.deepEqual(dBlkDelivery.fileDigests, {})
+
+    await invoke("tw-unit", { action: "finish", unitId: "d-blk" })
+    await fsp.mkdir(path.join(scope.projectRoot, "src"), { recursive: true })
+    await fsp.writeFile(path.join(scope.projectRoot, "src/b.mjs"), "export const b = 1\n")
+    await deliver(await run({ unitId: "impl-blk" }), { changedFiles: ["src/b.mjs"] })
+
+    const scopeAfter = finalScope(await snapshot())
+    assert.deepEqual(scopeAfter.requiredIds, ["d-blk", "impl-blk"])
+    assert.deepEqual(scopeAfter.optionalDesignIds, [])
+    await assert.rejects(() => review("final_expert", { targetUnitIds: ["impl-blk"] }), { code: "FINAL_EXPERT_NOT_READY" })
+    const final = await review("final_expert")
+    assert.deepEqual(final.targets.map((t) => t.unitId), ["d-blk", "impl-blk"])
+    await submitSeat(final)
+  })
+
+  // 4c. 非误杀对照：真只读设计包曾 blocked 或有写界设计包首轮直接 completed 空交付，被下游承接后仍归入可选
+  await withReviewFixture(async ({ scope, run, deliver, review, submitSeat, snapshot, invoke }) => {
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "d-ro-blk", kind: "design", title: "只读阻塞设计", focus: "纯报告设计" },
+      { id: "d-ws-empty", kind: "design", title: "有写界空交设计", focus: "未写文件", writeScope: ["unused.md"] },
+      { id: "impl-ok", kind: "code", title: "下游实现", focus: "承接设计", writeScope: ["src/"], dependsOn: ["d-ro-blk", "d-ws-empty"] },
+    ] })
+    await deliver(await run({ unitId: "d-ro-blk" }), { status: "blocked", summary: "待补充背景", changedFiles: [], reportMarkdown: "# 阻塞说明" })
+    await deliver(await run({ unitId: "d-ro-blk" }), { status: "completed", changedFiles: [], reportMarkdown: "# 只读设计定稿" })
+    await deliver(await run({ unitId: "d-ws-empty" }), { status: "completed", changedFiles: [], reportMarkdown: "# 空交付设计定稿" })
+    await invoke("tw-unit", { action: "finish", unitId: "d-ro-blk" })
+    await invoke("tw-unit", { action: "finish", unitId: "d-ws-empty" })
+    await fsp.mkdir(path.join(scope.projectRoot, "src"), { recursive: true })
+    await fsp.writeFile(path.join(scope.projectRoot, "src/ok.mjs"), "export const ok = 1\n")
+    await deliver(await run({ unitId: "impl-ok" }), { changedFiles: ["src/ok.mjs"] })
+
+    const scopeOk = finalScope(await snapshot())
+    assert.deepEqual(scopeOk.requiredIds, ["impl-ok"])
+    assert.deepEqual(scopeOk.optionalDesignIds, ["d-ro-blk", "d-ws-empty"])
+    const final = await review("final_expert")
+    assert.deepEqual(final.targets.map((t) => t.unitId), ["impl-ok"])
+    await submitSeat(final)
+  })
+
+  // 5. 强制下游先交、设计后交：下游交付早于设计现版不构成承接，直至下游再交新版
+  await withReviewFixture(async ({ scope, run, deliver, review, submitSeat, invoke }) => {
+    await invoke("tw-unit", { action: "cancel", unitId: "u1" })
+    await invoke("tw-unit", { action: "add", units: [
+      { id: "d-late", kind: "design", title: "后交设计", focus: "补写设计" },
+      { id: "impl-early", kind: "code", title: "先交实现", focus: "先跑实现", writeScope: ["src/"], dependsOn: ["d-late"] },
+    ] })
+    await fsp.mkdir(path.join(scope.projectRoot, "src"), { recursive: true })
+    await fsp.writeFile(path.join(scope.projectRoot, "src/e.mjs"), "export const e = 1\n")
+    await deliver(await run({ unitId: "impl-early", force: true, reason: "并行验证先交实现" }), { changedFiles: ["src/e.mjs"] })
+    await deliver(await run({ unitId: "d-late" }), { reportMarkdown: "# 后补只读设计" })
+
+    const beforeCatchup = await review("final_expert")
+    assert.deepEqual(beforeCatchup.targets.map((t) => t.unitId), ["d-late", "impl-early"])
+    await submitSeat(beforeCatchup)
+
+    await fsp.writeFile(path.join(scope.projectRoot, "src/e.mjs"), "export const e = 2\n")
+    await deliver(await run({ unitId: "impl-early", force: true, reason: "按设计再交新版" }), { changedFiles: ["src/e.mjs"] })
+    const afterCatchup = await review("final_expert")
+    assert.deepEqual(afterCatchup.targets.map((t) => t.unitId), ["impl-early"])
+    await submitSeat(afterCatchup)
   })
 })

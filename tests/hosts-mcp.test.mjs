@@ -716,7 +716,7 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     assert.match(dispatchSchema.properties.targetUnitIds.description, /final_expert.*省略.*必审交付.*排除审查节点.*未写文件的调研/)
     const unitSchema = listRes.result.tools.find((t) => t.name === "tw-unit").inputSchema
     assert.ok(unitSchema.properties.action.enum.includes("decide"))
-    assert.deepEqual(unitSchema.properties.decision.properties.choice.enum, ["extend", "accept_risk", "pause"])
+    assert.deepEqual(unitSchema.properties.decision.properties.choice.enum, ["accept_risk", "pause"])
     assert.equal(unitSchema.properties.decision.additionalProperties, false)
     const submitSchema = listRes.result.tools.find((t) => t.name === "tw-submit").inputSchema
     assert.match(submitSchema.properties.unitId.description, /审查\/专家席交卷勿传 unitId，改传 reviewId/)
@@ -914,6 +914,8 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
       }
     }
     await submitFinding(finalReview)
+    const preflight = await callMcpTool(srv, "tw-board", { projectRoot, taskId: "t-mcp-1" })
+    assert.match(preflight.result.structuredContent.markdown, /专家审查已累计打回 1\/2 轮.*打回趋势/)
     const writeReview = (await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "run",
       inlineUnit: { id: "write-review", kind: "review", station: "expert", dependsOn: ["u-scout"], writeScope: ["review.md"] },
     })).result.structuredContent.review
@@ -923,17 +925,22 @@ test("hosts/mcp JSON-RPC 暴露严格 8 个工具与 App 资源，端到端闭�
     assert.equal(stored.attempts[writeAttemptId].role, "expert")
     assert.equal(stored.writeLeases["write-review"].attemptId, writeAttemptId)
     assert.deepEqual(stored.reviews[writeReview.reviewId].seats[0].changedFiles, ["review.md"])
+    const last = await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "review",
+      mode: "expert", targetUnitIds: ["u-scout"], fresh: true,
+    })
+    assert.equal(last.result.structuredContent.code, "REVIEW_LIMIT_REACHED")
     const denied = await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "run", unitId: "u-scout", force: true, reason: "核验门禁" })
     assert.equal(denied.result.isError, true)
     const failure = denied.result.structuredContent
     assert.equal(failure.code, "REVIEW_LIMIT_REACHED")
     assert.equal(Object.hasOwn(failure, "details"), false)
-    assert.match(failure.message, /累计打回 2 轮、已延长 0 次、在途 0 轮，当前上限 2.*契约内真实阻塞.*tw-unit\(action:"decide", unitId:"u-scout".*accept_risk.*pause.*extend.*force 无效/)
+    assert.match(failure.message, /累计打回 2 轮、在途 0 轮，固定上限 2.*均已硬停.*tw-unit\(action:"decide", unitId:"u-scout".*accept_risk.*契约内真实阻塞.*pause.*force 无效/)
+    assert.doesNotMatch(failure.message, /先修根因|可升级 expert/)
     const extension = await callMcpTool(srv, "tw-unit", { projectRoot, taskId: "t-mcp-1", action: "decide",
       decision: { reviewId: writeReview.reviewId, choice: "extend" }, reason: "继续核验收敛" })
-    assert.equal(extension.result.structuredContent.ok, true)
-    assert.match(extension.result.structuredContent.message, /累计打回 2 轮、累计延长 1 次/)
-    assert.deepEqual(extension.result.structuredContent.reviewChains, [{ unitId: "u-scout", bucket: "expert", count: 2, extension: 1 }])
+    assert.equal(extension.result.isError, true)
+    assert.equal(extension.result.structuredContent.code, "INVALID_PARAMS")
+    assert.match(extension.result.structuredContent.message, /accept_risk\|pause/)
 
     const external = (await callMcpTool(srv, "tw-dispatch", { projectRoot, taskId: "t-mcp-1", action: "run",
       inlineUnit: { id: "external-review", kind: "review", focus: "核对外部报告" },

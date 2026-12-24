@@ -438,7 +438,7 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
     await fsp.writeFile(path.join(expertRules, "expert.md"), "## 规范\n专家工位标记\n")
     await fsp.writeFile(path.join(expertRules, "reviewer.md"), "## 规范\n常规审查工位标记\n")
     await fsp.writeFile(path.join(ws, ".team-work", "tasks", "e2e-task", "charter.md"), "# 测试宪章\n")
-    const cold = await runtimeTools.executeTool("tw-dispatch", { ...reviewRequest, mode: "final_expert" })
+    const cold = await runtimeTools.executeTool("tw-dispatch", { ...reviewRequest, mode: "final_expert", fresh: true })
     const coldSeat = cold.review.seats[0]
     const coldLaunch = dshLaunches.at(-1)
     assert.equal(coldLaunch.mode, "new")
@@ -446,6 +446,7 @@ test("端到端闭环（orchestrator + 真实 runtime/tools）：运行->提交-
     assert.equal(coldSeat.modelLabel, "provider-b/expert-test@high")
     assert.match(coldLaunch.prompt, /最终全局专家终审.*端到端.*跨包接口/)
     assert.match(coldLaunch.prompt, /专家工位标记/)
+    assert.match(coldLaunch.prompt, /专家工作流破局与出口契约.*\n.*第 1\/2 轮[\s\S]*唯一推荐修法[\s\S]*accept_risk[\s\S]*pause/)
     assert.match(coldLaunch.prompt, /e2e-task\/charter\.md/)
     assert.match(coldLaunch.prompt, /unitId=impl-1 \(deliveryId=del-/)
     assert.match(coldLaunch.prompt, /近期历史审查报告路径索引[\s\S]*reportPath=/)
@@ -2792,6 +2793,8 @@ test("终审复验只下发定向指令，错题本区分冻结交付、包摘�
   const { prompt } = launches[0]
   assert.match(prompt, /逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题/)
   assert.match(prompt, /仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工/)
+  assert.match(prompt, /复审新增 P1 须对照相邻两版，标注原阻塞未闭环 \/ 相对上版真实回归 \/ 此前漏检的实质红线 \/ 来源未证实及依据/)
+  assert.match(prompt, /不得仅凭原始基线正常而当前失败就归因于本轮补丁/)
   assert.doesNotMatch(prompt, /端到端核验跨包接口|全部已交卷包的冻结交付|全部已结案包/)
   assert.match(prompt, /独立非作者审查席位/)
   assert.match(prompt, /必须调用 tw-submit.*禁止改动业务源码/)
@@ -2967,6 +2970,7 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
           platform: "dsh",
           stations: {
             builder: [{ provider: "test-provider", model: "build-test" }],
+            architect: [{ provider: "test-provider", model: "architect-test" }],
             reviewer: [{ provider: "test-provider", model: "review-test" }],
             expert: [{ provider: "test-provider", model: "expert-test" }],
           },
@@ -2993,16 +2997,29 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
         const dispatch = (options = {}) => invoke("tw-dispatch", {
           action: "review", mode, targetUnitIds: ["u1"], ...(mode === "expert" ? { reason: "测试局部裁决" } : {}), ...options,
         })
-        await invoke("tw-unit", { action: "add", unit: { id: "u1", kind: "code", title: "矩阵测试包", writeScope: ["source.mjs"] } })
+         const kind = mode === "single" && !anchored ? "design" : "code"
+         await invoke("tw-unit", { action: "add", unit: { id: "u1", kind, title: "矩阵测试包", writeScope: ["source.mjs"] } })
         const owner = await invoke("tw-dispatch", { action: "run", unitId: "u1" })
         const ownerPrompt = launched.at(-1).prompt
         assert.match(ownerPrompt, /非阻塞、非答询时不要中途播报进度。\s+执行规范:[\s\S]*交付约定：完成后必须调用 tw-submit/)
         assert.equal(ownerPrompt.split("非阻塞、非答询时不要中途播报进度。").length, 2)
-        await invoke("tw-submit", { unitId: "u1", status: "completed", changedFiles: [], summary: "交付状态标记" }, member(owner))
-        await launched.at(-1).onSettled({ confirmedStopped: true })
+         await invoke("tw-submit", { unitId: "u1", status: "completed", changedFiles: [], summary: "交付状态标记" }, member(owner))
+         await launched.at(-1).onSettled({ confirmedStopped: true })
 
-        const { review: previous } = await dispatch()
-        const previousSeat = previous.seats[0]
+         const escalated = mode === "expert" && !anchored
+         if (escalated) for (let i = 0; i < 2; i++) {
+           const { review } = await dispatch({ mode: "single", fresh: true })
+           await invoke("tw-submit", { reviewId: review.reviewId, status: "completed", verdict: "changes_requested",
+             severityCounts: { p1: 1 }, summary: "普通审查尚未收敛" }, member(review.seats[0]))
+           await launched.at(-1).onSettled({ confirmedStopped: true })
+         }
+         const { review: previous } = await dispatch(escalated ? { reason: undefined } : {})
+         const previousSeat = previous.seats[0]
+         if (escalated) assert.match(launched.at(-1).prompt, /普通审查已满 2\/2 轮未收敛升级.*第 1\/2 轮[\s\S]*唯一推荐修法[\s\S]*最小可验证验收条件/)
+         if (kind === "design") {
+           assert.match(launched.at(-1).prompt, /评审前置 `design` 方案时聚焦需求必达项、单向门决策与模块接缝/)
+           assert.doesNotMatch(launched.at(-1).prompt, /专家工作流破局与出口契约/)
+         }
         if (mode === "final_expert") {
           assert.match(launched.at(-1).prompt, /最终全局专家终审的首审.*本轮全部冻结交付，端到端核验跨包接口/)
         }
@@ -3014,9 +3031,17 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
           summary: anchored ? "上轮阻塞标记" : "上轮批准标记",
           reportMarkdown: "MATRIX_HISTORY_REPORT_BODY_NOT_INLINE",
         }, member(previousSeat))
-        await launched.at(-1).onSettled({ confirmedStopped: true })
+         await launched.at(-1).onSettled({ confirmedStopped: true })
 
-        // 先试 fresh：此时原席已交卷且可续派，不能靠原席忙碌得到新会话。
+         const incremental = mode === "final_expert" && !anchored
+         if (incremental) {
+           await invoke("tw-unit", { action: "add", unit: { id: "u2", kind: "code", title: "增量包" } })
+           const additional = await invoke("tw-dispatch", { action: "run", unitId: "u2" })
+           await invoke("tw-submit", { unitId: "u2", status: "completed", summary: "增量交付" }, member(additional))
+           await launched.at(-1).onSettled({ confirmedStopped: true })
+         }
+
+         // 先试 fresh：此时原席已交卷且可续派，不能靠原席忙碌得到新会话。
         for (const [label, options, isFollowup] of [
           ["fresh 强制新开", { fresh: true }, false],
           ["显式模型新开", { models: [`test-provider/${roleModel}`] }, false],
@@ -3024,7 +3049,7 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
         ]) {
           await scenario.test(label, async () => {
             const before = launched.length
-            const { review } = await dispatch(options)
+             const { review } = await dispatch(incremental ? { ...options, targetUnitIds: ["u1", "u2"] } : options)
             assert.equal(launched.length, before + 1)
             const { prompt, mode: launchMode, onSettled } = launched.at(-1)
             // 本轮只采集提示，不产生技术结论；先交卷结算，既释放在途预占，也保留原锚点或基线。
@@ -3038,18 +3063,21 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
             assert.equal(prompt.includes("上轮打回错题本与期间变更"), anchored)
             assert.equal(prompt.includes(`anchorReviewId=${previous.reviewId}`), anchored)
             assert.equal(prompt.includes("上轮阻塞标记"), anchored)
-            assert.match(prompt, /审查目标包:\n- unitId=u1 \(deliveryId=[^,]+, kind=code\): 矩阵测试包/)
+             assert.match(prompt, new RegExp(`审查目标包:\n- unitId=u1 \\(deliveryId=[^,]+, kind=${kind}\\): 矩阵测试包`))
             assert.match(prompt, /包最近状态摘要（非该交付报告摘要）: 交付状态标记/)
             assert.match(prompt, /非阻塞、非答询时不要中途播报进度。\s+审查规范:[\s\S]*交卷要求：完成核验后必须调用 tw-submit/)
             assert.equal(prompt.split("非阻塞、非答询时不要中途播报进度。").length, 2)
             assert.doesNotMatch(prompt, /MATRIX_HISTORY_REPORT_BODY_NOT_INLINE|全部已结案包/)
             assert.doesNotMatch(prompt, /端到端核验跨包接口/)
             assert.equal(prompt.includes("最终全局专家终审的增量核验"), mode === "final_expert" && !anchored)
-            assert.equal(prompt.includes("逐项核对打回项、期间修改及新增包"), mode === "final_expert" && anchored)
+             assert.equal(prompt.includes("逐项核对打回项、期间修改及新增包"), mode === "final_expert" && anchored)
+             assert.equal(prompt.includes("专家工作流破局与出口契约"), mode !== "single")
+             if (mode !== "single") assert.match(prompt, anchored ? /第 2\/2 轮.*硬停/ : /第 1\/2 轮/)
             if (mode === "final_expert") {
               assert.match(prompt, /审查规范:[\s\S]*先裁正式对象，再核重大漏项[\s\S]*不因没有错题本而重扫/)
               if (!anchored) {
-                assert.ok(prompt.includes(`已通过基线来源: ${previous.reviewId}\n- 已通过基线，无需重审: u1`))
+                 assert.ok(prompt.includes(`已通过基线来源: ${previous.reviewId}\n- 已通过基线，无需重审: u1`))
+                 assert.match(prompt, /本轮重点包: u2/)
                 assert.doesNotMatch(prompt, /^正式裁决对象/m, "近期索引不能填补空缺的正式裁决对象")
               } else assert.doesNotMatch(prompt, /从零独立核验/)
             }
@@ -3057,6 +3085,173 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
         }
       })
     }
+  }
+})
+
+test("联合专家走真实渲染：独立锚点冷开和续派都保留，首末混合按包打回", async (t) => {
+  for (const bothAnchored of [true, false]) await t.test(bothAnchored ? "双末轮双锚点" : "首末轮混合", async (scenario) => {
+    const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-expert-joint-"))
+    const launched = []
+    const runner = makeStubRunner({
+      id: "dsh-local", platform: "dsh",
+      stations: {
+        builder: [{ provider: "fixture", model: "build-fixture" }],
+        expert: [{ provider: "fixture", model: "expert-fixture" }],
+      },
+      async onLaunch(req) {
+        launched.push(req)
+        const hostSessionId = req.sessionRef?.hostSessionId ?? `stub-${req.attemptId}`
+        const session = { sessionKey: `dsh:${hostSessionId}`, hostSessionId, runner: "dsh-local", platform: "dsh" }
+        await req.onBound(session)
+        return { outcome: "accepted", sessionKey: session.sessionKey, session, model: req.model }
+      },
+    })
+    const orch = createOrchestrator({ runners: [runner], watchdogIntervalMs: 0,
+      rulesDirs: { packageRulesDir: fileURLToPath(new URL("../rules/", import.meta.url)) } })
+    const runtime = createRuntimeTools({ orchestrator: orch })
+    orch.attachRuntime(runtime)
+    scenario.after(async () => { orch.close(); await fsp.rm(ws, { recursive: true, force: true }) })
+    const taskId = "joint-expert"
+    const invoke = (name, args, ctx) => runtime.executeTool(name, { projectRoot: ws, taskId, ...args }, ctx)
+    const member = ({ attemptId, sessionKey }) => ({ isMember: true, boundAttemptId: attemptId, callerSessionKey: sessionKey })
+    const settle = () => launched.at(-1).onSettled({ confirmedStopped: true })
+    const run = (unitId) => invoke("tw-dispatch", { action: "run", unitId })
+    const rel = `.team-work/tasks/${taskId}/charter.md`
+    await invoke("tw-unit", { action: "add", unit: { id: "a", writeScope: ["a.mjs"] } })
+    await fsp.writeFile(path.join(ws, rel), "# 测试任务宪章\n")
+    await invoke("tw-unit", { action: "add", unit: { id: "b", writeScope: ["b.mjs"], contextFiles: [rel] } })
+    const deliver = async (unitId, text) => {
+      const owner = await run(unitId)
+      await fsp.writeFile(path.join(ws, `${unitId}.mjs`), text)
+      await invoke("tw-submit", { unitId, status: "completed", changedFiles: [`${unitId}.mjs`], summary: `交付 ${unitId}` }, member(owner))
+      await settle()
+    }
+    const submit = async (review, args) => {
+      await invoke("tw-submit", { reviewId: review.reviewId, status: "completed", ...args }, member(review.seats[0]))
+      await settle()
+    }
+    const anchors = []
+    for (const unitId of ["a", "b"]) {
+      await deliver(unitId, "// 首版\n")
+      if (unitId === "b" && !bothAnchored) break
+      const { review } = await invoke("tw-dispatch", { action: "review", mode: "expert", targetUnitIds: [unitId], reason: "核验边界" })
+      await submit(review, { verdict: "changes_requested", severityCounts: { p1: 1 }, affectedUnitIds: [unitId],
+        summary: `打回 ${unitId}`, reportMarkdown: `# 报告 ${unitId}` })
+      const { task } = await readTask(ws, taskId)
+      anchors.push({ unitId, reviewId: review.reviewId, reportPath: task.reviews[review.reviewId].seats[0].reportPath })
+      await deliver(unitId, "// 修订\n")
+    }
+    if (bothAnchored) {
+      for (const fresh of [false, true]) {
+        const { review } = await invoke("tw-dispatch", { action: "review", mode: "final_expert", fresh })
+        const { prompt, mode } = launched.at(-1)
+        assert.equal(mode, fresh ? "new" : "followup")
+        if (!fresh) assert.equal(review.followupFromReviewId, anchors[1].reviewId)
+        assert.equal(prompt.split(rel).length, 2, "宪章与继承参考文件同路径仅写一次")
+        assert.match(prompt, /第 2\/2 轮专家复审.*硬停/)
+        for (const { unitId, reviewId, reportPath } of anchors) {
+          assert.ok(prompt.includes(`anchorReviewId=${reviewId}（关联重点包: ${unitId}）`))
+          assert.ok(prompt.includes(`summary: 打回 ${unitId}`))
+          assert.ok(prompt.includes(`reportPath=${reportPath}`))
+          assert.match(prompt, new RegExp(`unitId=${unitId} \\| updated.*changedFiles=${unitId}\\.mjs`))
+        }
+        await submit(review, { status: "blocked", summary: "仅核验提示词" })
+      }
+      for (const name of ["task.json", "history.jsonl"]) {
+        assert.doesNotMatch(await fsp.readFile(path.join(ws, ".team-work/tasks", taskId, name), "utf8"),
+          /"(?:expertRoundContext|anchors|coveredFocusUnitIds|recheckContext)"\s*:/)
+      }
+    } else {
+      const { review } = await invoke("tw-dispatch", { action: "review", mode: "final_expert" })
+      const { prompt } = launched.at(-1)
+      assert.match(prompt, /末轮包\(2\/2\)=a；首轮包\(1\/2\)=b/)
+      assert.match(prompt, /列入 affectedUnitIds 打回的末轮包触发 2\/2 硬停.*不得陪绑/)
+      assert.match(prompt, /首轮包出口建议:.*唯一推荐修法.*①.*②.*③/)
+      assert.match(prompt, /末轮包出口建议:.*禁止建议下一轮返工复审.*accept_risk.*pause/)
+      await submit(review, { verdict: "changes_requested", severityCounts: { p1: 1 }, affectedUnitIds: ["b"], summary: "仅 b 仍需修订" })
+      const view = (await invoke("tw-board", {})).projection
+      for (const unitId of ["a", "b"]) assert.match(view.alerts.find((a) => a.code === "review_limit" && a.unitId === unitId).message, /1\/2 轮/)
+      assert.ok((await run("a")).attemptId, "未被本轮打回的末轮包仍可派实施")
+    }
+  })
+})
+
+test("并发专家提示按最终结算分诊，双向交卷顺序不预支下一轮额度", async (t) => {
+  for (const [order, fail] of [[[0, 1], false], [[1, 0], false], [[1, 0], true]]) {
+    await t.test(`${order.join(" 后 ")} / ${fail ? "一席技术失败" : "两席实际打回"}`, async (scenario) => {
+      const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-expert-concurrent-"))
+      const launches = []
+      const runner = makeStubRunner({ id: "dsh-local", platform: "dsh",
+        stations: {
+          builder: [{ provider: "fixture", model: "build-fixture" }],
+          expert: [{ provider: "fixture", model: "expert-fixture" }],
+        },
+        async onLaunch(req) {
+          launches.push(req)
+          const hostSessionId = `stub-${req.attemptId}`
+          const session = { sessionKey: `dsh:${hostSessionId}`, hostSessionId, runner: "dsh-local", platform: "dsh" }
+          await req.onBound(session)
+          return { outcome: "accepted", sessionKey: session.sessionKey, session, model: req.model }
+        },
+      })
+      const orch = createOrchestrator({ runners: [runner], watchdogIntervalMs: 0,
+        rulesDirs: { packageRulesDir: fileURLToPath(new URL("../rules/", import.meta.url)) } })
+      const runtime = createRuntimeTools({ orchestrator: orch })
+      orch.attachRuntime(runtime)
+      scenario.after(async () => { orch.close(); await fsp.rm(ws, { recursive: true, force: true }) })
+      const invoke = (name, args, ctx) => runtime.executeTool(name, { projectRoot: ws, taskId: "expert-concurrent", ...args }, ctx)
+      const member = ({ attemptId, sessionKey }) => ({ isMember: true, boundAttemptId: attemptId, callerSessionKey: sessionKey })
+      await invoke("tw-unit", { action: "add", unit: { id: "a" } })
+      const owner = await invoke("tw-dispatch", { action: "run", unitId: "a" })
+      await invoke("tw-submit", { unitId: "a", status: "completed", summary: "交付待审" }, member(owner))
+      await launches[0].onSettled({ confirmedStopped: true })
+      await invoke("tw-unit", { action: "finish", unitId: "a" })
+      const dispatch = (mode) => invoke("tw-dispatch", { action: "review", mode, targetUnitIds: ["a"], fresh: true })
+      const rounds = [(await dispatch("expert")).review, (await dispatch("final_expert")).review]
+      const reviewLaunches = launches.slice(1)
+      for (const [index, { prompt }] of reviewLaunches.entries()) {
+        assert.match(prompt, /第 1\/2 轮专家审查/)
+        assert.equal(prompt.includes("派发时已有并发预占（不是实际打回）: a（专家在途 1 轮、普通在途 0 轮）"), index === 1)
+        assert.match(prompt, /以最终逐包结算为准，不承诺还有一次复审.*并发审查仍在途，先等待收口.*两次实际专家打回时，只在有前提的 accept_risk 与 pause 间二选一/)
+        assert.match(prompt, /收口后未达硬停时，才.*① 1 轮根治收口[\s\S]*审查规范:[\s\S]*交卷要求/)
+        assert.doesNotMatch(prompt, /末轮额度|仍剩 1 次专家复审额度|本轮打回后可直接返工/)
+      }
+      const waits = async (count, inFlight) => {
+        const view = (await invoke("tw-board", {})).projection
+        const noNudge = /先修根因|action:"decide"|可升级 expert|定向修复后复验|仅剩 1 次专家复审额度/
+        for (const code of ["review_limit", "final_expert_pending", ...(count ? ["open_critical_findings"] : [])]) {
+          const alert = view.alerts.find((a) => a.code === code)
+          assert.match(alert.message, /等待在途审查收口/)
+          assert.doesNotMatch(alert.message, noNudge)
+        }
+        for (const mode of ["expert", "final_expert", "single"]) await assert.rejects(() => dispatch(mode), (e) => {
+          assert.equal(e.code, "REVIEW_LIMIT_REACHED")
+          assert.match(e.message, new RegExp(`已累计打回 ${count} 轮、在途 ${inFlight} 轮.*等待在途审查收口`))
+          assert.doesNotMatch(e.message, noNudge)
+          return true
+        })
+      }
+      await waits(0, 2)
+      for (const [pos, index] of order.entries()) {
+        const review = rounds[index]
+        await invoke("tw-submit", { reviewId: review.reviewId, summary: "并发轮结论", ...(pos === 1 && fail
+          ? { status: "blocked" } : { status: "completed", verdict: "changes_requested", severityCounts: { p1: 1 } }) }, member(review.seats[0]))
+        await reviewLaunches[index].onSettled({ confirmedStopped: true })
+        if (pos === 0) await waits(1, 1)
+      }
+      const board = (await invoke("tw-board", {})).projection
+      const limit = board.alerts.find((a) => a.code === "review_limit")
+      if (fail) {
+        assert.match(limit.message, /仅剩 1 次专家复审额度/)
+        assert.doesNotMatch(limit.message, /均已硬停/)
+        assert.ok((await dispatch("expert")).review.reviewId)
+      } else {
+        assert.match(limit.message, /已累计打回 2 轮.*均已硬停.*accept_risk.*pause/)
+        assert.doesNotMatch(limit.message, /先修根因|可升级 expert/)
+        await assert.rejects(() => dispatch("expert"), { code: "REVIEW_LIMIT_REACHED", message: /均已硬停/ })
+        await assert.rejects(() => invoke("tw-dispatch", { action: "run", unitId: "a" }), { code: "REVIEW_LIMIT_REACHED" })
+      }
+    })
   }
 })
 

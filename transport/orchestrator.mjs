@@ -195,7 +195,8 @@ function formatReferenceFilesSection(charterRel, files, emptyLabel) {
   }
   if (Array.isArray(files) && files.length > 0) {
     for (const f of files) {
-      items.push(`- ${typeof f === "string" ? f : (f?.path ?? String(f))}`)
+      const rel = typeof f === "string" ? f : (f?.path ?? String(f))
+      if (rel !== charterRel) items.push(`- ${rel}`)
     }
   }
   return items.length > 0 ? items.join("\n") : emptyLabel
@@ -207,6 +208,14 @@ const MEMBER_PROGRESS_GUIDANCE = "非阻塞、非答询时不要中途播报进�
 // 锚点与变更并集由请求提供；此处只渲染元数据，不读取报告正文或推导审批状态。
 function formatRecheckSection(context) {
   if (!context) return ""
+  const multiple = context.anchors?.length > 1
+  return [
+    "上轮打回错题本与期间变更（历史打回仅供核对修复闭环，不代表当前有效审批）:",
+    ...(multiple ? context.anchors : [context]).flatMap((anchor) => formatRecheckAnchor(anchor, multiple)),
+  ].join("\n")
+}
+
+function formatRecheckAnchor(context, multiple) {
   const reportLine = (reportPath) => reportPath?.trim() ? `\n  reportPath=${reportPath}` : ""
   const seats = context.blockingSeats.map((seat) =>
     `- seatId=${seat.seatId} | severityCounts=${JSON.stringify(seat.severityCounts)} | summary: ${seat.summary} | affectedUnitIds=${seat.affectedUnitIds.join(", ") || "（无）"}${reportLine(seat.reportPath)}`,
@@ -229,13 +238,12 @@ function formatRecheckSection(context) {
     return `- unitId=${change.unitId} | ${change.kind}（${detail}）${files}${reportLine(change.reportPath)}${summary}`
   })
   return [
-    "上轮打回错题本与期间变更（历史打回仅供核对修复闭环，不代表当前有效审批）:",
-    `- anchorReviewId=${context.anchorReviewId}`,
+    `- anchorReviewId=${context.anchorReviewId}${multiple ? `（关联重点包: ${context.coveredFocusUnitIds.join(", ")}）` : ""}`,
     "打回席位:",
     ...seats,
     "期间逐包变更:",
     ...changes,
-  ].join("\n")
+  ]
 }
 
 // 正式对象来自冻结请求，不读取报告正文，也不从近期历史索引补造裁决对象。
@@ -272,7 +280,7 @@ function formatFinalScope(req) {
   const hasIncrementalScope = Boolean(baselineReviewId || baselineUnitIds.length || acceptedRiskItems.length)
   let instruction
   if (recheckContext) {
-    instruction = "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。"
+    instruction = "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。复审新增 P1 须对照相邻两版，标注原阻塞未闭环 / 相对上版真实回归 / 此前漏检的实质红线 / 来源未证实及依据，不得仅凭原始基线正常而当前失败就归因于本轮补丁。"
   } else if (hasIncrementalScope) {
     instruction = "本轮是最终全局专家终审的增量核验：对照任务宪章（若有），聚焦新增、改版及本轮明确待核的包，核查与变更直接相关的跨包契约、整体行为及回归证据；不从头重审。"
   } else {
@@ -292,6 +300,31 @@ function formatFinalScope(req) {
         item.reason && `reason: ${item.reason}`,
       ].filter(Boolean).join(" | ")),
     ].join("\n"),
+  ].filter(Boolean).join("\n")
+}
+
+// 只消费派发方冻结的轮次事实；不在传输层推导审查额度。
+function formatExpertWorkflowSection(req) {
+  if (!isExpertMode(req.mode)) return ""
+  const units = req.expertRoundContext?.units ?? []
+  const first = units.filter((unit) => !unit.isFinalRound)
+  const last = units.filter((unit) => unit.isFinalRound)
+  const describe = (unit) => `${unit.unitId}${unit.escalatedFromRegular ? "（普通审查已满 2/2 轮未收敛升级）" : ""}`
+  const list = (group) => group.map(describe).join("、")
+  const concurrent = units.filter((unit) => unit.expertInFlight > 0 || unit.regularInFlight > 0)
+  const firstAction = "打回时须一次给清全部未决 P0/P1 的共同根因、唯一推荐修法与最小可验证验收条件，严禁分轮挤牙膏。以最终逐包结算为准，不承诺还有一次复审：同包若有并发审查仍在途，先等待收口，不催返工、决定或升级；结算合计达到两次实际专家打回时，只在有前提的 accept_risk 与 pause 间二选一；收口后未达硬停时，才在 summary 与报告结论段给出其一：① 1 轮根治收口；② 建议 accept_risk（仅余契约外或可下沉项且无契约内不可妥协底线破坏）；③ 建议 pause（存在结构性冲突或难以 1 轮收敛）。"
+  const lastAction = "对照上轮打回错题与期间变更核验闭环和回归。若仍打回，禁止建议下一轮返工复审；须在 summary 与报告结论段直接二选一：① 建议 accept_risk（仅余契约外或可下沉项且无契约内不可妥协底线破坏）；② 建议 pause（仍存契约内真实阻塞、回归未解或方向冲突，保留最佳交付并请示用户）。"
+  const attribution = "仅本次实际存在未决 P0/P1 并列入 affectedUnitIds 打回的末轮包触发 2/2 硬停，禁止继续派发 run 返工或再次派审；不得陪绑已闭环末轮包。"
+  return [
+    "专家工作流破局与出口契约（平台机制注入）:",
+    concurrent.length ? `- 派发时已有并发预占（不是实际打回）: ${concurrent.map((unit) =>
+      `${unit.unitId}（专家在途 ${unit.expertInFlight} 轮、普通在途 ${unit.regularInFlight} 轮）`).join("、")}。` : "",
+    first.length && last.length
+      ? `- 当前专家桶分组进度: 末轮包(2/2)=${list(last)}；首轮包(1/2)=${list(first)}（逐包记轮）。\n- 精准归责: ${attribution}若仅打回首轮包，必须显式传入精准的 affectedUnitIds；各包是否硬停以实际结算为准。\n- 首轮包出口建议: ${firstAction}\n- 末轮包出口建议: ${lastAction}`
+      : last.length ? `- 当前专家桶进度: ${list(last)} 为第 2/2 轮专家复审（末轮额度）。${attribution}\n- 末轮裁决与二选一出口建议: ${lastAction}`
+      : first.length ? `- 当前专家桶进度: ${list(first)} 为第 1/2 轮专家审查（专家桶固定硬上限 2 轮）。\n- 首轮破局要求与三类出口建议: ${firstAction}`
+      : "- 若需打回外部材料，给清共同根因、唯一推荐修法与最小可验证验收条件。",
+    "- 独立定性底线: 技术定性与出口建议严格分离；存在未决契约内 P0/P1 必须判 changes_requested，不借出口放水；全部闭环或仅余非阻塞 P2 时判 approved。",
   ].filter(Boolean).join("\n")
 }
 
@@ -645,6 +678,7 @@ export function createOrchestrator({
     return [
       `你是独立非作者审查席位（mode=${req.mode}，seatId=${seat.seatId}，模型=${distinctModelKey(modelEntry)}）。`,
       formatFinalScope(req),
+      formatExpertWorkflowSection(req),
       `- projectRoot: ${req.projectRoot}`,
       `- taskId: ${req.taskId}`,
       `- reviewId: ${req.reviewId}`,

@@ -115,7 +115,8 @@ test("zstd-log.mjs 对 gpt-6.2-sol 计费与防作弊越界审计正常生效", 
   assert.equal(realEscape.cheatDetected, true)
 })
 
-test("pricing.mjs 支持最新 5 款模型、Peak/Off-Peak 与 gpt-6.2-sol >272K 长上下文阶梯计费", () => {
+test("pricing.mjs 支持 7 款模型、Peak/Off-Peak 与 272K 长上下文边界计费", () => {
+  assert.equal(Object.keys(MODEL_PRICING_PER_1M).length, 7)
   assert.ok(MODEL_PRICING_PER_1M["gpt-6.2-sol"])
 
   const flashPeak = calculateUsageCostUsd("deepseek-flash", {
@@ -132,6 +133,20 @@ test("pricing.mjs 支持最新 5 款模型、Peak/Off-Peak 与 gpt-6.2-sol >272K
     { useOffPeak: true },
   )
   assert.equal(Number(flashOff.costUsd.toFixed(6)), 0.753)
+
+  assert.equal(MODEL_PRICING_PER_1M["deepseek-v4-pro"].tier, "junior")
+  const proUsage = {
+    inputTokens: 1_000_000,
+    cacheReadTokens: 1_000_000,
+    cacheWriteTokens: 1_000_000,
+    outputTokens: 1_000_000,
+  }
+  const proPeak = calculateUsageCostUsd("deepseek-v4-pro", proUsage)
+  const proOff = calculateUsageCostUsd("deepseek-v4-pro", proUsage, { useOffPeak: true })
+  assert.equal(proPeak.costUsd, 1.506)
+  assert.equal(proOff.costUsd, 0.753)
+  assert.equal(proPeak.longContextApplied, false)
+  assert.equal(proOff.longContextApplied, false)
 
   // 恰好 272,000 总输入仍走标准档
   const solBoundary = calculateUsageCostUsd("gpt-6.2-sol", {
@@ -154,6 +169,22 @@ test("pricing.mjs 支持最新 5 款模型、Peak/Off-Peak 与 gpt-6.2-sol >272K
   assert.equal(solLong.longContextApplied, true)
   // (100001*4 + 172000*0.2 + 10000*15) / 1e6 = (400004 + 34400 + 150000)/1e6 = 0.584404
   assert.equal(Number(solLong.costUsd.toFixed(6)), 0.584404)
+
+  assert.equal(MODEL_PRICING_PER_1M["gpt-6.3-astra"].tier, "ceiling")
+  const astraUsage = {
+    inputTokens: 100_000,
+    cacheReadTokens: 171_000,
+    cacheWriteTokens: 1_000,
+    outputTokens: 10_000,
+  }
+  const astraBoundary = calculateUsageCostUsd("gpt-6.3-astra", astraUsage)
+  assert.equal(astraBoundary.longContextApplied, false)
+  assert.equal(astraBoundary.costUsd, 1.2784)
+
+  // 仅多 1 个缓存写入 Token 即跨过 272,000，总输入与输出全部改用长上下文单价。
+  const astraLong = calculateUsageCostUsd("gpt-6.3-astra", { ...astraUsage, cacheWriteTokens: 1_001 })
+  assert.equal(astraLong.longContextApplied, true)
+  assert.equal(astraLong.costUsd, 2.35682)
 
   assert.throws(() => calculateUsageCostUsd("unknown-model", { inputTokens: 10 }), (err) => err?.code === "PRICING_MODEL_UNRESOLVED")
   assert.throws(() => calculateUsageCostUsd("glm-5.3", { inputTokens: -1 }), RangeError)
@@ -884,6 +915,60 @@ test("前测：迟到、无终审、缺证与多任务均不发布副本", async
       assert.equal(copies, 0)
       assert.equal(watcher.getFrozenText(), null)
       await assert.rejects(access(f.snapshotDir), { code: "ENOENT" })
+    })
+  }
+})
+
+test("前测 B18：带 nodeId 终审自动省略或显式点名已承接只读前置设计均捕获，漏必审仍拒", async (t) => {
+  const cases = [
+    ["自动省略已承接只读前置设计", [{ unitId: "u1", deliveryId: "del-2" }], undefined, "captured"],
+    ["显式点名含已承接只读前置设计", [{ unitId: "u0", deliveryId: "del-1" }, { unitId: "u1", deliveryId: "del-2" }], undefined, "captured"],
+    ["仅点名只读前置设计漏必审执行包", [{ unitId: "u0", deliveryId: "del-1" }], "frozen_deliveries_changed_or_missing", "insufficient_evidence"],
+  ]
+  for (const [name, targets, reason, expectedStatus] of cases) {
+    await t.test(name, async (sub) => {
+      const f = await preFinalFixture(sub)
+      f.task.units = {
+        u0: { id: "u0", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [], latestSummary: "只读前置方案" },
+        u1: { id: "u1", kind: "code", status: "reviewing", latestDeliveryId: "del-2", dependsOn: ["u0"], writeScope: ["code.txt"], latestSummary: "界前实现摘要" },
+        final: { id: "final", kind: "review", status: "running", dependsOn: targets.map((item) => item.unitId) },
+      }
+      f.task.attempts = {
+        "att-1": { role: "owner", attemptId: "att-1", unitId: "u0", transportState: "settled", deliveryId: "del-1", submittedDigest: "recorded" },
+        "att-2": { role: "owner", attemptId: "att-2", unitId: "u1", transportState: "settled", deliveryId: "del-2", submittedDigest: "recorded" },
+        "att-3": { role: "expert", attemptId: "att-3", unitId: "final", reviewId: "rev-2", seatId: "seat-1", transportState: "prepared" },
+      }
+      f.task.deliveries = {
+        "del-1": { deliveryId: "del-1", unitId: "u0", attemptId: "att-1", changedFiles: [], fileDigests: {}, submittedRevision: 2 },
+        "del-2": { deliveryId: "del-2", unitId: "u1", attemptId: "att-2", changedFiles: ["code.txt"], fileDigests: { "code.txt": byteHash("首交文件") }, submittedRevision: 5 },
+      }
+      f.task.reviews["rev-2"] = {
+        mode: "final_expert",
+        reviewId: "rev-2",
+        nodeId: "final",
+        createdRevision: 10,
+        stale: false,
+        resolved: false,
+        expectedSeats: 1,
+        targets,
+        inputs: { upstream: [], ancestorUnitIds: ["u0", "u1"], reportRefs: [] },
+        seats: [{ seatId: "seat-1", attemptId: "att-3", status: "running" }],
+      }
+      f.audit.splice(0, f.audit.length,
+        { type: "owner-submit-completed", rev: 2, unitId: "u0", attemptId: "att-1", deliveryId: "del-1" },
+        { type: "owner-submit-completed", rev: 5, unitId: "u1", attemptId: "att-2", deliveryId: "del-2" },
+      )
+      await f.flush()
+      const watcher = f.start()
+      await watcher.tick()
+      const info = watcher.getCapturedInfo()
+      assert.equal(info.status, expectedStatus)
+      assert.equal(info.reason, reason)
+      if (reason) {
+        await assert.rejects(access(f.snapshotDir), { code: "ENOENT" })
+      } else {
+        assert.equal(await readFile(path.join(f.snapshotDir, "code.txt"), "utf8"), "首交文件")
+      }
     })
   }
 })

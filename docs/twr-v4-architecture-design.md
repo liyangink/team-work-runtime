@@ -39,7 +39,7 @@ v4 的目标是在顶尖大模型原生能力已经成熟的前提下，剥离�
 | :--- | :--- | :--- |
 | **层 1：宿主与旗舰模型原生层** | 宿主平台 + Lead/成员原生工具 | 自由人机对话、进展汇报、原生文件读写与搜索、Git 分支与 Worktree 生命周期。**TWR 零染指**，不造替代工具。 |
 | **层 2：TWR 协作控制面** | `core/` + `runtime/` + `transport/` | 工位花名册管理、异构会话派发与唤醒、动态包 DAG 与同任务写界互斥、非作者审查强制校验、持久化任务看板。 |
-| **层 3：软品味与工位规则层** | `rules/` + `skills/` | 工位行为守则（如 Architect 产出改动面清单、Reviewer 抑制过度挑刺、分级标注 `P0/P1/P2`）。软性指引，不做硬拦截。 |
+| **层 3：软品味与工位规则层** | `rules/` + `skills/` | 工位行为守则（如 Architect 在多包/跨模块改动时按需产出改动面清单、Reviewer 抑制过度挑刺、分级标注 `P0/P1/P2`）。软性指引，不做硬拦截。 |
 
 ### 1.5 彻底废弃 v3（不并存、不设开关切换）
 
@@ -108,7 +108,7 @@ flowchart LR
 1. **输入端按引用传递（Read by Path）**：方案设计文档、调研综述、长篇审查报告均以磁盘文件形式存在（项目文档路径或 `reports/<id>.md`）。派发成员与审查者时，仅传文件路径（`contextFiles: [...]`）由成员按需直接读取全文。**不强行按包切分方案章节锚点**，也不强绑 OpenSpec 式的多副本维护，提倡大任务维护单份设计方案并在文档集中章节统一定义参数/契约。
 2. **输出端零二次序列化（`reportPath | reportMarkdown`）**：两字段互斥；已获写权的成员可交项目内 `reportPath` 与简短 `summary`，新写入的文件仍须列在 `changedFiles`。只读成员可用 `reportMarkdown` 由 Runtime 落盘；引用已有文件不授予写权。专家取得正式冻结报告的引用与摘要，不跨会话内联长正文。
 3. **本包私有聚焦信息按值传（`focus`）**：派单参数仅保留 2–4 行本包聚焦目标（`focus`）、写界（`writeScope`）与前置依赖（`dependsOn`）。
-4. **三方配合保障“方案 → 包”不漏项**：Architect 规则引导末尾附《改动面与模块依赖清单》 -> Lead 拆包映射 `writeScope` 与 `dependsOn` -> Runtime 守住同任务物理写界互斥与无环 -> Reviewer 在总体/关键审查时对照方案全文核对边界完整性。
+4. **三方配合保障“方案 → 包”不漏项**：Architect 规则引导在多包并行或跨多模块改动时末尾按需附《改动面与模块依赖清单》 -> Lead 拆包映射 `writeScope` 与 `dependsOn` -> Runtime 守住同任务物理写界互斥与无环 -> Reviewer 在总体/关键审查时对照方案全文核对边界完整性。
 
 ---
 
@@ -129,14 +129,15 @@ Runtime 仅保留以下核心强拦截，其余一律不阻断流程：
    - 每个包持久化记录历史全部产出者 `authorSessionIds[]`（带宿主命名空间限定）与 `authorModels[]`。
    - `tw-dispatch review` 收敛为三语义模式 **`single`（常规非作者审查，显式 `stations`/`models` 支持多席） / `expert`（局部专家裁决） / `final_expert`（最终全局专家终审）**；历史 `cross` 仅在运行期兼容归一或只读等同 `single`。
    - 排除目标及上游祖先的历史作者会话，包括审查节点已交卷的报告作者；会话身份（含同宿主别名）是硬约束，模型异构只是选路偏好。`single` 未显式指定 `models` 时优先异家族、再同家族异模，最后同模独立会话；花名册通过 `station_coverage_weak` 提示配置缺口。
-   - **局部 `expert` 事前软拦截**：对实施写包（`writeScope.length > 0` 且 `kind` 非 `design`/`spec`/`research`），若其最新交付尚无有效 `single`（兼容历史 `cross`）常规审查，直派 `expert` 且未提供非空 `reason` 时在锁内前置拒发（`EXPERT_REVIEW_REQUIRES_REASON`，零持久化残留、不启动会话）；补传非空 `reason` 后放行并在审计中留痕。
-   - **`final_expert` 锁内准入**：排除取消包、审查节点、依赖审查且尚未交卷的阶段后继，以及最新交付可证未写文件的调研；其余必审包须有当前交付且处于 `done` 或 `reviewing`，全任务无未释放写租约、无在途 `owner`（含 `launchPending`）。语法糖省略 `targetUnitIds` 或传 `[]` 自动选必审集；显式点名须覆盖必审集，可额外选已交卷的无写调研。无可审目标时不派空轮；显式终审节点可依赖有效的无 Owner 外部审查链。准入不满足报 `FINAL_EXPERT_NOT_READY`，`force` 不绕过。
+   - **局部 `expert` 事前软拦截**：对实施写包（`writeScope.length > 0` 且 `kind` 非 `design`/`spec`/`research`）逐包检查；最新交付尚无有效常规审查、普通桶未满且未进入专家打回链时，直派 `expert` 须提供非空 `reason`，否则锁内拒发 `EXPERT_REVIEW_REQUIRES_REASON`，不留预占。理由仅写审计，历史批准不免除新交付的检查。
+   - **`final_expert` 锁内准入**：排除取消包、审查节点、依赖审查且尚未交卷的阶段后继、最新交付可证未写文件的调研，以及历次交付可证未写文件且已有更晚下游必审交付承接的只读前置 `design`/`spec`；其余必审包须有当前交付且处于 `done` 或 `reviewing`，全任务无未释放写租约、无在途 `owner`（含 `launchPending`）。语法糖省略 `targetUnitIds` 或传 `[]` 自动选必审集；显式点名须覆盖必审集，可额外选上述已交卷的无写调研或已承接的只读前置 `design`/`spec`。无可审目标时不派空轮；显式终审节点可依赖有效的无 Owner 外部审查链。准入不满足报 `FINAL_EXPERT_NOT_READY`，`force` 不绕过。
 3. **DAG 无环与依赖守护（可显式绕过）**
    - `tw-unit add / update` 修改 `dependsOn` 时硬检环路。
-   - 默认按 §2.2 检查依赖。`force: true` 加非空 `reason` 可绕过依赖状态等待，不伪造缺失交付或过期报告，也不绕过写租约、非作者、终审准入或两轮门禁。
-4. **按被审执行包分桶的两轮门禁**
+   - 默认按 §2.2 检查依赖。`force: true` 加非空 `reason` 可绕过依赖状态等待，不伪造缺失交付或过期报告，也不绕过写租约、非作者、终审准入或分桶门禁。
+4. **按被审执行包分桶的固定硬上限**
    - 普通桶为 `single`（兼容历史 `cross`）；专家桶由 `expert` / `final_expert` 共享。只从审查账本按包推导；同一轮多席有效打回对该包计一次，技术失败、身份失效或无结论不计，换版过期不抹掉历史打回。覆盖该包的干净批准截断同桶链；干净专家批准也可截断普通链。外部直审无被审执行包，不建立虚拟计数。
-   - 基础上限 2，加该链有效 `extend` 数。派审锁内用“已确认打回 + 同桶在途轮”比较上限，在途轮本身即预占；Owner `run` 只看专家桶已确认打回。普通到限只拦继续普通审，可升专家；专家到限拦继续返工与重复派审。拒绝报 `REVIEW_LIMIT_REACHED`，错误正文直接给合法的 `decide` 或等待等出口，换会话、节点、模型或 `force` 均不能重置。
+   - 普通桶与专家桶各固定 2 轮。旧 `extend` 不加额度；批准仅截断其冻结前已提交的打回，不吞早建晚交的发现。派审锁内以实打回加真实在途预占比较上限，普通派审检查两桶，专家派审检查专家桶；Owner `run` 只看专家桶实打回。在途预占不是打回，不新增返工硬门。触限报 `REVIEW_LIMIT_REACHED`，`force` 等不能重置，不擅自换包刷额度。
+   - 看板和拒发共用逐包唯一动作：专家实打回满 `2/2` 时返工和再审硬停，只给有前提的 `accept_risk` / `pause`；否则同包任一审查在途就只等收口，即使尚未达到拒发上限。专家 `1/2` 无在途时按共同根因一次修透或止损；普通桶实打回满且尚未进专家桶时可分诊升级。联合发现按包分组，不把待处理包的动作发给在途包。保留打回趋势、最多三个连续修改热点及累计耗时。
 
 ### 3.2 软高亮与看板留痕（Soft Alerts，不建死门）
 
@@ -149,10 +150,11 @@ Runtime 仅保留以下核心强拦截，其余一律不阻断流程：
 | `upstream_stale` | 审查节点所用上游版本过期 | 标出节点与旧轮，不回滚执行态；重新派审需重新冻结有效输入。 |
 | `risk_accepted` | Lead 明示 `decide(accept_risk)` | 永久保留原打回轮、范围与理由；`done` 本身不推断风险接受。 |
 | `workspace_dirty` | 写包启动前后工作区出现未归属脏文件（排除同任务其他 `running` 包的 `writeScope`） | 仅提醒 Lead 用原生 Git 核查或清理，不误杀同任务并行包，不阻断交卷。 |
-| `rework_high` | 同一活跃包的有效返工次数 ≥ 2 | 首跑、启动失败、重复投递、审查重跑不计；已有有效终审席时提示结合终审分诊或核对边界，不再催派局部 `expert`。仅告警，不锁重试。 |
-| `unreviewed_done` | 写包经 `tw-unit finish` 结案但尚无针对其最新 `deliveryId` 的有效非作者审查（**不限审查模式**，`single` / 历史 `cross` / `expert` / `final_expert` 的有效独立审查均可消除，但不免除再次直派 `expert` 时的常规审查理由检查） | 看板及收尾汇报显式标明未独立审查，对用户透明。 |
-| `final_expert_pending` | 按当前必审范围及最新终审状态提示收口，不用审查节点冒充必审交付 | 常驻 `finalExpertStatus` 与 `finalExpertReviewId`；完整批准要求目标覆盖当前范围、版本未过期、所有预期席有效且批准、P0/P1 为零。 |
-| `open_critical_findings` | `P0/P1` 尚未被较晚发起的干净复审消解；复审可覆盖受影响包最新交付，或覆盖已 `done` 的关联 `fix` 包最新交付 | 保留问题包与 `reviewId`；终审未闭环为警告，不推断已接受风险。定向返工交卷后直接联合复验，无需重复 `single`；连续有效打回 ≥ 2 轮暂停重复返工，转 Lead 分诊。确认误报、越界或非红线可接受风险可明示依据和未批准事实后收尾，不消警、不改判。 |
+| `rework_high` | 同一活跃包的有效返工次数 ≥ 2 | 首跑、启动失败、重复投递、审查重跑不计；复用逐包分诊动作，有审查在途时等待收口。此告警本身不锁重试。 |
+| `review_limit` | 普通桶实打回到限、专家桶到限或仅余一轮、或相关专家审已在途，且未通过 `rework_high` 提示 | 按优先级派生唯一动作，不新增持久化状态。 |
+| `unreviewed_done` | 已结案写包最新交付无有效非作者审查（不限模式） | 标明未独立审查；直派专家的理由检查单独判断。 |
+| `final_expert_pending` | 按当前必审范围及专家终审状态提示收口，不用审查节点冒充必审交付 | `finalExpertStatus` / `finalExpertReviewId` 支持分步专家批准。没有必审包时不催补全局审，活跃外部终审仍可提示处理原结论。 |
+| `open_critical_findings` | `P0/P1` 尚未被较晚发起的干净复审消解；复审可覆盖受影响包最新交付，或覆盖已 `done` 的关联 `fix` 包最新交付 | 保留问题包与 `reviewId`，不推断接受风险。按逐包唯一动作提示；有审查在途只等待，专家实打回 `2/2` 后只提示二选一止损，不催返工。 |
 | `dependency_cancelled` | 某活跃包前置依赖列表中的包已被 `cancelled` | 提醒 Lead 修改 `dependsOn` 或在 `run` 时用 `force + reason` 绕过。 |
 | `station_coverage_weak` | `reviewer` / `expert` 未显式配置，或全局可区分独立模型 `< 3` 个 | `tw-board` 与配置检查显式提醒用户补充独立模型配置，保障异构审查质量。 |
 
@@ -303,7 +305,7 @@ bin/
   - 首次 `add` 时采用独占建目录与锁初始化，免除前置空开单命令，并剔除冗余的任务级 `baselineDocs`（统一由各包 `contextFiles` 与字节摘要负责漂移监测）。
   - 支持 `units: [...]` 单次批量增改多包，默认仅返回**本次变更包、受影响依赖边与新增告警**，避免连续单加 `N` 个包累计回吐 `O(N^2)` 行冗余看板；完整全局拓扑按需调 `tw-board`。
   - `action: "finish"`：允许将 `reviewing` 态包显式推进至 `done`；遗漏审查或未消解 `P0/P1` 保留在实时告警内。
-  - `action: "decide"`：`decision` 严格只含 `{ reviewId, choice: "extend" | "accept_risk" | "pause" }`，顶层 `reason` 必须非空，`unitId` 可限定多目标中的一个被审包。`extend` 对每包每桶的当前最新有效打回至多记一次；`accept_risk` 允许留存未决 P0（不改判），只在版本匹配且包仍 `reviewing` 时推进到 `done`；`pause` 只写审计并请示，不新增永久停止标记。接受风险或暂停不赋予额外派审额度。
+  - `action: "decide"`：`decision` 严格只含 `{ reviewId, choice: "accept_risk" | "pause" }`，顶层 `reason` 必须非空，`unitId` 可限定多目标中的一个被审包。旧 `extend` 入参报 `INVALID_PARAMS`。`accept_risk` 不改判，只在版本匹配且包仍 `reviewing` 时推进到 `done`；应先确认同包无其他未决契约内阻塞、只余可下沉或契约外项，并显式点名单包。契约边界或方向不明、连续打回无收敛趋势或继续投入希望不大时用 `pause` 止损，只写审计、不自动撤权、不设永久停止标记；Lead 核实停写、保留当前已交卷最佳交付、向用户汇报成果与未决卡点和可选方案，并结束本轮等待裁决。两种选择均不增加派审额度。
 - **包属性可变性矩阵**：
 
 | 属性 | 可变条件 | 说明 |
@@ -321,7 +323,7 @@ bin/
   - `action: "review"`：`{ projectRoot, taskId, unitId?, targetUnitIds?, mode?: "single" | "expert" | "final_expert", stations?, models?, focus?, contextFiles?, reason?, fresh?, followup?, followupReviewId?, seatSessionIds? }`
     - **显式与语法糖**：指定 `unitId` 时沿节点 `dependsOn`，不得再传 `targetUnitIds`；默认 `single`，节点工位为 `expert` 时默认局部专家，`final_expert` 必须显式。未指定节点时，`single` / `expert` 需非空 `targetUnitIds`，运行时自动生成或复用同模式、同依赖且空闲的只读语法糖节点；全局见 §3.1。公开 Schema 三模式不列 `cross`，Runtime 兼容归一旧值。返回 `review.nodeId`。
     - **席位、续派与冻结**：默认一席；`stations` / `models` 指定多席，`models` 可为数组或序列化 JSON，未传走工位。审查路径可把 `station` / `modelOverride` / `followupToSessionId` 归为相应的单席参数，不能与相应多席参数冲突。审查节点 `writeScope` 默认为空，有写界严格限一席。复审默认尝试续原席，支持 `followupReviewId` / `seatSessionIds`，`fresh: true` 与显式续派互斥。派前冻结真实 `targets`、上游轮次及上下文，逐席分配 `seatId`、`attemptId`；旧 `targets` 不混用报告 ID。
-    - **增量终审与有界裁决**：首次默认冷开，后续默认续健康的原终审席；`fresh` 不丢基线和复验材料。最近一次全席干净批准的全局终审提供未改版、无新争议的基线；仍冻结全覆盖范围，但只审新增、改版及明确待核项。专家桶最新有效打回若已明示接受当前版本风险，仅作只读上下文。终审省略 `affectedUnitIds` 时按本轮实际焦点定位打回，不计给未点名的基线包。专家先裁冻结的有效普通审查技术结论，再核本次变更直接相关的重大漏项；报告路径字节漂移时只可按原登记结论与摘要核查，不能用新正文替代原证据。正式裁决对象也随续派传递，近期报告索引不替代它；专家不授权修复或扩大需求。
+    - **统一专家批准与有界裁决**：`expert` / `final_expert` 默认跨模式续健康非作者席，终审优先同模式；两者均安全并入目标包有效参考文件，显式参考文件严格校验。逐包批准要求当前交付、实际覆盖、无过期引用，并晚于活跃传递上游现版；消解争议的批准须同样合格且冻结晚于提交。必审包均获批即为全局批准；零必审而显式点名也须逐包证明，只有合法外部空目标可省略。显式终审仍冻结全范围，默认只核实质增量；全获批显式复核则回退全焦点，仅剩基线和已接受风险时前置拒发 `FINAL_EXPERT_NOT_READY`。冷开与续派均带逐包错题，并注入首末轮和已有并发预占；出口按最终逐包结算，预占不等于打回、不承诺下一轮，硬停只认实际归责和次数。专家先裁冻结报告；冻入与核验共用有效来源判据，当前裁决轮不替换自身引用，其他有效换轮仍使旧引用过期。漂移正文不替代原证据，近期索引不是裁决对象，裁决不扩需求或授修复权。
   - `action: "stop"`：`{ projectRoot, taskId, unitId, reason }`
     - 撤销当前活跃实例的提交资格；审查节点按本轮席位定位，不撤销被审业务包。请求 Runner 取消，写者未确认停写时保留危险锁，不把取消请求当停写回执。
   - `action: "unlock"`：`{ projectRoot, taskId, unitId, verificationNote }`
@@ -436,7 +438,7 @@ AGY 宿主配置片段：
 
 ### 7.2 `task.json` 审查账本与脱敏结构示例
 
-`task.units` 存拓扑和已有节点字段；`task.reviews` 是唯一审查账本。下方仅示意和审查相关的字段：`nodeId` 指向审查节点，语法糖创建的轮带 `implicitNode: true`；审查实例的 `unitId` 回指该节点，`deliveryId` 始终为空。`inputs` 冻结 `contextFiles` / `contextDigest`、`writeScope`、`ancestorUnitIds`、`upstream: [{ nodeId, reviewId }]`、`reportRefs` 和可选终审 `baselineReviewId` / `baselineUnitIds` / `focusUnitIds`。写审在对应 `seats[]` 记 `changedFiles`、`fileDigests`，结论也只记席位；Lead 的 `extend` / `accept_risk` 写入原轮 `decisions: [{ unitId, bucket, choice, reason, revision }]`，`pause` 只追加审计。沿用 `twr/v4`，旧轮缺 `nodeId` 不回填虚构拓扑。
+`task.units` 存拓扑和已有节点字段；`task.reviews` 是唯一审查账本。下方仅示意和审查相关的字段：`nodeId` 指向审查节点，语法糖创建的轮带 `implicitNode: true`；审查实例的 `unitId` 回指该节点，`deliveryId` 始终为空。`inputs` 冻结 `contextFiles` / `contextDigest`、`writeScope`、`ancestorUnitIds`、`upstream: [{ nodeId, reviewId }]`、`reportRefs` 和可选终审 `baselineReviewId` / `baselineUnitIds` / `focusUnitIds`。写审在对应 `seats[]` 记 `changedFiles`、`fileDigests`，结论也只记席位；Lead 的 `accept_risk` 写入原轮 `decisions: [{ unitId, bucket, choice, reason, revision }]`，`pause` 只追加审计。沿用 `twr/v4`，旧轮缺 `nodeId` 不回填虚构拓扑，旧 `extend` 原样保留但不参与门禁推导。专家轮次与多锚点错题只在派发内存传递，不为 `task.json` 或 `history.jsonl` 增加字段；传输层不导入 Runtime。
 
 ```json
 {

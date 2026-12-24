@@ -19,8 +19,10 @@ import {
   unlockRetiredLease,
 } from "../runtime/leases.mjs"
 import {
-  affectedIds, deriveFinalExpert, finalBaseline, finalScope, hasAcceptedCurrentRisk, hasValidRegularReview, isReviewStale,
-  latestNodeReview, reviewAuthorTokens, reviewChain, reviewHistoryFacts, reviewNodeState, unitProgress,
+  affectedIds, countInFlightReviews, deriveFinalExpert, finalBaseline, finalScope, hasAcceptedCurrentRisk, hasValidRegularReview, isReviewStale,
+  resolveUnitReviewGate,
+  latestNodeReview, REVIEW_BUCKET_LIMITS, reviewAuthorTokens, reviewChain, reviewHistoryFacts, reviewLoopSignals, reviewNodeState,
+  reviewReportSourceSeats, unitProgress,
 } from "../runtime/review-policy.mjs"
 import { listTasks, mutateTask } from "../runtime/store.mjs"
 
@@ -290,6 +292,45 @@ test("审查依赖：上游失败不替换先前冻结的报告，成功换版�
   assert.equal(hasValidRegularReview(task, task.units.impl), false)
 })
 
+test("报告替换以当前裁决轮为根：保护自身引用但不忽略真实换轮及证据漂移", () => {
+  const task = taskFixture()
+  delete task.units.build
+  const reportPath = "docs/review.md"
+  const reportDigest = "sha256:fixture-original"
+  const source = addReview(task, 1, {}, [{ reportPath, reportDigest }])
+  const [seat] = source.seats
+  const ref = { reviewId: source.reviewId, seatId: seat.seatId, attemptId: seat.attemptId,
+    reportPath, reportDigest, submittedRevision: seat.submittedRevision }
+  const adjudication = addReview(task, 4, { mode: "expert", inputs: { reportRefs: [ref] } })
+  assert.equal(isReviewStale(task, adjudication), false)
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "approved")
+  assert.deepEqual(reviewReportSourceSeats(task, source), [], "派发下一轮时旧普通来源已被裁决轮替换")
+
+  for (const perturb of [
+    (t) => { t.attempts[seat.attemptId].identityInvalidated = true },
+    (t) => { t.reviews[source.reviewId].seats[0].reportDigest = "sha256:fixture-drift" },
+    (t) => { t.reviews[source.reviewId].inputs = { upstream: [{ nodeId: "check", reviewId: adjudication.reviewId }] } },
+    (t) => { t.reviews[adjudication.reviewId].seats[0].sessionKey = seat.sessionKey; t.attempts[adjudication.seats[0].attemptId].sessionKey = seat.sessionKey },
+  ]) {
+    const changed = structuredClone(task)
+    perturb(changed)
+    assert.equal(deriveFinalExpert(changed).finalExpertStatus, "none", perturb.toString())
+  }
+
+  const failed = addReview(task, 6, {}, [{ status: "failed" }])
+  task.attempts[failed.seats[0].attemptId].transportState = "rejected"
+  assert.equal(isReviewStale(task, adjudication), false)
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "approved")
+  for (const specs of [[{}], [{}, { status: "failed" }]]) {
+    const changed = structuredClone(task)
+    const replacement = addReview(changed, 8, {}, specs)
+    assert.equal(reviewHistoryFacts(changed, replacement).partial, specs.length === 2)
+    assert.equal(isReviewStale(changed, changed.reviews[adjudication.reviewId]), true)
+    assert.equal(deriveFinalExpert(changed).finalExpertStatus, "none")
+    assert.equal(reviewReportSourceSeats(changed, replacement).length, 1)
+  }
+})
+
 test("审查账本：创建修订优先，同修订按数字序；旧轮不补造 nodeId", () => {
   const task = taskFixture()
   const highest = addReview(task, 100, { createdRevision: 4 })
@@ -322,10 +363,10 @@ test("租约：扫描本节点所有席，待启动核验也拦截；被审包�
   assert.throws(() => assertUnitLeaseFree(task, "impl"), (e) => e.code === "ATTEMPT_ACTIVE")
 })
 
-test("分桶：每轮只计一次，延长从本链推导，专家干净批准单向截断普通桶", () => {
+test("分桶：每轮只计一次，历史加轮无效，专家干净批准单向截断普通桶", () => {
   const task = taskFixture()
-  const reject = { verdict: "changes_requested" }
-  const older = addReview(task, 1, { stale: true, mode: "cross" }, [reject, reject])
+  const reject = { verdict: "changes_requested", severityCounts: { p0: 0, p1: 2 } }
+  const older = addReview(task, 1, { stale: true, mode: "cross" }, [reject, reject, { ...reject, invalidatedReason: "已撤权" }])
   older.decisions = [
     { unitId: "impl", bucket: "regular", choice: "extend" },
     { unitId: "impl", bucket: "regular", choice: "extend" },
@@ -336,15 +377,87 @@ test("分桶：每轮只计一次，延长从本链推导，专家干净批准�
   addReview(task, 4, { mode: "final_expert" }, [reject])
   addReview(task, 5, { mode: "expert", resolved: false }, [reject, { status: "running" }])
   const chain = (bucket) => reviewChain(task, "impl", bucket)
-  assert.deepEqual(chain("regular"), { count: 2, latestReviewId: "rev-2", extension: 1, roundIds: ["rev-2", "rev-1"] })
+  assert.deepEqual(REVIEW_BUCKET_LIMITS, { regular: 2, expert: 2 })
+  assert.deepEqual(chain("regular"), { count: 2, latestReviewId: "rev-2", roundIds: ["rev-2", "rev-1"],
+    trend: ["rev-1(0P0/4P1，按席位/轮次口径)", "rev-2(0P0/2P1)"] })
   assert.deepEqual(chain("expert").roundIds, ["rev-4", "rev-3"])
   addReview(task, 6)
-  assert.equal(chain("regular").extension, 0)
+  assert.deepEqual(chain("regular").trend, [])
   assert.equal(chain("expert").count, 2)
   addReview(task, 7, {}, [reject])
-  addReview(task, 8, { mode: "expert", stale: true })
+  addReview(task, 9, { mode: "expert", stale: true })
   assert.equal(chain("regular").count, 0)
   assert.equal(chain("expert").count, 0)
+})
+
+test("兜圈信号：只统计同包相邻交付，热点最多三个，非法或未来创建时间不显示", () => {
+  const task = taskFixture()
+  task.createdAt = "2025-01-01T00:00:00.000Z"
+  const now = Date.parse(task.createdAt) + 42 * 60_000
+  task.deliveries = {
+    "del-10": { unitId: "impl", changedFiles: ["a", "b", "c", "d", "split"] },
+    "del-3": { unitId: "build", changedFiles: ["foreign", "split"] },
+    "del-2": { unitId: "impl", changedFiles: ["a", "b", "c", "d"] },
+    "del-1": { unitId: "impl", changedFiles: ["a", "split", "split", "foreign"] },
+  }
+  assert.deepEqual(reviewLoopSignals(task, "impl", now), { hotFiles: ["a", "b", "c"], elapsedMinutes: 42 })
+  assert.deepEqual(reviewLoopSignals(task, "build", now), { hotFiles: [], elapsedMinutes: 42 })
+  assert.equal(reviewLoopSignals(task, "impl", Date.parse(task.createdAt) - 1).elapsedMinutes, null)
+  task.createdAt = "无效时间"
+  delete task.deliveries["del-2"]
+  task.deliveries["del-10"].changedFiles = ["isolated"]
+  assert.deepEqual(reviewLoopSignals(task, "impl", now), { hotFiles: [], elapsedMinutes: null })
+})
+
+test("审查门禁逐包唯一：真实预占、正式在途与打回结算分开计量", async () => {
+  for (const ordinaryCount of [0, 1, 2]) {
+    const task = taskFixture()
+    delete task.units.build
+    task.units.impl.status = "done"
+    const rejected = { verdict: "changes_requested", severityCounts: { p1: 1 } }
+    for (let i = 1; i <= ordinaryCount; i++) addReview(task, i, {}, [rejected])
+    const pending = (seq) => {
+      const round = addReview(task, seq, { nodeId: "expert", mode: "expert", resolved: false }, [{ status: "running" }])
+      const att = task.attempts[round.seats[0].attemptId]
+      Object.assign(att, { launchPending: true, transportState: "prepared" })
+      return { round, att }
+    }
+    const assertWaiting = async (count, inFlight) => {
+      const gate = resolveUnitReviewGate(task, "impl")
+      assert.deepEqual([gate.kind, gate.expertChain.count, gate.expertInFlight, gate.regularChain.count],
+        ["wait", count, inFlight, ordinaryCount])
+      const alerts = (await computeAlerts(task)).filter((a) => ["review_limit", "rework_high", "open_critical_findings", "final_expert_pending"].includes(a.code))
+      assert.ok(alerts.length >= 2)
+      if (!count) assert.match(alerts.find((a) => a.code === "review_limit").message,
+        new RegExp(`专家审查已在途 ${inFlight} 轮.*普通桶已打回 ${ordinaryCount}/2 轮`))
+      for (const alert of alerts) {
+        assert.match(alert.message, /等待在途审查收口/)
+        assert.doesNotMatch(alert.message, /先修根因|action:"decide"|可升级 expert|定向修复后复验/)
+      }
+    }
+    const first = pending(4)
+    assert.equal(countInFlightReviews(task, "impl", "expert"), 1)
+    if (ordinaryCount === 2) await assertWaiting(0, 1)
+    const last = pending(6)
+    await assertWaiting(0, 2)
+    Object.assign(first.att, { launchPending: false, transportState: "settled" })
+    Object.assign(first.round.seats[0], rejected, { status: "completed" })
+    first.round.resolved = true
+    await assertWaiting(1, 1)
+    Object.assign(last.att, { launchPending: false, transportState: "running" })
+    await assertWaiting(1, 1)
+    last.att.role = "reviewer"
+    assert.equal(countInFlightReviews(task, "impl", "expert"), 0, "错误角色不是有效预占")
+    assert.equal(resolveUnitReviewGate(task, "impl").kind, "expert_last_chance")
+    last.att.role = "expert"
+    Object.assign(last.round.seats[0], rejected, { status: "completed" })
+    last.round.resolved = true
+    last.att.transportState = "settled"
+    assert.equal(resolveUnitReviewGate(task, "impl").kind, "expert_hard_stopped")
+    last.round.seats[0].verdict = "approved"
+    last.round.seats[0].severityCounts = {}
+    assert.equal(resolveUnitReviewGate(task, "impl").kind, "none")
+  }
 })
 
 test("增量终审：阶段范围、批准基线、接受风险和显式影响范围彼此分开", () => {
@@ -353,7 +466,14 @@ test("增量终审：阶段范围、批准基线、接受风险和显式影响�
   task.units.impl.status = "done"
   task.units.notes = { id: "notes", status: "done", kind: "research", latestDeliveryId: "del-2", writeScope: ["notes.md"] }
   task.deliveries["del-2"] = { unitId: "notes", changedFiles: [], fileDigests: {} }
-  assert.deepEqual(finalScope(task), { requiredIds: ["impl"], optionalResearchIds: ["notes"], waitingIds: ["next"], notReadyIds: [] })
+  assert.deepEqual(finalScope(task), {
+    requiredIds: ["impl"],
+    optionalIds: ["notes"],
+    optionalResearchIds: ["notes"],
+    optionalDesignIds: [],
+    waitingIds: ["next"],
+    notReadyIds: [],
+  })
   const baseline = addReview(task, 1, { nodeId: null, mode: "final_expert" })
   assert.equal(deriveFinalExpert(task).finalExpertStatus, "approved")
   task.units.next.status = "reviewing"
@@ -377,6 +497,7 @@ test("增量终审：阶段范围、批准基线、接受风险和显式影响�
   assert.equal(reviewChain(task, "next", "expert").count, 1, "接受风险不清空历史打回")
   addReview(task, 6, { targets, mode: "final_expert", inputs: { baselineUnitIds: ["impl"], focusUnitIds: [] } })
   assert.equal(reviewChain(task, "next", "expert").count, 1, "仅作为上下文的风险项不被批准洗白")
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "stale")
   task.deliveries["del-4"] = { unitId: "next", changedFiles: [] }
   task.units.next.latestDeliveryId = "del-4"
   assert.deepEqual(finalBaseline(task, [targets[0], { unitId: "next", deliveryId: "del-4" }]).focusUnitIds, ["next"])
@@ -387,13 +508,45 @@ test("增量终审：阶段范围、批准基线、接受风险和显式影响�
 
 test("增量终审：较早创建但晚交的有效打回不能被并行批准遮盖", () => {
   const task = taskFixture()
+  delete task.units.build
+  Object.assign(task.units.next, { status: "reviewing", latestDeliveryId: "del-3", dependsOn: [] })
+  task.deliveries["del-3"] = { unitId: "next", submittedRevision: 3 }
+  const nextTarget = { unitId: "next", deliveryId: "del-3" }
+  const implTarget = { unitId: "impl", deliveryId: "del-1" }
   const rejection = addReview(task, 2, {}, [{ verdict: "changes_requested", submittedRevision: 8 }])
-  const baseline = addReview(task, 4, { mode: "final_expert" })
-  assert.deepEqual(finalBaseline(task, baseline.targets).focusUnitIds, ["impl"])
+  const targets = [implTarget, nextTarget]
+  const baseline = addReview(task, 4, { mode: "final_expert", targets, inputs: { baselineUnitIds: [], focusUnitIds: ["impl"] } })
+  assert.deepEqual(finalBaseline(task, targets).focusUnitIds, ["impl", "next"])
+  assert.equal(reviewChain(task, "impl", "regular").count, 1)
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "stale")
   addReview(task, 9)
-  assert.deepEqual(finalBaseline(task, baseline.targets).baselineUnitIds, ["impl"])
-  rejection.seats[0].submittedRevision = 10
-  assert.deepEqual(finalBaseline(task, baseline.targets).focusUnitIds, ["impl"])
+  assert.deepEqual(finalBaseline(task, targets), { baselineReviewId: baseline.reviewId, baselineUnitIds: ["impl"], focusUnitIds: ["next"] })
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "stale", "对照包尚无批准")
+  addReview(task, 11, { mode: "expert", targets: [nextTarget] })
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "approved")
+  assert.deepEqual(finalBaseline(task, targets), { baselineReviewId: null, baselineUnitIds: [], focusUnitIds: ["impl", "next"] })
+  rejection.seats[0].submittedRevision = 12
+  assert.deepEqual(finalBaseline(task, targets).focusUnitIds, ["impl"])
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "stale")
+})
+
+test("早建晚交专家打回不会被并行批准截断，已替换的引用不能消解争议", () => {
+  const task = taskFixture()
+  delete task.units.build
+  const early = addReview(task, 2, { mode: "expert" }, [{ verdict: "changes_requested", submittedRevision: 8 }])
+  addReview(task, 4, { nodeId: "expert", mode: "expert" })
+  assert.deepEqual(reviewChain(task, "impl", "expert").roundIds, [early.reviewId])
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "none")
+  const ordinary = addReview(task, 6)
+  const later = addReview(task, 9, { nodeId: "expert", mode: "expert", inputs: {
+    upstream: [{ nodeId: "check", reviewId: ordinary.reviewId }],
+  } })
+  assert.equal(deriveFinalExpert(task).finalExpertReviewId, later.reviewId)
+  addReview(task, 12, {}, [{ status: "failed" }, {}])
+  assert.equal(isReviewStale(task, later), true)
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "none")
+  addReview(task, 15, { nodeId: "expert", mode: "expert" })
+  assert.equal(deriveFinalExpert(task).finalExpertStatus, "approved")
 })
 
 test("首次终审：普通桶接受风险不排除终审焦点，也不隐藏终审发现", async () => {
@@ -429,7 +582,7 @@ test("增量终审：同版本的新专家打回恢复焦点，旧轮接受风�
   assert.deepEqual(finalBaseline(task, newer.targets).focusUnitIds, ["impl"])
   newer.decisions = [decision]
   assert.equal(hasAcceptedCurrentRisk(task, target), true)
-  addReview(task, 3, { mode: "expert" })
+  addReview(task, 4, { mode: "expert" })
   assert.equal(hasAcceptedCurrentRisk(task, target), false, "干净批准已截断这一轮接受风险所属的打回链")
 })
 
@@ -557,4 +710,301 @@ test("看板写审：按提交修订核对文件摘要，漂移只告警且无�
   } finally {
     await fsp.rm(ws, { recursive: true, force: true })
   }
+})
+
+test("finalScope：只读前置 design/spec 历次无写且由更晚下游实质交付承接才入可选，覆盖 B01-B17", () => {
+  const emptyDelivery = (unitId, deliveryId, submittedRevision, extra = {}) => ({
+    unitId,
+    deliveryId,
+    changedFiles: [],
+    fileDigests: {},
+    ...(submittedRevision === undefined ? {} : { submittedRevision }),
+    ...extra,
+  })
+  const makeTask = (units, deliveries) => ({ units, deliveries, reviews: {}, attempts: {}, writeLeases: {}, sessions: {} })
+
+  // B01：纯设计单包，绝不排空 requiredIds
+  const b01 = makeTask(
+    { u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] } },
+    { "del-1": emptyDelivery("u1", "del-1", 2) },
+  )
+  assert.deepEqual(finalScope(b01), {
+    requiredIds: ["u1"], optionalIds: [], optionalResearchIds: [], optionalDesignIds: [], waitingIds: [], notReadyIds: [],
+  })
+
+  // B02：纯设计串并联，无实质必审下游承接，两包均必审
+  const b02 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      u2: { id: "u2", kind: "spec", status: "done", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+    },
+    { "del-1": emptyDelivery("u1", "del-1", 2), "del-2": emptyDelivery("u2", "del-2", 4) },
+  )
+  assert.deepEqual(finalScope(b02).requiredIds, ["u1", "u2"])
+  assert.deepEqual(finalScope(b02).optionalDesignIds, [])
+
+  // B03：只读设计 + 无写调研，无写调研不构成必审承接
+  const b03 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      u2: { id: "u2", kind: "research", status: "done", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+    },
+    { "del-1": emptyDelivery("u1", "del-1", 2), "del-2": emptyDelivery("u2", "del-2", 4) },
+  )
+  assert.deepEqual(finalScope(b03), {
+    requiredIds: ["u1"], optionalIds: ["u2"], optionalResearchIds: ["u2"], optionalDesignIds: [], waitingIds: [], notReadyIds: [],
+  })
+
+  // B04：现版写或删文件的设计包始终必审
+  for (const mutation of [
+    { changedFiles: ["DESIGN.md"], fileDigests: { "DESIGN.md": "sha256:abc" } },
+    { changedFiles: ["a.md"], fileDigests: { "a.md": "deleted" } },
+    { changedFiles: [], fileDigests: { "a.md": "deleted" } },
+  ]) {
+    const b04 = makeTask(
+      {
+        u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+        u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+      },
+      { "del-1": emptyDelivery("u1", "del-1", 2, mutation), "del-2": emptyDelivery("u2", "del-2", 5) },
+    )
+    assert.deepEqual(finalScope(b04).requiredIds, ["u1", "u2"])
+    assert.deepEqual(finalScope(b04).optionalDesignIds, [])
+  }
+
+  // B05：先写后空交，保留历史写入证据不抹除；损坏归属的历史交付亦 Fail-Closed 必审
+  const b05 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-2", dependsOn: [] },
+      u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-3", dependsOn: ["u1"] },
+    },
+    {
+      "del-1": { unitId: "u1", deliveryId: "del-1", changedFiles: ["docs/DESIGN.md"], fileDigests: { "docs/DESIGN.md": "sha256:111" }, submittedRevision: 2 },
+      "del-2": emptyDelivery("u1", "del-2", 4),
+      "del-3": emptyDelivery("u2", "del-3", 6),
+    },
+  )
+  assert.deepEqual(finalScope(b05).requiredIds, ["u1", "u2"])
+  assert.deepEqual(finalScope(b05).optionalDesignIds, [])
+  b05.deliveries["del-1"] = { unitId: "u1", deliveryId: "del-corrupt", changedFiles: [], fileDigests: {}, submittedRevision: 2 }
+  assert.deepEqual(finalScope(b05).requiredIds, ["u1", "u2"])
+  assert.deepEqual(finalScope(b05).optionalDesignIds, [])
+
+  // B06：fileDigests 缺失/null/数组时设计包保留必审，既有 research 兼容保持不变
+  for (const badDigests of [undefined, null, []]) {
+    const d1 = { unitId: "u1", deliveryId: "del-1", changedFiles: [], submittedRevision: 2 }
+    if (badDigests !== undefined) d1.fileDigests = badDigests
+    const b06 = makeTask(
+      {
+        u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+        u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+        r1: { id: "r1", kind: "research", status: "done", latestDeliveryId: "del-3", dependsOn: [] },
+      },
+      {
+        "del-1": d1,
+        "del-2": emptyDelivery("u2", "del-2", 5),
+        "del-3": { unitId: "r1", deliveryId: "del-3", changedFiles: [], submittedRevision: 6 },
+      },
+    )
+    assert.deepEqual(finalScope(b06).requiredIds, ["u1", "u2"])
+    assert.deepEqual(finalScope(b06).optionalResearchIds, ["r1"])
+    assert.deepEqual(finalScope(b06).optionalDesignIds, [])
+    assert.deepEqual(finalScope(b06).optionalIds, ["r1"])
+  }
+
+  // B07：只读草稿 -> 写文件设计包，后者属更晚实质必审交付有效承接前者
+  const b07 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      u2: { id: "u2", kind: "spec", status: "done", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+    },
+    {
+      "del-1": emptyDelivery("u1", "del-1", 2),
+      "del-2": { unitId: "u2", deliveryId: "del-2", changedFiles: ["DECISION.json"], fileDigests: { "DECISION.json": "sha256:222" }, submittedRevision: 5 },
+    },
+  )
+  assert.deepEqual(finalScope(b07), {
+    requiredIds: ["u2"], optionalIds: ["u1"], optionalResearchIds: [], optionalDesignIds: ["u1"], waitingIds: [], notReadyIds: [],
+  })
+
+  // B08 & B09 & B10 & B11：跨审查节点承接、显式点名旧批准保持、D1->I2->approved->D3->I4 完整闭环
+  const flow = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      rev1: { id: "rev1", kind: "review", status: "done", dependsOn: ["u1"] },
+      u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-2", dependsOn: ["rev1"] },
+      finalNode: { id: "finalNode", kind: "review", status: "pending", dependsOn: ["u2"] },
+    },
+    {
+      "del-1": emptyDelivery("u1", "del-1", 2),
+      "del-2": emptyDelivery("u2", "del-2", 6),
+    },
+  )
+  assert.deepEqual(finalScope(flow), {
+    requiredIds: ["u2"], optionalIds: ["u1"], optionalResearchIds: [], optionalDesignIds: ["u1"], waitingIds: [], notReadyIds: [],
+  })
+  // B09：显式带入可选 u1 与必审 u2 的终审干净批准后，deriveFinalExpert 保持 approved
+  const addPrerequisite = () => addReview(flow, 3, { nodeId: "rev1", targets: [{ unitId: "u1", deliveryId: "del-1" }] })
+  const pre = addPrerequisite()
+  addReview(flow, 1, {
+    nodeId: "finalNode",
+    mode: "final_expert",
+    createdRevision: 7,
+    targets: [{ unitId: "u1", deliveryId: "del-1" }, { unitId: "u2", deliveryId: "del-2" }],
+  })
+  assert.equal(deriveFinalExpert(flow).finalExpertStatus, "approved")
+  pre.seats[0].submittedRevision = 7
+  assert.equal(deriveFinalExpert(flow).finalExpertStatus, "stale", "前置席必须在终审冻结前提交")
+
+  // B10：仅有 u2(I2) 的终审干净批准后，u1 重开交只读无写 D3(rev 9)，u2 仍停在 I2(rev 6)
+  flow.reviews = {}
+  flow.attempts = {}
+  addPrerequisite()
+  addReview(flow, 1, {
+    nodeId: "finalNode",
+    mode: "final_expert",
+    createdRevision: 7,
+    targets: [{ unitId: "u2", deliveryId: "del-2" }],
+  })
+  assert.equal(deriveFinalExpert(flow).finalExpertStatus, "approved")
+  flow.deliveries["del-3"] = emptyDelivery("u1", "del-3", 9)
+  flow.units.u1.latestDeliveryId = "del-3"
+  assert.deepEqual(finalScope(flow), {
+    requiredIds: ["u1", "u2"], optionalIds: [], optionalResearchIds: [], optionalDesignIds: [], waitingIds: [], notReadyIds: [],
+  })
+  assert.equal(deriveFinalExpert(flow).finalExpertStatus, "stale")
+  assert.deepEqual(finalBaseline(flow, [{ unitId: "u1", deliveryId: "del-3" }, { unitId: "u2", deliveryId: "del-2" }]), {
+    baselineReviewId: null,
+    baselineUnitIds: [],
+    focusUnitIds: ["u1", "u2"],
+  })
+
+  // B11：随后下游交出 I4(del-4, rev 12 > rev 9)，u1 重新退居可选，新焦点为 u2
+  flow.deliveries["del-4"] = emptyDelivery("u2", "del-4", 12)
+  flow.units.u2.latestDeliveryId = "del-4"
+  assert.deepEqual(finalScope(flow), {
+    requiredIds: ["u2"], optionalIds: ["u1"], optionalResearchIds: [], optionalDesignIds: ["u1"], waitingIds: [], notReadyIds: [],
+  })
+  assert.deepEqual(finalBaseline(flow, [{ unitId: "u2", deliveryId: "del-4" }]), {
+    baselineReviewId: null,
+    baselineUnitIds: [],
+    focusUnitIds: ["u2"],
+  })
+  addReview(flow, 10, { nodeId: "rev1", targets: [{ unitId: "u1", deliveryId: "del-3" }] })
+  addReview(flow, 15, { nodeId: "finalNode", mode: "expert", targets: [{ unitId: "u2", deliveryId: "del-4" }] })
+  assert.deepEqual(deriveFinalExpert(flow), { finalExpertStatus: "approved", finalExpertReviewId: "rev-15" })
+
+  // B12：强制下游先交、设计后交；以及修订号与序号反向矛盾均保留必审；同修订号按序号判承接
+  const b12 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-2", dependsOn: [] },
+      u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-1", dependsOn: ["u1"] },
+    },
+    { "del-1": emptyDelivery("u2", "del-1", 3), "del-2": emptyDelivery("u1", "del-2", 6) },
+  )
+  assert.deepEqual(finalScope(b12).requiredIds, ["u1", "u2"])
+  assert.deepEqual(finalScope(b12).optionalDesignIds, [])
+  b12.deliveries["del-1"].submittedRevision = 9 // 修订号大但 del-1 <= del-2，顺序矛盾 Fail-Closed
+  assert.deepEqual(finalScope(b12).requiredIds, ["u1", "u2"])
+  b12.units.u1.latestDeliveryId = "del-1"
+  b12.units.u2.latestDeliveryId = "del-2"
+  b12.deliveries = { "del-1": emptyDelivery("u1", "del-1", 5), "del-2": emptyDelivery("u2", "del-2", 5) }
+  assert.deepEqual(finalScope(b12).optionalDesignIds, ["u1"])
+
+  // B13：顺序证据不可考（非标 ID 且无 submittedRevision），Fail-Closed 保留必审
+  const b13 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "custom-a", dependsOn: [] },
+      u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "custom-b", dependsOn: ["u1"] },
+    },
+    { "custom-a": emptyDelivery("u1", "custom-a", undefined), "custom-b": emptyDelivery("u2", "custom-b", undefined) },
+  )
+  assert.deepEqual(finalScope(b13).requiredIds, ["u1", "u2"])
+  assert.deepEqual(finalScope(b13).optionalDesignIds, [])
+
+  // B14：阶段后继尚在 waitingIds 时，u1 仍为必审；后继交卷后转可选
+  const b14 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      rev1: { id: "rev1", kind: "review", status: "done", dependsOn: ["u1"] },
+      u2: { id: "u2", kind: "code", status: "pending", latestDeliveryId: null, dependsOn: ["rev1"] },
+    },
+    { "del-1": emptyDelivery("u1", "del-1", 2) },
+  )
+  assert.deepEqual(finalScope(b14), {
+    requiredIds: ["u1"], optionalIds: [], optionalResearchIds: [], optionalDesignIds: [], waitingIds: ["u2"], notReadyIds: [],
+  })
+  b14.units.u2.status = "reviewing"
+  b14.units.u2.latestDeliveryId = "del-2"
+  b14.deliveries["del-2"] = emptyDelivery("u2", "del-2", 6)
+  assert.deepEqual(finalScope(b14), {
+    requiredIds: ["u2"], optionalIds: ["u1"], optionalResearchIds: [], optionalDesignIds: ["u1"], waitingIds: [], notReadyIds: [],
+  })
+
+  // B15：前置或下游未交卷
+  for (const status of ["pending", "running", "blocked"]) {
+    const b15a = makeTask(
+      {
+        u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+        u2: { id: "u2", kind: "code", status, latestDeliveryId: null, dependsOn: ["u1"] },
+      },
+      { "del-1": emptyDelivery("u1", "del-1", 2) },
+    )
+    assert.deepEqual(finalScope(b15a).requiredIds, ["u1", "u2"])
+    assert.deepEqual(finalScope(b15a).notReadyIds, ["u2"])
+  }
+  const b15b = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "blocked", latestDeliveryId: null, dependsOn: [] },
+      u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-1", dependsOn: ["u1"] },
+    },
+    { "del-1": emptyDelivery("u2", "del-1", 4) },
+  )
+  assert.deepEqual(finalScope(b15b).requiredIds, ["u1", "u2"])
+  assert.deepEqual(finalScope(b15b).notReadyIds, ["u1"])
+
+  // B16：取消边界（下游取消或桥接取消，已取消节点不传递承接）
+  const b16a = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      u2: { id: "u2", kind: "code", status: "cancelled", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+    },
+    { "del-1": emptyDelivery("u1", "del-1", 2), "del-2": emptyDelivery("u2", "del-2", 5) },
+  )
+  assert.deepEqual(finalScope(b16a).requiredIds, ["u1"])
+  assert.deepEqual(finalScope(b16a).optionalDesignIds, [])
+
+  const b16b = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      mid: { id: "mid", kind: "review", status: "cancelled", dependsOn: ["u1"] },
+      u3: { id: "u3", kind: "code", status: "done", latestDeliveryId: "del-2", dependsOn: ["mid"] },
+    },
+    { "del-1": emptyDelivery("u1", "del-1", 2), "del-2": emptyDelivery("u3", "del-2", 5) },
+  )
+  assert.deepEqual(finalScope(b16b).requiredIds, ["u1", "u3"])
+  assert.deepEqual(finalScope(b16b).optionalDesignIds, [])
+
+  // B17：多下游混合与终端独立设计
+  const b17 = makeTask(
+    {
+      u1: { id: "u1", kind: "design", status: "done", latestDeliveryId: "del-1", dependsOn: [] },
+      u2: { id: "u2", kind: "code", status: "done", latestDeliveryId: "del-2", dependsOn: ["u1"] },
+      u3: { id: "u3", kind: "code", status: "pending", latestDeliveryId: null, dependsOn: ["u1"] },
+      u4: { id: "u4", kind: "design", status: "done", latestDeliveryId: "del-3", dependsOn: ["u2"] },
+    },
+    {
+      "del-1": emptyDelivery("u1", "del-1", 2),
+      "del-2": emptyDelivery("u2", "del-2", 5),
+      "del-3": emptyDelivery("u4", "del-3", 8),
+    },
+  )
+  assert.deepEqual(finalScope(b17), {
+    requiredIds: ["u2", "u3", "u4"],
+    optionalIds: ["u1"],
+    optionalResearchIds: [],
+    optionalDesignIds: ["u1"],
+    waitingIds: [],
+    notReadyIds: ["u3"],
+  })
 })

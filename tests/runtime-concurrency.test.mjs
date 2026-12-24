@@ -74,12 +74,20 @@ test("两个进程争用最后一轮和同路径报告租约，失败不留下�
     const rejectRound = (round) => call("tw-submit", { status: "completed", verdict: "changes_requested", summary: "发现问题" }, {
       boundAttemptId: round.seats[0].attemptId, callerSessionKey: round.seats[0].sessionKey, hostSettled: true,
     })
-    await rejectRound((await call("tw-dispatch", { action: "review", targetUnitIds: ["owner"] })).review)
+    const firstRound = (await call("tw-dispatch", { action: "review", targetUnitIds: ["owner"] })).review
+    await rejectRound(firstRound)
+    await mutateTask(projectRoot, taskId, (task) => {
+      task.reviews[firstRound.reviewId].decisions = [{ unitId: "owner", bucket: "regular", choice: "extend" }]
+      return { auditEvent: { type: "fixture-legacy-decision" } }
+    })
     const [capacity, written] = [await Promise.all([worker("qa"), worker("qb")]), await Promise.all([worker("wa"), worker("wb")])]
     for (const [results, expected] of [[capacity, "REVIEW_LIMIT_REACHED"], [written, "WRITE_SCOPE_CONFLICT"]]) {
       assert.equal(results.filter((r) => r.reviewId).length, 1)
       assert.equal(results.find((r) => !r.reviewId)?.code, expected)
     }
+    const denied = capacity.find((r) => !r.reviewId)
+    assert.match(denied.message, /累计打回 1 轮、在途 1 轮，固定上限 2.*打回趋势.*等待在途审查收口/)
+    assert.doesNotMatch(denied.message, /extend|已延长/)
     const { task } = await readTask(projectRoot, taskId)
     assert.equal(Object.keys(task.reviews).length, 3)
     assert.equal(Object.keys(task.attempts).length, 4)

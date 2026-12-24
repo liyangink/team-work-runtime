@@ -703,8 +703,8 @@ function inspectPreFinalBoundary(scan, { taskId, review: boundary }, initial = n
     throw snapshotError("stale_or_writer_active")
   }
   const targets = review.targets ?? []
-  const { requiredIds, optionalResearchIds } = review.nodeId ? finalScope(task) : {
-    requiredIds: Object.keys(task.units ?? {}).filter((id) => task.units[id].status !== "cancelled"), optionalResearchIds: [],
+  const { requiredIds, optionalIds } = review.nodeId ? finalScope(task) : {
+    requiredIds: Object.keys(task.units ?? {}).filter((id) => task.units[id].status !== "cancelled"), optionalIds: [],
   }
   const targetIds = new Set(targets.map((t) => t.unitId))
   const external = !targets.length && !requiredIds.length && review.inputs?.upstream?.length > 0
@@ -714,7 +714,7 @@ function inspectPreFinalBoundary(scan, { taskId, review: boundary }, initial = n
       targetIds.size !== targets.length || requiredIds.some((id) => !targetIds.has(id)) ||
       targets.some(({ unitId: id, deliveryId }) => {
         const u = task.units?.[id]
-        if (!u || (!requiredIds.includes(id) && !optionalResearchIds.includes(id))) return true
+        if (!u || (!requiredIds.includes(id) && !optionalIds.includes(id))) return true
         const d = task.deliveries?.[u.latestDeliveryId]
         return u.id !== id || !["done", "reviewing"].includes(u.status) || !d || d.deliveryId !== u.latestDeliveryId || d.unitId !== id ||
           deliveryId !== d.deliveryId

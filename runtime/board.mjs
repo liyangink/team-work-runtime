@@ -20,11 +20,13 @@ import {
   isVerifiedSeatBinding,
   latestNodeReview,
   parseSeq,
+  REVIEW_BUCKET_LIMITS,
+  resolveUnitReviewGate,
   reviewApprovalCoversUnit,
   reviewAuthorTokens,
   reviewBucket,
-  reviewChain,
   reviewHistoryFacts,
+  reviewLoopSignals,
   reviewNodeState,
   unitProgress,
 } from "./review-policy.mjs"
@@ -131,25 +133,58 @@ function decisionAlerts(task) {
   })))
 }
 
+const PAUSE_EXIT = "保留当前已交卷的最佳交付，核实停写，汇报已完成成果、未决卡点及可选方案，结束本轮等待用户裁决"
+const WAIT_FOR_REVIEW = "在途审查正在运行中，请等待在途审查收口后再分诊"
+
+/** 看板、派发拒绝和暂停回执共享止损语义；暂停不会自动撤权。 */
+export const REVIEW_PAUSE_MESSAGE = `已记录暂停；请${PAUSE_EXIT}`
+
 /** 看板与派发拒绝共享分诊提示；动作顺序不是额外门禁。 */
-export function formatReviewDecisionHint(unitId, latestReviewId, { canExtend = true, canUpgrade = false } = {}) {
+export function formatReviewDecisionHint(unitId, latestReviewId, { canUpgrade = false, hardStopped = false } = {}) {
   return [
-    "先判断后选动作：① 契约内真实阻塞先修根因或换更简抽象",
-    `② 确认同包无其他未决契约内阻塞、仅剩契约外或可下沉项，再显式传单包 unitId 调用 tw-unit(action:"decide", unitId:"${unitId}", decision:{reviewId:"${latestReviewId}", choice:"accept_risk"}, reason:非空理由)`,
-    "③ 边界或方向不明，用 pause 请示",
-    canExtend && "④ 确信整体收敛或已切换抽象，才用 extend",
+    hardStopped
+      ? "专家额度已耗尽（返工 run 与再审均已硬停）：① 仅当确认同包无其他未决契约内真实阻塞、只剩契约外或可下沉项"
+      : "先判断后选动作：① 契约内真实阻塞先修根因或换更简抽象；② 确认同包无其他未决契约内阻塞、仅剩契约外或可下沉项",
+    `显式传单包 unitId 调用 tw-unit(action:"decide", unitId:"${unitId}", decision:{reviewId:"${latestReviewId}", choice:"accept_risk"}, reason:非空理由)`,
+    `${hardStopped ? "② 仍存在契约内真实阻塞、契约边界或方向不明、或未能收敛" : "③ 契约边界或方向不明、连续打回无收敛趋势或继续投入希望不大"}，调用 tw-unit(action:"decide", unitId:"${unitId}", decision:{reviewId:"${latestReviewId}", choice:"pause"}, reason:非空理由)，${PAUSE_EXIT}`,
     canUpgrade && "普通审查也可升级 expert",
     "force 无效",
   ].filter(Boolean).join("；")
 }
 
-function reviewLimitHint(task, unitId) {
-  for (const bucket of ["expert", "regular"]) {
-    const { count, latestReviewId, extension } = reviewChain(task, unitId, bucket)
-    if (count < 2 + extension) continue
-    return `包 ${unitId} 的${bucket === "regular" ? "普通" : "专家"}审查已累计打回 ${count} 轮、已延长 ${extension} 次；${formatReviewDecisionHint(unitId, latestReviewId, { canUpgrade: bucket === "regular" })}`
+/** 拒发统计按实际拦截桶展示，动作每包只取一次。 */
+export function formatReviewLimitHint(task, unitId, gate, { rejectedBucket } = {}) {
+  const { kind, expertChain, regularChain, expertInFlight, regularInFlight } = gate
+  const wait = kind === "wait"
+  const hardStopped = kind === "expert_hard_stopped"
+  const lastChance = kind === "expert_last_chance"
+  const bucket = rejectedBucket ?? (kind === "regular_hard_stopped" || (wait && !expertInFlight) ? "regular" : "expert")
+  const { count, latestReviewId, trend } = bucket === "regular" ? regularChain : expertChain
+  const limit = REVIEW_BUCKET_LIMITS[bucket]
+  const inFlight = bucket === "regular" ? regularInFlight : expertInFlight
+  const reservation = rejectedBucket ? `、在途 ${inFlight} 轮` : ""
+  const { hotFiles, elapsedMinutes } = reviewLoopSignals(task, unitId, Date.now())
+  let headline = `包 ${unitId} 的${bucket === "regular" ? "普通" : "专家"}桶已累计打回 ${count} 轮${reservation}，固定上限 ${limit}（最新打回：${latestReviewId ?? "无"}）`
+  if (!rejectedBucket && lastChance) {
+    headline = `包 ${unitId} 专家审查已累计打回 1/2 轮（仅剩 1 次专家复审额度）`
+  } else if (!rejectedBucket && wait) {
+    headline = expertInFlight
+      ? expertChain.count === 1
+        ? `包 ${unitId} 专家审查已累计打回 1/2 轮（末轮专家复审已在途 ${expertInFlight} 轮）`
+        : `包 ${unitId} 关联专家审查已在途 ${expertInFlight} 轮（专家桶已打回 ${expertChain.count}/2 轮，普通桶已打回 ${regularChain.count}/2 轮）`
+      : `包 ${unitId} 关联普通审查已在途 ${regularInFlight} 轮（普通桶已打回 ${regularChain.count}/2 轮，专家桶已打回 ${expertChain.count}/2 轮）`
+    if (expertInFlight && regularInFlight) headline += `，普通审查另有 ${regularInFlight} 轮在途`
   }
-  return null
+  const decisionReviewId = lastChance || hardStopped ? expertChain.latestReviewId : latestReviewId
+  return [
+    headline,
+    trend.length > 0 && `打回趋势：${trend.join(" → ")}`,
+    hotFiles.length > 0 && `连续修改热点：${hotFiles.join("、")}`,
+    elapsedMinutes !== null && `累计耗时 ${elapsedMinutes}m`,
+    lastChance && "请按共同根因一次修透，或按专家建议选 accept_risk / pause",
+    wait ? WAIT_FOR_REVIEW : decisionReviewId && formatReviewDecisionHint(unitId, decisionReviewId,
+      { canUpgrade: kind === "regular_hard_stopped", hardStopped }),
+  ].filter(Boolean).join("；")
 }
 
 /**
@@ -283,17 +318,26 @@ export async function computeAlerts(
   }
 
   // 4. rework_high & dependency_cancelled & dependency_missing
+  const reviewActions = new Map()
   for (const unit of Object.values(units)) {
     if (unit.status === "cancelled") continue
+    const gate = unit.kind === "review" ? null : resolveUnitReviewGate(task, unit.id)
+    const limitHint = gate && gate.kind !== "none" ? formatReviewLimitHint(task, unit.id, gate) : null
+    if (limitHint) {
+      reviewActions.set(unit.id, { kind: gate.kind, hint: limitHint })
+    }
     if ((unit.reworkCount ?? 0) >= 2) {
       alerts.push({
         code: "rework_high",
         severity: "warning",
         unitId: unit.id,
         reworkCount: unit.reworkCount,
-        message: `包 ${unit.id} 有效返工已达 ${unit.reworkCount} 次；${reviewLimitHint(task, unit.id) ??
+        message: `包 ${unit.id} 有效返工已达 ${unit.reworkCount} 次；${limitHint ??
           "建议结合实际审查结论分诊，或重新核对 charter.md / 拆包边界"}`,
       })
+    } else if (limitHint) {
+      // 无返工、无 P0/P1 或尚未做全局终审时也应看见分桶门禁。
+      alerts.push({ code: "review_limit", severity: "warning", unitId: unit.id, message: limitHint })
     }
     if (statusById[unit.id] !== "done") {
       const depCheck = inspectDependencies(units, unit.id, { task })
@@ -363,10 +407,15 @@ export async function computeAlerts(
     }
 
     const acceptedIds = new Set(acceptedDecisions(rev).map((decision) => decision.unitId))
-    for (const riskAccepted of [false, true]) {
-      const unitIds = stillOpenUnits.filter((id) => acceptedIds.has(id) === riskAccepted)
-      if (!unitIds.length) continue
-      const hint = unitIds.map((id) => reviewLimitHint(task, id)).filter(Boolean).join("；")
+    const groups = new Map()
+    for (const id of stillOpenUnits) {
+      const group = acceptedIds.has(id) ? "risk_accepted" : reviewActions.get(id)?.kind ?? "none"
+      if (!groups.has(group)) groups.set(group, [])
+      groups.get(group).push(id)
+    }
+    for (const [group, unitIds] of groups) {
+      const riskAccepted = group === "risk_accepted"
+      const hint = unitIds.map((id) => reviewActions.get(id)?.hint).filter(Boolean).join("；")
       const affected = unitIds.join(", ")
       alerts.push({
         code: "open_critical_findings",
@@ -404,12 +453,16 @@ export async function computeAlerts(
     array(latestFinal.inputs?.upstream).length > 0
   if (finalExpertStatus !== "approved" && !scope.notReadyIds.length && (scope.requiredIds.length > 0 || activeExternalFinal)) {
     if (finalExpertReviewId || scope.requiredIds.every((id) => statusById[id] === "done")) {
-      const hint = Object.keys(leases).length > 0 || findInFlightOwner(task)
+      const taskWait = Object.keys(leases).length > 0 || findInFlightOwner(task)
         ? "请先收口未释放写租约或在途执行实例"
-        : finalExpertStatus === "running"
-          ? "请等待本轮终审收口"
-          : scope.requiredIds.map((id) => reviewLimitHint(task, id)).filter(Boolean).join("；") ||
-            "请处理已有结论或发起覆盖当前必审范围的 final_expert"
+        : finalExpertStatus === "running" ? "请等待本轮终审收口" : ""
+      const unitHints = scope.requiredIds.map((id) => reviewActions.get(id)).filter((action) => action &&
+        (!taskWait || action.kind === "wait" || action.kind === "expert_hard_stopped")).map((action) => action.hint)
+      const fallback = ["failed", "changes_requested"].includes(finalExpertStatus)
+        ? "请处理原终审结论，必要时重派显式 final_expert"
+        : activeExternalFinal && !scope.requiredIds.length ? "请处理外部材料的已有终审结论"
+          : "请处理已有结论，或对未获批必审包补齐 expert / 发起覆盖当前必审范围的 final_expert"
+      const hint = [taskWait, ...unitHints].filter(Boolean).join("；") || fallback
       alerts.push({
         code: "final_expert_pending",
         severity: "warning",

@@ -13,20 +13,21 @@ import {
 } from "../core/path-guard.mjs"
 import {
   computeRosterCoverageAlert,
-  formatReviewDecisionHint,
+  formatReviewLimitHint,
   formatRosterModel,
   projectBoard,
   renderBoardMarkdown,
   renderBoardRosterMarkdown,
   renderReportSliceMarkdown,
   renderUnitDeltaMarkdown,
+  REVIEW_PAUSE_MESSAGE,
 } from "./board.mjs"
 import {
   affectedIds, collectAncestorIds, compareReviewNewestFirst, deliveryForUnit,
   finalBaseline, finalScope, findInFlightOwner, hasAcceptedCurrentRisk, hasValidRegularReview,
-  isDeliveredUnitStatus, isInFlightState, isReviewStale, latestNodeReview, parseSeq,
-  reviewAuthorTokens, reviewBucket, reviewChain, reviewHistoryFacts, reviewNodeState,
-  reviewRoundPending, stableHostIdentity, unitProgress,
+  isDeliveredUnitStatus, isInFlightState, isReviewStale, latestNodeReview, parseSeq, REVIEW_BUCKET_LIMITS,
+  resolveUnitReviewGate, reviewAuthorTokens, reviewBucket, reviewChain, reviewHistoryFacts, reviewNodeState, reviewReportSourceSeats,
+  stableHostIdentity, unitProgress, unresolvedReviewRejections,
 } from "./review-policy.mjs"
 import { assertAcyclic, assertDependenciesSatisfied, normalizeDependsOn } from "./dag.mjs"
 import {
@@ -52,6 +53,7 @@ const DEFAULT_KIND_TO_STATION = Object.freeze({
 
 const SUBMITTABLE_STATES = new Set(["prepared", "launching", "running", "unknown"])
 const REVIEW_VERDICTS = Object.freeze(["approved", "changes_requested"])
+const REVIEW_DECISIONS = Object.freeze(["accept_risk", "pause"])
 const UNOBSERVED_STATES = new Set(["missing", "unknown_no_session", "unknown", "error"])
 const ACTIVE_LAUNCH_KEYS = new Set()
 
@@ -62,7 +64,7 @@ function isExpertMode(mode) {
 // 终审只能覆盖任务锁内当前全部已交卷活跃包的冻结交付。
 function resolveFinalExpertTargetsInLock(task, requestedIds, { external = false } = {}) {
   const notReady = (message) => new StoreError("FINAL_EXPERT_NOT_READY", message)
-  const { requiredIds, optionalResearchIds, notReadyIds } = finalScope(task)
+  const { requiredIds, optionalIds, notReadyIds } = finalScope(task)
   if (notReadyIds.length) {
     throw notReady(`终审要求全部必审包已交卷（done 或 reviewing）；未交卷或缺失有效交付：${notReadyIds.join(", ")}`)
   }
@@ -74,7 +76,7 @@ function resolveFinalExpertTargetsInLock(task, requestedIds, { external = false 
     if (!requiredIds.length && !external) throw notReady("没有必审交付；可主动点名已交卷调研包，或以显式审查节点裁决外部报告")
     return [...requiredIds].sort()
   }
-  const allowed = new Set([...requiredIds, ...optionalResearchIds])
+  const allowed = new Set([...requiredIds, ...optionalIds])
   const missing = requiredIds.filter((id) => !requestedIds.includes(id))
   const extra = requestedIds.filter((id) => !allowed.has(id))
   if (missing.length || extra.length) {
@@ -90,42 +92,17 @@ function makePendingUnit(spec) {
     currentAttemptId: null, latestDeliveryId: null, latestSummary: "" }
 }
 
-// 终审全量冻结交付，但只有实际焦点占用一轮额度。
-function roundFocusIds(round) {
-  const targets = array(round.targets).map((t) => t?.unitId).filter(Boolean)
-  return Array.isArray(round.inputs?.focusUnitIds) ? round.inputs.focusUnitIds.filter((id) => targets.includes(id)) : targets
-}
-
-function hasReviewReservation(task, round, unitId, bucket) {
-  const target = array(round.targets).find((item) => item?.unitId === unitId)
-  if (!target || !deliveryForUnit(task, unitId, target.deliveryId) || !reviewRoundPending(task, round)) return false
-  const role = bucket === "expert" ? "expert" : "reviewer"
-  return array(round.seats).some((seat) => {
-    const att = task.attempts?.[seat?.attemptId]
-    return att?.reviewId === round.reviewId && att.role === role && att.seatId === seat.seatId &&
-      (att.unitId ?? null) === (round.nodeId ?? null) &&
-      (att.launchPending === true || (seat.status === "running" && isInFlightState(att.transportState)))
-  })
-}
-
-function assertReviewLimits(task, unitIds, mode = null) {
+function assertReviewLimits(task, unitIds, mode = null, resolveGate = (id) => resolveUnitReviewGate(task, id)) {
   const bucket = reviewBucket(mode)
   for (const unitId of unitIds) {
+    const gate = resolveGate(unitId)
     for (const checkedBucket of bucket === "regular" ? ["expert", "regular"] : ["expert"]) {
-      const { count, extension, latestReviewId } = reviewChain(task, unitId, checkedBucket)
-      const limit = 2 + extension
-      const inFlight = checkedBucket === bucket ? Object.values(task.reviews ?? {}).filter((round) =>
-        round && reviewBucket(round.mode) === bucket && roundFocusIds(round).includes(unitId) &&
-        hasReviewReservation(task, round, unitId, bucket)).length : 0
-      if (count + inFlight < limit) continue
-      const hasExtension = array(task.reviews?.[latestReviewId]?.decisions).some((d) =>
-        d?.unitId === unitId && d.bucket === checkedBucket && d.choice === "extend")
-      const decision = latestReviewId
-        ? formatReviewDecisionHint(unitId, latestReviewId, { canExtend: !hasExtension, canUpgrade: checkedBucket === "regular" })
-        : "等待在途审查收口后重试"
-      const wait = inFlight && latestReviewId ? "；可等待在途审查收口后重试" : ""
+      if (!(mode === null ? gate.kind === "expert_hard_stopped" : gate.blocked[checkedBucket])) continue
+      const { count, latestReviewId } = checkedBucket === "expert" ? gate.expertChain : gate.regularChain
+      const limit = REVIEW_BUCKET_LIMITS[checkedBucket]
+      const inFlight = checkedBucket === "expert" ? gate.expertInFlight : gate.regularInFlight
       throw new StoreError("REVIEW_LIMIT_REACHED",
-        `包 ${unitId} 的${checkedBucket === "regular" ? "普通" : "专家"}桶已累计打回 ${count} 轮、已延长 ${extension} 次、在途 ${inFlight} 轮，当前上限 ${limit}（最新打回：${latestReviewId ?? "无"}）；${decision}${wait}`,
+        formatReviewLimitHint(task, unitId, gate, { rejectedBucket: checkedBucket }),
         [{ unitId, bucket: checkedBucket, count, limit, inFlight, latestReviewId }])
     }
   }
@@ -139,37 +116,24 @@ function reviewDecisionInLock(task, { decision, unitId, reason }) {
   const bucket = reviewBucket(round.mode)
   const affected = new Set(ended ? verifiedSeats.filter((seat) => seat.verdict === "changes_requested")
     .flatMap((seat) => affectedIds(round, seat)) : [])
-  const ids = [...affected].filter((id) => (!unitId || id === unitId) &&
-    (choice !== "extend" || reviewChain(task, id, bucket).latestReviewId === reviewId))
+  const ids = [...affected].filter((id) => !unitId || id === unitId)
   if (!ids.length) throw new StoreError("INVALID_STATE", `审查 ${reviewId} 不包含指定范围内可用于 ${choice} 的有效打回`)
   const changedUnitIds = []
   for (const id of ids) {
-    if (choice !== "pause") {
+    if (choice === "accept_risk") {
       round.decisions ??= []
       if (round.decisions.some((d) => d.unitId === id && d.bucket === bucket && d.choice === choice)) continue
       round.decisions.push({ unitId: id, bucket, choice, reason, revision: task.revision + 1 })
       const unit = task.units[id]
-      if (choice === "accept_risk" && unit.status === "reviewing" &&
+      if (unit.status === "reviewing" &&
           round.targets.some((target) => target.unitId === id && target.deliveryId === unit.latestDeliveryId)) unit.status = "done"
     }
     changedUnitIds.push(id)
   }
   const result = { ok: true, reviewId, choice, changedUnitIds, unitIds: ids,
     revision: task.revision + (changedUnitIds.length ? 1 : 0),
-    ...(choice === "pause" ? { message: "已记录暂停；请停止返工并请示用户" } : {}) }
+    ...(choice === "pause" ? { message: REVIEW_PAUSE_MESSAGE } : {}) }
   if (!changedUnitIds.length) return { noChange: true, result: { ...result, noChange: true, idempotent: true } }
-  if (choice === "extend") {
-    // 延长已记入该轮，从当前连续打回链读回累计值，不另记计数。
-    result.reviewChains = changedUnitIds.map((unitId) => {
-      const { count, extension } = reviewChain(task, unitId, bucket)
-      return { unitId, bucket, count, extension }
-    })
-    result.message = result.reviewChains.map(({ unitId, count, extension }) =>
-      `包 ${unitId} 本链已累计打回 ${count} 轮、累计延长 ${extension} 次`).join("；")
-    if (result.reviewChains.some(({ extension }) => extension >= 2)) {
-      result.warning = "旧反例关闭不等于整体收敛；若同一机制反复冒出新边角或契约外假设，请停止逐例修补，改为换更简抽象、核查同包是否可 accept_risk 或 pause 请示"
-    }
-  }
   return { auditEvent: { type: "review-decision", reviewId, choice, reason, bucket, unitIds: changedUnitIds }, result }
 }
 
@@ -667,8 +631,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
         units: { type: "array", items: UNIT_SPEC_SCHEMA },
         unitId: { type: "string" },
         reason: { type: "string" },
-        decision: { type: "object", description: "先核实契约内真实阻塞；仅剩可下沉或契约外项再单包接受风险，边界不明先暂停，确信整体收敛或已切换抽象才延长", additionalProperties: false, required: ["reviewId", "choice"], properties: {
-          reviewId: { type: "string" }, choice: { type: "string", enum: ["extend", "accept_risk", "pause"] },
+        decision: { type: "object", description: "先核实契约内真实阻塞；仅剩可下沉或契约外项再单包接受风险。边界或方向不明、持续不收敛或继续投入希望不大时暂停止损，保留已交卷交付并等待用户裁决", additionalProperties: false, required: ["reviewId", "choice"], properties: {
+          reviewId: { type: "string" }, choice: { type: "string", enum: REVIEW_DECISIONS },
         } },
       },
     },
@@ -696,7 +660,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         reason: { type: "string" },
         followupToSessionId: { type: "string", description: "run 时显式指定要续派的受管会话 sessionKey；不可与 fresh: true 同传" },
         fresh: { type: "boolean", description: "run/review 强制新开干净会话，不续派" },
-        targetUnitIds: { type: "array", items: { type: "string" }, description: "点名派审时使用；显式审查节点沿用 dependsOn。final_expert 省略时自动覆盖必审交付，排除审查节点、未交卷的阶段后继与未写文件的调研" },
+        targetUnitIds: { type: "array", items: { type: "string" }, description: "点名派审时使用；显式审查节点沿用 dependsOn。final_expert 省略时自动覆盖必审交付，排除审查节点、未交卷的阶段后继、未写文件的调研及已有下游必审交付承接的只读前置 design/spec" },
         mode: { type: "string", enum: ["single", "expert", "final_expert"] },
         stations: { type: "array", items: { type: "string" } },
         models: {
@@ -755,25 +719,37 @@ function requireAbsoluteProjectRoot(projectRoot) {
   return projectRoot.trim()
 }
 
-async function computeContextDigests(projectRoot, contextFiles = []) {
+const SKIPPABLE_CONTEXT_ERRORS = new Set(["ARTIFACT_MISSING", "ARTIFACT_NOT_FILE", "ARTIFACT_PATH_ESCAPE", "ARTIFACT_UNSTABLE"])
+
+async function computeContextDigests(projectRoot, contextFiles = [], { inherited = [], caseInsensitive = false } = {}) {
   if (!Array.isArray(contextFiles)) {
     throw new StoreError("INVALID_PARAMS", "contextFiles 必须是路径字符串数组")
   }
   const files = []
-  const digests = {}
+  const digests = Object.create(null)
   const seen = new Set()
-  for (const raw of contextFiles) {
-    const norm = normalizeProjectPath(raw, { allowDirectory: false, allowControl: true })
+  async function add(raw, optional) {
+    const norm = typeof raw === "string" && normalizeProjectPath(raw, { allowDirectory: false, allowControl: true })
     if (!norm) {
+      if (optional) return
       throw new StoreError("ARTIFACT_PATH_ESCAPE", `contextFiles 包含非法路径：${String(raw)}`)
     }
-    if (seen.has(norm)) continue
-    seen.add(norm)
-    const bytes = await readStableFileBytes(projectRoot, norm, { allowControl: true })
+    const key = caseInsensitive ? norm.toLowerCase() : norm
+    if (seen.has(key)) return
+    let bytes
+    try {
+      bytes = await readStableFileBytes(projectRoot, norm, { allowControl: true })
+    } catch (error) {
+      if (optional && error instanceof StoreError && SKIPPABLE_CONTEXT_ERRORS.has(error.code)) return
+      throw error
+    }
+    seen.add(key)
     files.push(norm)
     digests[norm] = `sha256:${digestBytes(bytes)}`
   }
-  return { contextFiles: files, contextDigest: digests, digestAlgorithm: BYTES_DIGEST_ALGORITHM }
+  for (const raw of contextFiles) await add(raw, false)
+  for (const raw of inherited) await add(raw, true)
+  return { contextFiles: files, contextDigest: { ...digests }, digestAlgorithm: BYTES_DIGEST_ALGORITHM }
 }
 
 async function captureDirtyBaseline(projectRoot, dirtyList) {
@@ -831,10 +807,10 @@ function collectAdjudicationReports(task, mode, targets, upstream) {
   const reports = []
   const sourceNodes = new Set()
   for (const round of [...rounds.filter((r) => explicit.has(r.reviewId)), ...rounds.filter((r) => !explicit.has(r.reviewId))]) {
-    if (reviewBucket(round.mode) !== "regular" || isReviewStale(task, round) || sourceNodes.has(round.nodeId)) continue
+    if (reviewBucket(round.mode) !== "regular" || sourceNodes.has(round.nodeId)) continue
     if (!explicit.has(round.reviewId) && !array(round.targets).some((t) => wanted.get(t.unitId) === t.deliveryId)) continue
-    const { ended, verifiedSeats } = reviewHistoryFacts(task, round)
-    if (!ended || !verifiedSeats.length) continue
+    const verifiedSeats = reviewReportSourceSeats(task, round)
+    if (!verifiedSeats.length) continue
     if (round.nodeId) sourceNodes.add(round.nodeId)
     for (const seat of verifiedSeats) {
       if (typeof seat.seatId !== "string" || !seat.seatId.trim()) continue
@@ -851,13 +827,6 @@ function dispatchReviewAuthorTokens(task, round) {
   const authors = reviewAuthorTokens(task, round)
   for (const key of [...authors]) {
     for (const token of extractScopedTokens(key, task.sessions?.[key])) authors.add(token)
-  }
-  // 同一节点曾任普通审查而本轮改为专家时，正式裁决对象仍不能由原报告作者自裁。
-  for (const ref of array(round?.inputs?.reportRefs)) {
-    const source = task.reviews?.[ref.reviewId]
-    if (!round.nodeId || source?.nodeId !== round.nodeId) continue
-    const seat = array(source.seats).find((s) => s.seatId === ref.seatId && s.attemptId === ref.attemptId)
-    for (const token of extractScopedTokens(seat?.sessionKey, task.sessions?.[seat?.sessionKey])) authors.add(token)
   }
   return authors
 }
@@ -1012,25 +981,38 @@ function collectUnitChanges(task, targetIds, anchor) {
 
 /** 从冻结目标推导临时复验上下文；历史打回只作参考，不参与当前审批。 */
 function collectRecheckContext(task, { mode, targetIds }) {
-  const targetSet = new Set(targetIds)
-  const sameMode = (previous) => previous === mode || (mode === "single" && previous === "cross")
-  const reviews = Object.values(task.reviews ?? {}).sort(compareReviewNewestFirst)
-  for (const review of reviews) {
-    if (!sameMode(review.mode) || !(review.targets ?? []).some(({ unitId }) => targetSet.has(unitId))) continue
-    const { verifiedSeats, cleanApproved } = reviewHistoryFacts(task, review)
-    if (cleanApproved) return null
-    const blockingSeats = verifiedSeats.filter((s) => s.verdict === "changes_requested").map((s) => ({
+  const bucket = reviewBucket(mode)
+  const history = Object.values(task.reviews ?? {}).filter(Boolean).sort(compareReviewNewestFirst)
+    .map((review) => ({ review, ...reviewHistoryFacts(task, review) }))
+  const byRound = new Map()
+  const unanchored = []
+  for (const unitId of targetIds) {
+    const [anchor] = unresolvedReviewRejections(task, unitId, bucket, { history, endedOnly: false })
+      .sort((a, b) => b.maxSubmitted - a.maxSubmitted || compareReviewNewestFirst(a.review, b.review))
+    if (!anchor) {
+      unanchored.push(unitId)
+      continue
+    }
+    if (!byRound.has(anchor.review)) byRound.set(anchor.review, { ids: [], seats: new Set() })
+    const { ids, seats } = byRound.get(anchor.review)
+    ids.push(unitId)
+    for (const seat of anchor.relevantSeats) seats.add(seat)
+  }
+  const anchors = [...byRound].sort(([a], [b]) => compareReviewNewestFirst(a, b)).map(([review, { ids, seats }], index) => ({
+    anchorReviewId: review.reviewId,
+    coveredFocusUnitIds: ids,
+    blockingSeats: array(review.seats).filter((seat) => seats.has(seat)).map((s) => ({
       seatId: s.seatId,
       summary: s.summary ?? "",
       reportPath: s.reportPath || null,
       severityCounts: { ...(s.severityCounts ?? { p0: 0, p1: 0, p2: 0 }) },
-      affectedUnitIds: [...(s.affectedUnitIds ?? [])],
-    }))
-    if (blockingSeats.length) {
-      return { anchorReviewId: review.reviewId, mode, blockingSeats, unitChanges: collectUnitChanges(task, targetIds, review) }
-    }
-  }
-  return null
+      affectedUnitIds: affectedIds(review, s),
+    })),
+    unitChanges: collectUnitChanges(task, targetIds.filter((id) => ids.includes(id) || (index === 0 && unanchored.includes(id))), review),
+  }))
+  if (!anchors.length) return null
+  const { anchorReviewId, blockingSeats, unitChanges } = anchors[0]
+  return { anchorReviewId, mode, blockingSeats, unitChanges, ...(anchors.length > 1 ? { anchors } : {}) }
 }
 
 function findSessionSecurityIssuesInLock(t, sk) {
@@ -1092,21 +1074,35 @@ function reviewSeatRole(att, seat, review, session) {
   return session?.station === "reviewer" || session?.station === "expert" ? session.station : null
 }
 
-// 先按模式、目标和席数定位最近一轮；任一原席不健康就整轮新开，不回捞旧轮。
+// 普通复审及已有同模式终审沿最新一轮走；跨专家模式时查可续的健康整轮。
 function resolveAutoReviewFollowupPlanInLock(t, { mode, defaultSeatCount, targetIds, targetAuthorTokens, expectedRole, stations, nodeId }) {
   const hasStations = stations?.length > 0
   if (hasStations && stations.some((station) => station !== expectedRole)) return null
 
-  const allowsMode = (previousMode) => previousMode === mode || (mode === "single" && previousMode === "cross")
+  const allowsMode = (previousMode) => isExpertMode(mode) ? isExpertMode(previousMode)
+    : previousMode === mode || (mode === "single" && previousMode === "cross")
   const reviewsDesc = Object.values(t.reviews ?? {}).sort(compareReviewNewestFirst)
-  const original = reviewsDesc.find((review) => {
+  const candidates = reviewsDesc.filter((review) => {
     if (!allowsMode(review.mode) || review.seats?.length !== defaultSeatCount ||
         (review.expectedSeats != null && review.expectedSeats !== defaultSeatCount)) return false
     if (!targetIds.length) return review.nodeId === nodeId
-    return mode === "final_expert" || targetIds.every((id) => review.targets?.some((target) => target.unitId === id))
+    if (mode === "final_expert") return review.mode === mode || review.targets?.some((target) => targetIds.includes(target.unitId))
+    return targetIds.every((id) => review.targets?.some((target) => target.unitId === id))
   })
-  if (!original) return null
+  const sameFinal = mode === "final_expert" && candidates.find((review) => review.mode === mode)
+  const checks = { allowsMode, reviewsDesc, targetAuthorTokens, expectedRole, stations }
+  if (!isExpertMode(mode) || sameFinal) {
+    const original = sameFinal || candidates[0]
+    return original ? healthyReviewFollowupPlan(t, original, checks) : null
+  }
+  for (const original of candidates) {
+    const plan = healthyReviewFollowupPlan(t, original, checks)
+    if (plan) return plan
+  }
+  return null
+}
 
+function healthyReviewFollowupPlan(t, original, { allowsMode, reviewsDesc, targetAuthorTokens, expectedRole, stations }) {
   const seenHosts = new Set()
   const plans = []
   for (const [index, seat] of original.seats.entries()) {
@@ -1115,7 +1111,7 @@ function resolveAutoReviewFollowupPlanInLock(t, { mode, defaultSeatCount, target
     const hostIdentity = stableHostIdentity(session, sk)
     if (!sk || session?.mode !== "managed" || session.status !== "completed" ||
         session.sessionKey !== sk || !hostIdentity || seenHosts.has(hostIdentity) ||
-        (hasStations && session.station !== stations[index])) return null
+        (stations?.length > 0 && session.station !== stations[index])) return null
     if (extractScopedTokens(sk, session).some((tok) => targetAuthorTokens.has(tok))) return null
 
     const originalAttempt = t.attempts?.[seat.attemptId]
@@ -1855,8 +1851,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
       const { decision, unitId } = args
       if (!decision || typeof decision !== "object" || Array.isArray(decision) || Object.keys(decision).length !== 2 ||
           !Object.hasOwn(decision, "reviewId") || !Object.hasOwn(decision, "choice") ||
-          !["extend", "accept_risk", "pause"].includes(decision.choice) || typeof args.reason !== "string" || !args.reason.trim()) {
-        throw new StoreError("INVALID_PARAMS", "decide 需要 decision:{reviewId,choice:extend|accept_risk|pause} 和非空 reason")
+          !REVIEW_DECISIONS.includes(decision.choice) || typeof args.reason !== "string" || !args.reason.trim()) {
+        throw new StoreError("INVALID_PARAMS", "decide 需要 decision:{reviewId,choice:accept_risk|pause} 和非空 reason")
       }
       assertIdentifier(decision.reviewId, "decision.reviewId")
       if (unitId !== undefined) assertIdentifier(unitId, "unitId")
@@ -2675,17 +2671,31 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           }
           if (mode === "final_expert" && !implicitNode) {
             const external = upstream.length > 0 && upstream.some((ref) => t.reviews[ref.reviewId].targets.length === 0)
-            const { requiredIds, optionalResearchIds } = finalScope(t)
-            const namedOptional = declaredTargets.map((target) => target.unitId).filter((id) => optionalResearchIds.includes(id))
+            const { requiredIds, optionalIds } = finalScope(t)
+            const namedOptional = declaredTargets.map((target) => target.unitId).filter((id) => optionalIds.includes(id))
             const ids = resolveFinalExpertTargetsInLock(t, namedOptional.length ? [...requiredIds, ...namedOptional] : [], { external })
             targets = ids.map((unitId) => ({ unitId, deliveryId: t.units[unitId].latestDeliveryId }))
           }
           const targetIds = targets.map((target) => target.unitId)
           const baseline = mode === "final_expert" ? finalBaseline(t, targets) : {}
           const focusIds = baseline.focusUnitIds ?? targetIds
+          const gates = new Map()
+          const gateFor = (id) => {
+            if (!gates.has(id)) gates.set(id, resolveUnitReviewGate(t, id))
+            return gates.get(id)
+          }
           const acceptedRiskItems = mode === "final_expert" ? acceptedFinalRiskItems(t, targets) : []
+          if (mode === "final_expert" && targets.length && !focusIds.length) {
+            const hardStopped = acceptedRiskItems.some(({ unitId }) => gateFor(unitId).kind === "expert_hard_stopped")
+            throw new StoreError("FINAL_EXPERT_NOT_READY", "当前终审目标仅剩已通过基线或已明示 accept_risk 的风险项，无待核验焦点包" +
+              (hardStopped ? "" : "；如需重审已接受风险的包请先提交新交付"))
+          }
           const adjudicationRefs = collectAdjudicationReports(t, mode, targets, upstream)
-          const ctx = await computeContextDigests(projectRoot, [...array(node.contextFiles), ...array(args.contextFiles)])
+          const inherited = isExpertMode(mode) ? targetIds.flatMap((id) => array(t.units[id]?.contextFiles)) : []
+          const caseInsensitive = inherited.length > 0 &&
+            resolveVolumePolicies(await detectVolumeCaseSensitivity(resolvedRoot)).authCaseInsensitive
+          const ctx = await computeContextDigests(projectRoot, [...array(node.contextFiles), ...array(args.contextFiles)],
+            { inherited, caseInsensitive })
           const inputs = { ...ctx, writeScope, upstream, ...baseline,
             ancestorUnitIds: [...collectAncestorIds(t.units, [...node.dependsOn, ...targetIds])].filter((id) => id !== node.id),
             reportRefs: adjudicationRefs.map(({ verdict, summary, ...reference }) => reference),
@@ -2698,7 +2708,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             const unreviewed = targetIds.filter((id) => {
               const unit = t.units[id]
               return unit.writeScope?.length > 0 && !["design", "spec", "research"].includes(unit.kind) &&
-                !hasValidRegularReview(t, unit)
+                !hasValidRegularReview(t, unit) && gateFor(id).regularChain.count < REVIEW_BUCKET_LIMITS.regular &&
+                gateFor(id).expertChain.count === 0
             })
             if (unreviewed.length) {
               throw new StoreError("EXPERT_REVIEW_REQUIRES_REASON", `写包 ${unreviewed.join(", ")} 的最新交付缺少有效常规审查，请先派 single 或补充非空 reason`)
@@ -2728,7 +2739,8 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           if (singleSeat && effectiveSeatCount !== 1) {
             throw new StoreError("INVALID_PARAMS", "带 writeScope 或使用单席参数的审查只允许一个席位")
           }
-          assertReviewLimits(t, focusIds, mode)
+          assertReviewLimits(t, focusIds, mode, gateFor)
+          const expertRoundContext = isExpertMode(mode) ? { units: focusIds.map((id) => gateFor(id).expertRound) } : undefined
           await assertNoWriteScopeConflict(projectRoot, t, node.id, writeScope)
           if (writeScope.length && dirtyBeforeDigests && !t.baselineDirtyDigests) t.baselineDirtyDigests = dirtyBeforeDigests
           const reviewId = nextSequenceId(t.reviews, "rev")
@@ -2847,8 +2859,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
                targets,
               excludedSessionIds: [...excludedSessions],
               targetUnits: targetIds.map((id) => structuredClone(t.units[id])),
-               recentReviewReports,
-               recheckContext,
+                recentReviewReports,
+                recheckContext,
+                expertRoundContext,
                preSeats: launchSeats,
               followupSeatStateByAttempt,
               autoFollowup: wantsAutoFollowup && Boolean(followupResolution),
@@ -2892,8 +2905,9 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             baselineUnitIds: prep.inputs.baselineUnitIds,
             focusUnitIds: prep.inputs.focusUnitIds,
              acceptedRiskItems: prep.acceptedRiskItems,
-             recentReviewReports: prep.recentReviewReports,
-             recheckContext: prep.recheckContext,
+              recentReviewReports: prep.recentReviewReports,
+              recheckContext: prep.recheckContext,
+              expertRoundContext: prep.expertRoundContext,
              seats: prep.preSeats,
             ...(leadContext ? { leadContext } : {}),
             onBound: async ({ attemptId, sessionKey, session }) => {

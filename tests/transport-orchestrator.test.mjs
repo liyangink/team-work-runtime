@@ -788,8 +788,11 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
     )
     assert.equal(agyRun.outcome, "accepted")
     assert.equal(createLeadId, "conv-lead-real-1")
+    const expectedProgressGuidance =
+      "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
     assert.ok(capturedPrompts[0].includes("docs/design.md"))
-    assert.match(capturedPrompts[0], /非阻塞、非答询时不要中途播报进度。\s+交付约定：完成后必须调用 tw-submit/)
+    assert.ok(capturedPrompts[0].includes(`${expectedProgressGuidance}\n\n交付约定：完成后必须调用 tw-submit`))
+    assert.match(capturedPrompts[0], /结束前绝不忘记调 tw-submit；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
     assert.equal(capturedPrompts[0].includes("undefined"), false)
 
     // P1-05：AGY 观察 sawRunning=true 后回到 idle（即使 stepCount=1 未涨），仍正确收敛结算
@@ -839,7 +842,7 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
       { leadConversationId: "conv-lead-real-1" },
     )
     assert.ok(capturedPrompts.at(-1).includes("changes_requested"))
-    assert.match(capturedPrompts.at(-1), /非阻塞、非答询时不要中途播报进度。[\s\S]*交卷要求：完成核验后必须调用 tw-submit/)
+    assert.match(capturedPrompts.at(-1), /非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束[\s\S]*交卷要求：完成核验后必须调用 tw-submit[\s\S]*tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
     assert.equal(capturedPrompts.at(-1).includes('verdict="approved"|"rework"'), false)
     const revSeat = revRes.review.seats[0]
     await rt.executeTool(
@@ -2535,8 +2538,11 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
     await orch.launchOwner({ ...common, unit, attemptId: "att-owner" })
     assert.deepEqual(rosterReads, { dsh: 1, agy: 1 })
     const ownerPrompt = launches.get("att-owner").prompt
+    const progressGuidance =
+      "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
     assert.deepEqual(ownerPrompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [dshHint])
-    assert.ok(ownerPrompt.includes(`非阻塞、非答询时不要中途播报进度。\n\n执行规范:\n### 规范\n使用测试规则\n\n${dshHint}\n\n交付约定：`))
+    assert.ok(ownerPrompt.includes(`${progressGuidance}\n\n执行规范:\n### 规范\n使用测试规则\n\n${dshHint}\n\n交付约定：`))
+    assert.match(ownerPrompt, /tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
 
     await orch.launchOwner({
       ...common, unit: { ...unit, kind: "research", writeScope: [] }, attemptId: "att-scout",
@@ -2554,7 +2560,8 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
       const launch = launches.get(id)
       assert.equal(launch.platform, platform)
       assert.deepEqual(launch.prompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [hint])
-      assert.ok(launch.prompt.includes(`非阻塞、非答询时不要中途播报进度。\n\n审查规范:\n### 规范\n使用测试规则\n\n${hint}\n\n本席只读，禁止修改文件。\n交卷要求：`))
+      assert.ok(launch.prompt.includes(`${progressGuidance}\n\n审查规范:\n### 规范\n使用测试规则\n\n${hint}\n\n本席只读，禁止修改文件。\n交卷要求：`))
+      assert.match(launch.prompt, /禁止不调 tw-submit 直接退出；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
     }
 
     const members = Object.freeze([
@@ -3001,8 +3008,10 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
          await invoke("tw-unit", { action: "add", unit: { id: "u1", kind, title: "矩阵测试包", writeScope: ["source.mjs"] } })
         const owner = await invoke("tw-dispatch", { action: "run", unitId: "u1" })
         const ownerPrompt = launched.at(-1).prompt
-        assert.match(ownerPrompt, /非阻塞、非答询时不要中途播报进度。\s+执行规范:[\s\S]*交付约定：完成后必须调用 tw-submit/)
-        assert.equal(ownerPrompt.split("非阻塞、非答询时不要中途播报进度。").length, 2)
+        const expectedProgressGuidance =
+          "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
+        assert.match(ownerPrompt, /非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束[\s\S]*执行规范:[\s\S]*交付约定：完成后必须调用 tw-submit[\s\S]*直接停止工具调用并结束本轮。/)
+        assert.equal(ownerPrompt.split(expectedProgressGuidance).length, 2)
          await invoke("tw-submit", { unitId: "u1", status: "completed", changedFiles: [], summary: "交付状态标记" }, member(owner))
          await launched.at(-1).onSettled({ confirmedStopped: true })
 
@@ -3065,8 +3074,8 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
             assert.equal(prompt.includes("上轮阻塞标记"), anchored)
              assert.match(prompt, new RegExp(`审查目标包:\n- unitId=u1 \\(deliveryId=[^,]+, kind=${kind}\\): 矩阵测试包`))
             assert.match(prompt, /包最近状态摘要（非该交付报告摘要）: 交付状态标记/)
-            assert.match(prompt, /非阻塞、非答询时不要中途播报进度。\s+审查规范:[\s\S]*交卷要求：完成核验后必须调用 tw-submit/)
-            assert.equal(prompt.split("非阻塞、非答询时不要中途播报进度。").length, 2)
+            assert.match(prompt, /非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束[\s\S]*审查规范:[\s\S]*交卷要求：完成核验后必须调用 tw-submit[\s\S]*直接停止工具调用并结束本轮。/)
+            assert.equal(prompt.split(expectedProgressGuidance).length, 2)
             assert.doesNotMatch(prompt, /MATRIX_HISTORY_REPORT_BODY_NOT_INLINE|全部已结案包/)
             assert.doesNotMatch(prompt, /端到端核验跨包接口/)
             assert.equal(prompt.includes("最终全局专家终审的增量核验"), mode === "final_expert" && !anchored)
@@ -3074,7 +3083,7 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
              assert.equal(prompt.includes("专家工作流破局与出口契约"), mode !== "single")
              if (mode !== "single") assert.match(prompt, anchored ? /第 2\/2 轮.*硬停/ : /第 1\/2 轮/)
             if (mode === "final_expert") {
-              assert.match(prompt, /审查规范:[\s\S]*先裁正式对象，再核重大漏项[\s\S]*不因没有错题本而重扫/)
+              assert.match(prompt, /审查规范:[\s\S]*先裁正式对象，再核重大漏项[\s\S]*不因没有错题本而重扫[\s\S]*触发概率 × 实际影响 × 可恢复性 × 修复成本/)
               if (!anchored) {
                  assert.ok(prompt.includes(`已通过基线来源: ${previous.reviewId}\n- 已通过基线，无需重审: u1`))
                  assert.match(prompt, /本轮重点包: u2/)

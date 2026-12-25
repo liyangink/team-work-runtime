@@ -30,6 +30,21 @@ export const MODEL_PRICING_PER_1M = Object.freeze({
     cacheWrite: 0.00,
     output: 4.40,
   }),
+  // 2026-12 公开定价：总输入超过 272K 时整笔请求切换长上下文档。
+  "gpt-6.1-terra": Object.freeze({
+    tier: "senior",
+    input: 1.00,
+    cacheRead: 0.05,
+    cacheWrite: 1.25,
+    output: 5.00,
+    longContextThreshold: 272_000,
+    longContext: Object.freeze({
+      input: 2.00,
+      cacheRead: 0.10,
+      cacheWrite: 2.50,
+      output: 7.50,
+    }),
+  }),
   // 保留历史对照条目
   "gpt-6.1-sol": Object.freeze({
     tier: "expert",

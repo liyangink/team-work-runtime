@@ -115,8 +115,9 @@ test("zstd-log.mjs 对 gpt-6.2-sol 计费与防作弊越界审计正常生效", 
   assert.equal(realEscape.cheatDetected, true)
 })
 
-test("pricing.mjs 支持 7 款模型、Peak/Off-Peak 与 272K 长上下文边界计费", () => {
-  assert.equal(Object.keys(MODEL_PRICING_PER_1M).length, 7)
+test("pricing.mjs 支持 8 款模型、Peak/Off-Peak 与 272K 长上下文边界计费", () => {
+  assert.equal(Object.keys(MODEL_PRICING_PER_1M).length, 8)
+  assert.ok(MODEL_PRICING_PER_1M["gpt-6.1-terra"])
   assert.ok(MODEL_PRICING_PER_1M["gpt-6.2-sol"])
 
   const flashPeak = calculateUsageCostUsd("deepseek-flash", {
@@ -147,6 +148,34 @@ test("pricing.mjs 支持 7 款模型、Peak/Off-Peak 与 272K 长上下文边界
   assert.equal(proOff.costUsd, 0.753)
   assert.equal(proPeak.longContextApplied, false)
   assert.equal(proOff.longContextApplied, false)
+
+  assert.equal(MODEL_PRICING_PER_1M["gpt-6.1-terra"].tier, "senior")
+  // 标准档（<272K）：(100000*1.00 + 20000*0.05 + 10000*1.25 + 10000*5.00) / 1e6 = 0.1635
+  const terraStandard = calculateUsageCostUsd("gpt-6.1-terra", {
+    inputTokens: 100_000,
+    cacheReadTokens: 20_000,
+    cacheWriteTokens: 10_000,
+    outputTokens: 10_000,
+  })
+  assert.equal(terraStandard.longContextApplied, false)
+  assert.equal(Number(terraStandard.costUsd.toFixed(6)), 0.1635)
+
+  // 恰好 272,000 总输入仍走标准档：(100000*1.00 + 171000*0.05 + 1000*1.25 + 10000*5.00) / 1e6 = 0.1598
+  const terraBoundaryUsage = {
+    inputTokens: 100_000,
+    cacheReadTokens: 171_000,
+    cacheWriteTokens: 1_000,
+    outputTokens: 10_000,
+  }
+  const terraBoundary = calculateUsageCostUsd("gpt-6.1-terra", terraBoundaryUsage)
+  assert.equal(terraBoundary.longContextApplied, false)
+  assert.equal(Number(terraBoundary.costUsd.toFixed(6)), 0.1598)
+
+  // 超过 272,000 总输入（272,001）整笔切换长上下文档（2.00 / 0.10 / 2.50 / 7.50）：
+  // (100000*2.00 + 171000*0.10 + 1001*2.50 + 10000*7.50) / 1e6 = 0.2946025
+  const terraLong = calculateUsageCostUsd("gpt-6.1-terra", { ...terraBoundaryUsage, cacheWriteTokens: 1_001 })
+  assert.equal(terraLong.longContextApplied, true)
+  assert.equal(Number(terraLong.costUsd.toFixed(7)), 0.2946025)
 
   // 恰好 272,000 总输入仍走标准档
   const solBoundary = calculateUsageCostUsd("gpt-6.2-sol", {

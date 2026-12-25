@@ -52,6 +52,7 @@ const DEFAULT_KIND_TO_STATION = Object.freeze({
 })
 
 const SUBMITTABLE_STATES = new Set(["prepared", "launching", "running", "unknown"])
+const SUBMIT_SUCCESS_MESSAGE = "交卷已受理，本轮已结束；宿主会自动唤醒协调者，无需再发消息通知或重复汇报，请立即停止工具调用并结束本轮。"
 const REVIEW_VERDICTS = Object.freeze(["approved", "changes_requested"])
 const REVIEW_DECISIONS = Object.freeze(["accept_risk", "pause"])
 const UNOBSERVED_STATES = new Set(["missing", "unknown_no_session", "unknown", "error"])
@@ -3811,12 +3812,13 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
               attemptId: boundAttemptId,
               deliveryId: att.deliveryId ?? null,
               ...verdictReceipt,
+              message: SUBMIT_SUCCESS_MESSAGE,
             },
           }
         }
         return {
           noChange: true,
-          result: { ok: true, idempotent: true, attemptId: boundAttemptId, deliveryId: att.deliveryId ?? null, ...verdictReceipt },
+          result: { ok: true, idempotent: true, attemptId: boundAttemptId, deliveryId: att.deliveryId ?? null, ...verdictReceipt, message: SUBMIT_SUCCESS_MESSAGE },
         }
       }
 
@@ -3903,7 +3905,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           return {
             reportWrite,
             auditEvent: { type: "owner-submit-completed", unitId: unit.id, attemptId: boundAttemptId, deliveryId },
-            result: { ok: true, idempotent: false, role: "owner", unitId: unit.id, status: unit.status, deliveryId },
+            result: { ok: true, idempotent: false, role: "owner", unitId: unit.id, status: unit.status, deliveryId, message: SUBMIT_SUCCESS_MESSAGE },
           }
         }
 
@@ -3920,6 +3922,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
             status: unit.status,
             deliveryId: null,
             latestDeliveryId: unit.latestDeliveryId,
+            message: SUBMIT_SUCCESS_MESSAGE,
           },
         }
       }
@@ -3999,6 +4002,7 @@ export function createRuntimeTools({ orchestrator = createNoopOrchestrator(), in
           seatStatus: seat.status,
           verdict: seat.verdict,
           resolved: ended,
+          message: SUBMIT_SUCCESS_MESSAGE,
         },
       }
     })

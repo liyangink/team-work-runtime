@@ -203,7 +203,7 @@ function formatReferenceFilesSection(charterRel, files, emptyLabel) {
 }
 
 const UNIT_STATUS_SUMMARY_LABEL = "包最近状态摘要（非该交付报告摘要）"
-const MEMBER_PROGRESS_GUIDANCE = "非阻塞、非答询时不要中途播报进度。"
+const MEMBER_PROGRESS_GUIDANCE = "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
 
 // 锚点与变更并集由请求提供；此处只渲染元数据，不读取报告正文或推导审批状态。
 function formatRecheckSection(context) {
@@ -333,7 +333,7 @@ function formatReviewSubmission(req) {
   const boundary = canWriteReport
     ? `获批单席写报告：仅可在明确可写范围 (writeScope) 内写报告（${req.writeScope.join(", ")}），交卷时以 changedFiles 如实申报实际修改路径。`
     : "本席只读，禁止修改文件。"
-  return `${boundary}\n交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", summary, ${canWriteReport ? "changedFiles, " : ""}reportPath 或 reportMarkdown），勿传 unitId。status="completed" 时必传顶层 JSON 字段 verdict="approved"|"changes_requested"（仅写在报告正文里无效），并按核验结果填写 affectedUnitIds、severityCounts: { p0, p1, p2 }。仅因环境或材料缺失无法完成审查时传 status="blocked"（不传 verdict）。禁止改动业务源码，禁止不调 tw-submit 直接退出。`
+  return `${boundary}\n交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", summary, ${canWriteReport ? "changedFiles, " : ""}reportPath 或 reportMarkdown），勿传 unitId。status="completed" 时必传顶层 JSON 字段 verdict="approved"|"changes_requested"（仅写在报告正文里无效），并按核验结果填写 affectedUnitIds、severityCounts: { p0, p1, p2 }。仅因环境或材料缺失无法完成审查时传 status="blocked"（不传 verdict）。禁止改动业务源码，禁止不调 tw-submit 直接退出；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。`
 }
 
 function markConfirmedNotStarted(err) {
@@ -650,7 +650,7 @@ export function createOrchestrator({
       MEMBER_PROGRESS_GUIDANCE,
       ruleText ? `执行规范:\n${ruleText}` : "",
       scoutHint,
-      `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit。`,
+      `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。`,
     ]
       .filter(Boolean)
       .join("\n\n")

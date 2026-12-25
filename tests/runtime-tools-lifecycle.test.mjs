@@ -2747,3 +2747,129 @@ test("终审 finalScope 生命周期：已承接只读前置设计默认排除�
     await submitSeat(afterCatchup)
   })
 })
+
+test("tw-submit 成功回执在 Owner / Review 与幂等重放路径统一返回非侵入式结束提示", async () => {
+  const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "twr-rt-submit-msg-"))
+  try {
+    await fsp.mkdir(path.join(ws, "src"), { recursive: true })
+    await fsp.writeFile(path.join(ws, "src/a.mjs"), "export const a = 1\n", "utf8")
+    const orch = createMockOrchestrator()
+    const rt = createRuntimeTools({ orchestrator: orch })
+    const endHintPattern = /交卷已受理，本轮已结束；宿主会自动唤醒协调者，无需再发消息通知或重复汇报，请立即停止工具调用并结束本轮。/
+
+    await rt.executeTool("tw-unit", {
+      projectRoot: ws,
+      taskId: "t-submit-msg",
+      action: "add",
+      units: [
+        { id: "u-ok", kind: "code", title: "正常交付包", focus: "验证成功交卷回执", writeScope: ["src/a.mjs"] },
+        { id: "u-blk", kind: "code", title: "阻塞交付包", focus: "验证阻塞交卷回执", writeScope: [] },
+      ],
+    })
+
+    // 1. Owner completed 首次交卷 + 普通幂等重放 + hostSettled 幂等结算重放
+    const runOk = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-submit-msg", action: "run", unitId: "u-ok" })
+    const okPayload = {
+      projectRoot: ws,
+      taskId: "t-submit-msg",
+      unitId: "u-ok",
+      status: "completed",
+      summary: "实现完成",
+      changedFiles: ["src/a.mjs"],
+    }
+    const okCtx = { isMember: true, boundAttemptId: runOk.attemptId, callerSessionKey: runOk.sessionKey, hostSettled: false }
+    const ownerCompleted = await rt.executeTool("tw-submit", okPayload, okCtx)
+    assert.equal(ownerCompleted.ok, true)
+    assert.equal(ownerCompleted.idempotent, false)
+    assert.equal(ownerCompleted.role, "owner")
+    assert.equal(ownerCompleted.markdown, undefined)
+    assert.match(ownerCompleted.message, endHintPattern)
+
+    const ownerReplayNoChange = await rt.executeTool("tw-submit", okPayload, okCtx)
+    assert.equal(ownerReplayNoChange.ok, true)
+    assert.equal(ownerReplayNoChange.idempotent, true)
+    assert.equal(ownerReplayNoChange.markdown, undefined)
+    assert.match(ownerReplayNoChange.message, endHintPattern)
+
+    const ownerReplaySettled = await rt.executeTool("tw-submit", okPayload, { ...okCtx, hostSettled: true })
+    assert.equal(ownerReplaySettled.ok, true)
+    assert.equal(ownerReplaySettled.idempotent, true)
+    assert.equal(ownerReplaySettled.settledNow, true)
+    assert.equal(ownerReplaySettled.leaseCleared, true)
+    assert.equal(ownerReplaySettled.markdown, undefined)
+    assert.match(ownerReplaySettled.message, endHintPattern)
+
+    // 2. Owner blocked 交卷
+    const runBlk = await rt.executeTool("tw-dispatch", { projectRoot: ws, taskId: "t-submit-msg", action: "run", unitId: "u-blk" })
+    const ownerBlocked = await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-submit-msg", unitId: "u-blk", status: "blocked", summary: "缺少上游前置条件" },
+      { isMember: true, boundAttemptId: runBlk.attemptId, callerSessionKey: runBlk.sessionKey, hostSettled: true },
+    )
+    assert.equal(ownerBlocked.ok, true)
+    assert.equal(ownerBlocked.status, "blocked")
+    assert.equal(ownerBlocked.markdown, undefined)
+    assert.match(ownerBlocked.message, endHintPattern)
+
+    // 3. Review completed + 普通幂等重放 + hostSettled 幂等结算重放
+    const rev = await rt.executeTool("tw-dispatch", {
+      projectRoot: ws,
+      taskId: "t-submit-msg",
+      action: "review",
+      mode: "single",
+      stations: ["reviewer", "reviewer"],
+      targetUnitIds: ["u-ok"],
+    })
+    const seat1 = rev.review.seats[0]
+    const seat2 = rev.review.seats[1]
+    const seat1Payload = {
+      projectRoot: ws,
+      taskId: "t-submit-msg",
+      reviewId: rev.review.reviewId,
+      status: "completed",
+      verdict: "approved",
+      summary: "核验通过",
+    }
+    const seat1Ctx = { isMember: true, boundAttemptId: seat1.attemptId, callerSessionKey: seat1.sessionKey, hostSettled: false }
+
+    // 首交漏传 verdict 报错，绝不返回结束提示
+    await assert.rejects(
+      () => rt.executeTool("tw-submit", { ...seat1Payload, verdict: undefined }, seat1Ctx),
+      (err) => err.code === "INVALID_PARAMS" && !endHintPattern.test(err.message),
+    )
+
+    const reviewCompleted = await rt.executeTool("tw-submit", seat1Payload, seat1Ctx)
+    assert.equal(reviewCompleted.ok, true)
+    assert.equal(reviewCompleted.idempotent, false)
+    assert.equal(reviewCompleted.verdict, "approved")
+    assert.equal(reviewCompleted.markdown, undefined)
+    assert.match(reviewCompleted.message, endHintPattern)
+
+    const reviewReplayNoChange = await rt.executeTool("tw-submit", seat1Payload, seat1Ctx)
+    assert.equal(reviewReplayNoChange.ok, true)
+    assert.equal(reviewReplayNoChange.idempotent, true)
+    assert.equal(reviewReplayNoChange.verdict, "approved")
+    assert.match(reviewReplayNoChange.message, endHintPattern)
+
+    const reviewReplaySettled = await rt.executeTool("tw-submit", seat1Payload, { ...seat1Ctx, hostSettled: true })
+    assert.equal(reviewReplaySettled.ok, true)
+    assert.equal(reviewReplaySettled.idempotent, true)
+    assert.equal(reviewReplaySettled.settledNow, true)
+    assert.equal(reviewReplaySettled.verdict, "approved")
+    assert.match(reviewReplaySettled.message, endHintPattern)
+
+    // 4. Review blocked 交卷
+    const reviewBlocked = await rt.executeTool(
+      "tw-submit",
+      { projectRoot: ws, taskId: "t-submit-msg", reviewId: rev.review.reviewId, status: "blocked", summary: "核验环境缺失" },
+      { isMember: true, boundAttemptId: seat2.attemptId, callerSessionKey: seat2.sessionKey, hostSettled: true },
+    )
+    assert.equal(reviewBlocked.ok, true)
+    assert.equal(reviewBlocked.seatStatus, "failed")
+    assert.equal(reviewBlocked.verdict, null)
+    assert.equal(reviewBlocked.markdown, undefined)
+    assert.match(reviewBlocked.message, endHintPattern)
+  } finally {
+    await fsp.rm(ws, { recursive: true, force: true })
+  }
+})

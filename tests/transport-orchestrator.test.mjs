@@ -789,10 +789,10 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
     assert.equal(agyRun.outcome, "accepted")
     assert.equal(createLeadId, "conv-lead-real-1")
     const expectedProgressGuidance =
-      "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
+      "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
     assert.ok(capturedPrompts[0].includes("docs/design.md"))
     assert.ok(capturedPrompts[0].includes(`${expectedProgressGuidance}\n\n交付约定：完成后必须调用 tw-submit`))
-    assert.match(capturedPrompts[0], /结束前绝不忘记调 tw-submit；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
+    assert.match(capturedPrompts[0], /结束前绝不忘记调 tw-submit；tw-submit 返回成功即代表本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
     assert.equal(capturedPrompts[0].includes("undefined"), false)
 
     // P1-05：AGY 观察 sawRunning=true 后回到 idle（即使 stepCount=1 未涨），仍正确收敛结算
@@ -842,7 +842,7 @@ test("跨包闭环：leadContext 透传至 AgyConvRunner、正确 Prompt 契约�
       { leadConversationId: "conv-lead-real-1" },
     )
     assert.ok(capturedPrompts.at(-1).includes("changes_requested"))
-    assert.match(capturedPrompts.at(-1), /非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束[\s\S]*交卷要求：完成核验后必须调用 tw-submit[\s\S]*tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
+    assert.match(capturedPrompts.at(-1), /非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束[\s\S]*交卷要求：完成核验后必须调用 tw-submit[\s\S]*tw-submit 返回成功即代表本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
     assert.equal(capturedPrompts.at(-1).includes('verdict="approved"|"rework"'), false)
     const revSeat = revRes.review.seats[0]
     await rt.executeTool(
@@ -2539,10 +2539,10 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
     assert.deepEqual(rosterReads, { dsh: 1, agy: 1 })
     const ownerPrompt = launches.get("att-owner").prompt
     const progressGuidance =
-      "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
+      "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
     assert.deepEqual(ownerPrompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [dshHint])
     assert.ok(ownerPrompt.includes(`${progressGuidance}\n\n执行规范:\n### 规范\n使用测试规则\n\n${dshHint}\n\n交付约定：`))
-    assert.match(ownerPrompt, /tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
+    assert.match(ownerPrompt, /tw-submit 返回成功即代表本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
 
     await orch.launchOwner({
       ...common, unit: { ...unit, kind: "research", writeScope: [] }, attemptId: "att-scout",
@@ -2561,7 +2561,7 @@ test("scout 提示：Owner、审查席和直派复用各自花名册，直派不
       assert.equal(launch.platform, platform)
       assert.deepEqual(launch.prompt.split("\n\n").filter((p) => p.startsWith("只读探索提示：")), [hint])
       assert.ok(launch.prompt.includes(`${progressGuidance}\n\n审查规范:\n### 规范\n使用测试规则\n\n${hint}\n\n本席只读，禁止修改文件。\n交卷要求：`))
-      assert.match(launch.prompt, /禁止不调 tw-submit 直接退出；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
+      assert.match(launch.prompt, /禁止不调 tw-submit 直接退出；tw-submit 返回成功即代表本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。/)
     }
 
     const members = Object.freeze([
@@ -2800,7 +2800,7 @@ test("终审复验只下发定向指令，错题本区分冻结交付、包摘�
   const { prompt } = launches[0]
   assert.match(prompt, /逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题/)
   assert.match(prompt, /仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工/)
-  assert.match(prompt, /复审新增 P1 须对照相邻两版，标注原阻塞未闭环 \/ 相对上版真实回归 \/ 此前漏检的实质红线 \/ 来源未证实及依据/)
+  assert.match(prompt, /复审新增 P1 须标清原阻塞未闭环 \/ 相对上版真实回归 \/ 此前漏检的实质红线 \/ 来源未证实及依据：基于当前会话已读记录或已有提交可证实相邻两版差异时才归因，缺上版直接证据时直接标来源未证实，不强行回溯全库历史或凭记忆还原旧版/)
   assert.match(prompt, /不得仅凭原始基线正常而当前失败就归因于本轮补丁/)
   assert.doesNotMatch(prompt, /端到端核验跨包接口|全部已交卷包的冻结交付|全部已结案包/)
   assert.match(prompt, /独立非作者审查席位/)
@@ -3009,7 +3009,7 @@ test("三种审查模式：复验错题本随锚点注入，近期报告索引�
         const owner = await invoke("tw-dispatch", { action: "run", unitId: "u1" })
         const ownerPrompt = launched.at(-1).prompt
         const expectedProgressGuidance =
-          "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
+          "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
         assert.match(ownerPrompt, /非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束[\s\S]*执行规范:[\s\S]*交付约定：完成后必须调用 tw-submit[\s\S]*直接停止工具调用并结束本轮。/)
         assert.equal(ownerPrompt.split(expectedProgressGuidance).length, 2)
          await invoke("tw-submit", { unitId: "u1", status: "completed", changedFiles: [], summary: "交付状态标记" }, member(owner))

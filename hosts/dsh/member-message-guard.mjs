@@ -1,7 +1,7 @@
 import { isInFlightState } from "../../runtime/board.mjs"
 
 const DEFERRED_CODE = "TWR_MEMBER_MESSAGE_DEFERRED"
-const MESSAGE = `${DEFERRED_CODE}：本次未投递。非阻塞、非答询无需中途播报；确有阻塞或需答询，请在下一 Step 重发。`
+const MESSAGE = `${DEFERRED_CODE}：本次未投递。非阻塞、非答询无需中途播报；确有阻塞或需答询，可在后续 Step 重发。`
 
 const hasText = (value) => typeof value === "string" && value.trim().length > 0
 const isPosition = (value) => Number.isSafeInteger(value) && value >= 0
@@ -33,7 +33,9 @@ export function createMemberMessageGuard({ resolveName, readTask, getActiveAttem
         sessionKey !== `dsh:${hostSessionId}` || hostSessionId === leadConversationId) return
     const previous = bindings.get(sessionKey)
     if (previous?.attemptId === attemptId && previous.projectRoot === projectRoot && previous.taskId === taskId) return
-    bindings.set(sessionKey, { sessionKey, attemptId, projectRoot, taskId, leadConversationId, position: null, pendingStep: null })
+    bindings.set(sessionKey, {
+      sessionKey, attemptId, projectRoot, taskId, leadConversationId, position: null, hint: null, released: null,
+    })
   }
 
   function forget(sessionKey, attemptId) {
@@ -51,14 +53,18 @@ export function createMemberMessageGuard({ resolveName, readTask, getActiveAttem
 
     if (event.type === "turn/end") {
       binding.position = { turn, ended: true }
-      binding.pendingStep = null
+      binding.hint = null
+      binding.released = null
     } else if (isPosition(step)) {
       if (event.type === "step/end" && current?.turn === turn && current.step === step) {
         current.open = false
       } else if (event.type === "step/start" &&
                  (!current || turn > current.turn || (!current.ended && step > current.step))) {
-        // 保留已结束位置作水位，避免旧事件重开 Step 或把确认带到更晚的 Step。
-        if (current?.turn !== turn || binding.pendingStep !== step - 1) binding.pendingStep = null
+        // 保留已结束位置作水位，避免旧事件重开 Step；跨 turn 清空提示与放行水位，同 turn 更晚 Step 保留 hint。
+        if (current?.turn !== turn) {
+          binding.hint = null
+          binding.released = null
+        }
         binding.position = { turn, step, open: true }
       }
     }
@@ -83,11 +89,14 @@ export function createMemberMessageGuard({ resolveName, readTask, getActiveAttem
     // 所有异步工作结束后重核绑定和位置；检查与消费确认之间不能再让出执行权。
     if (exec.signal?.aborted || getActiveAttemptId(sessionKey) !== binding.attemptId ||
         bindings.get(sessionKey) !== binding || binding.position !== position || !position.open) return false
-    if (binding.pendingStep === position.step - 1) {
-      binding.pendingStep = null
+    if (binding.hint?.turn === position.turn) {
+      if (position.step <= binding.hint.step) return true
+      binding.hint = null
+      binding.released = { turn: position.turn, step: position.step }
       return false
     }
-    binding.pendingStep = position.step
+    if (binding.released?.turn === position.turn && position.step <= binding.released.step) return true
+    binding.hint = { turn: position.turn, step: position.step }
     return true
   }
 

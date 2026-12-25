@@ -2755,7 +2755,7 @@ test("tw-submit 成功回执在 Owner / Review 与幂等重放路径统一返回
     await fsp.writeFile(path.join(ws, "src/a.mjs"), "export const a = 1\n", "utf8")
     const orch = createMockOrchestrator()
     const rt = createRuntimeTools({ orchestrator: orch })
-    const endHintPattern = /交卷已受理，本轮已结束；宿主会自动唤醒协调者，无需再发消息通知或重复汇报，请立即停止工具调用并结束本轮。/
+    const endHintPattern = /交卷已受理，本轮已结束；后续由协调者接管，无需再发消息通知或重复汇报，请立即停止工具调用并结束本轮。/
 
     await rt.executeTool("tw-unit", {
       projectRoot: ws,

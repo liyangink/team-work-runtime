@@ -332,7 +332,7 @@ test("L2 DSH 真实隔离宿主：成员消息首拦次放、直接 ID、非 Lea
   const assertDeferred = (result) => {
     assert.equal(result.isError, true, JSON.stringify(result))
     assert.deepEqual(result.error.info, { name: "MemberMessageDeferred", code: "TWR_MEMBER_MESSAGE_DEFERRED" })
-    assert.match(result.error.message, /本次未投递.*下一 Step 重发/)
+    assert.match(result.error.message, /本次未投递.*后续 Step 重发/)
     assert.deepEqual(result.content, [{ type: "text", text: result.error.message }])
     assert.equal(result.value, undefined)
   }
@@ -355,9 +355,15 @@ test("L2 DSH 真实隔离宿主：成员消息首拦次放、直接 ID、非 Lea
 
   member.session.append("step/end", { turn: 1, step: 1 })
   member.session.append("step/start", { turn: 1, step: 2 })
-  assertDelivered(await send(member, lead.id, "下一步确认求助"), lead)
+  member.session.append("step/end", { turn: 1, step: 2 })
+  member.session.append("step/start", { turn: 1, step: 3 })
+  assertDelivered(await send(member, lead.id, "后续 Step 确认求助"), lead)
   assert.equal(inboxEntries(lead).length, leadBefore + 1)
   assertDeferred(await send(member, "lead", "本步不获第二次投递"))
+  assert.equal(inboxEntries(lead).length, leadBefore + 1)
+  member.session.append("step/end", { turn: 1, step: 3 })
+  member.session.append("step/start", { turn: 1, step: 4 })
+  assertDeferred(await send(member, "lead", "放行后更晚步重新软拦"))
   assert.equal(inboxEntries(lead).length, leadBefore + 1)
 
   const submitted = await execTool(member, "tw-submit", { taskId, unitId: "u-member", status: "completed", summary: "已完成夹具交付" })

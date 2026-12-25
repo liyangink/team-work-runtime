@@ -203,7 +203,7 @@ function formatReferenceFilesSection(charterRel, files, emptyLabel) {
 }
 
 const UNIT_STATUS_SUMMARY_LABEL = "包最近状态摘要（非该交付报告摘要）"
-const MEMBER_PROGRESS_GUIDANCE = "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
+const MEMBER_PROGRESS_GUIDANCE = "非阻塞、非答询时不要中途播报进度；调用 tw-submit 返回成功即表示本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。"
 
 // 锚点与变更并集由请求提供；此处只渲染元数据，不读取报告正文或推导审批状态。
 function formatRecheckSection(context) {
@@ -280,7 +280,7 @@ function formatFinalScope(req) {
   const hasIncrementalScope = Boolean(baselineReviewId || baselineUnitIds.length || acceptedRiskItems.length)
   let instruction
   if (recheckContext) {
-    instruction = "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。复审新增 P1 须对照相邻两版，标注原阻塞未闭环 / 相对上版真实回归 / 此前漏检的实质红线 / 来源未证实及依据，不得仅凭原始基线正常而当前失败就归因于本轮补丁。"
+    instruction = "本轮是最终全局专家终审的定向复验：对照任务宪章（若有）与冻结交付，逐项核对打回项、期间修改及新增包，验证直接影响和二阶回归；不重扫无关旧问题。仅原阻塞未解、真实回归或新实质红线可打回，其余单列不返工。复审新增 P1 须标清原阻塞未闭环 / 相对上版真实回归 / 此前漏检的实质红线 / 来源未证实及依据：基于当前会话已读记录或已有提交可证实相邻两版差异时才归因，缺上版直接证据时直接标来源未证实，不强行回溯全库历史或凭记忆还原旧版，也不得仅凭原始基线正常而当前失败就归因于本轮补丁。"
   } else if (hasIncrementalScope) {
     instruction = "本轮是最终全局专家终审的增量核验：对照任务宪章（若有），聚焦新增、改版及本轮明确待核的包，核查与变更直接相关的跨包契约、整体行为及回归证据；不从头重审。"
   } else {
@@ -333,7 +333,7 @@ function formatReviewSubmission(req) {
   const boundary = canWriteReport
     ? `获批单席写报告：仅可在明确可写范围 (writeScope) 内写报告（${req.writeScope.join(", ")}），交卷时以 changedFiles 如实申报实际修改路径。`
     : "本席只读，禁止修改文件。"
-  return `${boundary}\n交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", summary, ${canWriteReport ? "changedFiles, " : ""}reportPath 或 reportMarkdown），勿传 unitId。status="completed" 时必传顶层 JSON 字段 verdict="approved"|"changes_requested"（仅写在报告正文里无效），并按核验结果填写 affectedUnitIds、severityCounts: { p0, p1, p2 }。仅因环境或材料缺失无法完成审查时传 status="blocked"（不传 verdict）。禁止改动业务源码，禁止不调 tw-submit 直接退出；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。`
+  return `${boundary}\n交卷要求：完成核验后必须调用 tw-submit 工具提交审查意见（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", reviewId="${req.reviewId}", summary, ${canWriteReport ? "changedFiles, " : ""}reportPath 或 reportMarkdown），勿传 unitId。status="completed" 时必传顶层 JSON 字段 verdict="approved"|"changes_requested"（仅写在报告正文里无效），并按核验结果填写 affectedUnitIds、severityCounts: { p0, p1, p2 }。仅因环境或材料缺失无法完成审查时传 status="blocked"（不传 verdict）。禁止改动业务源码，禁止不调 tw-submit 直接退出；tw-submit 返回成功即代表本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。`
 }
 
 function markConfirmedNotStarted(err) {
@@ -650,7 +650,7 @@ export function createOrchestrator({
       MEMBER_PROGRESS_GUIDANCE,
       ruleText ? `执行规范:\n${ruleText}` : "",
       scoutHint,
-      `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit；tw-submit 返回成功即代表本轮已结束，宿主会自动唤醒协调者，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。`,
+      `交付约定：完成后必须调用 tw-submit 工具提交结果（传入 projectRoot="${req.projectRoot}", taskId="${req.taskId}", unitId="${unit.id}", status="completed"|"blocked", summary, ${unit.writeScope.length > 0 ? "changedFiles, " : ""}reportPath 或 reportMarkdown）。结束前绝不忘记调 tw-submit；tw-submit 返回成功即代表本轮已结束，后续由协调者接管，无需再发消息通知或重复汇报，直接停止工具调用并结束本轮。`,
     ]
       .filter(Boolean)
       .join("\n\n")

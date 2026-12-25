@@ -273,7 +273,7 @@ bin/
 
 ### 4.7 DSH 成员消息守卫
 
-双宿主的受管派单提示均提醒“非阻塞、非答询时不要中途播报进度”；仅 DSH 原生壳在公开 `tools/execute` 与 `session/event` 接缝执行软延迟。守卫用 `subagents.resolveName` 对照本轮绑定的 Lead 会话 ID，且只在公开 `step/start`、`step/end`、`turn/end` 提供足够位置证据，且成员仍受管、当前轮尚未交卷时干预 `send_message`。首次及同一 Step 重发均不投递，返回可恢复的 `TWR_MEMBER_MESSAGE_DEFERRED`（无 `messageId`）；同一回合下一 Step 确认重发放行一次，不缓存正文、不代发。换轮、交卷、撤权或卸载不继承许可；非受管、自由探索、非 Lead 收信人或守卫判定异常回原工具链。无需 `exec.deferContext` 或私有 `agent.phase`，不吞原工具错误；AGY 不安装此守卫。
+双宿主的受管派单提示均提醒“非阻塞、非答询时不要中途播报进度”；仅 DSH 原生壳在公开 `tools/execute` 与 `session/event` 接缝执行软延迟。守卫用 `subagents.resolveName` 对照本轮绑定的 Lead 会话 ID，且只在公开 `step/start`、`step/end`、`turn/end` 提供足够位置证据，且成员仍受管、当前轮尚未交卷时干预 `send_message`。首次及同一 Step 重发均不投递，返回可恢复的 `TWR_MEMBER_MESSAGE_DEFERRED`（无 `messageId`）；同一回合后续 Step 确认重发放行一次（同 Step 并发不搭便车），不缓存正文、不代发。换轮、交卷、撤权或卸载不继承许可；非受管、自由探索、非 Lead 收信人或守卫判定异常回原工具链。无需 `exec.deferContext` 或私有 `agent.phase`，不吞原工具错误；AGY 不安装此守卫。
 
 ---
 

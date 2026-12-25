@@ -55,7 +55,7 @@ function messageGuardFixture(t, overrides = {}) {
 
 function assertMemberMessageDeferred(result) {
   const message = result?.error?.message
-  assert.match(message ?? "", /本次未投递.*下一 Step 重发/)
+  assert.match(message ?? "", /本次未投递.*后续 Step 重发/)
   assert.deepEqual(result, {
     isError: true,
     error: { message, info: { name: "MemberMessageDeferred", code: "TWR_MEMBER_MESSAGE_DEFERRED" } },
@@ -108,19 +108,39 @@ test("DSH 成员消息：重复及迟到事件不能重开 Step 或重发许可"
   assert.equal(state.nextCalls, 2)
 })
 
-test("DSH 成员消息：跳过确认步、跨 turn 或续派都不能沿用旧许可", async (t) => {
+test("DSH 成员消息：同 turn 跨中间 Step 放行一次、同 Step 并发不搭便车，跨 turn 或续派不沿用旧许可", async (t) => {
   const { guard, binding, task, event, send, state } = messageGuardFixture(t)
   event("step/start", 1, 1)
   assertMemberMessageDeferred(await send())
   // 重复绑定不更换已冻结的 Lead，也不刷新当前步。
   guard.bind({ ...binding, leadConversationId: "other-lead" })
   assertMemberMessageDeferred(await send())
+
+  // 跳过 Step 2（期间做其他工具调用，未发消息），在更晚的 Step 3 重发应放行一次，且同 Step 并发第二条不搭便车、不种新 hint。
+  event("step/end", 1, 1)
+  event("step/start", 1, 2)
+  event("step/end", 1, 2)
   event("step/start", 1, 3)
-  assertMemberMessageDeferred(await send())
-  event("turn/end", 1)
+  const step3Results = await Promise.all([send("lead-fixture", "跨步重发"), send("lead", "同步并发搭便车")])
+  assert.equal(step3Results.filter((result) => result === "native-result").length, 1)
+  assertMemberMessageDeferred(step3Results.find((result) => result !== "native-result"))
+  assert.equal(state.nextCalls, 1)
+
+  // Step 3 的并发软拦不种下新 hint，因此 Step 4 再发新消息必须重新软拦一次。
+  event("step/end", 1, 3)
   event("step/start", 1, 4)
+  assertMemberMessageDeferred(await send("lead", "放行后更晚步再发"))
+  assert.equal(state.nextCalls, 1)
+
+  // 回合结束后迟到事件不能重开 Step；跨新 turn 不继承上一 turn 的 hint 或放行水位。
+  event("turn/end", 1)
+  event("step/start", 1, 5)
   assert.equal(await send(), "native-result", "回合结束后旧事件不能重开")
-  event("step/start", 2, 4)
+  event("step/start", 2, 5)
+  assertMemberMessageDeferred(await send())
+
+  // 即使未收到 turn/end，直接进入更新 turn 也不继承旧 turn 的 hint。
+  event("step/start", 3, 6)
   assertMemberMessageDeferred(await send())
 
   const attemptId = "att-002"
@@ -130,12 +150,12 @@ test("DSH 成员消息：跳过确认步、跨 turn 或续派都不能沿用旧�
   assert.equal(await send(), "native-result", "内存轮次不一致时放行")
   guard.bind({ ...binding, attemptId })
   assert.equal(await send(), "native-result", "续派必须重新观察 Step")
-  event("step/start", 2, 5)
+  event("step/start", 3, 7)
   guard.forget(binding.sessionKey, binding.attemptId)
   assertMemberMessageDeferred(await send())
   guard.forget(binding.sessionKey, attemptId)
   assert.equal(await send(), "native-result", "撤销当前绑定后放行")
-  assert.equal(state.nextCalls, 4)
+  assert.equal(state.nextCalls, 5)
 })
 
 test("DSH 成员消息：非目标调用和缺失受管资格一律交回原工具", async (t) => {

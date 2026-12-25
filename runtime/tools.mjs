@@ -52,7 +52,7 @@ const DEFAULT_KIND_TO_STATION = Object.freeze({
 })
 
 const SUBMITTABLE_STATES = new Set(["prepared", "launching", "running", "unknown"])
-const SUBMIT_SUCCESS_MESSAGE = "交卷已受理，本轮已结束；宿主会自动唤醒协调者，无需再发消息通知或重复汇报，请立即停止工具调用并结束本轮。"
+const SUBMIT_SUCCESS_MESSAGE = "交卷已受理，本轮已结束；后续由协调者接管，无需再发消息通知或重复汇报，请立即停止工具调用并结束本轮。"
 const REVIEW_VERDICTS = Object.freeze(["approved", "changes_requested"])
 const REVIEW_DECISIONS = Object.freeze(["accept_risk", "pause"])
 const UNOBSERVED_STATES = new Set(["missing", "unknown_no_session", "unknown", "error"])

@@ -18,4 +18,4 @@
 
 ## 配置文件说明
 
-AGY 侧工位花名册与运行时设置统一存储在用户目录 `~/.team-work/agy-stations.json`（可通过环境变量 `TWR_AGY_STATIONS_PATH` 覆盖），仅保存 `provider: "agy"` 且不携带独立 `effort` 字段的模型配置。可用 `tw-config-open` 打开配置中心图形界面进行可视化编辑与对照。
+AGY 侧工位花名册与运行时设置统一存储在用户目录 `~/.team-work/agy-stations.json`（可通过环境变量 `TWR_AGY_STATIONS_PATH` 覆盖），仅保存 `provider: "agy"` 且不携带独立 `effort` 字段的模型配置。可在 Antigravity 客户端左侧边栏点击 **`TWR 配置`** 打开全局配置中心图形界面进行可视化编辑与对照。

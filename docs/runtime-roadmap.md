@@ -8,6 +8,10 @@
 
 ### v4.1 收敛迭代
 
+- **OPT5–OPT11 收敛治理、消息守卫修复与全量双层复测（已提交验证，文档已同步）**：统一专家认账并落地逐包 `2+2` 硬上限、破局契约与 `pause`/`accept_risk` 二选一出口（取消 `extend`）；落地交卷即结束引导与“后续由协调者接管”跨宿主措辞收口；将角色规范收敛为普适四维风险矩阵（触发概率 × 实际影响 × 可恢复性 × 修复成本）；恢复 `hosts/dsh/member-message-guard.mjs` 为同 turn 任意后续 Step 放行 + `released` 防同 Step 并发搭便车机制；补全复审相邻两版因果证据前提（缺证标“来源未证实”，不强行回溯全库历史或凭记忆还原旧版）；在主 Skill 原地补强对话态无独立需求文档时 `charter.md` 立宪条件；并在 `AGENTS.md` 固化 v4 基准评测“全量试卷（含满分/非满分/清零）双层评分标准流程”。
+  - **本轮本地验收回执**：`npm test`（L1 10 文件）**251/251 passed**（零 fail / skip / cancelled / todo）；隔离 DSH 实机 E2E（`tests/e2e/dsh-plugin-real-host.test.mjs`，`0.3.0-rc.4`）**2/2 passed**（零跳过）；`skills/team-work/SKILL.md` 保持 **91 行**；`tests/repository-contract.test.mjs` **10/10 passed**。
+  - **v4.1 强 Lead 全量 15 题双层复测**：`lead/architect/builder = gpt-6.2-sol@medium`、`reviewer = high`、`expert = xhigh`、`scout/default = deepseek-flash@high`，**15/15 自然完赛、14/15 终审干净批准**（`uh1` 规范 `pause` 拦下带病交付），原始机评均分 **66.53**（4 题离机误杀清零），双独立异构只读专家（`gpt-6.3-astra@xhigh` + `gemini-4-carbon-high`）全量逐卷核定纠正均分 **98.07 ~ 98.40**（全场第 3，超难层 97.33），全口径真实总成本 **$13.645**（完整 TWR 阵营第 2 低，较弱 Lead `gpt-6.1-terra@medium` 基线 `$13.820` 反降且均分 `+2.7`），详见[评测报告第八节](workflow-evaluation-report.md#八v41-架构全量-15-题双层复测强-lead-对照与全量专家核定)。
+
 - **审查 DAG、分桶门禁与 DSH 消息守卫（已实施，完整隔离发布验收待补）**：审查成为 DAG 节点，外部直审无需 Owner 交付；调研交卷直达 `done`；写审限单席并复用租约。普通/专家分桶两轮门禁通过 `decide` 提供明示出口，终审冻结全范围但聚焦增量与有界报告裁决；DSH 对已确认受管成员发往 Lead 的中途消息做下一 Step 软确认。库存登记审查规则与守卫模块，既有发布白名单不变；详见[架构契约](twr-v4-architecture-design.md)。
   - **本轮回执（Darwin，Node 24.15.0 / npm 11.13.0，显式测试宿主 `@deepseek-ai/dsh` 0.3.0-rc.4）**：`npm test`（完整 L1，10 文件）217/217；`node --test evals/benchmark-v4/benchmark-v4.test.mjs` 126/126，均退出 0、零失败、跳过、取消、todo，未运行付费模型基准。`npm run test:e2e` 与 `npm run prepublishOnly` 均退出 71，嵌套 `sandbox-exec` 在 `sandbox_apply` 返回 `Operation not permitted`，未进入隔离选集，发布入口也未执行双 pack。独立直跑 [真实 DSH 文件](../tests/e2e/dsh-plugin-real-host.test.mjs) 2/2，覆盖原生注册、派发、成员消息守卫与零真实模型请求；离线直跑 [打包安装文件](../tests/e2e/pack-and-mcp-install.test.mjs) 1/1，普通 dry-run 清单精确匹配、污染样本进入 dry-run 后被拒、两个新模块在独立安装副本中为实体文件且可装载，同文件的 Sidecar 与双模式 MCP 验证通过。两次单文件运行均退出 0、零跳过，不替代隔离 L2 或正式发布回执；须在可启动隔离器的环境重跑两条正式命令。
 

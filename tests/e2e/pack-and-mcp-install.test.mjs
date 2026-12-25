@@ -227,6 +227,7 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
     const agyPlugin = JSON.parse(await readFile(path.join(installDir, "hosts/agy/plugin.json"), "utf8"))
     assert.equal(agyPlugin.version, installedPkg.version)
     assert.ok(packedSet.has("hosts/agy/hooks/record-conv.mjs"))
+    assert.ok(packedSet.has("hosts/agy/hooks/stop-guard.mjs"))
     const agyMcp = JSON.parse(await readFile(path.join(installDir, "hosts/agy/mcp_config.json"), "utf8"))
     const agyMcpEntry = agyMcp.mcpServers?.["team-work-runtime"]
     assert.equal(agyMcpEntry?.command, "tw-mcp")
@@ -256,6 +257,7 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
       TWR_MEMBER_CONVS_PATH: path.join(isoHome, ".team-work", "mcp", "member-convs.json"),
       TWR_DIRECT_CALL_BIND_PATH: path.join(isoHome, ".team-work", "mcp", "direct-call-bind.json"),
       TWR_PANEL_STATE_PATH: path.join(isoHome, ".team-work", "mcp", "twr-panel-state.json"),
+      TWR_STOP_STATE_PATH: path.join(isoHome, ".team-work", "mcp", "agy-stop-state.json"),
       TWR_LOG_DIR: path.join(isoHome, ".team-work", "logs"),
     }
     const pluginDir = path.join(tmpDir, "agy-plugin")
@@ -306,6 +308,19 @@ test("L2 发布清单、AGY 拼装与 Hook/Sidecar、双模式 MCP Stdio 实测"
     const agyHooks = JSON.parse(await readFile(path.join(pluginDir, "hooks.json"), "utf8"))
     const preHookCmd = agyHooks["twr-record-conversation"]?.PreToolUse?.[0]?.hooks?.[0]?.command
     assert.equal(preHookCmd, "node ./hooks/record-conv.mjs")
+    const stopHooks = agyHooks["twr-stop-guard"]?.Stop
+    assert.deepEqual(stopHooks, [{ type: "command", command: "node ./hooks/stop-guard.mjs", timeout: 5 }])
+    const [, ...stopHookArgs] = stopHooks[0].command.split(/\s+/)
+    const stopRes = spawnSync(process.execPath, stopHookArgs, {
+      cwd: pluginDir,
+      env: childEnv,
+      input: JSON.stringify({ conversationId: "unmanaged-e2e", fullyIdle: true, terminationReason: "NO_TOOL_CALL" }),
+      encoding: "utf8",
+      timeout: stopHooks[0].timeout * 1000,
+    })
+    assert.equal(stopRes.status, 0, stopRes.stderr || String(stopRes.error ?? ""))
+    assert.equal(stopRes.stdout.trim(), '{"decision":"allow"}')
+    await assert.rejects(lstat(childEnv.TWR_STOP_STATE_PATH), { code: "ENOENT" })
     await verifySidecar(pluginDir, childEnv)
 
     // 4. 从同一安装副本真实启动 AGY 与通用模式，分别检查握手、工具和权限。

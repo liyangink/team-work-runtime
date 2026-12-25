@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm"
 
 import { createAgyConfigStore, resolveRuntimeSettingsPath } from "../hosts/agy/config-store.mjs"
 import { readConversationId } from "../hosts/agy/conv-map.mjs"
-import { computeCallerBindKey, createMemberRegistry } from "../hosts/agy/member-registry.mjs"
+import { computeCallerBindKey, createMemberRegistry, resolveStopStatePath } from "../hosts/agy/member-registry.mjs"
 import {
   archiveSettledAgySessions,
   buildAgentApiInvocation,
@@ -25,6 +25,7 @@ import { mutateTask } from "../runtime/store.mjs"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const HOOK_SCRIPT_PATH = path.resolve(__dirname, "../hosts/agy/hooks/record-conv.mjs")
+const STOP_HOOK_SCRIPT_PATH = path.resolve(__dirname, "../hosts/agy/hooks/stop-guard.mjs")
 
 // 运行真实面板脚本；手动驱动定时器与响应，且故意让 mock fetch 忽略 abort。
 async function openWatchPanel(search, conversationId = "", { restrictHistory = false } = {}) {
@@ -312,6 +313,7 @@ async function withTempHome(fn) {
     TWR_MEMBER_CONVS_PATH: path.join(home, ".team-work", "mcp", "member-convs.json"),
     TWR_DIRECT_CALL_BIND_PATH: path.join(home, ".team-work", "mcp", "direct-call-bind.json"),
     TWR_PANEL_STATE_PATH: path.join(home, ".team-work", "mcp", "twr-panel-state.json"),
+    TWR_STOP_STATE_PATH: path.join(home, "stop-state.json"),
   }
   try {
     return await fn({ root, home, env })
@@ -342,11 +344,60 @@ test("重启接管：AGY 新登记表只读枚举持久化的 running 面板记�
   })
 })
 
-function runHookProcess(stdinPayload, env) {
+test("AGY Stop 状态独立落盘，隔离损坏，按时间裁剪并允许幂等清除", async () => {
+  await withTempHome(async ({ home, env }) => {
+    assert.equal(resolveStopStatePath({ HOME: home }), path.join(home, ".team-work", "mcp", "agy-stop-state.json"))
+    const stopStatePath = path.join(home, "override.json")
+    assert.equal(resolveStopStatePath({ ...env, TWR_STOP_STATE_PATH: ` ${stopStatePath} ` }), stopStatePath)
+    const registry = createMemberRegistry({ env, stopStatePath })
+    const peer = createMemberRegistry({ env, stopStatePath })
+    assert.equal(registry.stopStatePath, stopStatePath)
+    assert.equal(await registry.readStopState("missing"), null)
+    assert.equal(await registry.recordStopState(" ", { fullyIdle: false }), false)
+    assert.equal(await registry.recordStopState("member", { fullyIdle: "false" }), false)
+    await assert.rejects(fsp.stat(stopStatePath), { code: "ENOENT" })
+
+    await fsp.writeFile(stopStatePath, "{ broken")
+    assert.equal(await registry.readStopState("member"), null)
+    assert.equal(await registry.clearStopState("member"), false)
+    assert.equal(await fsp.readFile(stopStatePath, "utf8"), "{ broken")
+
+    const state = { fullyIdle: false, stepIdx: 3, terminationReason: "NO_TOOL_CALL", attemptId: "att-1", turnSeq: 2, updatedAtMs: 900 }
+    await Promise.all([
+      registry.recordStopState(" member ", state),
+      peer.recordStopState("peer", { fullyIdle: true, updatedAtMs: 950 }),
+    ])
+    assert.deepEqual(await peer.readStopState("member"), { conversationId: "member", ...state })
+    assert.equal((await registry.readStopState("peer")).fullyIdle, true)
+    await assert.rejects(fsp.stat(registry.memberConvsPath), { code: "ENOENT" })
+
+    const onDisk = JSON.parse(await fsp.readFile(stopStatePath, "utf8"))
+    assert.equal(onDisk.schemaVersion, 1)
+    onDisk.sessions.invalid = { conversationId: "wrong", fullyIdle: false, updatedAtMs: 999 }
+    for (let i = 0; i < 255; i += 1) {
+      const conversationId = `seed-${i}`
+      onDisk.sessions[conversationId] = { ...state, conversationId, updatedAtMs: i }
+    }
+    await fsp.writeFile(stopStatePath, JSON.stringify(onDisk))
+    assert.equal(await registry.readStopState("invalid"), null)
+    await registry.recordStopState("fresh", { fullyIdle: true })
+    assert.equal(typeof (await peer.readStopState("fresh")).updatedAtMs, "number")
+    const kept = JSON.parse(await fsp.readFile(stopStatePath, "utf8")).sessions
+    assert.equal(Object.keys(kept).length, 256)
+    assert.equal(await peer.readStopState("seed-1"), null)
+    assert.equal((await peer.readStopState("seed-2")).updatedAtMs, 2)
+    assert.equal(await registry.clearStopState(" fresh "), true)
+    assert.equal(await peer.clearStopState("fresh"), false)
+    assert.equal(await peer.readStopState("fresh"), null)
+  })
+})
+
+function runHookProcess(stdinPayload, env, { script = HOOK_SCRIPT_PATH, raw = false, keepStdinOpen = false } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [HOOK_SCRIPT_PATH], {
+    const child = spawn(process.execPath, [script], {
       env: { ...process.env, ...env },
       stdio: ["pipe", "pipe", "pipe"],
+      timeout: 7000,
     })
     let out = ""
     let err = ""
@@ -356,7 +407,7 @@ function runHookProcess(stdinPayload, env) {
     child.on("close", (code) => {
       resolve({ code, out: out.trim(), err })
     })
-    child.stdin.end(JSON.stringify(stdinPayload))
+    if (!keepStdinOpen) child.stdin.end(raw ? stdinPayload : JSON.stringify(stdinPayload))
   })
 }
 
@@ -563,6 +614,173 @@ test("hosts/agy/hooks/record-conv 子进程实测：Lead 写入映射与绑定�
     )
     assert.equal(JSON.parse(corruptHookAllow.out).decision, "allow")
   })
+})
+
+test("AGY Stop Hook：后台等待放行，仅对受管未交卷轮次拉回一次", async () => {
+  await withTempHome(async ({ root, env }) => {
+    const registry = createMemberRegistry({ env })
+    const taskId = "stop-hook-task"
+    const attemptId = "att-stop"
+    const activeAttempt = { transportState: "running" }
+    const updateAttempt = (attempt) => mutateTask(root, taskId, (task) => {
+      if (attempt) task.attempts[attemptId] = attempt
+      else delete task.attempts[attemptId]
+    }, { createIfMissing: true })
+    await updateAttempt(activeAttempt)
+    const register = (id, info) => registry.registerMemberSession({ sessionKey: `agy:${id}`, hostSessionId: id, ...info })
+    const bind = { mode: "managed", projectRoot: root, taskId, attemptId, turnSeq: 2 }
+    await register("managed", bind)
+    await register("direct", { ...bind, mode: "direct" })
+    await register("inactive", { ...bind, active: false })
+    await register("missing-task", { ...bind, taskId: "absent-task" })
+    await register("unbound", { mode: "managed" })
+
+    const stop = async (payload, options = {}) => {
+      const res = await runHookProcess(payload, env, { script: STOP_HOOK_SCRIPT_PATH, ...options })
+      assert.equal(res.code, 0, res.err)
+      assert.equal(res.err, "")
+      return JSON.parse(res.out)
+    }
+    const noTool = { fullyIdle: true, terminationReason: "NO_TOOL_CALL", stepIdx: 5 }
+    const allow = { decision: "allow" }
+    for (const conversationId of ["unknown", "constructor", "inactive", " "]) {
+      assert.deepEqual(await stop({ ...noTool, conversationId }), allow)
+    }
+    assert.deepEqual(await stop({ ...noTool, conversationId: "managed", fullyIdle: "false" }), allow)
+    assert.deepEqual(await stop("{ broken", { raw: true }), allow)
+    assert.deepEqual(await stop(null), allow)
+    assert.deepEqual(await stop(null, { keepStdinOpen: true }), allow)
+    await assert.rejects(fsp.stat(registry.stopStatePath), { code: "ENOENT" })
+
+    for (const conversationId of ["managed", "direct"]) {
+      assert.deepEqual(await stop({ ...noTool, conversationId, fullyIdle: false }), allow)
+      const { updatedAtMs, ...state } = await registry.readStopState(conversationId)
+      assert.ok(Number.isFinite(updatedAtMs))
+      assert.deepEqual(state, { ...noTool, conversationId, fullyIdle: false, attemptId, turnSeq: 2 })
+    }
+    assert.deepEqual(await stop({ ...noTool, conversationId: "direct", stepIdx: "bad" }), allow)
+    assert.equal((await registry.readStopState("direct")).fullyIdle, true)
+    assert.equal((await registry.readStopState("direct")).stepIdx, null)
+
+    const managedStop = { ...noTool, conversationId: "managed" }
+    const continueForSubmission = {
+      decision: "continue",
+      reason: "检测到当前受管任务尚未调用 tw-submit 交卷。请立即调用 tw-submit 提交最终交付或审查结论后再结束本轮；若任务受阻无法完成，请通过 tw-submit 提交 blocked 结论说明原因。",
+    }
+    assert.deepEqual(await stop(managedStop), continueForSubmission)
+    assert.equal((await registry.readStopState("managed")).fullyIdle, true)
+    assert.deepEqual(await stop({ ...managedStop, continuationActive: true }), allow)
+    assert.deepEqual(await stop({ ...managedStop, terminationReason: "OTHER" }), allow)
+    for (const conversationId of ["missing-task", "unbound"]) {
+      assert.deepEqual(await stop({ ...noTool, conversationId }), allow)
+      assert.equal((await registry.readStopState(conversationId)).fullyIdle, true)
+    }
+    for (const attempt of [
+      null, "invalid-attempt", {}, { ...activeAttempt, submittedDigest: "fixture-digest" },
+      ...["settled", "failed", "cancelled", "revoked", "rejected", "unlocked_abandoned", "unrecognized-state"]
+        .map((transportState) => ({ transportState })),
+    ]) {
+      await updateAttempt(attempt)
+      assert.deepEqual(await stop(managedStop), allow, `不可交卷的执行实例必须放行：${JSON.stringify(attempt)}`)
+    }
+    // 字面量 unknown 是 Runtime 的合法在途状态，不等同于未识别的状态值。
+    for (const transportState of ["prepared", "launching", "unknown"]) {
+      await updateAttempt({ transportState })
+      assert.deepEqual(await stop(managedStop), continueForSubmission, `${transportState} 仍可交卷`)
+    }
+
+    // 用目录触发真实 I/O 错误，覆盖读身份与写 Stop 失败的放行路径。
+    await fsp.mkdir(path.join(root, "unreadable-store"))
+    const unreadableStore = path.join(root, "unreadable-store")
+    for (const override of ["TWR_MEMBER_CONVS_PATH", "TWR_STOP_STATE_PATH"]) {
+      const res = await runHookProcess({ ...managedStop, fullyIdle: false }, { ...env, [override]: unreadableStore }, { script: STOP_HOOK_SCRIPT_PATH })
+      assert.equal(res.code, 0, res.err)
+      assert.deepEqual(JSON.parse(res.out), allow)
+    }
+  })
+})
+
+test("AGY Sidecar 与 Runner 只把同轮有效后台等待信号视为运行中", async () => {
+  await withTempHome(async ({ root, env }) => {
+    const registry = createMemberRegistry({ env })
+    const sessionId = "member-stop-state"
+    const sessionKey = `agy:${sessionId}`
+    const member = { sessionKey, hostSessionId: sessionId, mode: "managed", attemptId: "att-1", turnSeq: 1 }
+    let now = 50_000
+    let rawState = "RUN_STATE_IDLE"
+    let statusAtSend
+    const sender = { send: async () => {
+      statusAtSend = await registry.readStopState(sessionId)
+    } }
+    const rpcOptions = {
+      env: { ...env, TWR_STOP_IDLE_GRACE_MS: "1000" },
+      appDataDir: root,
+      nowFn: () => now,
+      sender,
+      convRpcFn: async () => ({ ok: true, json: { conversation: { state: { runState: rawState } } } }),
+    }
+    const rpc = createAgyRpcHandlers(rpcOptions)
+    const status = () => rpc["agy/session_status"]({ sessionId })
+    const runner = new AgyConvRunner({ sidecarClient: { request: (method, params) => rpc[method](params) } })
+    const inspect = () => runner.inspect({ hostSessionId: sessionId })
+    const record = (overrides = {}) => registry.recordStopState(sessionId, {
+      fullyIdle: false, updatedAtMs: now, attemptId: member.attemptId, turnSeq: member.turnSeq, ...overrides,
+    })
+
+    await record()
+    assert.equal((await inspect()).state, "stopped", "无成员身份时不采信 Stop 状态")
+    await registry.registerMemberSession(member)
+    const waiting = await status()
+    assert.equal(waiting.runState, "RUN_STATE_RUNNING")
+    assert.equal(waiting.running, true)
+    assert.equal(waiting.backgroundTasksPending, true)
+    assert.equal((await inspect()).state, "running")
+    rawState = "RUN_STATE_CANCELLING"
+    assert.equal((await status()).runState, "RUN_STATE_CANCELLING")
+    assert.equal(Object.hasOwn(await status(), "backgroundTasksPending"), false)
+    rawState = "RUN_STATE_IDLE"
+
+    now += 1000
+    assert.equal((await inspect()).state, "running", "宽限期边界仍有效")
+    now += 1
+    assert.equal((await inspect()).state, "stopped", "超出环境配置的宽限期")
+    const overrideRpc = createAgyRpcHandlers({ ...rpcOptions, memberRegistry: registry, stopIdleGraceMs: 2000 })
+    assert.equal((await overrideRpc["agy/session_status"]({ sessionId })).backgroundTasksPending, true)
+    const defaultRpc = createAgyRpcHandlers({ ...rpcOptions, env: { ...env, TWR_STOP_IDLE_GRACE_MS: "1.5" } })
+    assert.equal((await defaultRpc["agy/session_status"]({ sessionId })).backgroundTasksPending, true)
+
+    await record({ fullyIdle: true })
+    assert.equal((await inspect()).state, "stopped", "完全空闲结束等待")
+    await record({ attemptId: "att-older" })
+    assert.equal((await inspect()).state, "stopped", "不复用前一 attempt 的状态")
+    await record({ turnSeq: 2 })
+    assert.equal((await inspect()).state, "stopped", "不复用另一 turn 的状态")
+    await record()
+    await registry.markMemberSessionSettled(sessionKey)
+    assert.equal((await inspect()).state, "stopped", "已结算的不再等待")
+    await registry.registerMemberSession(member)
+    assert.equal((await inspect()).state, "running")
+    await rpc["agy/send_turn"]({ sessionId, prompt: "新一轮" })
+    assert.equal(statusAtSend, null)
+    assert.equal(await registry.readStopState(sessionId), null)
+    assert.equal((await inspect()).state, "stopped")
+  })
+})
+
+test("AGY 不自动归档未交卷的受管会话，已交卷及旧事件仍可归档", async () => {
+  const archived = []
+  const archiveFn = async (id) => { archived.push(id); return true }
+  const event = { event: "twr-attempt-settled", sessionKey: "agy:settled" }
+  for (const detail of [
+    { settlement: { code: "NO_SUBMISSION" } },
+    { settlement: { submitted: false } },
+    { submitted: false },
+  ]) {
+    assert.deepEqual(await archiveSettledAgySessions({ ...event, ...detail }, { archiveFn }), [])
+  }
+  assert.deepEqual(archived, [])
+  assert.deepEqual(await archiveSettledAgySessions({ ...event, submitted: true }, { archiveFn }), ["settled"])
+  assert.deepEqual(await archiveSettledAgySessions(event, { archiveFn }), ["settled"])
 })
 
 test("hosts/agy Sidecar: createOnly=true、5 种 v4 唤醒事件格式化及面板读 v4 看板摘要", async () => {

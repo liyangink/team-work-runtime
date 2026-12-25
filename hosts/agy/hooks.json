@@ -12,5 +12,14 @@
         ]
       }
     ]
+  },
+  "twr-stop-guard": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/stop-guard.mjs",
+        "timeout": 5
+      }
+    ]
   }
 }

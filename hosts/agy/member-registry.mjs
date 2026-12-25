@@ -7,6 +7,9 @@ import { atomicJson, atomicWrite, readJsonIfExists, StoreError, withOwnerLock } 
 import { redactSensitiveText, redactSensitiveValue } from "../../transport/runner.mjs"
 
 const MAX_MEMBER_CONVS = 256
+const MAX_STOP_SESSIONS = 256
+// Hook 总时限为 5 秒，独立状态锁不能沿用通用存储的 10 秒等待上限。
+const STOP_STATE_LOCK_TIMEOUT_MS = 1000
 const MAX_PANEL_SESSIONS = 128
 const MAX_CALL_BIND_ENTRIES = 128
 const MAX_CALL_BIND_HISTORY_KEYS = 2048
@@ -32,6 +35,11 @@ export function resolveDirectCallBindPath(env = process.env) {
 
 export function resolvePanelStatePath(env = process.env) {
   return env?.TWR_PANEL_STATE_PATH?.trim() || path.join(resolveHomeDir(env), ".team-work", "mcp", "twr-panel-state.json")
+}
+
+/** 解析独立的 AGY Stop 状态路径，不复用成员安全登记表。 */
+export function resolveStopStatePath(env = process.env) {
+  return env?.TWR_STOP_STATE_PATH?.trim() || path.join(resolveHomeDir(env), ".team-work", "mcp", "agy-stop-state.json")
 }
 
 export function resolveStreamsDir(env = process.env) {
@@ -351,15 +359,81 @@ function computeStreamHoldbackLen(text) {
   return maxHold
 }
 
+function isValidStopState(conversationId, state) {
+  return state?.conversationId === conversationId &&
+    typeof state.fullyIdle === "boolean" && Number.isFinite(state.updatedAtMs) &&
+    (state.stepIdx === null || Number.isFinite(state.stepIdx)) &&
+    typeof state.terminationReason === "string" &&
+    (state.attemptId === null || (typeof state.attemptId === "string" && state.attemptId.trim())) &&
+    (state.turnSeq === null || (Number.isInteger(state.turnSeq) && state.turnSeq >= 1))
+}
+
 export function createMemberRegistry({
   env = process.env,
   memberConvsPath = resolveMemberConvsPath(env),
   directCallBindPath = resolveDirectCallBindPath(env),
   panelStatePath = resolvePanelStatePath(env),
+  stopStatePath = resolveStopStatePath(env),
   streamsDir = resolveStreamsDir(env),
 } = {}) {
   const streamWriteQueues = new Map()
   const streamChunkState = new Map() // `${sid}\0${kind}` -> { sid, kind, pending, secretQuote: '"' | "'" | "ws" | null, lastTs }
+
+  async function readStopSessions() {
+    const parsed = await readJsonIfExists(stopStatePath, null).catch((error) => {
+      if (error?.code === "STATE_CORRUPT") return null
+      throw error
+    })
+    const sessions = parsed?.sessions
+    if (parsed?.schemaVersion !== 1 || !sessions || typeof sessions !== "object" || Array.isArray(sessions)) return null
+    return sessions
+  }
+
+  /** Stop 只是观测信号；损坏时重建本表，不触碰成员身份或备份。 */
+  async function recordStopState(conversationId, state = {}) {
+    const id = typeof conversationId === "string" ? conversationId.trim() : ""
+    if (!id || typeof state?.fullyIdle !== "boolean") return false
+    const entry = {
+      conversationId: id,
+      fullyIdle: state.fullyIdle,
+      stepIdx: Number.isFinite(state.stepIdx) ? state.stepIdx : null,
+      terminationReason: typeof state.terminationReason === "string" ? state.terminationReason : "",
+      attemptId: typeof state.attemptId === "string" && state.attemptId.trim() ? state.attemptId : null,
+      turnSeq: Number.isInteger(state.turnSeq) && state.turnSeq >= 1 ? state.turnSeq : null,
+      updatedAtMs: Number.isFinite(state.updatedAtMs) ? state.updatedAtMs : Date.now(),
+    }
+    return withOwnerLock(`${stopStatePath}.lock`, async () => {
+      const sessions = { ...(await readStopSessions()), [id]: entry }
+      const recent = Object.entries(sessions)
+        .filter(([key, value]) => isValidStopState(key, value))
+        .sort((a, b) => b[1].updatedAtMs - a[1].updatedAtMs)
+        .slice(0, MAX_STOP_SESSIONS)
+      await atomicJson(stopStatePath, { schemaVersion: 1, sessions: Object.fromEntries(recent) })
+      return true
+    }, { timeoutMs: STOP_STATE_LOCK_TIMEOUT_MS })
+  }
+
+  /** 无锁读取原子快照；缺失或非法 Stop 信号不参与状态裁决。 */
+  async function readStopState(conversationId) {
+    const id = typeof conversationId === "string" ? conversationId.trim() : ""
+    if (!id) return null
+    const sessions = await readStopSessions()
+    const entry = sessions && Object.hasOwn(sessions, id) ? sessions[id] : null
+    return isValidStopState(id, entry) ? entry : null
+  }
+
+  /** 发送新一轮之前清除旧 Stop 信号；不为缺失或损坏状态重写文件。 */
+  async function clearStopState(conversationId) {
+    const id = typeof conversationId === "string" ? conversationId.trim() : ""
+    if (!id) return false
+    return withOwnerLock(`${stopStatePath}.lock`, async () => {
+      const sessions = await readStopSessions()
+      if (!sessions || !Object.hasOwn(sessions, id)) return false
+      delete sessions[id]
+      await atomicJson(stopStatePath, { schemaVersion: 1, sessions })
+      return true
+    }, { timeoutMs: STOP_STATE_LOCK_TIMEOUT_MS })
+  }
 
   function sanitizeChunkAcrossBoundaries(sid, kind, rawText, { ts = Date.now(), flush = false } = {}) {
     if (kind !== "assistant" && kind !== "thought") return rawText
@@ -854,7 +928,8 @@ export function createMemberRegistry({
     if (typeof convId !== "string" || !convId.trim()) return null
     const trimmed = convId.trim()
     const members = await readMembersMapLocklessWithRepair()
-    if (members[trimmed]) return members[trimmed]
+    // 只有真实登记的主键可命中，不能把对象原型上的属性当成成员。
+    if (Object.hasOwn(members, trimmed)) return members[trimmed]
     const matches = Object.values(members).filter(
       (rec) => rec && typeof rec === "object" && (rec.sessionKey === trimmed || rec.conversationId === trimmed || rec.hostSessionId === trimmed),
     )
@@ -1271,7 +1346,11 @@ export function createMemberRegistry({
     memberConvsPath,
     directCallBindPath,
     panelStatePath,
+    stopStatePath,
     streamsDir,
+    recordStopState,
+    readStopState,
+    clearStopState,
     registerMemberSession,
     markMemberSessionSettled,
     revokeMemberSession,

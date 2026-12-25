@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 
 import { projectBoard } from "../../../../runtime/board.mjs";
 import { readTask } from "../../../../runtime/store.mjs";
+import { createMemberRegistry } from "../../member-registry.mjs";
 
 const execFileAsync = promisify(execFile);
 const MACOS_SUN_PATH_SAFE_MAX = 99;
@@ -25,6 +26,7 @@ const DEFAULT_MAX_PROMPT_BYTES = 128 * 1024;
 const DEFAULT_MAX_REPLY_BYTES = 64 * 1024;
 const DEFAULT_PREVIEW_BYTES = 600;
 const MODEL_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_STOP_IDLE_GRACE_MS = 15 * 60 * 1000;
 
 function resolveHomeDir(env = process.env) {
   const h =
@@ -769,6 +771,9 @@ export function createAgyRpcHandlers({
   logger,
   maxPromptBytes = DEFAULT_MAX_PROMPT_BYTES,
   env = process.env,
+  memberRegistry,
+  stopIdleGraceMs,
+  nowFn = Date.now,
 } = {}) {
   const effectiveAppData =
     (typeof appDataDir === "string" && appDataDir.trim()) ||
@@ -782,6 +787,10 @@ export function createAgyRpcHandlers({
     ...(agentapiExe ? { ANTIGRAVITY_AGENTAPI_EXE: agentapiExe } : {}),
   };
   const bucketSender = sender ?? createBucketedSender({ execFileFn, env: effectiveEnv });
+  const registry = memberRegistry ?? createMemberRegistry({ env: effectiveEnv });
+  const configuredGraceMs = stopIdleGraceMs ?? Number(effectiveEnv.TWR_STOP_IDLE_GRACE_MS);
+  const effectiveStopIdleGraceMs = Number.isSafeInteger(configuredGraceMs) && configuredGraceMs > 0
+    ? configuredGraceMs : DEFAULT_STOP_IDLE_GRACE_MS;
 
   const callConvRpc = convRpcFn ?? (async (method, body) => {
     if (!effectiveLsAddress) {
@@ -906,6 +915,9 @@ export function createAgyRpcHandlers({
       );
     }
 
+    // 新一轮不能继承旧一轮的后台等待信号。
+    await registry.clearStopState(sessionId).catch(() => {});
+
     // 续聊前先解除已归档状态（确保宿主演进模型推理不被归档拦截），不阻塞后续发送
     try {
       const unarchRes = await callConvRpc("UpdateConversation", {
@@ -1012,6 +1024,18 @@ export function createAgyRpcHandlers({
     };
   }
 
+  async function hasPendingBackgroundTasks(sessionId) {
+    const stopState = await registry.readStopState(sessionId).catch(() => null);
+    if (stopState?.fullyIdle !== false || !Number.isFinite(stopState.updatedAtMs) ||
+      !(nowFn() - stopState.updatedAtMs <= effectiveStopIdleGraceMs)) return false;
+
+    const member = await registry.lookupMemberByConvId(sessionId).catch(() => null);
+    if (!member || member.active === false) return false;
+    // 有轮次标识时须一致；兼容未登记这些字段的旧成员记录。
+    return ["attemptId", "turnSeq"].every((key) =>
+      stopState[key] == null || member[key] == null || stopState[key] === member[key]);
+  }
+
   async function sessionStatus(params = {}) {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
     const includeLastReply = Boolean(params.includeLastReply);
@@ -1037,11 +1061,13 @@ export function createAgyRpcHandlers({
     }
     const conv = getRes.json?.conversation ?? getRes.json;
     const rawRunState = typeof conv?.state?.runState === "string" ? conv.state.runState.trim() : "";
-    const runState = rawRunState || "UNKNOWN";
+    const backgroundTasksPending = rawRunState === "RUN_STATE_IDLE" && await hasPendingBackgroundTasks(sessionId);
+    // Runner 同时校验 runState 与 running，不能只覆盖其中之一。
+    const runState = backgroundTasksPending ? "RUN_STATE_RUNNING" : rawRunState || "UNKNOWN";
     let running = null;
-    if (rawRunState === "RUN_STATE_RUNNING" || rawRunState === "RUN_STATE_CANCELLING") {
+    if (runState === "RUN_STATE_RUNNING" || runState === "RUN_STATE_CANCELLING") {
       running = true;
-    } else if (rawRunState === "RUN_STATE_IDLE") {
+    } else if (runState === "RUN_STATE_IDLE") {
       running = false;
     }
     const title = conv?.annotations?.title || conv?.state?.summary || "";
@@ -1052,6 +1078,7 @@ export function createAgyRpcHandlers({
       sessionId,
       runState,
       ...(running !== null ? { running } : {}),
+      ...(backgroundTasksPending ? { backgroundTasksPending: true } : {}),
       stepCount: transcript.stepCount,
       assistantCount: transcript.assistantCount,
       lastActivity: transcript.lastActivity,
@@ -1081,7 +1108,7 @@ function extractAgySessionId(rawKey) {
 }
 
 /**
- * 成员确认结算后自动归档对应的 AGY 成员会话；绝不触碰非停写事件或主 Lead 对话，异常仅打日志不阻塞唤醒。
+ * 归档确认结算的 AGY 成员会话；保留未交卷的受管会话，不触碰非停写事件或主 Lead 对话。
  */
 export async function archiveSettledAgySessions(event = {}, { archiveFn, logger } = {}) {
   if (!event || typeof event !== "object" || typeof archiveFn !== "function") return [];
@@ -1089,6 +1116,7 @@ export async function archiveSettledAgySessions(event = {}, { archiveFn, logger 
   const candidates = new Set();
 
   if (event.event === "twr-attempt-settled" && event.settlement?.unobserved !== true) {
+    if (event.settlement?.code === "NO_SUBMISSION" || event.settlement?.submitted === false || event.submitted === false) return [];
     const sid = extractAgySessionId(event.sessionKey);
     if (sid) candidates.add(sid);
   } else if (event.event === "agent-batch-settled" && Array.isArray(event.results)) {
